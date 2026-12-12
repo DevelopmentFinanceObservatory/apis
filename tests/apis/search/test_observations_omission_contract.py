@@ -23,12 +23,12 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
+from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from search.engine import enrichment
 from search.engine.app import create_app
 from search.engine.codes import WARNING_CODES
 from search.engine.core import resolve_events
 from search.engine.events import ObservationsEvent, serialize_sse
-from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, parse_sse
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

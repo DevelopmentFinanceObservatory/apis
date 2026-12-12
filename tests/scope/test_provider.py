@@ -58,8 +58,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
-from dfo_apis.search.render.departures import departure_text
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (

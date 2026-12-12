@@ -1,6 +1,6 @@
 """The engine's record of one way a part's answer differs from its request, without text.
 
-`search.engine.departures` raises these facts. `dfo_apis.search.render.departures` writes each
+`search.engine.departures` raises these facts. `dfo_apis.search.render.parts.departures` writes each
 one's text. The structured values a text states that `asked` and `shown` do not include ride
 on fields named for the codes that set them.
 """

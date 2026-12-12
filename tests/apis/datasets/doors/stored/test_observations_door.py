@@ -13,8 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.doors.stored.observations as observations_door
+import dfo_apis.search.render.observations
 import search.engine.region.observations.bulk_role_series
-import search.observations
 import tests.fixtures
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -26,6 +26,7 @@ from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.render.observations import ObservationSettings
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -47,7 +48,6 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from search.engine.clients.graph import Facet
-from search.observations import ObservationSettings
 from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, ledger_of
@@ -353,7 +353,7 @@ class _World:
 def small_caps(monkeypatch: pytest.MonkeyPatch) -> None:
     """A preview cap of two series and a role bulk of two shown series."""
     monkeypatch.setattr(
-        search.observations,
+        dfo_apis.search.render.observations,
         "_SETTINGS",
         ObservationSettings(obs_preview_max_pairs=2, role_bulk_series_max=2),
     )

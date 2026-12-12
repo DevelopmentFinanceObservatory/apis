@@ -58,8 +58,8 @@ from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
-from dfo_apis.search.render.how import HowValue, _shared_constraint_values, how_values
-from dfo_apis.search.render.labels import (
+from dfo_apis.search.render.phrases.how import HowValue, _shared_constraint_values, how_values
+from dfo_apis.search.render.phrases.labels import (
     _binding_labels,
     _binding_values,
     _entity_labels,
@@ -71,7 +71,7 @@ from dfo_apis.search.render.labels import (
     group_text,
     join_labels,
 )
-from dfo_apis.search.render.what import (
+from dfo_apis.search.render.phrases.what import (
     _authored_measure_noun,
     _fallback_what,
     _flow_short_names,
@@ -82,7 +82,7 @@ from dfo_apis.search.render.what import (
     _with_short_names,
     facet_currency_units,
 )
-from dfo_apis.search.render.window import Period, served_period
+from dfo_apis.search.render.phrases.window import Period, served_period
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS

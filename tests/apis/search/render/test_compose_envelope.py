@@ -58,8 +58,8 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
 )
-from dfo_apis.search.render.envelope import compose_envelope_sentence
-from dfo_apis.search.render.no_data import no_data_phrase, no_data_sentence_plan
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
+from dfo_apis.search.render.parts.no_data import no_data_phrase, no_data_sentence_plan
 from dfo_apis.search.render.plan import plain_sentence_plan, render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER

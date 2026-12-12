@@ -50,6 +50,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, NoReturn
 
+from dfo_apis.search.render.observations import observation_settings
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from search.engine.retrieval.facet_election import RoleBulkCandidate
 from search.engine.retrieval.read_plan import (
@@ -65,7 +66,6 @@ from search.engine.retrieval.read_plan import (
     series_probes,
 )
 from search.engine.retrieval.role_scope import member_probes, pair_series
-from search.observations import observation_settings
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles

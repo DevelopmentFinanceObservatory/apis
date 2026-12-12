@@ -14,6 +14,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings
 from dfo_apis.search.runtime import config
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import merge_facets
@@ -28,7 +29,6 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.app import create_app, search_surface
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_window
-from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings
 from tests._json_fields import json_fields
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -85,6 +85,11 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+)
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
     create_owned_task,
@@ -124,11 +129,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
 from search.engine.retrieval.held_back import window_held_back
-from search.observations import (
-    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-)
 from search.scope.composite import (
     ServedComponent,
     component_preview,

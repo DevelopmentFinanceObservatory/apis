@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
-from dfo_apis.search.render.assumptions import NameCorrection
+from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,

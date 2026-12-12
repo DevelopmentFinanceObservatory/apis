@@ -48,7 +48,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     PreviewOrder,
 )
-from dfo_apis.search.render.labels import _humanize_ref, join_labels
+from dfo_apis.search.render.phrases.labels import _humanize_ref, join_labels
 from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -123,7 +123,7 @@ class ObservationSettings(BaseSettings):
 
 # Built on first read, after `dfo_apis.search.runtime.config` has loaded `.env` into the environment. A
 # test fixture installs a different instance with
-# `monkeypatch.setattr(search.observations, "_SETTINGS", ObservationSettings(...))`.
+# `monkeypatch.setattr(dfo_apis.search.render.observations, "_SETTINGS", ObservationSettings(...))`.
 _SETTINGS: ObservationSettings | None = None
 
 

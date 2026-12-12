@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.render.observations import observation_settings
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -27,7 +28,6 @@ from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
-from search.observations import observation_settings
 from tests.apis.search.support._fake_sdmx import CountingSdmxClient, plan_observations
 from tests.data_tools.indexes.series_coverage.support import COVERAGE_SLICE_BUILD, slice_index
 from tests.fixtures import FakeGraph

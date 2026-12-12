@@ -45,9 +45,13 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     SlotValue,
 )
-from dfo_apis.search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
-from dfo_apis.search.render.candidates import candidates_sentence_plan
 from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.render.parts.assumptions import (
+    NameCorrection,
+    assumptions_for,
+    common_assumptions,
+)
+from dfo_apis.search.render.parts.candidates import candidates_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from scripts.sentence_golden import golden_parts
 from tests.apis.search.render._helpers import _spec, _what_slot

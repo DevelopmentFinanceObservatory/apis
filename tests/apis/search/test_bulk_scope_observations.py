@@ -24,6 +24,12 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+    observation_settings,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -40,12 +46,6 @@ from search.engine.region.facets import _resolved_facets
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.observations import (
-    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-    observation_settings,
-)
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

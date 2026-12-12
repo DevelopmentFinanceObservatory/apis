@@ -15,6 +15,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
@@ -67,7 +68,6 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _elect_role_class, _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope, pair_series
 from search.engine.unit.refs import unit_prices
-from search.observations import observation_settings
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
 from tests.apis.search.support._harness import lead_selected

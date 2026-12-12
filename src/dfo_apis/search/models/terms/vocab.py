@@ -370,8 +370,8 @@ broken down by another set of slots, offered when its family holds no total and 
 names no breakdown that serves a member."""
 PreviewOrder = Literal["ranked", "fixed"]
 """How a role-bearing bulk preview chose its series: `ranked` reads every series and shows
-the first by `search.observations.series_rank`; `fixed` reads a selection made before any
-value is known (`search.observations.fixed_selection`)."""
+the first by `dfo_apis.search.render.observations.series_rank`; `fixed` reads a selection made before any
+value is known (`dfo_apis.search.render.observations.fixed_selection`)."""
 FacetBasis = Literal["bound", "declared_default", "fallback"]
 """Why a facet axis (or, on a unit-request's own member, a currency/prices/
 base_year value) carries the value it does: 'bound' when the request itself

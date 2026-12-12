@@ -14,7 +14,7 @@ Every consumer uses the `ReadPlan` on `Materialised.read_plan`.
   (`facet_election.rank_scope_candidates`).
 - A `BulkPlan` reads one facet for a role-bearing population when its bound-pair
   count or observation-group count exceeds `obs_preview_max_pairs`
-  (`search.observations.preview_mode`). The merged role
+  (`dfo_apis.search.render.observations.preview_mode`). The merged role
   index supplies the election over all members (`facet_election.select_role_candidate`).
   A single member also elects its method (`role_election`). A bulk plan can
   cover 1.6 million pairs without listing them.
@@ -52,6 +52,7 @@ from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
+from dfo_apis.search.render.observations import PreviewMode, preview_mode
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
@@ -92,7 +93,6 @@ from search.engine.retrieval.facet_election import (
     select_role_candidate,
     window_of,
 )
-from search.observations import PreviewMode, preview_mode
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -2324,7 +2324,7 @@ def plan_role_read(
     the preview reads each of them at each role pair of `entity_lists`, one list per bound
     role. An observation group is one full role tuple, an open role's members
     included, as the bulk read serves it. The preview mode rule
-    (`search.observations.preview_mode`) decides. The plan reads each observation group independently when
+    (`dfo_apis.search.render.observations.preview_mode`) decides. The plan reads each observation group independently when
     two counts fit `obs_preview_max_pairs`, the members times the bound pairs and
     `series_count(members)`, which counts groups with points in the plan's years from
     coverage. Only then does `pair_series(members)` build the groups and

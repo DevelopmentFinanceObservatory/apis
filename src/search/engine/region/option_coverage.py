@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     ValueKind,
 )
+from dfo_apis.search.render.observations import facet_value_label
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
@@ -134,7 +135,6 @@ from search.engine.unit.conversion import (
     merged_conversion,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.observations import facet_value_label
 
 logger = logging.getLogger(__name__)
 

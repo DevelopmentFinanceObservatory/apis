@@ -23,7 +23,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.render.candidates import (
+from dfo_apis.search.render.parts.candidates import (
     candidate_differences,
     candidates_sentence_plan,
     readings_text,

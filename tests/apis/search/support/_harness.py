@@ -47,6 +47,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     TimeWindow,
 )
+from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -104,7 +105,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.role_scope import role_index_for_named_entities
 from search.engine.role_text import DoorRole
-from search.observations import observation_settings
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

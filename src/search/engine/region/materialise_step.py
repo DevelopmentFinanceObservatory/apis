@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import heading_for
-from dfo_apis.search.render.what import breakdown_phrase
+from dfo_apis.search.render.phrases.what import breakdown_phrase
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft, slot_label

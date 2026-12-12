@@ -36,7 +36,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.render.no_data import UnlistedPopulation
+from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.budgets.deadline import _cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (

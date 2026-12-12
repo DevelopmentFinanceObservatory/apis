@@ -39,11 +39,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.render.candidates import candidates_sentence_plan
-from dfo_apis.search.render.envelope import compose_envelope_sentence
 from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import heading_for
-from dfo_apis.search.render.no_data import no_data_sentence_plan
+from dfo_apis.search.render.parts.candidates import candidates_sentence_plan
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
+from dfo_apis.search.render.parts.no_data import no_data_sentence_plan
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import heading_tokens, plan_words, sentence_from_plan
 from search.engine.spec_build import measure_label_for_partition

@@ -33,8 +33,6 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.vocab import (
     SentenceSegment,
 )
-from dfo_apis.search.render.assumptions import clause_tokens
-from dfo_apis.search.render.departures import departure_tokens
 from dfo_apis.search.render.heading import (
     LATEST_YEAR_LABEL,
     HeadingPlan,
@@ -42,8 +40,10 @@ from dfo_apis.search.render.heading import (
     sibling_how_properties,
     value_signature,
 )
+from dfo_apis.search.render.parts.assumptions import clause_tokens
+from dfo_apis.search.render.parts.departures import departure_tokens
+from dfo_apis.search.render.phrases.window import Period, _format_resolved_date
 from dfo_apis.search.render.tokens import _capitalize_first_token, heading_tokens
-from dfo_apis.search.render.window import Period, _format_resolved_date
 
 # Text bucket -> summary noun. How-axis properties contribute their declared
 # nouns separately. Funder tokens use role="origin" rather than an axis.

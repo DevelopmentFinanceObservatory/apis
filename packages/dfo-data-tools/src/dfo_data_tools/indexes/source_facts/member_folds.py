@@ -143,7 +143,7 @@ def shared_row_fact[T](
 def dataset_origin(ref: str, *, catalogue: Catalogue) -> tuple[SourceRef, DataCommons] | None:
     """The source and Data Commons the catalogue rows of `ref`'s members share
     (`shared_row_fact`). A citation (`provenance_doc.read_source_citations`) and a Search
-    answer (`search.observations.provenance_ref`) both cite a dataset by it."""
+    answer (`dfo_apis.search.render.observations.provenance_ref`) both cite a dataset by it."""
     return shared_row_fact(
         ref, catalogue=catalogue, fact=lambda row: (row.source, row.data_commons)
     )

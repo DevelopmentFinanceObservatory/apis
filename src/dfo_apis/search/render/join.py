@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.models.terms.grammar import SentenceToken, Slot
 from dfo_apis.search.render.heading import Heading, RolePhrase
-from dfo_apis.search.render.labels import _text_token, join_labels
+from dfo_apis.search.render.phrases.labels import _text_token, join_labels
 from dfo_apis.search.render.tokens import (
     _SENTENCE_ENDS,
     HeadingPiece,

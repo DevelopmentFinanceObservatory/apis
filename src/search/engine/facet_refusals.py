@@ -39,6 +39,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
 )
+from dfo_apis.search.render.observations import facet_value_label
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.facets.candidates import nominal_currency, read_as_datasets
@@ -51,7 +52,6 @@ from search.engine.region.facets import _facet_source_dcid, binding_admits_value
 from search.engine.region.refs import provenance_labels
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, published
 from search.engine.unit import refs as unit_refs
-from search.observations import facet_value_label
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")
 """facet_refusal judges every FacetAxis member in ResubmitIdentityPayload.identity.facets.

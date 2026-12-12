@@ -42,7 +42,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
 )
 from dfo_apis.search.render.heading import heading_from_parts
-from dfo_apis.search.render.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.render.tokens import plan_tokens
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption

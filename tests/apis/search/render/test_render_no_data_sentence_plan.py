@@ -36,10 +36,10 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
-from dfo_apis.search.render.departures import departures_from_facts, no_data_limit_text
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
-from dfo_apis.search.render.no_data import (
+from dfo_apis.search.render.parts.departures import departures_from_facts, no_data_limit_text
+from dfo_apis.search.render.parts.no_data import (
     composed_variable_outcome,
     no_data_phrase,
     no_data_sentence_plan,

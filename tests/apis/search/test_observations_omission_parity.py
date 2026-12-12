@@ -11,14 +11,14 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.runtime.errors import GraphInfraError
-from search.engine.clients.graph import Facet
-from search.engine.region.result import FacetAxisFilter
-from search.observations import (
+from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
+from search.engine.clients.graph import Facet
+from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (

@@ -26,6 +26,11 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    observation_settings,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -64,11 +69,6 @@ from search.engine.retrieval.facet_election import (
 )
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan, PlanRoles, read_in_years
-from search.observations import (
-    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    observation_settings,
-)
 from tests._json_fields import json_fields
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

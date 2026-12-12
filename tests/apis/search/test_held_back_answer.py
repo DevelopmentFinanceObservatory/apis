@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import _requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
-from dfo_apis.search.render.departures import departure_text
+from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

@@ -28,12 +28,12 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.render.facts.pins",
         "dfo_apis.search.render.facts.words",
         "dfo_apis.search.render.heading",
-        "dfo_apis.search.render.how",
-        "dfo_apis.search.render.labels",
+        "dfo_apis.search.render.phrases.how",
+        "dfo_apis.search.render.phrases.labels",
+        "dfo_apis.search.render.phrases.what",
+        "dfo_apis.search.render.phrases.window",
         "dfo_apis.search.render.plan",
         "dfo_apis.search.render.tokens",
-        "dfo_apis.search.render.what",
-        "dfo_apis.search.render.window",
     }
 )
 

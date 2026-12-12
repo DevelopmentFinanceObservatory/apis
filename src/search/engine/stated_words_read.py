@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from dfo_apis.search.render.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import SupportsLLM, for_stage, generate_structured_async
 from dfo_data_tools.indexes.code_index.model.scope_conventions import grouping_of
 from dfo_data_tools.indexes.code_index.model.shared import get_index

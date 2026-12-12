@@ -42,8 +42,8 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
-from dfo_apis.search.render.labels import join_labels
-from dfo_apis.search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
+from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
+from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex

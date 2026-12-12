@@ -35,6 +35,11 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     FacetBasis,
 )
+from dfo_apis.search.render.observations import (
+    CURRENCY_DCID_PREFIX,
+    currency_unit_ref,
+    series_facet_map,
+)
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -64,7 +69,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
-from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -142,7 +146,7 @@ def _bulk_candidate_facet_map(
 ) -> dict[str, SeriesFacetRef]:
     """Build the sparse facet map of `candidate`'s axis refs (`candidate_facet_refs`). The
     provenance axis takes its label, source and Data Commons from the origin catalogue, else
-    its label from `labels`. Other axes take `labels` (`search.observations.series_facet_map`).
+    its label from `labels`. Other axes take `labels` (`dfo_apis.search.render.observations.series_facet_map`).
     """
     return series_facet_map(candidate_facet_refs(candidate), labels)
 

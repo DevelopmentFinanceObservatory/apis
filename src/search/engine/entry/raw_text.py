@@ -48,9 +48,9 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.render.assumptions import NameCorrection
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.render.no_data import alternate_preserves_bound_role
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
     UNCOUNTED_CALLS,

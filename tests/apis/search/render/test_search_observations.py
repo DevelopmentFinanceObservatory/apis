@@ -1,4 +1,4 @@
-"""Tests `search.observations`: the preview caps, the shared pure helpers, and the engine-free import."""
+"""Tests `dfo_apis.search.render.observations`: the preview caps, the shared pure helpers, and the engine-free import."""
 
 from __future__ import annotations
 
@@ -8,9 +8,7 @@ import sys
 
 import pytest
 
-from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.observations import (
+from dfo_apis.search.render.observations import (
     ObservationSettings,
     as_entity_role_key,
     currency_unit_ref,
@@ -21,9 +19,11 @@ from search.observations import (
     role_bulk_order,
     series_rank,
 )
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 # The Search modules (package `__init__`s aside, which count with their children) that importing
-# `search.observations` may load: what it loads once the Search hubs re-export nothing, each
+# `dfo_apis.search.render.observations` may load: what it loads once the Search hubs re-export nothing, each
 # named where it now lives.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
@@ -35,8 +35,8 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.grammar",
         "dfo_apis.search.models.terms.identity",
         "dfo_apis.search.models.terms.vocab",
-        "dfo_apis.search.render.labels",
-        "search.observations",
+        "dfo_apis.search.render.observations",
+        "dfo_apis.search.render.phrases.labels",
     }
 )
 
@@ -46,7 +46,7 @@ _DESTINATION_ROLES = [role for role in _ROLE_AXES if axis_for_role(role) == "des
 
 def test_importing_the_module_loads_no_engine_module() -> None:
     probe = (
-        "import sys, search.observations\n"
+        "import sys, dfo_apis.search.render.observations\n"
         "engine = sorted(m for m in sys.modules if m.startswith('search.engine'))\n"
         "assert not engine, engine\n"
         f"allowed = {sorted(_ALLOWED_SEARCH_MODULES)!r}\n"

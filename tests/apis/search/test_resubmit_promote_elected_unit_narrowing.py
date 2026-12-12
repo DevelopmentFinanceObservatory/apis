@@ -43,6 +43,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -59,7 +60,6 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
 from tests.apis.search.support._builders import value_slot

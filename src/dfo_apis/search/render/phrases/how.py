@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import Slot, SlotValue
-from dfo_apis.search.render.labels import (
+from dfo_apis.search.render.phrases.labels import (
     _already_named_in,
     _binding_values,
     _humanize_ref,

@@ -95,10 +95,10 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
-from dfo_apis.search.render.assumptions import assumptions_for, common_assumptions
-from dfo_apis.search.render.candidates import candidate_differences, candidates_sentence_plan
-from dfo_apis.search.render.envelope import compose_envelope_sentence
 from dfo_apis.search.render.heading import declared_axis_names, sibling_how_properties
+from dfo_apis.search.render.parts.assumptions import assumptions_for, common_assumptions
+from dfo_apis.search.render.parts.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.plan import render_sentence_plan, sentence_from_plan
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index

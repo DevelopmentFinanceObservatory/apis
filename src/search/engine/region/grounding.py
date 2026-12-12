@@ -78,6 +78,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     EntityRoleKey,
 )
+from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_apis.search.runtime.errors import (
@@ -134,7 +135,6 @@ from search.engine.spec_build import (
     pair_slot_drafts,
 )
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.observations import provenance_refs
 from search.scope.state import ScopeState
 
 if TYPE_CHECKING:

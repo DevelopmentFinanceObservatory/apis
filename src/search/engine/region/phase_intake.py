@@ -13,7 +13,7 @@ from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
-from dfo_apis.search.render.no_data import UnlistedPopulation
+from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     carry,

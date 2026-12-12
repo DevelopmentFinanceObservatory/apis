@@ -75,7 +75,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.render.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (

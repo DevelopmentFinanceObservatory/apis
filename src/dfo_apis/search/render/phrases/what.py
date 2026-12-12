@@ -11,8 +11,8 @@ from dfo_apis.search.models.spec.spec import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.render.facts.measure_noun import MeasureNoun as AuthoredNoun
 from dfo_apis.search.render.facts.measure_noun import measure_noun
-from dfo_apis.search.render.how import _is_adjectival
-from dfo_apis.search.render.labels import (
+from dfo_apis.search.render.phrases.how import _is_adjectival
+from dfo_apis.search.render.phrases.labels import (
     _TRAILING_PARENTHETICAL,
     _already_named_in,
     _binding_labels,

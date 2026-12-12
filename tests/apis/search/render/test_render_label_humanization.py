@@ -7,9 +7,9 @@ import pytest
 from dfo_apis.search.models.terms.grammar import BindingValue, Shape, Slot, SlotValue
 from dfo_apis.search.models.terms.statvar import SentenceFacts, StatVar
 from dfo_apis.search.render.heading import heading_from_parts
-from dfo_apis.search.render.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.render.phrases.what import _normalize_what_label
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
-from dfo_apis.search.render.what import _normalize_what_label
 from tests.apis.search.render._helpers import (
     _entity_from,
     _entity_to,

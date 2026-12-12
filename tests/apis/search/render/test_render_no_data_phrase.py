@@ -9,7 +9,7 @@ import pytest
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import NoDataReason
-from dfo_apis.search.render.no_data import (
+from dfo_apis.search.render.parts.no_data import (
     _GENERIC_NO_DATA,
     _NO_DATA_PHRASES,
     no_data_phrase,

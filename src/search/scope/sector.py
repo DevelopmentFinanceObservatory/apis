@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
-from dfo_apis.search.render.labels import join_labels
+from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,

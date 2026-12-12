@@ -15,8 +15,8 @@ from dfo_apis.search.families.shape import (
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.render.observations import as_entity_role_key
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
-from search.observations import as_entity_role_key
 
 if TYPE_CHECKING:
     from search.engine.retrieval.retrieve import Materialised

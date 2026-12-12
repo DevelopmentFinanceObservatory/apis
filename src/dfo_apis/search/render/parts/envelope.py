@@ -43,11 +43,12 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.vocab import (
     SentenceSegment,
 )
-from dfo_apis.search.render.assumptions import clause_tokens
 from dfo_apis.search.render.heading import Byline, HeadingPlan, heading_for
 from dfo_apis.search.render.join import Owned, capitalised, join_headings, join_phrases, owned
-from dfo_apis.search.render.labels import _text_token
-from dfo_apis.search.render.no_data import composed_variable_outcome
+from dfo_apis.search.render.parts.assumptions import clause_tokens
+from dfo_apis.search.render.parts.no_data import composed_variable_outcome
+from dfo_apis.search.render.phrases.labels import _text_token
+from dfo_apis.search.render.phrases.what import _lower_first_word
 from dfo_apis.search.render.tokens import (
     _SENTENCE_ENDS,
     _capitalize_first_token,
@@ -56,7 +57,6 @@ from dfo_apis.search.render.tokens import (
     plan_tokens,
     sentence_from_plan,
 )
-from dfo_apis.search.render.what import _lower_first_word
 
 
 def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[SentenceToken]] | None:

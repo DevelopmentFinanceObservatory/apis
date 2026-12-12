@@ -69,9 +69,9 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
-from dfo_apis.search.render.assumptions import NameCorrection
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
-from dfo_apis.search.render.no_data import UnlistedPopulation
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,

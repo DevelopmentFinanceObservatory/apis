@@ -33,6 +33,7 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
+from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
@@ -57,7 +58,6 @@ from search.engine.region.observations.bulk_conversion import (
 )
 from search.engine.region.result import FacetAxisFilter
 from search.engine.retrieval.read_plan import PairPlan
-from search.observations import SeriesRead, assemble_scope_bulk
 
 if TYPE_CHECKING:
     from search.engine.region.place_context import PlaceContext
@@ -213,8 +213,8 @@ def _bulk_scope_series(
 
     `member_constraints` supplies row labels, falling back to the resolved `StatVar` label,
     and `stated_units` the unit each member's rows with none are in, by bare dcid
-    (`search.observations.assemble_scope_bulk`).
-    Rows sort by `search.observations.series_rank`: latest year, then latest value, both
+    (`dfo_apis.search.render.observations.assemble_scope_bulk`).
+    Rows sort by `dfo_apis.search.render.observations.series_rank`: latest year, then latest value, both
     descending, then `(stat_var, entity)`, within groups of one unit.
     """
     groups = [s for s in plan.served if s.group]

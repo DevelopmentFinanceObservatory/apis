@@ -494,7 +494,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
 
     Each call layers onto current settings. `model_validate` recomputes derived fields.
     Overrides of the observation preview caps (`ObservationSettings` fields) and the scope
-    window (`ScopeWindowSettings` fields) install a new `search.observations` or
+    window (`ScopeWindowSettings` fields) install a new `dfo_apis.search.render.observations` or
     `dfo_apis.search.models.terms.scope_window` settings object, ahead of the search settings so the capability
     version sees them. `monkeypatch` restores settings at teardown. Lazy import lets reduced
     installs collect this fixture without the engine extra.
@@ -503,10 +503,10 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
     def _install(**overrides: object) -> "SearchSettings":
         from dfo_apis.search.models.terms import scope_window
         from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+        from dfo_apis.search.render import observations
+        from dfo_apis.search.render.observations import ObservationSettings
         from dfo_apis.search.runtime import config
         from dfo_apis.search.runtime.config import SearchSettings
-        from search import observations
-        from search.observations import ObservationSettings
 
         shared_overrides: set[str] = set()
         for module, cls, current in (

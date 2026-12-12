@@ -7,7 +7,7 @@ points, and each pair serves a continuing facet's points only after its last ele
 keeps before any read (`BulkPlan.observation_count`). When they fit `role_bulk_rank_max_rows`, the call
 reads every observation group with the open role left unfiltered (or, with every role open, filtered
 on the population's values of its narrowest role), and the preview shows the first
-`role_bulk_series_max` by `search.observations.series_rank` (`ranked`). Above the gate, or
+`role_bulk_series_max` by `dfo_apis.search.render.observations.series_rank` (`ranked`). Above the gate, or
 under a conversion into each entity's currency, the call reads only
 `role_bulk_series_max` pairs chosen from coverage, statistical variables newest year first and taken
 round-robin (`fixed`), since the full population can reach 1.6M pairs. A range reads the
@@ -52,6 +52,15 @@ from dfo_apis.search.models.spec.observations import (
 )
 from dfo_apis.search.models.terms.vocab import (
     PreviewOrder,
+)
+from dfo_apis.search.render.observations import (
+    SeriesRead,
+    assemble_role_bulk,
+    fixed_selection,
+    member_year_order,
+    observation_settings,
+    role_bulk_order,
+    role_bulk_shown,
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -102,15 +111,6 @@ from search.engine.retrieval.read_plan import (
     opt_in,
     served_latest,
     year_of,
-)
-from search.observations import (
-    SeriesRead,
-    assemble_role_bulk,
-    fixed_selection,
-    member_year_order,
-    observation_settings,
-    role_bulk_order,
-    role_bulk_shown,
 )
 
 logger = logging.getLogger(__name__)
@@ -468,7 +468,7 @@ def _preview_pairs(
     plan: BulkPlan, limit: int, *, member_year: Callable[[str], int | None]
 ) -> list[tuple[tuple[str, RoleTuple], int]]:
     """The first `limit` (sv, role_tuple) pairs `plan` serves with data inside their
-    `StatVar`'s years (`BulkPlan.member_years`), in `search.observations.fixed_selection`
+    `StatVar`'s years (`BulkPlan.member_years`), in `dfo_apis.search.render.observations.fixed_selection`
     order, each with its coverage observation count there.
 
     statistical variables go newest `member_year` first (`member_year_order`), each with its role
@@ -555,7 +555,7 @@ def _plan_role_bulk_fetch(
 ) -> _RoleBulkFetchPlan:
     """Choose the pairs `_bulk_role_series` reads from the coverage-confirmed population of
     the facets `plan` dispatches in each member's years (`BulkPlan.member_years`), under
-    `search.observations.role_bulk_order` of the rows the answer keeps
+    `dfo_apis.search.render.observations.role_bulk_order` of the rows the answer keeps
     (`BulkPlan.observation_count`), the count the Datasets observations door gates its
     frame's rows on.
 
@@ -666,7 +666,7 @@ def _assemble_role_bulk_series(
     `converted` left out statistical variables or pairs (`ConvertedPairs.leaves_out`), an
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` omission naming them. Otherwise each pair
     is an observation group stating the refs its pair's serving facets share (`stated`, `_series_refs`),
-    assembled by `search.observations.assemble_role_bulk`,
+    assembled by `dfo_apis.search.render.observations.assemble_role_bulk`,
     which shows at most `role_bulk_series_max` of them under `plan.order`. A population
     larger than the shown observation groups warns, its `params.order` naming the order, and statistical variables
     and pairs the conversion left out warn under
@@ -783,7 +783,7 @@ def _bulk_role_series(
 
     `member_constraints` labels each observation group, falling back to the resolved `StatVar` label,
     and `stated_units` gives the unit each member's rows with none are in, by bare dcid
-    (`search.observations.assemble_role_bulk`).
+    (`dfo_apis.search.render.observations.assemble_role_bulk`).
     A variable the origin catalogue places upstream raises `UpstreamVariableRoutedToSdmx`
     before the read.
     """

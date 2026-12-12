@@ -65,7 +65,7 @@ from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
 from dfo_apis.search.render.heading import Heading, heading_for
-from dfo_apis.search.render.labels import _humanize_ref, join_labels
+from dfo_apis.search.render.phrases.labels import _humanize_ref, join_labels
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 from dfo_data_tools.platform.vocabulary.roles import (

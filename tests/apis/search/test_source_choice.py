@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
+from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -103,7 +104,6 @@ from search.engine.source_scope import (
 )
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from search.engine.stated_words_read import StatedWordsOutput
-from search.observations import provenance_facet_ref
 from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.render.labels import join_labels
+from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,

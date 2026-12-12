@@ -59,9 +59,6 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
     Ordering,
 )
-from dfo_apis.search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
-from dfo_apis.search.render.candidates import candidate_differences, candidates_sentence_plan
-from dfo_apis.search.render.departures import departures_from_facts
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.heading import (
     HeadingPlan,
@@ -69,7 +66,14 @@ from dfo_apis.search.render.heading import (
     heading_for,
     sibling_how_properties,
 )
-from dfo_apis.search.render.no_data import (
+from dfo_apis.search.render.parts.assumptions import (
+    NameCorrection,
+    assumptions_for,
+    common_assumptions,
+)
+from dfo_apis.search.render.parts.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.parts.departures import departures_from_facts
+from dfo_apis.search.render.parts.no_data import (
     ScopeSources,
     UnlistedPopulation,
     alternate_preserves_bound_role,

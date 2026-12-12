@@ -7,6 +7,6 @@ resubmission.
 The root omits ``materialise_preview``, which tests patch in
 ``observations.fetch``. A root alias would let a stale patch succeed without
 changing the global the fetch reads. The preview caps live in
-``search.observations.ObservationSettings``, which tests replace through the
+``dfo_apis.search.render.observations.ObservationSettings``, which tests replace through the
 ``search_settings`` fixture.
 """

@@ -23,8 +23,13 @@ from dfo_apis.search.render.heading import (
     HowValue,
     RolePhrase,
 )
-from dfo_apis.search.render.labels import _entity_token, _slot_token, _text_token, token_states
-from dfo_apis.search.render.what import _lower_first_word
+from dfo_apis.search.render.phrases.labels import (
+    _entity_token,
+    _slot_token,
+    _text_token,
+    token_states,
+)
+from dfo_apis.search.render.phrases.what import _lower_first_word
 
 _BYLINE_SEPARATOR = " · "
 

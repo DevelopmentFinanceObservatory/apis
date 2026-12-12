@@ -41,7 +41,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
-from dfo_apis.search.render.labels import join_labels
+from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase

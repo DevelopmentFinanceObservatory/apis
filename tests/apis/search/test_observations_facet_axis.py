@@ -20,6 +20,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.render.observations import series_facet_map
 from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.clients.graph import Facet
 from search.engine.region.facet_probe import facet_probe
@@ -32,7 +33,6 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
-from search.observations import series_facet_map
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import build_observations_planned
 from tests.apis.search.support._observations_doubles import (

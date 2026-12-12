@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
-from dfo_apis.search.render.no_data import no_data_phrase
+from dfo_apis.search.render.parts.no_data import no_data_phrase
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy

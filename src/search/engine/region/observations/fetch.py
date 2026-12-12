@@ -65,6 +65,19 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+    PreviewMode,
+    SeriesRead,
+    assemble_per_series,
+    currency_unit_ref,
+    observation_settings,
+    observations_too_large,
+    observations_windowed_scope,
+    preview_mode,
+    shared_reporter,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
@@ -160,19 +173,6 @@ from search.engine.retrieval.read_plan import (
     read_in_years,
     served_latest,
     year_of,
-)
-from search.observations import (
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-    PreviewMode,
-    SeriesRead,
-    assemble_per_series,
-    currency_unit_ref,
-    observation_settings,
-    observations_too_large,
-    observations_windowed_scope,
-    preview_mode,
-    shared_reporter,
 )
 
 if TYPE_CHECKING:
@@ -340,7 +340,7 @@ def _every_failing_read_message(
 
 
 def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
-    """The too-large omission (`search.observations.observations_too_large`) of a preview
+    """The too-large omission (`dfo_apis.search.render.observations.observations_too_large`) of a preview
     including `count` groups or pairs, and its warning."""
     observations = observations_too_large(count)
     message = _omission_message(observations, OBSERVATIONS_PREVIEW_TOO_LARGE)
@@ -800,7 +800,7 @@ class _SeriesRead:
     @property
     def reporting_organisation(self) -> str | None:
         """The member provenance that reported every point the read keeps
-        (`search.observations.shared_reporter`), so a cut of its points keeps the member of
+        (`dfo_apis.search.render.observations.shared_reporter`), so a cut of its points keeps the member of
         the points it keeps."""
         return shared_reporter(self.reporters.get(date) for date, _value in self.points)
 
@@ -1155,7 +1155,7 @@ def _stated_units(
     sv_dcids: Iterable[str], member_facts: Mapping[str, MemberFacts] | None
 ) -> dict[str, str]:
     """The unit each of `sv_dcids` states for its rows with none (`_stated_unit`), by bare
-    dcid, for the preview assemblers (`search.observations.assemble_per_series`). A member
+    dcid, for the preview assemblers (`dfo_apis.search.render.observations.assemble_per_series`). A member
     whose `statType` fixes no unit has no entry."""
     stated: dict[str, str] = {}
     for sv in sv_dcids:
@@ -1717,7 +1717,7 @@ def _assemble_pair_series(
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     elected_mode: bool,
 ) -> tuple[SpecObservations, Warning | None]:
-    """Build observation groups from successful pairs (`search.observations.assemble_per_series`) and
+    """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
     A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
@@ -1817,7 +1817,7 @@ def _preview_mode(
     scope: BulkScope | None,
     bound_pairs: int,
 ) -> PreviewMode:
-    """The mode `_build_observations` previews `plan` in (`search.observations.preview_mode`).
+    """The mode `_build_observations` previews `plan` in (`dfo_apis.search.render.observations.preview_mode`).
 
     A role-bearing plan includes its mode. `read_plan.plan_role_read` decided it through
     `preview_mode` over the coverage index's observation group count, which this read does not include, and

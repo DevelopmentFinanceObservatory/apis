@@ -29,11 +29,11 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
     PartyClass,
 )
-from dfo_apis.search.render.departures import departure_tokens
 from dfo_apis.search.render.heading import Heading, heading_for, sibling_how_properties
-from dfo_apis.search.render.labels import join_labels
+from dfo_apis.search.render.parts.departures import departure_tokens
+from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.render.phrases.what import _lower_first_word
 from dfo_apis.search.render.tokens import _SENTENCE_ENDS, heading_tokens
-from dfo_apis.search.render.what import _lower_first_word
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency

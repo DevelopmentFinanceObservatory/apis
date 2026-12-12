@@ -20,6 +20,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.render.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -36,7 +37,6 @@ from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._conjoin_fixtures import member_departure_texts, member_departures
 from tests.apis.search.support._fake_coverage import (
