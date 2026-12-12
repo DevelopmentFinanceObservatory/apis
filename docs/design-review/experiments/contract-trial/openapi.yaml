@@ -14,8 +14,8 @@ info:
 servers:
   - url: https://api.developmentfinance.org
 x-common-problem-codes:
-  description: Codes any route can raise. 05 rule 1 and section 7.
-  codes: [internal_error, service_unavailable, rate_limited]
+  description: Codes any route can raise. 05 rule 1 and section 7. upstream_unavailable is a Postgres fault on any route that needs a stored row (05 section 6, journey (i)).
+  codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable]
   x-undefined-in-05: true
   x-note: 05 says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess.
 x-problem-registry:
@@ -48,7 +48,6 @@ x-problem-registry:
   facet_not_available: { status: 422, action: fix }
   default_facet_undefined: { status: 422, action: fix }
   facet_binding_unsupported: { status: 422, action: fix }
-  resolution_ambiguous: { status: 422, action: fix }
   scope_too_broad: { status: 422, action: fix }
   population_empty: { status: 422, action: stop }
   excluded_by_registry: { status: 422, action: stop }
@@ -180,7 +179,7 @@ paths:
       operationId: getAnswer
       tags: [answers]
       summary: Route 3. Interpret a question
-      description: The one named GET write. It fills the answer memo and counts the caller's daily answers.
+      description: One of the two named GET writes. It fills the answer memo and counts the caller's daily answers.
       x-route: 3
       x-cache-class: no-store
       x-caller: any
@@ -205,7 +204,6 @@ paths:
           facet_not_available,
           default_facet_undefined,
           facet_binding_unsupported,
-          resolution_ambiguous,
           scope_too_broad,
           population_empty,
           excluded_by_registry,
@@ -321,7 +319,6 @@ paths:
           facet_not_available,
           default_facet_undefined,
           facet_binding_unsupported,
-          resolution_ambiguous,
           scope_too_broad,
           population_empty,
           excluded_by_registry,
@@ -475,8 +472,9 @@ paths:
       summary: Route 8. Get the newest version, building if needed
       x-route: 8
       x-cache-class: no-store
-      x-caller: any; token with scope builds from 100,000 to 2,000,000 rows
-      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. From 100,000 rows or 40 source requests an anonymous caller gets 401 unauthenticated with a next for a narrower request (C3 ruling 10).
+      x-caller: any; token with scope builds over 100,000 rows or 40 source requests
+      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller gets 401 unauthenticated with a next for a narrower request. The token check comes before the request joins a build in flight.
+      x-join: The join key is the dataset and the build fingerprint. An inline build claims it when it starts, so a second request waits on the same build and gets the same 200, 201 or 202. A finished or failed job is not joined, except that after two out-of-memory failures the same request gets the same 422 for 24 hours.
       x-metered: build
       x-reads-headers: [Prefer, Authorization]
       x-problem-codes:
@@ -542,17 +540,21 @@ paths:
           required: false
           x-ruling: C1 ruling 12. A query parameter of the version request.
           schema: { type: string, enum: [background] }
+        - name: rebuild
+          in: query
+          required: false
+          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request.
+          schema: { $ref: "#/components/schemas/VersionId" }
       requestBody:
         required: false
         description: Empty or {}. Ignored whatever its Content-Type, so curl -d '{}' works.
         x-ruling: C1 ruling 5
         content:
           application/json:
-            schema:
-              { type: object, additionalProperties: false, maxProperties: 0 }
+            schema: { type: object }
       responses:
         "200":
-          description: A version is stored. Its facts, with kept and expires_at (C3 ruling 1).
+          description: A version is stored. Its facts with kept, expires_at, and each file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Content-Location: { $ref: "#/components/headers/Location" }
@@ -560,7 +562,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VersionFacts" }
         "201":
-          description: None stored, built inside the wait. The new version's facts.
+          description: None stored, built inside the wait. The new version's facts with kept, expires_at, and each file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
@@ -570,7 +572,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VersionFacts" }
         "202":
-          description: The build outlasts the wait, or priority=background, or a build of the dataset is in flight (C3 ruling J). The job.
+          description: The build outlasts the wait, or priority=background, or the build this request joined outlasts the wait. The job.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
@@ -597,6 +599,7 @@ paths:
       operationId: listVersions
       tags: [versions]
       summary: Route 9. Versions newest first
+      description: Every item has kept and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item.
       x-route: 9
       x-cache-class: short
       x-caller: any
@@ -613,6 +616,11 @@ paths:
         - $ref: "#/components/parameters/SpecId"
         - name: since
           in: query
+          description: Versions built after this one.
+          schema: { $ref: "#/components/schemas/VersionId" }
+        - name: version
+          in: query
+          description: This one version, as a page of one item.
           schema: { $ref: "#/components/schemas/VersionId" }
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -660,18 +668,16 @@ paths:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: The facts.
+          description: The facts, with none of kept, expires_at, a file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheStored" }
             ETag: { $ref: "#/components/headers/ETagStrong" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/VersionFacts" }
+              schema: { $ref: "#/components/schemas/StoredVersionFacts" }
         "304": { $ref: "#/components/responses/NotModified" }
         "308":
-          description: An old version id of a pinned version, to its kept cv_.
-          x-undefined-in-05: true
-          x-note: 05 does not give the grammar of an old version id, and section 7 says an id that fails its grammar answers 404.
+          description: An old version id found in the id map, a pinned version's, to its kept cv_. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.
           headers:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -765,6 +771,7 @@ paths:
       operationId: getJob
       tags: [jobs]
       summary: Route 12. Job state, progress, result or problem
+      description: One of the two named GET writes. A job read re-dispatches a job whose dispatch was lost.
       x-route: 12
       x-cache-class: no-store
       x-caller: any
@@ -962,7 +969,7 @@ paths:
             schema: { $ref: "#/components/schemas/CardCreateRequest" }
       responses:
         "200":
-          description: The same owner and canonical body made a card in the last 24 hours. That card.
+          description: The same owner and canonical body made a card in the last 24 hours, or for a card without an owner the same address and body. That card.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             ETag: { $ref: "#/components/headers/ETag" }
@@ -1035,9 +1042,9 @@ paths:
       summary: Route 18. A card drawn on its data
       x-route: 18
       x-cache-class:
-        - { class: stored, when: revision= given }
-        - { class: short, when: no revision= }
-        - { class: no-store, when: unpublished }
+        - { class: no-store, when: unpublished, whatever its parameters }
+        - { class: stored, when: published and revision= given }
+        - { class: short, when: published and no revision= }
       x-caller: any with the id; owner when unpublished
       x-reads-headers: [Authorization, If-None-Match]
       x-problem-codes:
@@ -1079,7 +1086,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
             image/png:
-              x-ruling: C1 ruling 10. The image bytes, stored class with revision=, short class without.
+              x-ruling: C1 ruling 10. The image bytes of a published card, stored class with revision=, short class without.
               schema: { type: string, contentMediaType: image/png }
         "304": { $ref: "#/components/responses/NotModified" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -1203,9 +1210,11 @@ paths:
         - name: get_data
           routes:
             [
-              "3 then 8 when one definite part",
-              "8 or 10 given an id",
-              "12 given a job",
+              "a question: 3, then 8 when one definite part",
+              "a dataset: 8",
+              "a dataset and a version: 9 with version=, then 10, and 8 with rebuild= when the version has expired",
+              "a job: 12, then 8 once it has succeeded",
+              "after a 202 from 8: 12 for the rest of 45 s, then 8 once the job has succeeded",
             ]
           hints: { idempotentHint: true }
           x-ruling: C1 ruling 13. get_data stores a definition and builds a version, so it is not read-only.
@@ -1224,7 +1233,7 @@ paths:
           routes: [none, reads a guide file in the image]
           hints: { readOnlyHint: true }
       x-mcp-structured-content:
-        description: The body of the last route the tool called (C1 ruling 3). For get_data on a version, the version facts with kept and expires_at. For chart, the card (C3 ruling 14).
+        description: For get_data, the facts, the answer or the job. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card.
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
         chart: { $ref: "#/components/schemas/Card" }
       requestBody:
@@ -1763,7 +1772,7 @@ components:
         expires_at:
           type: string
           format: date-time
-          description: When the definition expires, 12 months after its last version request (C1 ruling 14).
+          description: When the definition expires, 12 months after its last_used_at, the latest of its creation, a version request, a card on it and the release of its last hold.
         links:
           type: object
           additionalProperties: false
@@ -1774,7 +1783,7 @@ components:
     VersionRef:
       type: object
       additionalProperties: false
-      description: The dataset's newest_version, and (guessed) one item of the versions list.
+      description: The dataset's newest_version, and one item of the versions list (route 9). kept and expires_at are as fresh as the short class makes them.
       properties:
         version: { $ref: "#/components/schemas/VersionId" }
         built_at: { type: string, format: date-time }
@@ -1972,10 +1981,27 @@ components:
 
     # ---------- version ----------
     VersionFacts:
+      description: The response of the version request (route 8). The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in.
+      allOf:
+        - $ref: "#/components/schemas/VersionFactsBase"
+      properties:
+        files: { $ref: "#/components/schemas/Files" }
+        kept: { type: boolean }
+        expires_at: { type: string, format: date-time }
+      unevaluatedProperties: false
+
+    StoredVersionFacts:
+      description: The facts as route 10 serves them, stored at build. They have none of kept, expires_at, a file's state and ready_in.
+      allOf:
+        - $ref: "#/components/schemas/VersionFactsBase"
+      properties:
+        files: { $ref: "#/components/schemas/StoredFiles" }
+      unevaluatedProperties: false
+
+    VersionFactsBase:
       type: object
-      additionalProperties: false
       required: [id, dataset, built_at, coverage, series, series_total, files]
-      x-ruling: C1 ruling 2 (presence). kept, expires_at and a file's state change after the build. Routes 8 and 9 carry them and route 10 leaves them out (C3 rulings 1 and 3).
+      description: Members common to VersionFacts and StoredVersionFacts. Each of those closes the object.
       properties:
         id: { $ref: "#/components/schemas/VersionId" }
         dataset: { $ref: "#/components/schemas/SpecId" }
@@ -2002,7 +2028,7 @@ components:
         citation:
           type: array
           items: { $ref: "#/components/schemas/Citation" }
-        files: { $ref: "#/components/schemas/Files" }
+        files: { type: object }
         dimensions:
           type: array
           description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building cards (C3 ruling 13).
@@ -2022,21 +2048,15 @@ components:
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
-        kept:
-          type: boolean
-          x-ruling: C3 ruling 1. On every response that returns the facts, route 8 included.
-        expires_at:
-          type: [string, "null"]
-          format: date-time
-          x-ruling: C3 ruling 1
         inputs:
           type: object
           x-undefined-in-05: true
           x-note: Derived versions only. Shape not given.
         resolved_periods:
           type: object
+          description: What relative periods resolved to. A rebuild resolves them the same way.
           x-undefined-in-05: true
-          x-note: Derived versions only. Shape not given.
+          x-note: Shape not given.
         changed:
           type: array
           items:
@@ -2088,6 +2108,31 @@ components:
         xlsx: { $ref: "#/components/schemas/FileLink" }
         bundle: { $ref: "#/components/schemas/FileLink" }
 
+    StoredFiles:
+      type: object
+      additionalProperties: false
+      properties:
+        csv: { $ref: "#/components/schemas/StoredFileDigest" }
+        parquet: { $ref: "#/components/schemas/StoredFileDigest" }
+        xlsx: { $ref: "#/components/schemas/StoredFileLink" }
+        bundle: { $ref: "#/components/schemas/StoredFileLink" }
+
+    StoredFileDigest:
+      type: object
+      additionalProperties: false
+      required: [href]
+      properties:
+        href: { type: string }
+        bytes: { type: integer, minimum: 0 }
+        sha256: { type: string }
+
+    StoredFileLink:
+      type: object
+      additionalProperties: false
+      required: [href]
+      properties:
+        href: { type: string }
+
     FileDigest:
       type: object
       additionalProperties: false
@@ -2111,7 +2156,7 @@ components:
     FileState:
       type: string
       enum: [stored, pending]
-      x-ruling: C3 ruling 3. Every entry of files has a state. A GET for a pending file answers 503 service_unavailable with cause file_pending.
+      description: In the response of the version request every entry of files has a state. Elsewhere a file not yet written shows as 503 service_unavailable with cause file_pending on the rows URL.
 
     FileReadyIn:
       type: integer
@@ -2302,7 +2347,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          x-ruling: C3 ruling 4. A card made without a token has the warning not_kept, whose params give the version and its expires_at.
+          x-ruling: C3 ruling 4. A card made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at.
         payload:
           type: object
           additionalProperties: false
@@ -2484,6 +2529,8 @@ components:
         arguments: { type: object }
 
     McpGetDataResult:
-      description: structuredContent of get_data on a version. The version facts with kept and expires_at (C1 ruling 3, C3 ruling 1). On an answer it is the answer, and on a running job the job.
-      allOf:
+      description: structuredContent of get_data. The facts from route 8, the answer from route 3 or the job from route 12. For a dataset and a version, the facts from route 10 with kept and expires_at from route 9's item.
+      oneOf:
         - $ref: "#/components/schemas/VersionFacts"
+        - $ref: "#/components/schemas/Answer"
+        - $ref: "#/components/schemas/Job"

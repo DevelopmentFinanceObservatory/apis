@@ -6,7 +6,7 @@
   "skipped": 1,
   "unparseable": 0,
   "unmapped": 0,
-  "undefined_in_05_marks": 57
+  "undefined_in_05_marks": 56
  },
  "examples": [
   {
@@ -130,8 +130,8 @@
    "padded_ids": 2
   },
   {
-   "key": "inline:307",
-   "line": 307,
+   "key": "inline:314",
+   "line": 314,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "q",
@@ -143,8 +143,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:308",
-   "line": 308,
+   "key": "inline:315",
+   "line": 315,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "parts",
@@ -156,8 +156,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:309",
-   "line": 309,
+   "key": "inline:316",
+   "line": 316,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "text edit",
@@ -169,8 +169,8 @@
    "padded_ids": 1
   },
   {
-   "key": "318",
-   "line": 318,
+   "key": "325",
+   "line": 325,
    "route": "6",
    "schema": "Dataset",
    "note": "dataset",
@@ -195,8 +195,8 @@
    "padded_ids": 3
   },
   {
-   "key": "333",
-   "line": 333,
+   "key": "340",
+   "line": 340,
    "route": "5",
    "schema": "DefinitionBase",
    "note": "grammar",
@@ -210,8 +210,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:354",
-   "line": 354,
+   "key": "inline:361",
+   "line": 361,
    "route": "derive",
    "schema": "Period",
    "note": "period",
@@ -223,8 +223,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:354b",
-   "line": 354,
+   "key": "inline:361b",
+   "line": 361,
    "route": "derive",
    "schema": "Period",
    "note": "period",
@@ -236,8 +236,8 @@
    "padded_ids": 0
   },
   {
-   "key": "357",
-   "line": 357,
+   "key": "364",
+   "line": 364,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive",
@@ -249,8 +249,8 @@
    "padded_ids": 3
   },
   {
-   "key": "inline:366",
-   "line": 366,
+   "key": "inline:373",
+   "line": 373,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "definition",
@@ -275,8 +275,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:367",
-   "line": 367,
+   "key": "inline:374",
+   "line": 374,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "set",
@@ -290,8 +290,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:368",
-   "line": 368,
+   "key": "inline:375",
+   "line": 375,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive",
@@ -316,10 +316,10 @@
    "padded_ids": 0
   },
   {
-   "key": "381",
-   "line": 381,
+   "key": "388",
+   "line": 388,
    "route": "10",
-   "schema": "VersionFacts",
+   "schema": "StoredVersionFacts",
    "note": "facts",
    "elided": [
     "/preview",
@@ -340,8 +340,8 @@
    "padded_ids": 2
   },
   {
-   "key": "429",
-   "line": 429,
+   "key": "435",
+   "line": 435,
    "route": "12",
    "schema": "Job",
    "note": "job",
@@ -353,8 +353,8 @@
    "padded_ids": 2
   },
   {
-   "key": "inline:433",
-   "line": 433,
+   "key": "inline:439",
+   "line": 439,
    "route": "12",
    "schema": "JobResultInline",
    "note": "result",
@@ -366,8 +366,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:439",
-   "line": 439,
+   "key": "inline:445",
+   "line": 445,
    "route": "13",
    "schema": "Node",
    "note": "node",
@@ -379,8 +379,8 @@
    "padded_ids": 0
   },
   {
-   "key": "454",
-   "line": 454,
+   "key": "460",
+   "line": 460,
    "route": "18",
    "schema": "Card",
    "note": "card",
@@ -394,8 +394,8 @@
    "padded_ids": 5
   },
   {
-   "key": "inline:464",
-   "line": 464,
+   "key": "inline:470",
+   "line": 470,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "page",
@@ -407,8 +407,8 @@
    "padded_ids": 2
   },
   {
-   "key": "491",
-   "line": 491,
+   "key": "497",
+   "line": 497,
    "route": "3",
    "schema": "SseAccepted",
    "note": "accepted",
@@ -420,8 +420,8 @@
    "padded_ids": 0
   },
   {
-   "key": "494",
-   "line": 494,
+   "key": "500",
+   "line": 500,
    "route": "3",
    "schema": "Part",
    "note": "part",
@@ -433,8 +433,8 @@
    "padded_ids": 1
   },
   {
-   "key": "497",
-   "line": 497,
+   "key": "503",
+   "line": 503,
    "route": "3",
    "schema": null,
    "note": "result elided",
@@ -443,8 +443,8 @@
    "outcome": "skipped"
   },
   {
-   "key": "517",
-   "line": 517,
+   "key": "523",
+   "line": 523,
    "route": "7",
    "schema": "OptionPage",
    "note": "b",
@@ -458,8 +458,8 @@
    "padded_ids": 0
   },
   {
-   "key": "521",
-   "line": 521,
+   "key": "527",
+   "line": 527,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "b",
@@ -471,8 +471,8 @@
    "padded_ids": 1
   },
   {
-   "key": "525",
-   "line": 525,
+   "key": "531",
+   "line": 531,
    "route": "5 201",
    "schema": "Dataset",
    "note": "b",
@@ -486,8 +486,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:528",
-   "line": 528,
+   "key": "inline:534",
+   "line": 534,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "b",
@@ -499,8 +499,8 @@
    "padded_ids": 1
   },
   {
-   "key": "558",
-   "line": 558,
+   "key": "564",
+   "line": 564,
    "route": "8 202",
    "schema": "Job",
    "note": "d",
@@ -512,8 +512,8 @@
    "padded_ids": 1
   },
   {
-   "key": "563",
-   "line": 563,
+   "key": "569",
+   "line": 569,
    "route": "12 200",
    "schema": "Job",
    "note": "d",
@@ -525,8 +525,8 @@
    "padded_ids": 2
   },
   {
-   "key": "585",
-   "line": 585,
+   "key": "591",
+   "line": 591,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "f",
@@ -538,8 +538,8 @@
    "padded_ids": 1
   },
   {
-   "key": "590",
-   "line": 590,
+   "key": "596",
+   "line": 596,
    "route": "5 201",
    "schema": "Dataset",
    "note": "f",
@@ -553,8 +553,8 @@
    "padded_ids": 1
   },
   {
-   "key": "606",
-   "line": 606,
+   "key": "612",
+   "line": 612,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "g",
@@ -566,8 +566,8 @@
    "padded_ids": 1
   },
   {
-   "key": "612",
-   "line": 612,
+   "key": "618",
+   "line": 618,
    "route": "16 201",
    "schema": "Card",
    "note": "g",
@@ -581,8 +581,8 @@
    "padded_ids": 2
   },
   {
-   "key": "619",
-   "line": 619,
+   "key": "625",
+   "line": 625,
    "route": "19",
    "schema": "CardPatch",
    "note": "g",
@@ -594,8 +594,8 @@
    "padded_ids": 0
   },
   {
-   "key": "623",
-   "line": 623,
+   "key": "629",
+   "line": 629,
    "route": "19 412",
    "schema": "Problem",
    "note": "g",
@@ -607,8 +607,8 @@
    "padded_ids": 0
   },
   {
-   "key": "643",
-   "line": 643,
+   "key": "649",
+   "line": 649,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "h",
@@ -620,8 +620,8 @@
    "padded_ids": 2
   },
   {
-   "key": "656",
-   "line": 656,
+   "key": "662",
+   "line": 662,
    "route": "10 410",
    "schema": "Problem",
    "note": "h",
@@ -633,8 +633,8 @@
    "padded_ids": 0
   },
   {
-   "key": "667",
-   "line": 667,
+   "key": "673",
+   "line": 673,
    "route": "3 200",
    "schema": "Answer",
    "note": "i",
@@ -646,8 +646,8 @@
    "padded_ids": 2
   },
   {
-   "key": "678",
-   "line": 678,
+   "key": "684",
+   "line": 684,
    "route": "3 503",
    "schema": "Problem",
    "note": "i",
@@ -659,8 +659,8 @@
    "padded_ids": 0
   },
   {
-   "key": "683",
-   "line": 683,
+   "key": "689",
+   "line": 689,
    "route": "3 429",
    "schema": "Problem",
    "note": "i",
@@ -672,8 +672,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:739",
-   "line": 739,
+   "key": "inline:745",
+   "line": 745,
    "route": "page lists",
    "schema": "Page",
    "note": "pagination",
@@ -728,7 +728,6 @@
    "request_invalid",
    "requested_option_unavailable",
    "requires_analysis",
-   "resolution_ambiguous",
    "rollup_not_summable",
    "route_removed",
    "rows_exact",
@@ -795,7 +794,7 @@
     "route": "POST /v2/datasets",
     "x-route": 5,
     "missing_extensions": [],
-    "codes": 22,
+    "codes": 21,
     "uncovered": []
    },
    {
@@ -934,7 +933,6 @@
   "#/paths//v2/datasets/{id}/options/get/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/versions/post/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/versions/post/parameters/2",
-  "#/paths//v2/datasets/{id}/versions/{cv}/get/responses/308",
   "#/paths//v2/cards/post/x-problem-codes-guessed",
   "#/paths//v2/cards/{id}/get/x-problem-codes-guessed",
   "#/paths//v2/cards/{id}/patch/x-problem-codes-guessed",
@@ -956,13 +954,13 @@
   "#/components/schemas/DeriveStep",
   "#/components/schemas/DeriveStep/properties/where",
   "#/components/schemas/OptionItem/properties/coverage",
-  "#/components/schemas/VersionFacts/properties/next_page_token",
-  "#/components/schemas/VersionFacts/properties/preview/items",
-  "#/components/schemas/VersionFacts/properties/dimensions/items",
-  "#/components/schemas/VersionFacts/properties/trace",
-  "#/components/schemas/VersionFacts/properties/inputs",
-  "#/components/schemas/VersionFacts/properties/resolved_periods",
-  "#/components/schemas/VersionFacts/properties/changed",
+  "#/components/schemas/VersionFactsBase/properties/next_page_token",
+  "#/components/schemas/VersionFactsBase/properties/preview/items",
+  "#/components/schemas/VersionFactsBase/properties/dimensions/items",
+  "#/components/schemas/VersionFactsBase/properties/trace",
+  "#/components/schemas/VersionFactsBase/properties/inputs",
+  "#/components/schemas/VersionFactsBase/properties/resolved_periods",
+  "#/components/schemas/VersionFactsBase/properties/changed",
   "#/components/schemas/Citation",
   "#/components/schemas/Job/properties/kind",
   "#/components/schemas/NodeDetail",

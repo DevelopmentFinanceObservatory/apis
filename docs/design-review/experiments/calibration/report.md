@@ -2,7 +2,7 @@
 
 ## Verdict
 
-The plan in `07-migration.md` is about five to eight weeks of full-time work for the team that built today's service, roughly twice the first build. On the calendar that is about three months with the team full-time and four to six months at the first build's rhythm. The conventional figure for the same plan is 40 to 62 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
+The plan in `07-migration.md` is about eight to twelve weeks of full-time work for the team that built today's service, roughly three times the first build. On the calendar that is about four months with the team full-time and six to nine months at the first build's rhythm. The conventional figure for the same plan is 59 to 86 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
 
 ## The question
 
@@ -57,9 +57,9 @@ A full run of the test suite with four workers reached 36% in 20 minutes and was
 
 ## How the estimate is built
 
-Every part of the plan is counted in pieces the size of the three past changes, from what the part ships, at 10 to 40 active hours a piece. The table is in `07-migration.md` section 15. The plan is 23 to 28 pieces and the deletions. At 120 active hours a week the rows sum to 3 to 10 weeks. Five to eight is a judgment around the middle of the piece range, which gives about six weeks.
+Every part of the plan is counted in pieces the size of the three past changes, from what the part ships, at 10 to 40 active hours a piece. The table is in `07-migration.md` section 15. The plan is 35 to 44 pieces and the deletions. At 120 active hours a week the rows sum to 4 to 16 weeks. Eight to twelve is a judgment around the middle of the piece range, which gives about ten weeks. Every step's claims about the code were checked by reading `apis` and the four consumers, and the piece counts include the dependants that check found.
 
-Calendar time adds the waits the plan asks for. Step 0 sets the eval thresholds from a month of nightly trend data. Step 6 reads a week of zero calls after every set that removes a route group. Step 7 is decided once steps 4 to 6 are in use. Owner decisions gate four steps. The next step can be built on a branch during a wait, and that is the only overlap assumed.
+Calendar time adds the waits the plan asks for. Step 0 sets the eval thresholds from a month of nightly trend data. Steps 4, 5 and 6 wait for a week of zero first-party calls before a v1 route group is deleted. Step 7 is decided once steps 4 to 6 are in use. Owner decisions gate four steps. The next step can be built on a branch during a wait, and that is the only overlap assumed.
 
 ## Limits
 
@@ -68,6 +68,6 @@ Calendar time adds the waits the plan asks for. Step 0 sets the eval thresholds 
 - An active hour is an hour inside a run of commits. It counts agents working unattended, and one session lasted 64 hours. A cap of 12 hours a session gives 308 hours in place of 361.
 - The count of pieces in every plan step is a judgment. A step that turns out to be twice as many pieces doubles its row.
 - Three past changes are a small sample, and the two measures of their active hours differ by a factor of four to eight.
-- The trial covered two deletions, the easiest kind of work in the plan. No piece of steps 3 to 5 was tried.
+- The trial covered two deletions, the easiest kind of work in the plan. No piece of steps 1 to 7 was built.
 - The D1 patch stopped with three tests red, the full suite unfinished and the newest FastAPI minor untested. The time to land it is an estimate.
 - How much of the first build's rework came from changing direction is unmeasured. The low end of the range assumes most of it.

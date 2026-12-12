@@ -33,7 +33,7 @@ Codes found per surface: search 22, datasets 76, graph 1, presentation 17, skill
 | `artifact_expired`                   | datasets     | 410                  | `version_expired`                    | 410                   | fix       | next names the rebuild                                                                                                                         |
 | `artifact_not_found`                 | datasets     | 404                  | retired                              |                       |           | artefact references go                                                                                                                         |
 | `breakdown_label_ambiguous`          | datasets     | 422                  | `breakdown_label_ambiguous`          | 422                   | fix       | derive step rule                                                                                                                               |
-| `caller_over_share`                  | datasets     | 429                  | `rate_limited`                       | 429                   | retry     | open waits and queued jobs                                                                                                                     |
+| `caller_over_share`                  | datasets     | 429                  | `rate_limited`                       | 429                   | retry     | queued jobs. Over the open-wait cap the reply is a `202` at once                                                                               |
 | `collection_probe_ceiling`           | datasets     | 422                  | `scope_too_broad`                    | 200 in answer, or 422 | fix       | covers every probe ceiling and a scope with nothing to list                                                                                    |
 | `column_not_droppable`               | datasets     | 422                  | retired                              |                       |           | pivots and column selection on files are dropped                                                                                               |
 | `column_unknown`                     | datasets     | 422                  | retired                              |                       |           | pivots and column selection on files are dropped                                                                                               |
@@ -139,7 +139,7 @@ Codes found per surface: search 22, datasets 76, graph 1, presentation 17, skill
 | `recipe_not_declared`                | platform     | 422                  | `recipe_not_declared`                | 200 in answer, or 422 | stop      | reason that never has alternatives. An answer reason in a 200, or 422 from POST /v2/datasets or a build                                        |
 | `refresh_not_permitted`              | platform     | 403                  | retired                              |                       |           | live-refresh and verify principals go                                                                                                          |
 | `request_invalid`                    | platform     | 400                  | `request_invalid`                    | 400                   | fix       |                                                                                                                                                |
-| `resolution_ambiguous`               | platform     | 422                  | `resolution_ambiguous`               | 200 in answer, or 422 | fix       | reason with alternatives. An answer reason in a 200, or 422 from POST /v2/datasets or a build. In an answer the status shows as candidates     |
+| `resolution_ambiguous`               | platform     | 422                  | retired                              |                       |           | retired: an ambiguous name is the `candidates` status of a part                                                                                |
 | `role_incompatible`                  | platform     | 422                  | `role_incompatible`                  | 422                   | fix       | role rule on a set edit or entity pin; family fixes the action, status chosen from today's                                                     |
 | `role_signature_incompatible`        | platform     | 422                  | `role_signature_incompatible`        | 422                   | fix       | role rule on a set edit or entity pin; family fixes the action, status chosen from today's                                                     |
 | `service_unavailable`                | platform     | 503                  | `service_unavailable`                | 503                   | retry     | `cause` narrows it. `file_pending` is an xlsx or bundle the worker has yet to store. The facts give that file `state` `pending` and `ready_in` |
@@ -153,21 +153,21 @@ Codes found per surface: search 22, datasets 76, graph 1, presentation 17, skill
 
 Codes and warnings the contract names that no current code maps to. Routes are the numbers of section 4 of `05-target-contract.md`.
 
-| Surface  | Kind    | Routes                   | Code                    | Status          | Action | Meaning                                                                                   |
-| -------- | ------- | ------------------------ | ----------------------- | --------------- | ------ | ----------------------------------------------------------------------------------------- |
-| answers  | refusal | 3, 4                     | `out_of_scope`          | 200 in answer   | stop   | a question that is not a data lookup                                                      |
-| answers  | refusal | 3, 4                     | `requires_analysis`     | 200 in answer   | fix    | `next` names `run_steps` or the Studio handover                                           |
-| answers  | refusal | 3, 4                     | `catalogue_question`    | 200 in answer   | fix    | `next` names `GET /v2`                                                                    |
-| datasets | problem | 5                        | `edit_changes_shape`    | 422             | fix    | a `set` edit that changes the shape                                                       |
-| cards    | problem | 16, 19                   | `select_limit_exceeded` | 422             | fix    | a card `select` over its limit                                                            |
-| versions | problem | 10, 11, 16, 19           | `version_replaced`      | 410             | fix    | a corrected version. `next` names the correction                                          |
-| cards    | problem | 18, 19, 20               | `card_withdrawn`        | 410             | stop   | a withdrawn card                                                                          |
-| platform | problem | removed `/api/v1` routes | `route_removed`         | 410             | stop   | `next` names the v2 request                                                               |
-| cards    | problem | 19, 20                   | `precondition_required` | 428             | fix    | a `PATCH` or `DELETE` without `If-Match`                                                  |
-| answers  | problem | 3, 4                     | `capacity_exhausted`    | 503             | retry  | interpretation capacity full                                                              |
-| answers  | problem | 3, 4                     | `model_unavailable`     | 503             | retry  | model failing or daily spend ceiling reached                                              |
-| versions | problem | 8                        | `upstream_unavailable`  | 503             | retry  | Data Commons failing and no stored version                                                |
-| cards    | warning | 16, 18                   | `not_kept`              | none, in a card | none   | a card made without a token keeps nothing. `params` give the version and its `expires_at` |
+| Surface  | Kind    | Routes                                   | Code                    | Status          | Action | Meaning                                                                                                 |
+| -------- | ------- | ---------------------------------------- | ----------------------- | --------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| answers  | refusal | 3, 4                                     | `out_of_scope`          | 200 in answer   | stop   | a question that is not a data lookup                                                                    |
+| answers  | refusal | 3, 4                                     | `requires_analysis`     | 200 in answer   | fix    | `next` names `run_steps` or the Studio handover                                                         |
+| answers  | refusal | 3, 4                                     | `catalogue_question`    | 200 in answer   | fix    | `next` names `GET /v2`                                                                                  |
+| datasets | problem | 5                                        | `edit_changes_shape`    | 422             | fix    | a `set` edit that changes the shape                                                                     |
+| cards    | problem | 16, 19                                   | `select_limit_exceeded` | 422             | fix    | a card `select` over its limit                                                                          |
+| versions | problem | 10, 11, 16, 19                           | `version_replaced`      | 410             | fix    | a corrected version. `next` names the correction                                                        |
+| cards    | problem | 18, 19, 20                               | `card_withdrawn`        | 410             | stop   | a withdrawn card                                                                                        |
+| platform | problem | removed `/api/v1` routes                 | `route_removed`         | 410             | stop   | `next` names the v2 request                                                                             |
+| cards    | problem | 19, 20                                   | `precondition_required` | 428             | fix    | a `PATCH` or `DELETE` without `If-Match`                                                                |
+| answers  | problem | 3, 4                                     | `capacity_exhausted`    | 503             | retry  | interpretation capacity full                                                                            |
+| answers  | problem | 3, 4                                     | `model_unavailable`     | 503             | retry  | model failing or daily spend ceiling reached                                                            |
+| platform | problem | 8, and any route that needs a stored row | `upstream_unavailable`  | 503             | retry  | Data Commons, SDMX or Postgres failing, and nothing stored to serve                                     |
+| cards    | warning | 16, 18                                   | `not_kept`              | none, in a card | none   | a card made by a guest or without a token keeps nothing. `params` give the version and its `expires_at` |
 
 The candidate reason `name_ambiguous` and the warnings `not_refreshed` and `binding_folded` are not problem codes either. A warning has no status and no action.
 
@@ -175,9 +175,9 @@ The candidate reason `name_ambiguous` and the warnings `not_refreshed` and `bind
 
 | Fate                              | Codes |
 | --------------------------------- | ----: |
-| Kept under the same name          |    69 |
+| Kept under the same name          |    68 |
 | Renamed                           |    25 |
-| Retired                           |    46 |
+| Retired                           |    47 |
 | Total current codes               |   140 |
 | New in v2 (problem codes)         |     9 |
 | New in v2 (answer-level refusals) |     3 |
