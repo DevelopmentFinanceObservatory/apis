@@ -1,5 +1,5 @@
 """The mint's record of how complete a version's rows are, judged per source
-(`ManifestFacts.incomplete_after`, `dfo_apis.datasets.versions.manifests.manifest.incomplete_after`), read from the
+(`ManifestFacts.incomplete_after`, `dfo_apis.datasets.versions.manifests.coverage.incomplete_after`), read from the
 `partialObservationDate` the origin catalogue carries for each source and stored in its own
 column, which the version's manifest document carries (`version_document`).
 
@@ -21,11 +21,13 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.versions.manifests.manifest import (
+from dfo_apis.datasets.versions.manifests.coverage import (
     incomplete_after,
     judged_record,
-    version_document,
     year_coverage,
+)
+from dfo_apis.datasets.versions.manifests.manifest import (
+    version_document,
 )
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions

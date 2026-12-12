@@ -51,13 +51,15 @@ from dfo_apis.datasets.serving.reads.serve import (
     measured_derived_profile,
 )
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_currency, read_snapshot_manifest
+from dfo_apis.datasets.versions.manifests.coverage import (
+    collapsed_incomplete_after,
+    reshape_warning_models,
+)
 from dfo_apis.datasets.versions.manifests.manifest import (
     collapsed_head_manifest,
-    collapsed_incomplete_after,
     frame_code_systems,
     record_collapsed_head_version,
     recorded_output_options,
-    reshape_warning_models,
     source_refs_of,
     stored_manifest_facts,
     stored_output_profile,

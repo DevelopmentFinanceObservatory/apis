@@ -22,7 +22,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.versions.manifests.manifest import year_members
+from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames

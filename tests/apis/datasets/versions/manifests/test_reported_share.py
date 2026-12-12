@@ -16,7 +16,7 @@ import pyarrow as pa
 import pytest
 
 from dfo_analysis_engine.vocabulary.sums import ExactTotal, summed_total
-from dfo_apis.datasets.versions.manifests.manifest import (
+from dfo_apis.datasets.versions.manifests.coverage import (
     collapsed_incomplete_after,
     incomplete_after,
 )

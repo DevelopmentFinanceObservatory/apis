@@ -2,7 +2,7 @@
 
 A dataset version records which of its rows reach a period their source's import has only
 part of, and which its catalogue could not judge (`ManifestFacts.incomplete_after`,
-`dfo_apis.datasets.versions.manifests.manifest.incomplete_after`, `manifest_models.IncompleteAfter`), keyed by the rows'
+`dfo_apis.datasets.versions.manifests.coverage.incomplete_after`, `manifest_models.IncompleteAfter`), keyed by the rows'
 `provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
 cells, so `derived_incomplete_after` gives it a separate record, keyed the same way, which
 the publish door stores with its lineage (`dfo_apis.stores.dataset_records.snapshot.FrameLineage`):
@@ -40,7 +40,8 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from dfo_apis.datasets.versions.manifests.manifest import JudgedIncompleteAfter, provenance_refs_of
+from dfo_apis.datasets.versions.manifests.coverage import JudgedIncompleteAfter
+from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from dfo_data_tools.description.records.facts import InputVersion
 from dfo_data_tools.indexes.source_facts.partial_period import start_of

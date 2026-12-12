@@ -46,11 +46,11 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
     {
         ("src/dfo_apis/datasets/wire/version.py", "_render_body_exemplars", "code"),
         (
-            "src/dfo_apis/datasets/versions/manifests/manifest.py",
+            "src/dfo_apis/datasets/versions/manifests/coverage.py",
             "warning_model",
             "cast(str, warning['code'])",
         ),
-        ("src/dfo_apis/datasets/versions/manifests/manifest.py", "reshape_warning_models", "code"),
+        ("src/dfo_apis/datasets/versions/manifests/coverage.py", "reshape_warning_models", "code"),
         ("src/dfo_apis/datasets/doors/meta.py", "classify_meta_exception", "exc.refusal_code"),
         # `UnavailableRoot.of` names an unreadable root with the code its
         # `FrameUnavailable` or `SnapshotRevoked` refusal already carries.
