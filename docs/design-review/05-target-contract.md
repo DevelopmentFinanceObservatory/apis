@@ -1,6 +1,6 @@
 # Target contract: DFO API v2
 
-This is the contract a developer or agent author is handed. Needs (N-, F-), scenarios (Q-) and problems (P-, G-) are defined in `02-needs.md` and `03-problems.md`. Invariants (I-) and constraints (K-) are defined in `evidence/A16-rationale-invariants.md`. Latency numbers come from `evidence/A18-performance.md`. Labels on numbers are [M] measured, with the source, [E] estimated and [A] assumed. Every latency target in this document is provisional until step 0 of `07-migration.md` has logged per-call timings.
+This is the contract a developer or agent author is handed. Needs (N-, F-), scenarios (Q-) and problems (P-, G-) are defined in `02-needs.md` and `03-problems.md`. Invariants (I-) and constraints (K-) are defined in `evidence/A16-rationale-invariants.md`. Latency numbers come from `evidence/A18-performance.md`. Labels on numbers are [M] measured, with the source, [E] estimated and [A] assumed. E1 to E9 are the experiments in `experiments/`. Every latency target in this document is provisional until step 0 of `07-migration.md` has logged per-call timings.
 
 Every route is `core` or `later`. The core programme builds the core routes. A `later` route is added when its trigger fires, and not before. `06-target-architecture.md` builds the same two tiers.
 
@@ -30,33 +30,33 @@ card: draws on a dataset (live) or a version (fixed), and keeps the version it d
 From a question to rows takes two calls.
 
 ```http
-GET  /v2/answers?q=ODA+from+Germany+to+Kenya+in+2022            -> 200, names ds_5b0e...
-POST /v2/datasets/ds_5b0e.../versions?format=csv                -> 303 to the CSV
+GET  /v2/answers?q=ODA+from+Germany+to+Kenya+in+2022            -> 200, names spec_5b0e...
+POST /v2/datasets/spec_5b0e.../versions?format=csv                -> 303 to the CSV
 ```
 
 Rules that apply on every route:
 
 1. **Every failure is an RFC 9457 problem with `code` and `action`** (`retry`, `fix` or `stop`). This covers the flood guard at the edge too. A response with no problem body, such as an error from the load balancer, means `retry`. A question DFO declines is a `200` answer with a `refusal` at answer level. A part DFO cannot serve has a `refusal` in the same `200`.
-2. **Reads change nothing.** No `GET` builds a version, starts a job, stores a dataset or moves a pointer. Two `GET` writes are named. `GET /v2/answers` fills the answer memo and counts the caller's daily answers. The first request for a small version's xlsx or bundle writes that file once and stores it.
-3. **Ids are content hashes.** A `ds_` id hashes the definition. A `cv_` id hashes the dataset id and the canonical bytes. A version URL serves the same stored bytes while the version exists. After that it answers `410` with a code that says why (`version_expired`, `version_replaced`, `version_withdrawn`) and, where one exists, a `next` request.
+2. **Reads change nothing.** No `GET` builds a version, starts a job, stores a dataset or moves a pointer. One `GET` write is named. `GET /v2/answers` fills the answer memo and counts the caller's daily answers.
+3. **Ids are content hashes.** A `spec_` id hashes the definition. A `cv_` id hashes the dataset id and the canonical row bytes. A version URL serves the same stored bytes while the version exists. After that it answers `410` with a code that says why (`version_expired`, `version_replaced`, `version_withdrawn`) and, where one exists, a `next` request.
 4. **Builds take `Prefer: wait=N`.** This applies to the version request and the job read. A build that outlasts the wait answers `202` with one job.
 5. **One shape per route, and the representation is in the URL.** `format=` chooses `json`, `csv`, `parquet`, `xlsx`, `bundle` or `png` where a route offers them. `Accept` chooses only between the JSON answer and the answer stream, both `no-store`.
 6. **Card writes and builds over 100,000 rows need a website-issued token.** Everything else is open. MCP callers without a token may also create cards, within a small daily limit per address.
 
 ## 2. Glossary
 
-| Name    | What it is                                                                                                                                             | Id                             | Today's names                                                                          |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | -------------------------------------------------------------------------------------- |
-| answer  | The reply to a question or a text edit: a status and one part per thing asked, with every part naming a dataset, candidates or a refusal               | none, a response               | resolution, envelope, resolve response, part kinds, outcome signals, interpretation    |
-| dataset | A definition of data (measure, parties, years, unit, source facets), or of steps over other datasets. A dataset is a definition, and its data are versions | `ds_` + 32 hex                 | spec, `spec_id`, definition id, identity, recipe, op-spec, `ops_`, replay key, subject |
-| version | The fixed data of one dataset with its facts: coverage, per-series summary, citation, licence, trace                                                   | `cv_` + 32 hex                 | content version, `ocv_`, manifest, frame, artefact, rendering, snapshot, head          |
-| keep    | Retaining a version past its expiry, by a card that draws on it                                                                                        | none, a card                   | pin, tier, renewal                                                                     |
-| job     | A build that outlives a request                                                                                                                        | `job_` + ULID                  | operation, `op_`, pending refresh, analysis 202                                        |
-| node    | Anything in the reference graph: place, group, organisation, indicator, source, code, class, property                                                  | the Data Commons id            | dcid, ref, entity, StatVar, variable, provenance, schema term                          |
-| card    | A chart, table, key number, note or source block over a dataset or version. A `page` card orders cards                                                 | `card_` + ULID                 | component, share, composition, slot                                                    |
-| problem | Any failure or refusal, with code, action, retry time and next request                                                                                 | a registry code                | error, refusal, no_data reason, `retry_mode`                                           |
-| owner   | The account a token acts for                                                                                                                           | `user_...` or `guest_...`      | caller, principal                                                                      |
-| release | One gated build of the reference graph, catalogue and model that answers read                                                                          | `rel-` + date + `-` + 3 digits | graph release, generation, catalogue version                                           |
+| Name    | What it is                                                                                                                                                 | Id                             | Today's names                                                                          |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| answer  | The reply to a question or a text edit: a status and one part per thing asked, with every part naming a dataset, candidates or a refusal                   | none, a response               | resolution, envelope, resolve response, part kinds, outcome signals, interpretation    |
+| dataset | A definition of data (measure, parties, years, unit, source facets), or of steps over other datasets. A dataset is a definition, and its data are versions | `spec_` + 32 hex               | spec, `spec_id`, definition id, identity, recipe, op-spec, `ops_`, replay key, subject |
+| version | The fixed data of one dataset with its facts: coverage, per-series summary, citation, licence, trace                                                       | `cv_` + 32 hex                 | content version, `ocv_`, manifest, frame, artefact, rendering, snapshot, head          |
+| keep    | Retaining a version past its expiry, by a card that draws on it                                                                                            | none, a card                   | pin, tier, renewal                                                                     |
+| job     | A build that outlives a request                                                                                                                            | `job_` + ULID                  | operation, `op_`, pending refresh, analysis 202                                        |
+| node    | Anything in the reference graph: place, group, organisation, indicator, source, code, class, property                                                      | the Data Commons id            | dcid, ref, entity, StatVar, variable, provenance, schema term                          |
+| card    | A chart, table, key number, note or source block over a dataset or version. A `page` card orders cards                                                     | `card_` + ULID                 | component, share, composition, slot                                                    |
+| problem | Any failure or refusal, with code, action, retry time and next request                                                                                     | a registry code                | error, refusal, no_data reason, `retry_mode`                                           |
+| owner   | The account a token acts for                                                                                                                               | `user_...` or `guest_...`      | caller, principal                                                                      |
+| release | One gated build of the reference graph, catalogue and model that answers read                                                                              | `rel-` + date + `-` + 3 digits | graph release, generation, catalogue version                                           |
 
 Terms that leave the wire: pin, tier (as storage), mint, door, ledger, rendering name, frame pair, served and posted ids, `capability_version`, `schema_version`, write token, slot, composition, API key (until the `later` key routes).
 
@@ -75,27 +75,27 @@ Cache-Control: no-store
 {"release":"rel-20261212-004","question":"ODA from Germany to Kenya in 2022","status":"definite",
  "sentence":"Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
  "parts":[{"index":0,"status":"definite",
-   "dataset":{"id":"ds_5b0e2c9a7f3d41c2a6e81b77d0c9f312","href":"/v2/datasets/ds_5b0e2c9a7f3d41c2a6e81b77d0c9f312"},
+   "dataset":{"id":"spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312","href":"/v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312"},
    "assumptions":[{"code":"unit_default","about":"unit","value":"current US dollars",
-                   "edit":{"base":"ds_5b0e...","set":{"unit":{"currency":"EUR","prices":"current"}}}}],
+                   "edit":{"base":"spec_5b0e...","set":{"unit":{"currency":"EUR","prices":"current"}}}}],
    "departures":[],"coverage":{"places":1,"from":2022,"to":2022,"series":1,"rows":1}}],
  "guides":["dfo","oecd-dac"],
- "next":[{"action":"get_data","method":"POST","href":"/v2/datasets/ds_5b0e.../versions"}]}
+ "next":[{"action":"get_data","method":"POST","href":"/v2/datasets/spec_5b0e.../versions"}]}
 ```
 
 The version request has three outcomes. The body is empty or `{}`.
 
 ```http
-POST /v2/datasets/ds_5b0e2c9a7f3d41c2a6e81b77d0c9f312/versions
+POST /v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312/versions
 Prefer: wait=25
 
 HTTP/1.1 200 OK                                  a version is stored: its facts, at once
-Content-Location: /v2/datasets/ds_5b0e.../versions/cv_9d2a...
-{"id":"cv_9d2a...","dataset":"ds_5b0e...","built_at":"2026-12-02T03:10:00Z","coverage":{...},"series":[...],
- "files":{"csv":{"href":"/v2/datasets/ds_5b0e.../versions/cv_9d2a.../rows?format=csv","bytes":412,"sha256":"ab31..."}}}
+Content-Location: /v2/datasets/spec_5b0e.../versions/cv_9d2a...
+{"id":"cv_9d2a...","dataset":"spec_5b0e...","built_at":"2026-12-02T03:10:00Z","coverage":{...},"series":[...],
+ "files":{"csv":{"href":"/v2/datasets/spec_5b0e.../versions/cv_9d2a.../rows?format=csv","bytes":412,"sha256":"ab31..."}}}
 
 HTTP/1.1 201 Created                             none stored, built inside the wait: the new version's facts
-Location: /v2/datasets/ds_5b0e.../versions/cv_9d2a...
+Location: /v2/datasets/spec_5b0e.../versions/cv_9d2a...
 Preference-Applied: wait=25
 
 HTTP/1.1 202 Accepted                            the build outlasts the wait: the job
@@ -104,14 +104,18 @@ Retry-After: 3
 {"id":"job_01JF2...","status":"running","progress":{"rows_written":0,"rows_estimated":84000}}
 ```
 
-With `format=csv` on the same request, the first two outcomes answer `303 See Other` to the rows URL. The rows URL answers `302` to a storage URL signed for 5 minutes, so `curl -L` saves the file:
+With `format=csv` on the same request, the first two outcomes answer `303 See Other` to the rows URL. The rows URL answers `302` to a storage URL signed for 5 minutes, so `curl -L -d '{}'` on the version request saves the file:
 
 ```text
+curl -L -d '{}' 'https://api.developmentfinance.org/v2/datasets/spec_5b0e.../versions?format=csv'
+
 period,provider,provider_id,recipient,recipient_id,measure,unit,value,source
 2022,Germany,country/DEU,Kenya,country/KEN,Official development assistance,USD current,301250000,OECD DAC2a
 ```
 
-The version is temporary. It expires 30 days after it was built unless a card keeps it. To keep it for a citation, sign in on developmentfinance.org and create a `source` card on it (journey (h)). In Python the two calls are `dfo.ask("...").data()`, and `.keep()` creates the card.
+With `-d`, curl sends a `POST` and follows the `303` with a `GET`. Do not use `-X POST`. With it, curl repeats the `POST` on both redirects, and storage refuses the signed URL because the signature covers the method.
+
+The version is temporary. It expires 30 days after it was built unless a card keeps it. To keep it for a citation, sign in on developmentfinance.org and create a `source` card on it (journey (h)). In Python the two calls are `dfo.ask("...").data()`, and `.keep()` creates the card. The SDK follows both redirects (`follow_redirects=True` on httpx).
 
 **An agent, first tool calls.** Connect an MCP client to `https://api.developmentfinance.org/v2/mcp`. No token is needed. `tools/list` returns seven tools, and the server instructions tell the model to load the `dfo` guide first.
 
@@ -119,13 +123,13 @@ The version is temporary. It expires 30 days after it was built unless a card ke
 {"method":"tools/call","params":{"name":"get_skill","arguments":{"id":"dfo"}}}
 {"method":"tools/call","params":{"name":"get_data","arguments":{"question":"latest under-five mortality in Chad"}}}
 
-{"result":{"structuredContent":{"dataset":"ds_0c41...","version":"cv_77ab...",
+{"result":{"structuredContent":{"dataset":"spec_0c41...","version":"cv_77ab...",
    "sentence":"Under-five mortality rate in Chad, per 1,000 live births, from UN IGME.","assumptions":[],
    "series":[{"label":"Chad","unit":"deaths per 1,000 live births","first":{"period":"1990","value":214.8},
               "latest":{"period":"2023","value":103.3},"change":-0.519,"change_value":-111.5}],
    "series_total":1,"expires_at":"2027-01-01T03:10:00Z",
-   "files":{"csv":"https://api.developmentfinance.org/v2/datasets/ds_0c41.../versions/cv_77ab.../rows?format=csv"}},
- "content":[{"type":"text","text":"Under-five mortality rate in Chad ... 2023: 103.3 (UN IGME). Version ds_0c41.../cv_77ab..., temporary until 2027-01-01."}]}}
+   "files":{"csv":"https://api.developmentfinance.org/v2/datasets/spec_0c41.../versions/cv_77ab.../rows?format=csv"}},
+ "content":[{"type":"text","text":"Under-five mortality rate in Chad ... 2023: 103.3 (UN IGME). Version spec_0c41.../cv_77ab..., temporary until 2027-01-01."}]}}
 ```
 
 One tool call. Inside the process it is one answer read and one version request.
@@ -162,7 +166,7 @@ Callers are **any** (no token needed), **token** (a website-issued token with th
 | 20  | DELETE | `/v2/cards/{id}`                       | Withdraw, with `If-Match`                                                                | no-store                                                       | owner                                      |
 | MCP | POST   | `/v2/mcp`                              | MCP over Streamable HTTP. `GET` answers `405`, so the server opens no standing stream    | no-store                                                       | any                                        |
 
-`GET /v2/datasets/spec_...` answers `308` to the `ds_` id of the same definition. An old version id of a pinned version answers `308` to its kept `cv_`.
+`GET /v2/datasets/{id}` with a version 1 `spec_` id answers `308` to its version 2 `spec_` id where one maps. An old version id of a pinned version answers `308` to its kept `cv_`.
 
 ### Later routes
 
@@ -183,17 +187,19 @@ Three later features have no route. OAuth for hosted MCP clients comes when a ho
 
 Three classes, set by route in one place and checked by a CI test per route class. `06-target-architecture.md` contains this table unchanged.
 
-| Class    | `Cache-Control`                                   | Validator   | Routes                                                                                  | Removed from the edge                    |
-| -------- | ------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------- | ---------------------------------------- |
-| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                 | ages out in a day; purged by URL on takedown |
-| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=` | ages out in 60 s                 |
-| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored |
+| Class    | `Cache-Control`                                   | Validator   | Routes                                                                                                             | Removed from the edge                        |
+| -------- | ------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                                            | ages out in a day, purged by Cache-Tag on takedown |
+| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=`                    | ages out in 60 s                             |
+| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored                                 |
 
 Any response built from a cut read, such as options or nodes after a Data Commons read hit its cap, is `no-store` whatever its route. A stored-class response stays in any cache for one day, so an expired or withdrawn version leaves every cache within a day and expiry does not need a purge. Every `GET` answers `304` on `If-None-Match`.
 
+The edge cache rule excludes every request that has `Authorization` or `x-api-key`, so a signed-in read always reaches `api`, which authenticates and counts it. A public cached response is therefore never filled from a request with a token. A takedown purges by Cache-Tag, because the edge keeps one entry per `Origin` for the same URL, and a test checks that every `Origin` variant misses afterwards.
+
 ### MCP tools
 
-Every tool runs in process over the routes above. The adapter renders text from the JSON. A tool's text is at most 2,000 characters. Facts show five series, then `series_total` and a line naming the `page` argument for the next five. An answer shows the sentence, dataset id and assumptions of every part, and counts candidates beyond three per part. A CI test renders the largest corpus answer (six parts) and a version of 44 series and checks the cap. `get_skill` is exempt. It pages a guide with `page` and reads a guide's reference file with `path`. `structuredContent` contains the JSON the text was rendered from. Text taken from data, such as labels and source documentation, is fenced and marked as data (F-59). File links are absolute URLs.
+Every tool runs in process over the routes above. The adapter renders text from the JSON. A tool's text is at most 2,000 characters. Facts show five series, then `series_total` and a line naming the `page` argument for the next five. An answer shows the sentence, dataset id and assumptions of every part, and counts candidates beyond three per part. If the text is still over 2,000 characters, the adapter cuts in this order until it fits: warnings to codes, assumption and departure details, candidate sentences, departures to one line of codes, sentences to 160 characters, assumptions to three per part, then later parts to one line with status, dataset id and counts. `structuredContent` keeps everything. A CI test renders the largest corpus answer (six parts) and a version of 44 series and checks the cap. `get_skill` is exempt. It pages a guide with `page` and reads a guide's reference file with `path`. `structuredContent` contains the JSON the text was rendered from. Text taken from data, such as labels and source documentation, is fenced and marked as data (F-59). File links are absolute URLs.
 
 | Tool        | Routes it calls                                                                     | Hints                           | Description the model reads                                                                                                                                                                                                                                                                                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -205,7 +211,7 @@ Every tool runs in process over the routes above. The adapter renders text from 
 | `describe`  | 14 or 13, 6, 10 or 12, and the code registry in process for problem codes           | read-only                       | "Explain any id a result printed: a place, indicator or source, a dataset, a version, a job, or a problem code."                                                                                                                                                                                                                                                             |
 | `get_skill` | none, it reads a guide file in the image                                            | read-only                       | "Load a guide. Start with `dfo`. Answers list the source guides that apply. Pass `page` for more and `path` for a reference file."                                                                                                                                                                                                                                           |
 
-`get_data` builds only when the answer is one definite part. For `candidates`, `mixed`, `no_data` or `declined` it returns the answer and the line "Choose or confirm, then call get_data with a dataset id." It always echoes the part's assumptions. Given a job id it waits `min(25, 44 - elapsed - 2)` seconds, where `elapsed` is the time the tool call has already used under the host's 45 s cap (K-27). Today's `export_data` is served by the file links `get_data` returns. `chart` is safe to retry because card create is de-duplicated (section 5, Card). Guides are static files in the image, published on the docs site and listed as MCP resources.
+`get_data` builds only when the answer is one definite part. For `candidates`, `mixed`, `no_data` or `declined` it returns the answer and the line "Choose or confirm, then call get_data with a dataset id." It always echoes the part's assumptions. Given a job id it waits `min(25, budget - elapsed - 2)` seconds, where `budget` is DFO's own 45 s limit on a tool call (`EXTERNAL_CALL_LIMIT_S` in `ai`, K-27) and `elapsed` is the time the tool call has already used. Today's `export_data` is served by the file links `get_data` returns. `chart` is safe to retry because card create is de-duplicated (section 5, Card). Guides are static files in the image, published on the docs site and listed as MCP resources.
 
 ## 5. Resources
 
@@ -217,18 +223,19 @@ A part is `definite`, `candidates`, `no_data` or `unsupported` (I-27). Ambiguity
 
 A part cut by the answer deadline sets `partial: true`, and the answer is not written to the memo (Q-16).
 
-The answer has about 70 fields in five levels, against 788 fields and 12 levels today (P-04).
+The answer has about 90 fields in five levels, against 788 fields and 12 levels today (P-04).
 
 | Level | Object                                    | Fields                                                                                                                                          |
 | ----- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | answer                                    | release, question, status, sentence, parts, refusal, warnings, guides, next, read_on                                                            |
-| 2     | part                                      | index, question, status, dataset, sentence, tokens, assumptions, departures, coverage, members, candidates, preview, refusal, warnings, partial |
-| 3     | dataset ref, token, assumption, departure | id, href; kind, text, node, origin; code, about, value, edit; code, about, asked, served, edit                                                  |
-| 3     | coverage, candidate, preview              | places, from, to, series, rows, held_back, gaps_known; dataset, sentence, reason; label, period, value, unit                                    |
-| 3     | refusal, warning, next                    | code, action, detail, pointer, retry_after, alternatives, next; code, detail; action, method, href, body                                        |
-| 4, 5  | alternative, edit                         | label, node, edit; base, set                                                                                                                    |
+| 2     | part | index, question, status, dataset, sentence, tokens, steps, assumptions, departures, coverage, members, candidates, candidates_total, preview, refusal, warnings, partial |
+| 3     | dataset ref, token, assumption, departure | id, href; kind, text, node, origin, about, segment; code, about, value, detail, edit; code, about, asked, served, detail, edit |
+| 3     | step, members | verb, phrase, over, period; count, items, exact, digest |
+| 3     | coverage, candidate, preview | places, from, to, series, rows, rows_exact, held_back, gaps_known; dataset, sentence, reason, assumptions, warnings; label, period, value, unit |
+| 3     | refusal, warning, next | code, action, detail, pointer, retry_after, alternatives, next; code, detail, params; action, method, href, body |
+| 4, 5  | alternative, edit | label, node, edit, ask; base, set |
 
-`read_on` is the UTC day a relative date such as "last year" was read against. `next` is the one list of follow-ups. `alternatives` appear only inside a refusal, and every alternative that edits has its `base`.
+`read_on` is the UTC day a relative date such as "last year" was read against. `next` is the one list of follow-ups. `alternatives` appear only inside a refusal. Every alternative that edits has its `base`. An alternative that is a new question, such as one reading of an ambiguous name, carries `ask`, the body of `POST /v2/answers`.
 
 A definite part always has a sentence (I-23). Every departure and assumption names the edit that clears it (I-25). Direction comes only from the question's words (I-31).
 
@@ -236,7 +243,7 @@ A definite part always has a sentence (I-23). Every departure and assumption nam
 
 - `{"q":"..."}` for a question too long for a URL
 - `{"parts":[{"text":"...","separate":true,"entities":{"recipient":["country/KEN"]}}]}`, at most 6 parts, with `separate` (I-29) and entity pins per part
-- `{"base":"ds_...","text":"only Kenya"}`, which reads the stated scope once with a model (F-08), applies it as a `set`, and echoes the `set` so the edit can be replayed without a model
+- `{"base":"spec_...","text":"only Kenya"}`, which reads the stated scope once with a model (F-08), applies it as a `set`, and echoes the `set` so the edit can be replayed without a model
 
 The JSON Schema of the parts and the caps (2,000 characters, 6 parts, at most 6 candidates per part) are in OpenAPI and in `GET /v2`.
 
@@ -245,14 +252,14 @@ The dataset ids an answer names are kept in the answer memo. A dataset row is wr
 ### Dataset
 
 ```text
-{"id":"ds_c13e...","kind":"base","based_on":"ds_8e41...",
+{"id":"spec_c13e...","kind":"base","based_on":"spec_8e41...",
  "sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.",
  "definition":{...},
  "members":{"count":2,"items":[{"id":"country/KEN","label":"Kenya"},{"id":"country/UGA","label":"Uganda"}]},
  "newest_version":{"version":"cv_51ab...","built_at":"2026-12-02T03:10:00Z","release":"rel-20261202-001",
-                   "stale":false,"kept":false,"expires_at":"2027-01-01T03:10:00Z","href":"/v2/datasets/ds_c13e.../versions/cv_51ab..."},
+                   "stale":false,"kept":false,"expires_at":"2027-01-01T03:10:00Z","href":"/v2/datasets/spec_c13e.../versions/cv_51ab..."},
  "expires_at":"2027-01-01T03:10:00Z",
- "links":{"versions":"/v2/datasets/ds_c13e.../versions","options":"/v2/datasets/ds_c13e.../options"}}
+ "links":{"versions":"/v2/datasets/spec_c13e.../versions","options":"/v2/datasets/spec_c13e.../options"}}
 ```
 
 `newest_version` is the newest stored version, and reading it never builds. `stale: true` means the release job has seen newer upstream data, so the next version request builds. `release` says which release the version was built under. Member labels are inline (I-12).
@@ -272,22 +279,22 @@ The base definition grammar, with the invariant that applies to every member:
 A derived definition names inputs and steps. An input that names a dataset follows its newest version, and one that names a version is fixed. Steps run in order, every step names itself with `as`, and the last step is the output. Operations are seven: `rank`, `aggregate`, `share`, `growth`, `compare`, `join` and `filter` (F-38). `compare` takes `operation` (`difference` by default, or `sum`) and `share` takes `operation` (`share` by default, or `quotient`). Periods may be relative: `"latest"`, `{"latest":-1}` for the year before the latest, and `{"last":3}`. They resolve at build time, and the built version records what they resolved to in `resolved_periods`.
 
 ```text
-{"derive":{"inputs":{"aid":"ds_c13e...","total":{"dataset":"ds_dac0...","version":"cv_2f10..."}},
+{"derive":{"inputs":{"aid":"spec_c13e...","total":{"dataset":"spec_dac0...","version":"cv_2f10..."}},
            "steps":[{"as":"s","op":"share","input":"aid","of":"total","by":"recipient"},
                     {"as":"top","op":"rank","input":"s","by":"value","order":"desc","limit":10,"period":"latest"}]}}
 ```
 
 The forms of `POST /v2/datasets`. None calls a model (I-13).
 
-| Body                            | Effect                                                                                                                 |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `{"definition":{...}}`          | Canonicalise, hash, store if absent                                                                                    |
-| `{"base":"ds_...","set":{...}}` | Replace every named member whole, `null` clears, other members stay. A shape change refuses `edit_changes_shape` (I-06) |
-| `{"derive":{...}}`              | Check the steps against their rules and store                                                                          |
+| Body                              | Effect                                                                                                                  |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `{"definition":{...}}`            | Canonicalise, hash, store if absent                                                                                     |
+| `{"base":"spec_...","set":{...}}` | Replace every named member whole, `null` clears, other members stay. A shape change refuses `edit_changes_shape` (I-06) |
+| `{"derive":{...}}`                | Check the steps against their rules and store                                                                           |
 
 A stored dataset answers `201 Created` with the dataset body, or `200` when it was already stored. A refused edit or derive answers `422` with a problem whose `alternatives` are ready edits, and every edit has its `base`. The edit checks what the definition alone can decide: shape, roles, unit rules and step rules such as `rollup_not_summable` (I-41). What only the data can show, such as a member with no rows, is found by the build.
 
-The id is `ds_` plus the first 32 hex of SHA-256 over the RFC 8785 form of the NFC-normalised definition (I-01, I-03). Identity version 2 keys slots by property from a fixed taxonomy, so no graph state enters the id (I-02, Q-05). The taxonomy is append-only, so an addition never changes an existing id. A node-alias table maps a renamed Data Commons id to its successor, so a rename upstream changes no `ds_`. The server recomputes the id and byte-compares on store (I-11). A mismatch is `500 internal_error`.
+The id is `spec_` plus the first 32 hex of SHA-256 over the RFC 8785 form of the NFC-normalised definition (I-01, I-03). Identity version 2 keys slots by property from a fixed taxonomy, so no graph state enters the id (I-02, Q-05). The taxonomy is append-only, so an addition never changes an existing id. A node-alias table maps a renamed Data Commons id to its successor, so a rename upstream changes no `spec_`. The server recomputes the id and byte-compares on store (I-11). A mismatch is `500 internal_error`.
 
 Options (route 7) take `role=recipient|provider|place|source|unit|<facet>`, are paged, and list only choices with data, giving node id, label and coverage (F-07).
 
@@ -296,7 +303,7 @@ Options (route 7) take `role=recipient|provider|place|source|unit|<facet>`, are 
 The facts, stored at build:
 
 ```text
-{"id":"cv_77ab...","dataset":"ds_0c41...","built_at":"2026-12-02T03:10:00Z","release":"rel-20261202-001",
+{"id":"cv_77ab...","dataset":"spec_0c41...","built_at":"2026-12-02T03:10:00Z","release":"rel-20261202-001",
  "sentence":"Under-five mortality rate in Chad, per 1,000 live births, from UN IGME.",
  "coverage":{"places":1,"from":1990,"to":2023,"series":1,"rows":34,"held_back":["2024 (projected)"],"gaps_known":true},
  "series":[{"label":"Chad","unit":"deaths per 1,000 live births","first":{"period":"1990","value":214.8},
@@ -343,7 +350,7 @@ Data are temporary by default and kept by a card.
 ### Job
 
 ```text
-{"id":"job_01JF3...","kind":"build","dataset":"ds_44d0...","status":"running",
+{"id":"job_01JF3...","kind":"build","dataset":"spec_44d0...","status":"running",
  "progress":{"rows_written":910000,"rows_estimated":1840000},"created_at":"2026-12-12T10:02:11Z","result":null,"problem":null}
 ```
 
@@ -369,13 +376,13 @@ Kinds are `line`, `bar`, `key_number`, `table`, `note`, `source` and `page`, whi
 
 ```text
 {"id":"card_01JF4...","kind":"bar","revision":2,"title":"German aid by sector",
- "source":{"dataset":"ds_c13e..."},"select":{"series":"sector","limit":10},
+ "source":{"dataset":"spec_c13e..."},"select":{"series":"sector","limit":10},
  "drawn_on":{"version":"cv_51ab...","fallback":null},
  "revisions":[{"revision":1,"created_at":"2026-12-12T10:20:00Z","version":"cv_51ab..."},
               {"revision":2,"created_at":"2026-12-12T10:31:00Z","version":"cv_51ab..."}],
  "published":true,"listed":false,"created_at":"2026-12-12T10:20:00Z",
  "payload":{"rows":[...the frame rows shown, one per value...]},
- "links":{"rows":"/v2/datasets/ds_c13e.../versions/cv_51ab.../rows?format=csv","image":"/v2/cards/card_01JF4...?format=png"}}
+ "links":{"rows":"/v2/datasets/spec_c13e.../versions/cv_51ab.../rows?format=csv","image":"/v2/cards/card_01JF4...?format=png"}}
 ```
 
 A page is `{"kind":"page","items":["card_01JF4...","card_01JF5..."],"text":"..."}`, and `expand=items` draws every item in the same response. Card `title` and `text` are plain text.
@@ -408,7 +415,7 @@ event: accepted
 data: {"release":"rel-20261212-004","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
 
 event: part
-data: {"index":0,"status":"definite","dataset":{"id":"ds_8e41..."},"sentence":"..."}
+data: {"index":0,"status":"definite","dataset":{"id":"spec_8e41..."},"sentence":"..."}
 
 event: result
 data: { ...the whole answer, byte-equal to the buffered body... }
@@ -416,11 +423,11 @@ data: { ...the whole answer, byte-equal to the buffered body... }
 
 Without `Accept: text/event-stream`, the same URL returns the `result` payload as a JSON body with `200`. Both forms are `no-store`. Repeats are served from the answer memo. A client keeps the last `part` per index and the `result`, and closes the stream on `result`. Events do not have an `id`, and a dropped stream is recovered by repeating the request. `accepted` is sent before the request waits for an answer slot.
 
-| Step                                        | Mechanism                                                                    | Expected                                                    | Target p50 / p95 |
-| ------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------- |
-| First event                                 | `accepted` flushed before any model call or queue wait                       | 0.1 to 0.3 s [E]                                            | 0.3 / 0.5 s      |
-| Interpretation shown (headline Q-01 metric) | Extraction                                                                   | 1.0 to 1.4 s [M, A18 §1]                                    | 1.3 / 2.5 s      |
-| Repeat wording, any instance                | Postgres memo read                                                           | 0.1 to 0.3 s [E]: memo read 2 to 10 ms [E]                  | 0.2 / 0.5 s      |
+| Step                                        | Mechanism                                                                    | Expected                                                      | Target p50 / p95 |
+| ------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
+| First event                                 | `accepted` flushed before any model call or queue wait                       | 0.1 to 0.3 s [E]                                              | 0.3 / 0.5 s      |
+| Interpretation shown (headline Q-01 metric) | Extraction                                                                   | 1.0 to 1.4 s [M, A18 §1]                                      | 1.3 / 2.5 s      |
+| Repeat wording, any instance                | Postgres memo read                                                           | 0.1 to 0.3 s [E]: memo read 2 to 10 ms [E]                    | 0.2 / 0.5 s      |
 | Complete, cold                              | Graph reads bounded at 2.5 s and hedged at 0.5 s, extra passes started early | p50 about 4.6 s [E, floor 2.6 to 4.3 s M], p95 under 10 s [E] | 4 / 10 s         |
 
 Today's in-process cache answers a repeat in 1 to 4 ms of service time [M, A18 §2a]. The shared memo adds a Postgres read. How often the memo empties depends on how often the release content the interpreter reads changes, which step 0 measures. Today's engine p99 is 20.9 s [M, A15]. A 15 s answer deadline is adopted only after the eval corpus has run under it and the share of answers that change is known. Its guard objective keeps partial answers under 2%.
@@ -430,19 +437,19 @@ Today's in-process cache answers a repeat in 1 to 4 ms of service time [M, A18 �
 Choosing a candidate costs nothing, because every candidate names its dataset. Changing one thing takes an edit, and a picker reads options first.
 
 ```http
-GET /v2/datasets/ds_8e41.../options?role=recipient&page_size=20
+GET /v2/datasets/spec_8e41.../options?role=recipient&page_size=20
 -> 200, {"items":[{"id":"country/KEN","label":"Kenya","coverage":{"from":1995,"to":2023,"rows":2911}}, ...],"next_page_token":"c2Vj..."}
 
 POST /v2/datasets
 Content-Type: application/json
-{"base":"ds_8e41...","set":{"roles":{"recipient":["country/KEN","country/UGA"]}}}
+{"base":"spec_8e41...","set":{"roles":{"recipient":["country/KEN","country/UGA"]}}}
 
 HTTP/1.1 201 Created
-Location: /v2/datasets/ds_c13e...
-{"id":"ds_c13e...","sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.", ...}
+Location: /v2/datasets/spec_c13e...
+{"id":"spec_c13e...","sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.", ...}
 ```
 
-An edit in words goes to `POST /v2/answers` with `{"base":"ds_8e41...","text":"only Kenya"}` and returns an answer of one part that echoes the `set`. An impossible `set` edit answers `422` with ready alternatives (F-07). One round trip per change, plus one options read when a picker opens.
+An edit in words goes to `POST /v2/answers` with `{"base":"spec_8e41...","text":"only Kenya"}` and returns an answer of one part that echoes the `set`. An impossible `set` edit answers `422` with ready alternatives (F-07). One round trip per change, plus one options read when a picker opens.
 
 | Step                | Mechanism                                             | Expected                             | Target p50 / p95 |
 | ------------------- | ----------------------------------------------------- | ------------------------------------ | ---------------- |
@@ -454,18 +461,18 @@ An edit in words goes to `POST /v2/answers` with `{"base":"ds_8e41...","text":"o
 
 This is the quickstart's version request. A stored, current version is served at once with no upstream read. The release job marks a dataset stale when newer data arrive. Otherwise a build under the synchronous estimate (100,000 rows, 40 requests, K-25) runs inside the API, in a thread, with `pyarrow.csv`, at most one per vCPU. It answers `201`, or `202` with the job when it outlasts the wait.
 
-| Case                           | Mechanism                                     | Expected                                                                                                              | Target p50 / p95      |
-| ------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| Stored version, facts          | Two Postgres reads, no upstream read          | 0.1 to 0.3 s [E]                                                                                                      | 0.6 / 1.5 s           |
-| Stored version, file           | `303`, then `302` from `api`, then storage    | 0.2 to 0.5 s to first byte [E]                                                                                        | 0.6 / 1.5 s           |
-| First build under 100,000 rows | Inline build, CSV parsed by `pyarrow.csv`     | about 4.8 to 5.5 s at 10 members [E]: 7.16 s today [M, A18 §2c] less most of the CSV parse, a third of today's time [M] | 5 / 15 s, provisional |
+| Case                           | Mechanism                                  | Expected                                                                                                                | Target p50 / p95      |
+| ------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Stored version, facts          | Two Postgres reads, no upstream read       | 0.1 to 0.3 s [E]                                                                                                        | 0.6 / 1.5 s           |
+| Stored version, file           | `303`, then `302` from `api`, then storage | 0.2 to 0.5 s to first byte [E]                                                                                          | 0.6 / 1.5 s           |
+| First build under 100,000 rows | Inline build, CSV parsed by `pyarrow.csv`  | about 4.8 to 5.5 s at 10 members [E]: 7.16 s today [M, A18 §2c] less most of the CSV parse, a third of today's time [M] | 5 / 15 s, provisional |
 
 The 5 s p50 is at the edge of what the arithmetic supports. Today's 15.11 s [M, A18 §2c] is a build of 44 members and 250,000 rows, which is over the synchronous estimate and goes to the worker.
 
 ### (d) A large table
 
 ```http
-POST /v2/datasets/ds_44d0.../versions?format=parquet
+POST /v2/datasets/spec_44d0.../versions?format=parquet
 Authorization: Bearer eyJhbGciOiJFUzI1NiIs...
 Prefer: wait=25
 
@@ -477,9 +484,9 @@ Retry-After: 8
 
 ```http
 GET /v2/jobs/job_01JF3...           Prefer: wait=60
--> 200, {"status":"succeeded","result":{"version":"cv_a0f1...","href":"/v2/datasets/ds_44d0.../versions/cv_a0f1..."}}
+-> 200, {"status":"succeeded","result":{"version":"cv_a0f1...","href":"/v2/datasets/spec_44d0.../versions/cv_a0f1..."}}
 
-GET /v2/datasets/ds_44d0.../versions/cv_a0f1.../rows?format=parquet
+GET /v2/datasets/spec_44d0.../versions/cv_a0f1.../rows?format=parquet
 -> 302, Location: a storage URL signed for 5 minutes
 ```
 
@@ -487,7 +494,7 @@ A build over 100,000 rows needs a token and runs on the worker. A job read witho
 
 ### (e) An agent states a latest value
 
-The agent makes one `get_data` call with a question (section 3). Over plain HTTP it is two calls: the answer, then `POST /v2/datasets/ds_0c41.../versions` with `Prefer: wait=25`, which returns the facts. The agent reads `series[0].latest` and states it (I-43). If the build outlasts the wait, the tool returns the job id and the line "Building. Call get_data with job job_01JF... to continue." Two HTTP calls, one tool call (Q-15).
+The agent makes one `get_data` call with a question (section 3). Over plain HTTP it is two calls: the answer, then `POST /v2/datasets/spec_0c41.../versions` with `Prefer: wait=25`, which returns the facts. The agent reads `series[0].latest` and states it (I-43). If the build outlasts the wait, the tool returns the job id and the line "Building. Call get_data with job job_01JF... to continue." Two HTTP calls, one tool call (Q-15).
 
 | Step                                    | Mechanism                         | Expected                                                   | Target p50 / p95      |
 | --------------------------------------- | --------------------------------- | ---------------------------------------------------------- | --------------------- |
@@ -499,18 +506,18 @@ The agent makes one `get_data` call with a question (section 3). Over plain HTTP
 
 ```http
 POST /v2/datasets
-{"derive":{"inputs":{"aid":"ds_c13e..."},
+{"derive":{"inputs":{"aid":"spec_c13e..."},
   "steps":[{"as":"top","op":"rank","input":"aid","by":"value","order":"desc","limit":10,"period":"latest"}]}}
 
 HTTP/1.1 201 Created
-Location: /v2/datasets/ds_d9a2...
-{"id":"ds_d9a2...","sentence":"Top 10 sectors of aid from Germany to Kenya and Uganda by value, latest year with data.", ...}
+Location: /v2/datasets/spec_d9a2...
+{"id":"spec_d9a2...","sentence":"Top 10 sectors of aid from Germany to Kenya and Uganda by value, latest year with data.", ...}
 ```
 
 ```http
-POST /v2/datasets/ds_d9a2.../versions
+POST /v2/datasets/spec_d9a2.../versions
 Prefer: wait=25
--> 201 Created, Location: /v2/datasets/ds_d9a2.../versions/cv_e7c0..., with the facts
+-> 201 Created, Location: /v2/datasets/spec_d9a2.../versions/cv_e7c0..., with the facts
 ```
 
 The version records the input versions it read and the period `latest` resolved to (I-58, F-39). An input with no stored version is built first in the same request or job. Recomputing on newer data is another version request (F-29). Two round trips per plan of any depth. The derive is a canonicalisation, a rule check and one insert, 0.05 to 0.2 s [E]. The build over stored inputs took 0.14 to 0.95 s today [M, A18 §2d]. No target is set.
@@ -521,7 +528,7 @@ The version records the input versions it read and the period `latest` resolved 
 POST /v2/cards
 Authorization: Bearer eyJhbGciOiJFUzI1NiIs...    (website token, sub user_9f2c, scope cards, 10 minutes)
 {"kind":"bar","title":"German aid to Kenya and Uganda by sector",
- "source":{"dataset":"ds_c13e..."},"select":{"series":"sector","limit":10}}
+ "source":{"dataset":"spec_c13e..."},"select":{"series":"sector","limit":10}}
 
 HTTP/1.1 201 Created
 Location: /v2/cards/card_01JF4...
@@ -556,13 +563,13 @@ A version URL is the citation. To make it last, keep it with a `source` card:
 ```http
 POST /v2/cards
 Authorization: Bearer eyJhbGciOiJFUzI1NiIs...
-{"kind":"source","source":{"dataset":"ds_c13e...","version":"cv_51ab..."}}
+{"kind":"source","source":{"dataset":"spec_c13e...","version":"cv_51ab..."}}
 
 HTTP/1.1 201 Created
 Location: /v2/cards/card_01JF7...
 ```
 
-While the card exists, `https://api.developmentfinance.org/v2/datasets/ds_c13e.../versions/cv_51ab...` serves the same facts and its files the same bytes, a year later or more. Withdrawing the card restarts the 30-day clock. Newer data is one read, `GET /v2/datasets/ds_c13e.../versions?since=cv_51ab...`, which lists later versions with `built_at`, `kept` and `expires_at`.
+While the card exists, `https://api.developmentfinance.org/v2/datasets/spec_c13e.../versions/cv_51ab...` serves the same facts and its files the same bytes, a year later or more. Withdrawing the card restarts the 30-day clock. Newer data is one read, `GET /v2/datasets/spec_c13e.../versions?since=cv_51ab...`, which lists later versions with `built_at`, `kept` and `expires_at`.
 
 A citation that was never kept answers, after 30 days:
 
@@ -570,10 +577,10 @@ A citation that was never kept answers, after 30 days:
 HTTP/1.1 410 Gone
 Content-Type: application/problem+json
 {"code":"version_expired","action":"fix","status":410,"detail":"This version expired on 2027-01-01.",
- "next":{"method":"POST","href":"/v2/datasets/ds_c13e.../versions"}}
+ "next":{"method":"POST","href":"/v2/datasets/spec_c13e.../versions"}}
 ```
 
-The rebuild returns the same `cv_` when the upstream data have not changed. A corrected version answers `410 version_replaced` with `next` naming the correction. A withdrawn one answers `410 version_withdrawn`, action `stop`. A citation made under `/api/v1` with a `spec_` id answers `308` to its `ds_` id.
+The rebuild returns the same `cv_` when the upstream data have not changed. A corrected version answers `410 version_replaced` with `next` naming the correction. A withdrawn one answers `410 version_withdrawn`, action `stop`. A citation made under `/api/v1` with a `spec_` id answers `308` to its `spec_` id.
 
 ### (i) Failures a caller can act on
 
@@ -581,8 +588,8 @@ Every failure has an `action`, and a client switches on it (Q-08). An ambiguous 
 
 ```text
 {"status":"candidates","parts":[{"index":0,"status":"candidates",
-  "candidates":[{"dataset":"ds_31c0...","sentence":"Aid to the Republic of the Congo, ...","reason":"name_ambiguous"},
-                {"dataset":"ds_77e2...","sentence":"Aid to the Democratic Republic of the Congo, ...","reason":"name_ambiguous"}]}]}
+  "candidates":[{"dataset":"spec_31c0...","sentence":"Aid to the Republic of the Congo, ...","reason":"name_ambiguous"},
+                {"dataset":"spec_77e2...","sentence":"Aid to the Democratic Republic of the Congo, ...","reason":"name_ambiguous"}]}]}
 ```
 
 Overload and a rate limit:
@@ -605,7 +612,7 @@ With Gemini failing or the daily model-spend ceiling reached, a wording in the m
 
 **Naming.** Plural nouns, snake_case fields, no surface prefixes, no custom verbs. Roles on the wire are `provider`, `recipient` and `place`. Request schemas are closed, and an unknown field refuses `request_invalid` at its JSON pointer (IW-01, G-03).
 
-**Identifiers.** `ds_` and `cv_` are content hashes anyone can recompute from published test vectors. `job_` and `card_` are ULIDs. Node ids are Data Commons ids. Releases are `rel-` plus the date and a three-digit sequence, such as `rel-20261212-004`. An id that fails its grammar answers `404 not_found`. No id is reused. Identity version 2 is frozen, with published vectors and a collision report from a snapshot rehearsal, before the first `ds_` id is issued. No preview ids exist. Old `spec_` ids redirect permanently. Stored `ops_` and `ocv_` references are rewritten once in the consumer databases, and the ids themselves are not served.
+**Identifiers.** `spec_` and `cv_` are content hashes anyone can recompute from published test vectors. `job_` and `card_` are ULIDs. Node ids are Data Commons ids. Releases are `rel-` plus the date and a three-digit sequence, such as `rel-20261212-004`. An id that fails its grammar answers `404 not_found`. No id is reused. Identity version 2 is frozen, with published vectors and a collision report from a snapshot rehearsal, before the first `spec_` id is issued. No preview ids exist. Old `spec_` ids redirect permanently. Stored `ops_` and `ocv_` references are rewritten once in the consumer databases, and the ids themselves are not served.
 
 **Problems.** RFC 9457, `application/problem+json`, `no-store`. The members are `type` (`https://docs.developmentfinance.org/codes/{code}`, a static page per code, F-54), `title`, `status`, `detail`, `code`, `action`, `retry_after` (seconds, beside `Retry-After`), `pointer`, `alternatives` (in refusals only), `next` (a ready request) and `trace_id`. One code has one status and one action everywhere. Every route declares its codes in OpenAPI. A code no route raises is retired and never reused (I-64). The mapping of today's 140 codes to their v2 code, status and action, or to retirement, is the code table.
 
@@ -660,7 +667,7 @@ Anonymous callers are counted by an HMAC of the client address, with IPv6 addres
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The stream's `result` event equals the buffered body                         | The buffered body drains the stream's generator, and one test compares them on recorded model responses (Q-17)                                         |
 | A version URL serves the same bytes while it lives, then a `410` with a code | Golden byte vectors for the canonical Parquet, default CSV and facts writers; a takedown test checks the closure over derived versions and fixed cards |
-| The same definition gives the same `ds_` on any instance and release         | Published identity vectors for version 2, and a test that every old vector maps to exactly one new id                                                  |
+| The same definition gives the same `spec_` on any instance and release       | Published identity vectors for version 2, and a test that every old vector maps to exactly one new id                                                  |
 | Every failure names an action                                                | A registry test that every code has one status and one action, and an invariant test per rule above                                                    |
 | No `GET` changes a resource                                                  | Every `GET` in the suite runs against a snapshot of the resource tables, exempting only the two named writes                                           |
 | MCP text fits 2,000 characters                                               | A size test on the largest corpus answer and a 44-series version                                                                                       |
@@ -718,26 +725,26 @@ Every line names something today's API offers that v2 does not, and why.
 
 ## 11. Trace
 
-| Contract decision                                                        | Problems               | Needs and features                                    | Scenarios        |
-| ------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------------- | ---------------- |
-| Answers as responses with a memo, five-event stream equal to the body    | P-01, P-02, P-03, P-04 | N-01, F-01 to F-04, F-11                              | Q-01, Q-04, Q-17 |
-| About 70-field answer, one shape, MCP adapter with a text cap            | P-01, P-04, P-09       | N-10, F-56 to F-59                                    | Q-07, Q-08, Q-15 |
-| Dataset with a computed id, identity version 2, edits, derived data      | P-01, P-06, P-09, P-10 | N-02, N-04, N-07, F-05 to F-08, F-28, F-29, F-38, F-39 | Q-03, Q-05, Q-15 |
-| Temporary versions kept by a card, facts stored, `410` with `next`       | P-01, P-03, P-10       | N-03b, N-04, N-09, F-20 to F-27                       | Q-04, Q-05, Q-15 |
-| One version request with `Prefer: wait`, one job                         | P-01, P-05             | N-03a, N-10, F-12, F-13, F-60                         | Q-02, Q-03, Q-15 |
-| Representation in the URL, stored files by redirect, reads change nothing | P-01, P-07, P-10, P-11 | N-03a, N-04, F-15 to F-19, F-71                       | Q-02, Q-04       |
-| Nodes in three routes, options under datasets                            | P-11, P-16             | N-05, N-06, F-07, F-31 to F-37                        | Q-07             |
-| Cards with revisions, `If-Match`, keeping and `page`                     | P-01, P-07             | N-08, N-15, F-41 to F-50                              | Q-04, Q-13       |
-| Problems with `action`, rules per status family                          | P-08                   | N-09, N-10, F-53 to F-55                              | Q-08             |
-| One issuer, three tiers, two metered classes, spend ceiling              | P-05, P-07             | N-08, N-11, N-13, N-15, F-49, F-62, F-69              | Q-09, Q-13, Q-14 |
-| Preview then stable, `oasdiff`                                           | P-02, P-09             | N-11, N-14, F-61, F-64                                | Q-06             |
-| Guides as static files with `get_skill`                                  | P-03, P-16             | N-10, F-58                                            | Q-01             |
-| Trace ids and one log line per request                                   | P-15                   | N-13, F-68, F-72                                      | Q-12, Q-14       |
+| Contract decision                                                         | Problems               | Needs and features                                     | Scenarios        |
+| ------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------ | ---------------- |
+| Answers as responses with a memo, five-event stream equal to the body     | P-01, P-02, P-03, P-04 | N-01, F-01 to F-04, F-11                               | Q-01, Q-04, Q-17 |
+| About 70-field answer, one shape, MCP adapter with a text cap             | P-01, P-04, P-09       | N-10, F-56 to F-59                                     | Q-07, Q-08, Q-15 |
+| Dataset with a computed id, identity version 2, edits, derived data       | P-01, P-06, P-09, P-10 | N-02, N-04, N-07, F-05 to F-08, F-28, F-29, F-38, F-39 | Q-03, Q-05, Q-15 |
+| Temporary versions kept by a card, facts stored, `410` with `next`        | P-01, P-03, P-10       | N-03b, N-04, N-09, F-20 to F-27                        | Q-04, Q-05, Q-15 |
+| One version request with `Prefer: wait`, one job                          | P-01, P-05             | N-03a, N-10, F-12, F-13, F-60                          | Q-02, Q-03, Q-15 |
+| Representation in the URL, stored files by redirect, reads change nothing | P-01, P-07, P-10, P-11 | N-03a, N-04, F-15 to F-19, F-71                        | Q-02, Q-04       |
+| Nodes in three routes, options under datasets                             | P-11, P-16             | N-05, N-06, F-07, F-31 to F-37                         | Q-07             |
+| Cards with revisions, `If-Match`, keeping and `page`                      | P-01, P-07             | N-08, N-15, F-41 to F-50                               | Q-04, Q-13       |
+| Problems with `action`, rules per status family                           | P-08                   | N-09, N-10, F-53 to F-55                               | Q-08             |
+| One issuer, three tiers, two metered classes, spend ceiling               | P-05, P-07             | N-08, N-11, N-13, N-15, F-49, F-62, F-69               | Q-09, Q-13, Q-14 |
+| Preview then stable, `oasdiff`                                            | P-02, P-09             | N-11, N-14, F-61, F-64                                 | Q-06             |
+| Guides as static files with `get_skill`                                   | P-03, P-16             | N-10, F-58                                             | Q-01             |
+| Trace ids and one log line per request                                    | P-15                   | N-13, F-68, F-72                                       | Q-12, Q-14       |
 
 ## 12. Open decisions for the owner
 
 1. **The public host.** Open `api.developmentfinance.org` as the last step of the core programme, after the data path and answers are in use through the internal path, or defer it until an outside caller appears.
-2. **The name.** `dataset` and `ds_`, or keep `spec_` with an identity version. Recommendation: `ds_`. The hash inputs change, so every id changes anyway, and a new prefix makes old and new ids impossible to confuse.
+2. **The name.** `dataset` and `spec_`, or keep `spec_` with an identity version. Recommendation: `spec_`. The hash inputs change, so every id changes anyway, and a new prefix makes old and new ids impossible to confuse.
 3. **Retention.** The expiry period (30 days as the starting value) and whether keeping needs a credential. Recommendation: keeping needs a credential, so cards made by MCP callers without a token keep nothing.
 4. **Model spend.** The daily ceiling, and whether answers from the memo alone are the right behaviour on breach.
 5. **MCP for hosted clients.** Anonymous with a small card limit per address, or OAuth when a hosted client needs user identity.
