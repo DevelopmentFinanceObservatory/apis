@@ -24,6 +24,9 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.identity",
         "dfo_apis.search.models.terms.statvar",
         "dfo_apis.search.models.terms.vocab",
+        "dfo_apis.search.render.facts.measure_noun",
+        "dfo_apis.search.render.facts.pins",
+        "dfo_apis.search.render.facts.words",
         "dfo_apis.search.render.heading",
         "dfo_apis.search.render.how",
         "dfo_apis.search.render.labels",
@@ -31,9 +34,6 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.render.tokens",
         "dfo_apis.search.render.what",
         "dfo_apis.search.render.window",
-        "search.heading.measure_noun",
-        "search.heading.pins",
-        "search.heading.words",
     }
 )
 

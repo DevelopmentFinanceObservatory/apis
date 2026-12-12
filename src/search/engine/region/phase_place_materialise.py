@@ -79,6 +79,7 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     FacetBasis,
 )
+from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
@@ -268,7 +269,6 @@ from search.engine.unit.bind import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
-from search.heading.departure_fact import UndirectedReading
 
 logger = logging.getLogger(__name__)
 

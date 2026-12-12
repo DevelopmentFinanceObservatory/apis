@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -88,7 +89,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 from search.engine.region.withheld import with_withheld_warning
 from search.engine.spec_build import build_shape_model
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search.render._helpers import _unbound_source_slot
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple

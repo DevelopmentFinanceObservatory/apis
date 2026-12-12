@@ -62,6 +62,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
 from dfo_apis.search.render.candidates import candidate_differences, candidates_sentence_plan
 from dfo_apis.search.render.departures import departures_from_facts
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.heading import (
     HeadingPlan,
     declared_axis_names,
@@ -98,7 +99,6 @@ from search.engine.departures import (
 )
 from search.engine.qualifier_match import _normalize
 from search.engine.skills import match_spec_skills
-from search.heading.departure_fact import DepartureFact, ordered_facts
 from search.scope.basis import offers_basis_of, with_deflation_basis
 from search.scope.composite import composite_exclusions
 

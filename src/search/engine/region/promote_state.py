@@ -52,6 +52,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     FacetBasis,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -75,7 +76,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.bind import RequestBasis
-from search.heading.departure_fact import DepartureFact
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.

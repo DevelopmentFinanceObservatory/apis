@@ -49,6 +49,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     DateRange,
 )
+from dfo_apis.search.render.facts.departure_fact import (
+    DepartureFact,
+    UnservedMembers,
+    ordered_facts,
+)
+from dfo_apis.search.render.facts.words import content_words
 from search.engine.assemble import build_no_data_part, part_departure_facts
 from search.engine.clients.graph import Facet
 from search.engine.departures import (
@@ -71,8 +77,6 @@ from search.engine.entry.raw_text import _dropped_phrase_fact
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import WindowGap, data_years, plan_standard, served_dates
 from search.engine.spec_build import with_members_left_out
-from search.heading.departure_fact import DepartureFact, UnservedMembers, ordered_facts
-from search.heading.words import content_words
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (

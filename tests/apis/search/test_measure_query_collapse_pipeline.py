@@ -17,6 +17,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import _named_free_values
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import TraceDefaultReading
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -34,7 +35,6 @@ from search.engine.region.qualifier_readings import match_query_readings
 from search.engine.region.requirements import judge, settle_answer
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._index_slots import index_slot_keys

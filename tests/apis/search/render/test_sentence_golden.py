@@ -42,12 +42,12 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.render.candidates import candidates_sentence_plan
 from dfo_apis.search.render.envelope import compose_envelope_sentence
+from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import declared_axis_names, heading_for, sibling_how_properties
 from dfo_apis.search.render.labels import MEASURE_AXIS_REF_PREFIX
 from dfo_apis.search.render.plan import render_sentence_plan, sentence_from_plan
 from dfo_apis.search.render.tokens import plan_words
 from scripts.sentence_golden import golden_parts, rerendered_candidates
-from search.heading.words import content_words
 
 GOLDEN_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 

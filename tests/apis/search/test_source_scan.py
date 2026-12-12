@@ -47,6 +47,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import FixedAgreement
@@ -130,7 +131,6 @@ from search.engine.source_scope import (
     match_source_words,
     source_dictionary,
 )
-from search.heading.departure_fact import PartyReason
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result

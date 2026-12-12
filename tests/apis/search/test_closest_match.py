@@ -2,7 +2,7 @@
 
 Each row's variable text, StatVar names and bound codes come from the response the panel
 recorded for that query id, or from the dev answer its id names; the measure noun is the one
-the heading shows for its shape (`search.heading.measure_noun`, or the CRS flow and partition
+the heading shows for its shape (`dfo_apis.search.render.facts.measure_noun`, or the CRS flow and partition
 names). The rule reads no retrieval score.
 """
 
@@ -20,6 +20,7 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from scripts.sentence_golden import golden_parts
 from search.engine import measure_verdict
@@ -33,7 +34,6 @@ from search.engine.measure_verdict import (
 from search.engine.qualifier_match import declared_measures_named
 from search.engine.quantity import DenominatorRead
 from search.engine.region.admissibility import rule_four_verdicts
-from search.heading.departure_fact import DepartureFact
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -117,9 +117,9 @@ from search.engine.unit.conversion import (
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
 
 if TYPE_CHECKING:
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from search.engine.clients.sdmx import RoleFacetCandidate
     from search.engine.retrieval.retrieve import Materialised
-    from search.heading.departure_fact import DepartureFact
 
 logger = logging.getLogger(__name__)
 

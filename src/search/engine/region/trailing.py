@@ -41,10 +41,10 @@ from search.engine.retrieval.read_plan import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
-    from search.heading.departure_fact import DepartureFact
 
 
 @dataclass(frozen=True)

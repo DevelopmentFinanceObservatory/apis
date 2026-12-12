@@ -14,9 +14,9 @@ from dfo_apis.search.render.departures import (
     departures_from_facts,
     no_data_limit_text,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, SummedCode, UnservedMembers
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.role_text import breakdown_axis, every_member_breakdown_axis
-from search.heading.departure_fact import DepartureFact, SummedCode, UnservedMembers
 
 _CASES: list[tuple[DepartureFact, str | None, str]] = [
     (

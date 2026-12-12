@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.models.spec.spec import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import Slot
+from dfo_apis.search.render.facts.measure_noun import MeasureNoun as AuthoredNoun
+from dfo_apis.search.render.facts.measure_noun import measure_noun
 from dfo_apis.search.render.how import _is_adjectival
 from dfo_apis.search.render.labels import (
     _TRAILING_PARENTHETICAL,
@@ -27,8 +29,6 @@ from dfo_data_tools.indexes.unit_words.unit_class import (
     rate_phrase,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleWording
-from search.heading.measure_noun import MeasureNoun as AuthoredNoun
-from search.heading.measure_noun import measure_noun
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.heading import ShapeLike

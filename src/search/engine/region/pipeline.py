@@ -40,6 +40,7 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.labels import join_labels
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
@@ -195,7 +196,6 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.engine.spec_build import measure_label_for_partition
-from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
 from search.scope.state import ScopeIntake

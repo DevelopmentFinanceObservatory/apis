@@ -44,13 +44,13 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search.support._conjoin_fixtures import region_result
 from tests.apis.search.test_conjoin_measure_merge import RECIPIENT_PROP, gr, recipient_only_shape
 

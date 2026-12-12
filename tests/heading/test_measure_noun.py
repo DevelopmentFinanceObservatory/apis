@@ -6,8 +6,8 @@ from collections.abc import Mapping
 
 import pytest
 
+from dfo_apis.search.render.facts.measure_noun import MeasureNoun, measure_noun
 from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
-from search.heading.measure_noun import MeasureNoun, measure_noun
 
 _GDP_BASIS = {
     "fixedCapitalConsumptionBasis": "GrossOfFixedCapitalConsumption",

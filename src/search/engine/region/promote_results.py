@@ -25,9 +25,9 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.result import RegionResult
-from search.heading.departure_fact import DepartureFact
 
 
 def _no_data_region(

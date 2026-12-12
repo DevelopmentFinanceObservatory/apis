@@ -39,6 +39,7 @@ from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     OperationVerb,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.labels import group_members_text, group_text, join_labels
 from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.code_index.views.donor_classes import private_donors_left_out
@@ -50,7 +51,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_wording,
 )
-from search.heading.departure_fact import DepartureFact, ordered_facts
 
 _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyType(
     {

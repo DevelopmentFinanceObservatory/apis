@@ -1007,12 +1007,12 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         SeriesStatVarRef,
         SpecObservations,
     )
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_data_tools.indexes.binding.catalogue import current_catalogue
     from search.engine.departures import warning_key
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer
     from search.engine.region.composite_answer import ComponentReads
-    from search.heading.departure_fact import DepartureFact
 
     dropped = Warning(code=QUERY_QUALIFIER_DROPPED, severity="info", message="malaria")
     dropped_fact = DepartureFact(code="measure_not_applied", binding_ref=None, asked="malaria")

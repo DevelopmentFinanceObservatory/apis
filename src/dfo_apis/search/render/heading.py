@@ -57,6 +57,7 @@ from dfo_apis.search.models.terms.statvar import (
     DateRange,
     SentenceFacts,
 )
+from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.render.how import HowValue, _shared_constraint_values, how_values
 from dfo_apis.search.render.labels import (
     _binding_labels,
@@ -102,7 +103,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
     role_wording,
 )
-from search.heading.pins import identity_pinned_properties
 
 __all__ = [
     "LATEST_YEAR_LABEL",

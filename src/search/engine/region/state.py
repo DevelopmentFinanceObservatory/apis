@@ -89,6 +89,7 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -187,7 +188,6 @@ from search.engine.role_text import DoorRole
 from search.engine.source_code import SeriesCodeMembers, not_held
 from search.engine.source_scope import SourceScope
 from search.engine.unit.bind import BoundUnitRequest, RequestBasis
-from search.heading.departure_fact import DepartureFact, UndirectedReading
 from search.scope.state import ScopeState
 
 if TYPE_CHECKING:

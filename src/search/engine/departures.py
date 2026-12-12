@@ -1,6 +1,6 @@
 """Facts about how a part's answer differs from its request.
 
-A `DepartureFact` (`search.heading.departure_fact`) is the engine's record of one departure,
+A `DepartureFact` (`dfo_apis.search.render.facts.departure_fact`) is the engine's record of one departure,
 without text. The part's `Departure` objects (`models.departure.Departure`) are rendered
 from these facts by `dfo_apis.search.render.departures`. Each fact's `binding_ref` equals the
 `binding_ref` of the sentence token whose edit clears it (`when:` for a year,
@@ -84,6 +84,15 @@ from dfo_apis.search.models.terms.vocab import (
     OperationVerb,
     PartyClass,
 )
+from dfo_apis.search.render.facts.departure_fact import (
+    DepartureFact,
+    PartyReason,
+    SummedCode,
+    UndirectedRule,
+    UnservedMembers,
+    ordered_facts,
+)
+from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite, provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, DeclaredParent
@@ -94,15 +103,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.heading.departure_fact import (
-    DepartureFact,
-    PartyReason,
-    SummedCode,
-    UndirectedRule,
-    UnservedMembers,
-    ordered_facts,
-)
-from search.heading.words import content_words
 from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual
 

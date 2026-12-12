@@ -54,6 +54,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
+from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.render.heading import heading_for
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -85,11 +86,10 @@ from search.engine.source_scope import (
     read_provenances,
     source_label,
 )
-from search.heading.departure_fact import PartyReason
 
 if TYPE_CHECKING:
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from search.engine.region.result import RegionResult
-    from search.heading.departure_fact import DepartureFact
 
 
 def source_record(ref: str) -> ResolvedQualifier:

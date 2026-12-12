@@ -67,6 +67,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentitySlot,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.errors import (
     EngineInputError,
     FamilyNotResolvableError,
@@ -127,7 +128,6 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.role_text import DoorRole
 from search.engine.stated_words_read import StatedWordsOutput, restricting
-from search.heading.departure_fact import DepartureFact
 from search.scope.state import ScopeState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

@@ -45,6 +45,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
+from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -97,7 +98,6 @@ from search.engine.region.undirected import settle_undirected_axis
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.read_plan import PairPlan, ReadPlan
 from search.engine.role_text import DoorRole
-from search.heading.departure_fact import UndirectedReading
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._builders import place_sets, settled_place_roles

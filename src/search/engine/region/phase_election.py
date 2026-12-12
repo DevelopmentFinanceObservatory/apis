@@ -42,6 +42,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -148,7 +149,6 @@ from search.engine.retrieval.standard import (
     holds_broader_reading,
 )
 from search.engine.written_phrase import written_phrase
-from search.heading.departure_fact import DepartureFact
 from search.scope.basis import (
     BASIS_RULE,
     HEADLINE_OPTION,

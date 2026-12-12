@@ -20,6 +20,7 @@ from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SCOPE_PARTIAL
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -55,7 +56,6 @@ from search.engine.retrieval.read_plan import (
     serves_continuation,
 )
 from search.engine.retrieval.role_scope import member_probes
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search import test_latest_projection_facet as latest_projection
 from tests.apis.search import test_place_scope_default as place_scope
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

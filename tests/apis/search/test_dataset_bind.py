@@ -37,6 +37,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
 )
+from dfo_apis.search.render.facts import pins as heading_pins_module
+from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -64,8 +66,6 @@ from search.engine.region.phase_rank_bind import _dataset_candidates, _out_of_sc
 from search.engine.region.place_context import empty_place_context
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.spec_build import build_slot, elected_sources, pair_slot_drafts
-from search.heading import pins as heading_pins_module
-from search.heading.pins import identity_pinned_properties
 from tests.apis.search.support import _source_scopes as source_scopes_module
 from tests.apis.search.support._builders import materialise_alternates
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

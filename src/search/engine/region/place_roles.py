@@ -64,6 +64,7 @@ from dfo_apis.search.models.terms.role_kinds import entity_kind_of, role_takes
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.render.facts.departure_fact import UndirectedRule
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
@@ -103,7 +104,6 @@ from search.engine.retrieval.whole_reading import (
     whole_reading,
 )
 from search.engine.role_text import asks_members, role_contradicted
-from search.heading.departure_fact import UndirectedRule
 from search.scope.region import (
     REGION_RULE,
     counts_oecd_region,

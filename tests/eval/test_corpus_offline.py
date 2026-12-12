@@ -54,6 +54,7 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import assemble
@@ -69,7 +70,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 

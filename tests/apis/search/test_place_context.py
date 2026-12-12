@@ -26,6 +26,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     DIRECTION_DISCARDED,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, GraphReadFailure
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -54,7 +55,6 @@ from search.engine.region.place_context import (
 from search.engine.region.place_roles import PlaceAssignment, PlaceRoles
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_resubmit_place_scope_default as placeless_resubmit
 from tests.apis.search.support._builders import flow_place_roles, subject_place_roles

@@ -36,6 +36,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.render.facts import pins
+from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -56,8 +58,6 @@ from search.engine.options.surface import compute_options
 from search.engine.region import composite_answer
 from search.engine.region.observations.bulk_pair_reads import _bound_key
 from search.engine.response_cache_keys import part_memo_key
-from search.heading import pins
-from search.heading.pins import identity_pinned_properties
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM

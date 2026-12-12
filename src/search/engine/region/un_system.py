@@ -30,6 +30,7 @@ from typing import Final
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import UN_SYSTEM_UNAVAILABLE
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.platform.wire.named import named_capped
@@ -39,7 +40,6 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.region.result import RegionResult, with_departure_facts
-from search.heading.departure_fact import DepartureFact
 
 _SUBJECT_ROLE: Final = "observationAbout"
 

@@ -14,6 +14,7 @@ from typing import Literal
 
 from dfo_apis.search.models.parts.departure import METHOD_REF, SOURCE_REF, UNIT_REF
 from dfo_apis.search.models.terms.grammar import SentenceToken
+from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import (
     LATEST_YEAR_LABEL,
     Byline,
@@ -24,7 +25,6 @@ from dfo_apis.search.render.heading import (
 )
 from dfo_apis.search.render.labels import _entity_token, _slot_token, _text_token, token_states
 from dfo_apis.search.render.what import _lower_first_word
-from search.heading.words import content_words
 
 _BYLINE_SEPARATOR = " · "
 

@@ -37,6 +37,7 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_apis.search.render.departures import departures_from_facts, no_data_limit_text
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.no_data import (
     composed_variable_outcome,
@@ -46,7 +47,6 @@ from dfo_apis.search.render.no_data import (
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.assemble import with_sentence
-from search.heading.departure_fact import DepartureFact
 from tests.apis.search.render._helpers import (
     _entity_from,
     _entity_subject,

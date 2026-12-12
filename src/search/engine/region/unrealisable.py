@@ -35,6 +35,7 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft, slot_label, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
@@ -51,7 +52,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.value_labels import named_values
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable
-from search.heading.departure_fact import DepartureFact
 
 
 def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisable) -> None:
