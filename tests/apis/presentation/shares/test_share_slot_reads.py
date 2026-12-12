@@ -14,22 +14,22 @@ from dfo_apis.presentation.reads.newest_frames import NewestPending
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from tests.apis.presentation.shares.test_share_data_door import (
-    _MOVED,
-    _STORED,
-    _Door,
-    _serve_door,
-    _stated,
+    MOVED,
+    STORED,
+    Door,
+    serve_door,
+    stated,
 )
 
 _OTHER_ORIGIN = {"origin": "https://news.example"}
 
 
 @pytest.fixture
-def door(release_registry: FakeReleaseRegistry) -> Iterator[_Door]:
-    yield from _serve_door(release_registry, cors_origins=())
+def door(release_registry: FakeReleaseRegistry) -> Iterator[Door]:
+    yield from serve_door(release_registry, cors_origins=())
 
 
-def _unloadable(door: _Door, monkeypatch: pytest.MonkeyPatch) -> None:
+def _unloadable(door: Door, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every frame load fail, so any read that draws a body refuses 503."""
 
     def unloadable(*, frame_ref: FrameRef) -> ResolvedFrame:
@@ -39,7 +39,7 @@ def _unloadable(door: _Door, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("route", ["", "/history", "/slots/1", "/slots/1/data"])
-def test_a_public_route_refusing_not_found_allows_any_origin(door: _Door, route: str):
+def test_a_public_route_refusing_not_found_allows_any_origin(door: Door, route: str):
     resp = door.client.get(f"/api/presentation/shares/Zz9yXw8v{route}", headers=_OTHER_ORIGIN)
 
     assert (resp.status_code, resp.json()["code"]) == (404, "not_found")
@@ -47,7 +47,7 @@ def test_a_public_route_refusing_not_found_allows_any_origin(door: _Door, route:
 
 
 def test_a_slot_read_that_fails_allows_any_origin_and_a_write_refusal_does_not(
-    door: _Door, monkeypatch: pytest.MonkeyPatch
+    door: Door, monkeypatch: pytest.MonkeyPatch
 ):
     share = door.share(door.card(), latest=False)
     _unloadable(door, monkeypatch)
@@ -67,10 +67,10 @@ def test_a_slot_read_that_fails_allows_any_origin_and_a_write_refusal_does_not(
 
 @pytest.mark.parametrize("latest", [False, True], ids=["snapshot", "live-moved"])
 def test_a_revalidation_answers_304_without_drawing_the_slot(
-    door: _Door, monkeypatch: pytest.MonkeyPatch, latest: bool
+    door: Door, monkeypatch: pytest.MonkeyPatch, latest: bool
 ):
     share = door.share(door.card(), latest=latest)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     data_path = f"/api/presentation/shares/{share['id']}/slots/1/data"
     card_path = f"/api/presentation/shares/{share['id']}/slots/1"
     data, card = door.client.get(data_path), door.client.get(card_path)
@@ -87,12 +87,12 @@ def test_a_revalidation_answers_304_without_drawing_the_slot(
         assert again.headers["x-dfo-freshness"] == first.headers["x-dfo-freshness"]
         assert again.headers["access-control-allow-origin"] == "*"
     assert drawn.status_code == 503
-    assert door.newest.asked == ([_STORED] if latest else [])
+    assert door.newest.asked == ([STORED] if latest else [])
 
 
-def test_a_live_slots_etag_follows_its_frame_and_freshness_and_not_its_check(door: _Door):
+def test_a_live_slots_etag_follows_its_frame_and_freshness_and_not_its_check(door: Door):
     share = door.share(door.card(), latest=True)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     path = f"/api/presentation/shares/{share['id']}/slots/1/data"
     first = door.client.get(path)
     etag = first.headers["etag"]
@@ -103,18 +103,18 @@ def test_a_live_slots_etag_follows_its_frame_and_freshness_and_not_its_check(doo
     door.newest.answer = NewestPending(retry_after_s=30)
     pending = door.client.get(path, headers={"if-none-match": etag})
 
-    assert _stated(first)[:2] == ("current", _MOVED.content_version)
+    assert stated(first)[:2] == ("current", MOVED.content_version)
     # The second check found the same frame, so the body is the same and so is its ETag.
     assert (rechecked.status_code, rechecked.headers["etag"]) == (304, etag)
     assert rechecked.headers["x-dfo-checked-at"] != first.headers["x-dfo-checked-at"]
     assert pending.status_code == 200
-    assert _stated(pending)[:2] == ("pending", _MOVED.content_version)
+    assert stated(pending)[:2] == ("pending", MOVED.content_version)
     assert pending.headers["etag"] != etag
     assert len(door.newest.asked) == 3
 
 
 def test_a_slot_cards_etag_follows_its_frames_retention(
-    door: _Door, monkeypatch: pytest.MonkeyPatch
+    door: Door, monkeypatch: pytest.MonkeyPatch
 ):
     retention: dict[str, object] = {"pinned": False, "held_until": "2026-11-28T09:00:00+00:00"}
     monkeypatch.setattr(
@@ -135,14 +135,14 @@ def test_a_slot_cards_etag_follows_its_frames_retention(
 
 
 def test_a_slot_card_etag_minted_before_the_period_fields_answers_the_new_body(
-    door: _Door, monkeypatch: pytest.MonkeyPatch
+    door: Door, monkeypatch: pytest.MonkeyPatch
 ):
     """A slot card's body states the card's period fields, so an ETag minted for a body
     without them (shape version 3) answers 200, and the new ETag revalidates."""
     share = door.share(door.card(), latest=False)
     path = f"/api/presentation/shares/{share['id']}/slots/1"
     with monkeypatch.context() as patch:
-        patch.setattr(shares_door, "_SLOT_BODY_VERSION", 3)
+        patch.setattr(shares_door, "SLOT_BODY_VERSION", 3)
         base_era = door.client.get(path).headers["etag"]
 
     fresh = door.client.get(path, headers={"if-none-match": base_era})

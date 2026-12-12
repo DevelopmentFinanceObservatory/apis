@@ -44,9 +44,9 @@ Three filters narrow the list, and combine:
   variables on its facets.
 
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch, on a worker thread, with the source index lists they read (`_catalogue_lists`).
+switch, on a worker thread, with the source index lists they read (`catalogue_lists`).
 Concurrent requests under one key share one build, and only the build has a thread
-(`_Latest`). Running builds are kept apart from the last two finished builds asked for, so a
+(`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
 running build never evicts a finished one, and during a swap the requests still bound to the old
 builds and those bound to the new ones each find theirs. A failed build is dropped with the
 local variables referenced by its traceback. A live surface builds the rows of the stamp it binds at startup
@@ -56,12 +56,12 @@ on a request, checks for a new build at most once every 300 s
 (`ORIGIN_CATALOGUE_RECHECK_SECONDS`).
 
 The build also groups the rows by origin group, dataset and source. A filtered list starts
-from the smallest group a filter names, and the `_SELECTIONS_KEPT` lists specified most
+from the smallest group a filter names, and the `SELECTIONS_KEPT` lists specified most
 recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
 gzip-encoded on a worker thread, so the event loop only sends it. A page includes
 `VARIABLES_PAGE_DEFAULT` items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid
 order. `listing` names the listing each page read. It is the table digest of its build
-(`_Variables.digest`), the sha256 hex the table route's `ETag` names, which covers the rows and
+(`Variables.digest`), the sha256 hex the table route's `ETag` names, which covers the rows and
 the table's `sources_held`, `datasets_held`, `origins_served` and `built_from`. Two instances
 naming the same builds can differ in their packaged source registries, and so in `sources` and
 the filters they accept, and their listings then differ. The cursor (`dfo_apis.graph.wire.cursor`) is
@@ -129,7 +129,7 @@ from pydantic import ConfigDict, Field
 
 from dfo_apis.graph.doors.members import (
     ListRequestInvalid,
-    _catalogue_lists,
+    catalogue_lists,
     limit_openapi,
     page_limit,
 )
@@ -172,7 +172,7 @@ _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
 _PAGE_CACHE = "public, no-cache"
 _EXPOSED = "ETag"
-_SELECTIONS_KEPT = 64
+SELECTIONS_KEPT = 64
 _BUILDS_KEPT = 2
 
 
@@ -238,7 +238,7 @@ class FilterNotHeld(Exception):
         self.pointer = pointer
 
 
-class _ListingKey(NamedTuple):
+class ListingKey(NamedTuple):
     """What the rows depend on: the catalogue build, the bound release (its DFO arcs label the
     DFO variables), the coverage build, the code index and the UN switch."""
 
@@ -262,7 +262,7 @@ class _Selection(NamedTuple):
 
 
 @dataclass(slots=True)
-class _Variables:
+class Variables:
     """Every served `StatVar`'s row in dcid order, the rows of each origin group, dataset and
     source, the gaps of the unfiltered list (every filtered page includes them), the origin
     groups the deployment serves (every page and the table name them), the sources the source
@@ -296,7 +296,7 @@ class _Variables:
         with self.lock:
             self.selections[filters] = selection
             self.selections.move_to_end(filters)
-            while len(self.selections) > _SELECTIONS_KEPT:
+            while len(self.selections) > SELECTIONS_KEPT:
                 self.selections.popitem(last=False)
         return selection
 
@@ -333,7 +333,7 @@ class _Bound:
     catalogue: CatalogueSnapshot
     coverage: CoverageSnapshot
     index: CodeIndex
-    key: _ListingKey
+    key: ListingKey
     built_from: dict[VariablesBuiltFrom, str]
 
 
@@ -350,7 +350,7 @@ def _bind(served: ServedCoverage) -> _Bound:
         catalogue=catalogue,
         coverage=coverage,
         index=index,
-        key=_ListingKey(
+        key=ListingKey(
             catalogue=catalogue.build_id,
             release=release,
             coverage=coverage.manifest.build_id,
@@ -366,12 +366,12 @@ def _bind(served: ServedCoverage) -> _Bound:
     )
 
 
-def _build(bound: _Bound) -> _Variables:
+def build(bound: _Bound) -> Variables:
     """The rows, groups and table of the builds `bound` names. Runs on a worker thread in the
     request's context, so the source index lists read the catalogue the request binds."""
     started = time.monotonic()
     catalogue = bound.catalogue
-    lists = _catalogue_lists(catalogue.build_id)
+    lists = catalogue_lists(catalogue.build_id)
     dataset_sources: dict[str, list[str]] = {}
     for source, datasets in lists.datasets_by_source.items():
         for dataset in datasets:
@@ -415,7 +415,7 @@ def _build(bound: _Bound) -> _Variables:
         built_from=bound.built_from,
         gaps=gaps,
         origins_served=origins_served,
-        # The refs `_check_filters` accepts, from the sets in `_Variables`.
+        # The refs `_check_filters` accepts, from the sets in `Variables`.
         sources_held=sources,
         datasets_held=refs,
     )
@@ -435,7 +435,7 @@ def _build(bound: _Bound) -> _Variables:
         len(body),
         len(table.gzip) if table.gzip is not None else len(body),
     )
-    return _Variables(
+    return Variables(
         rows=built.rows,
         by_group={group: tuple(rows) for group, rows in by_group.items()},
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
@@ -450,7 +450,7 @@ def _build(bound: _Bound) -> _Variables:
     )
 
 
-class _Latest:
+class Latest:
     """The builds running and the last `_BUILDS_KEPT` finished builds asked for. The first
     request under a key starts its build on a worker thread. Every request under the key awaits
     the same future, so concurrent requests share one build and only the build has a thread.
@@ -465,10 +465,10 @@ class _Latest:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._running: dict[_ListingKey, Future[_Variables]] = {}
-        self._done: OrderedDict[_ListingKey, _Variables] = OrderedDict()
+        self._running: dict[ListingKey, Future[Variables]] = {}
+        self._done: OrderedDict[ListingKey, Variables] = OrderedDict()
 
-    def peek(self, key: _ListingKey) -> _Variables | None:
+    def peek(self, key: ListingKey) -> Variables | None:
         """The rows built under `key`, where its build has finished."""
         with self._lock:
             found = self._done.get(key)
@@ -476,7 +476,7 @@ class _Latest:
                 self._done.move_to_end(key)
             return found
 
-    async def get(self, key: _ListingKey, build: Callable[[], _Variables]) -> _Variables:
+    async def get(self, key: ListingKey, build: Callable[[], Variables]) -> Variables:
         """The rows built under `key`, joining its build or starting one."""
         with self._lock:
             if (found := self._done.get(key)) is not None:
@@ -511,7 +511,7 @@ class _Latest:
             self._done.clear()
 
     def _run(
-        self, key: _ListingKey, future: Future[_Variables], build: Callable[[], _Variables]
+        self, key: ListingKey, future: Future[Variables], build: Callable[[], Variables]
     ) -> None:
         try:
             result = build()
@@ -527,7 +527,7 @@ class _Latest:
                     self._done.popitem(last=False)
         future.set_result(result)
 
-    def _fail(self, key: _ListingKey, future: Future[_Variables], exc: BaseException) -> None:
+    def _fail(self, key: ListingKey, future: Future[Variables], exc: BaseException) -> None:
         with self._lock:
             if self._running.get(key) is future:
                 del self._running[key]
@@ -541,15 +541,15 @@ class _Latest:
         future.set_exception(exc)
 
 
-_LATEST = _Latest()
+LATEST = Latest()
 
 
-async def _variables(bound: _Bound) -> _Variables:
+async def _variables(bound: _Bound) -> Variables:
     """The rows and table of the builds `bound` names, built once per key."""
-    found = _LATEST.peek(bound.key)
+    found = LATEST.peek(bound.key)
     if found is not None:
         return found
-    return await _LATEST.get(bound.key, lambda: _build(bound))
+    return await LATEST.get(bound.key, lambda: build(bound))
 
 
 async def warm_variables(coverage: ServedCoverage) -> None:
@@ -577,7 +577,7 @@ def _origin(value: str | None) -> OriginGroup | None:
 
 
 def _check_filters(
-    bound: _Bound, variables: _Variables, source: str | None, dataset: str | None
+    bound: _Bound, variables: Variables, source: str | None, dataset: str | None
 ) -> None:
     """Refuse a `source` the source index does not list with 404. Refuse a `dataset` that is no
     Dataset ref with 400 naming the ref listing its variables, for a source-index entry with
@@ -634,7 +634,7 @@ def _page(
 
 
 def _page_json(
-    variables: _Variables,
+    variables: Variables,
     filters: _Filters,
     *,
     binding: cursor.Binding,

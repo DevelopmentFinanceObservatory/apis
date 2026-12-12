@@ -46,7 +46,7 @@ _SNAPSHOT_CACHE_CONTROL = "public, max-age=300"
 _NAMED_FRAME_CACHE_CONTROL = _SNAPSHOT_CACHE_CONTROL
 
 
-def _renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderings:
+def renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderings:
     """The rendering each data card revision `share` shows recorded."""
     keys = (
         (slot.card.component_id, slot.card.revision)
@@ -61,7 +61,7 @@ def _renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderi
     }
 
 
-def _locations(share: ShareRecord, *, site: str) -> dict[str, object]:
+def locations(share: ShareRecord, *, site: str) -> dict[str, object]:
     return {
         "id": share.id,
         "url": f"{site}/s/{share.id}",
@@ -78,7 +78,7 @@ def _data_url(share_id: str, slot: int, *, site: str) -> str:
     return f"{site}/api/v1/presentation/shares/{share_id}/slots/{slot}/data"
 
 
-def _read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
+def read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
     return {
         "id": share.id,
         "kind": share.kind,
@@ -113,7 +113,7 @@ def _read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
     }
 
 
-def _matches(if_none_match: str | None, etag: str) -> bool:
+def matches(if_none_match: str | None, etag: str) -> bool:
     """Whether `If-None-Match` names `etag`, compared weakly as RFC 9110 says for it."""
     if if_none_match is None:
         return False
@@ -122,7 +122,7 @@ def _matches(if_none_match: str | None, etag: str) -> bool:
 
 
 @dataclass(frozen=True)
-class _SlotState:
+class SlotState:
     """What a slot serves: the frame (`None` for a note's card), its freshness, and when a live
     slot's check ran (`None` for a snapshot or a note)."""
 
@@ -135,8 +135,8 @@ class _SlotState:
         return cls(frame=data.frame, freshness=data.freshness, checked_at=data.checked_at)
 
 
-def _slot_headers(
-    share: ShareRecord, *, state: _SlotState, etag: str, named: bool = False
+def slot_headers(
+    share: ShareRecord, *, state: SlotState, etag: str, named: bool = False
 ) -> dict[str, str]:
     """A slot reply's headers. `named` marks a read that named its frame."""
     if named:
@@ -156,7 +156,7 @@ def _slot_headers(
     return headers
 
 
-def _slot_response(
+def slot_response(
     data: SlotData,
     *,
     share: ShareRecord,
@@ -166,8 +166,8 @@ def _slot_response(
 ) -> Response:
     """A slot read's reply: its freshness, caching and strong ETag, 304 when `If-None-Match`
     names that ETag."""
-    headers = _slot_headers(share, state=_SlotState.of(data), etag=etag, named=named)
-    if _matches(if_none_match, etag):
+    headers = slot_headers(share, state=SlotState.of(data), etag=etag, named=named)
+    if matches(if_none_match, etag):
         return Response(status_code=304, headers=headers)
     if data.file_name is not None:
         headers["Content-Disposition"] = artifact_content_disposition(data.file_name)
@@ -180,17 +180,17 @@ _FRAME_QUERY_DESCRIPTION = (
 )
 
 
-type _SpecIdQuery = Annotated[
+type SpecIdQuery = Annotated[
     str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
 ]
 
 
-type _ContentVersionQuery = Annotated[
+type ContentVersionQuery = Annotated[
     str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
 ]
 
 
-type _CardIdQuery = Annotated[
+type CardIdQuery = Annotated[
     str | None,
     Query(
         description="with revision, spec_id and content_version, serve the frame only while "
@@ -200,7 +200,7 @@ type _CardIdQuery = Annotated[
 ]
 
 
-type _RevisionQuery = Annotated[
+type RevisionQuery = Annotated[
     int | None,
     Query(
         ge=1,
@@ -225,7 +225,7 @@ def _missing(name: str, msg: str) -> RequestValidationError:
     )
 
 
-def _named_read(
+def named_read(
     spec_id: str | None,
     content_version: str | None,
     component_id: str | None,
@@ -258,6 +258,6 @@ def _named_read(
     return _NamedRead(frame=frame, card=(require_component_id(component_id), revision))
 
 
-def _named_state(named: NamedFrame) -> _SlotState:
+def named_state(named: NamedFrame) -> SlotState:
     """What a read naming a frame the slot served serves."""
-    return _SlotState(frame=named.frame, freshness=named.freshness, checked_at=None)
+    return SlotState(frame=named.frame, freshness=named.freshness, checked_at=None)

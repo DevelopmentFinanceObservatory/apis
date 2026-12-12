@@ -38,9 +38,9 @@ from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSIT
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.materialise.download.bundle_naming import card_slug
 from tests.apis.presentation.frames.test_frame_store import (
-    _FakeGraphReader,
-    _store,
-    _thin_spec_fixture,
+    FakeGraphReader,
+    build_store,
+    thin_spec_fixture,
 )
 
 _FRAME_REF = FrameRef(
@@ -807,8 +807,8 @@ def test_a_card_over_a_thin_root_frame_exports_the_licence_the_live_fill_reads(
 ):
     """The stored citation has null licence fields. The frame store fills them from the graph
     on load, so the bundle's descriptor carries a `licenses` entry the stored citation lacks."""
-    snapshots, artifacts, frame_ref, thin = _thin_spec_fixture()
-    graph = _FakeGraphReader(
+    snapshots, artifacts, frame_ref, thin = thin_spec_fixture()
+    graph = FakeGraphReader(
         arcs={
             "src_oecd_dac": {
                 "typeOf": ("Provenance",),
@@ -817,7 +817,7 @@ def test_a_card_over_a_thin_root_frame_exports_the_licence_the_live_fill_reads(
             }
         }
     )
-    resolved = _store(snapshots=snapshots, artifacts=artifacts, graph=graph).load(
+    resolved = build_store(snapshots=snapshots, artifacts=artifacts, graph=graph).load(
         frame_ref=frame_ref
     )
     frame_store.put(resolved_frame=resolved)

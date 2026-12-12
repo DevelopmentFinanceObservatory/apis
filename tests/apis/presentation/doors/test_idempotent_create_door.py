@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.platform.wire.problem import ProblemDetails
-from tests.apis.presentation.doors.test_write_token_door import _LINE_CHART_INTENT
+from tests.apis.presentation.doors.test_write_token_door import LINE_CHART_INTENT
 
 _CREATE_ROUTE = "/api/presentation/components"
 
@@ -21,7 +21,7 @@ def _client_token() -> str:
 
 
 def _post(client: TestClient, **body):
-    return client.post(_CREATE_ROUTE, json={"intent": _LINE_CHART_INTENT, **body})
+    return client.post(_CREATE_ROUTE, json={"intent": LINE_CHART_INTENT, **body})
 
 
 def _assert_request_invalid(resp, *, pointer: str) -> dict:
@@ -65,7 +65,7 @@ def test_the_same_token_with_another_intent_is_refused(client: TestClient):
 
     resp = client.post(
         _CREATE_ROUTE,
-        json={"intent": {**_LINE_CHART_INTENT, "title": "Another title"}, "write_token": token},
+        json={"intent": {**LINE_CHART_INTENT, "title": "Another title"}, "write_token": token},
     )
 
     body = _assert_request_invalid(resp, pointer="/write_token")

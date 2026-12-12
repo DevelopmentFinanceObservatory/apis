@@ -12,7 +12,7 @@ from dfo_data_tools.platform.wire.problem import ProblemDetails
 
 _WRITE_TOKEN_HEADER = "x-dfo-write-token"
 
-_LINE_CHART_INTENT = {
+LINE_CHART_INTENT = {
     "type": "line_chart",
     "frame_ref": {
         "spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
@@ -28,7 +28,7 @@ _LINE_CHART_INTENT = {
 
 
 def _create(client: TestClient, *, composition_id=None, write_token=None) -> dict:
-    body: dict[str, object] = {"intent": _LINE_CHART_INTENT}
+    body: dict[str, object] = {"intent": LINE_CHART_INTENT}
     if composition_id is not None:
         body["composition_id"] = composition_id
     headers = {_WRITE_TOKEN_HEADER: write_token} if write_token is not None else {}
@@ -139,7 +139,7 @@ def test_an_append_into_an_existing_composition_needs_the_composition_token(clie
     for write_token in (None, first["write_token"], "cpw_" + "x" * 22):
         resp = client.post(
             "/api/presentation/components",
-            json={"intent": _LINE_CHART_INTENT, "composition_id": composition_id},
+            json={"intent": LINE_CHART_INTENT, "composition_id": composition_id},
             headers={_WRITE_TOKEN_HEADER: write_token} if write_token is not None else {},
         )
         body = _assert_write_refused(resp)

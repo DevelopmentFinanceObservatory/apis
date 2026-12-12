@@ -190,12 +190,12 @@ class TestDataBuilds:
         assert (
             before.json()["capability_version"]
             == after.json()["capability_version"]
-            == version._compute_graph_capability_version()
+            == version.compute_graph_capability_version()
         )
 
     def test_the_token_exemplar_names_no_build(self):
         exemplar = build_capabilities(
-            capability_version=version._EXEMPLAR_CAPABILITY_VERSION, build=version._EXEMPLAR_BUILD
+            capability_version=version.EXEMPLAR_CAPABILITY_VERSION, build=version.EXEMPLAR_BUILD
         )
 
         assert exemplar.data_builds == DataBuilds()

@@ -135,7 +135,7 @@ the mixer answers a continuation, and each listing is one, so the build has at m
 requests in flight beside the confirmation probes, which the process-wide pool of 16 probe
 threads bounds (`dfo_data_tools.datacommons.graph.reads.node_arcs._PROBES`)."""
 
-_NODE_READ_CHUNK: Final[int] = 12
+NODE_READ_CHUNK: Final[int] = 12
 """The most dcids one node read names: `dfo_data_tools.datacommons.graph.client.GraphClient`'s default `->*` chunk, so each
 read is one request. A chunk of 12 schema nodes carries 65 to 124 arc values, well inside the
 mixer's page of about 500."""
@@ -148,7 +148,7 @@ the cap, and it is no closed range. On the dev graph `Organization` has 176 desc
 
 SUBCLASS_LISTING_CAP: Final[int] = 1_000
 """The most `<-subClassOf` subjects a listing reads for one class, in a `node_arc_subjects_many`
-request of at most `_NODE_READ_CHUNK` classes. A value list covering a class with more is served
+request of at most `NODE_READ_CHUNK` classes. A value list covering a class with more is served
 with the subclasses read and `complete: false`, and no range covering it is closed.
 
 A build lists each class in the descendant closures of the DFO value lists and the base
@@ -443,14 +443,14 @@ class _Reads:
     subjects are listed; each subject is read and expanded the same way, and its
     `<-subClassOf` subjects listed, until no new class appears. The classes whose listing a
     landing makes due are listed together by `node_arc_subjects_many`, at most
-    `_NODE_READ_CHUNK` a request, and a class whose coverage is not `"complete"` counts as a
+    `NODE_READ_CHUNK` a request, and a class whose coverage is not `"complete"` counts as a
     truncated listing. Each base range class, one the
     `rangeIncludes` of a DFO term names that DFO does not declare, has its descendants listed
     the same way, each listing as soon as the classes found so far are known, but its classes
     are read only once its whole closure is listed: when no listing in it was truncated and it
     has at most `RANGE_CLOSURE_CAP` descendants, every class in it is read and expanded the
     same way. Once a listing is truncated or the classes found pass the cap, the range omits all more and reads none of them. Each class is listed once, whichever closures it is in,
-    and each node is read once, in reads of at most `_NODE_READ_CHUNK` dcids; the reads end
+    and each node is read once, in reads of at most `NODE_READ_CHUNK` dcids; the reads end
     when none is left to start.
 
     The successor rule depends only on a node's read and the listings, `lists_in_full`
@@ -581,8 +581,8 @@ class _Reads:
     def _read_nodes(self, dcids: Iterable[str], *, phase: str) -> None:
         fresh = sorted(set(dcids) - self._submitted)
         self._submitted.update(fresh)
-        for start in range(0, len(fresh), _NODE_READ_CHUNK):
-            chunk = tuple(fresh[start : start + _NODE_READ_CHUNK])
+        for start in range(0, len(fresh), NODE_READ_CHUNK):
+            chunk = tuple(fresh[start : start + NODE_READ_CHUNK])
 
             def read(chunk: tuple[str, ...] = chunk) -> _Landing:
                 started = time.monotonic()
@@ -594,11 +594,11 @@ class _Reads:
 
     def _list_subclasses(self, dcids: Iterable[str], *, phase: str) -> None:
         """List the `<-subClassOf` subjects of each of `dcids` not yet listed, in listings of
-        at most `_NODE_READ_CHUNK` classes."""
+        at most `NODE_READ_CHUNK` classes."""
         fresh = sorted(set(dcids) - self._subclasses_listed)
         self._subclasses_listed.update(fresh)
-        for start in range(0, len(fresh), _NODE_READ_CHUNK):
-            chunk = tuple(fresh[start : start + _NODE_READ_CHUNK])
+        for start in range(0, len(fresh), NODE_READ_CHUNK):
+            chunk = tuple(fresh[start : start + NODE_READ_CHUNK])
 
             def read(chunk: tuple[str, ...] = chunk) -> _Landing:
                 started = time.monotonic()

@@ -41,7 +41,7 @@ __all__ = [
 # The modes of the codes `CODE_RETRY_MODE` does not name: the shares door's codes, the daily
 # limit, and the platform's refusals. Every code the surface can answer is named here
 # or there, and none in both (`tests/apis/presentation/wire/test_refusal_registry.py`).
-_STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
+STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
     {
         "payload_too_large": "correct_and_retry",
         # A replace or delete sent without its write token succeeds with the header.
@@ -69,7 +69,7 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
     a share slot's read raised while replaying a revision's stored intent
     (`dfo_apis.presentation.wire.stored_intent.StoredIntentRefused`).
 
-    A code states its headline mode (`CODE_RETRY_MODE`), or the mode `_STATED_MODES` gives a
+    A code states its headline mode (`CODE_RETRY_MODE`), or the mode `STATED_MODES` gives a
     code outside it. A mode that repeats the request unchanged applies only when
     the occurrence is `retryable`, since `frame_unavailable` varies by cause. A replaying caller
     cannot change the stored intent it replays, so a refusal of that intent states
@@ -80,8 +80,8 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
         KeyError: neither table names `spec.code`. Every code the surface answers is named
             (`tests/apis/presentation/wire/test_refusal_registry.py`), and the platform renders a
             refusal whose `finish` raises as it was classified."""
-    mode = _STATED_MODES.get(spec.code) or CODE_RETRY_MODE[spec.code]
-    if spec.code not in _STATED_MODES and mode in UNCHANGED_RETRY_MODES and not spec.retryable:
+    mode = STATED_MODES.get(spec.code) or CODE_RETRY_MODE[spec.code]
+    if spec.code not in STATED_MODES and mode in UNCHANGED_RETRY_MODES and not spec.retryable:
         return "do_not_retry"
     if stored_intent and mode == "correct_and_retry":
         return "do_not_retry"
@@ -90,7 +90,7 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
 
 def retry_mode_codes() -> frozenset[str]:
     """Every code `retry_mode` states a mode for."""
-    return frozenset(_STATED_MODES) | frozenset(CODE_RETRY_MODE)
+    return frozenset(STATED_MODES) | frozenset(CODE_RETRY_MODE)
 
 
 def retry_mode_table() -> dict[str, RetryMode]:

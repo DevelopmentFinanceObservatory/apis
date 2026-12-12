@@ -382,4 +382,4 @@ def test_every_code_the_surface_answers_states_a_mode_of_its_own(
 def test_the_stated_modes_name_only_codes_outside_the_headline_table():
     """A code `CODE_RETRY_MODE` names states its headline mode, so no occurrence contradicts the
     release document's `retry_modes`."""
-    assert set(refusals._STATED_MODES) & set(CODE_RETRY_MODE) == set()
+    assert set(refusals.STATED_MODES) & set(CODE_RETRY_MODE) == set()

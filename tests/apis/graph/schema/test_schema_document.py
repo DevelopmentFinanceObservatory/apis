@@ -1103,7 +1103,7 @@ def test_a_level_of_subclasses_is_listed_in_chunks(
     nodes_read = json.loads(_build(graph).split("\n")[0])["nodes"]
 
     wide = [chunk for chunk in _subclass_listings(graph) if set(chunk) & set(_WIDE)]
-    chunk = schema_document._NODE_READ_CHUNK
+    chunk = schema_document.NODE_READ_CHUNK
     assert sorted(len(listing) for listing in wide) == [6, chunk, chunk]
     assert sorted(dcid for listing in wide for dcid in listing) == list(_WIDE)
     assert set(_WIDE) <= {node["ref"] for node in nodes_read}

@@ -93,7 +93,7 @@ class _ArtifactStore(_MintFakeArtifactStore):
         return self._objects[key]
 
 
-class _NoOpReferenceWriter:
+class NoOpReferenceWriter:
     """Stub reference writes, which `load()` does not call."""
 
     def record_reference(
@@ -225,7 +225,7 @@ def _frame_store(
         snapshots=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifacts=artifact_store,
         graph=None,
-        reference_writer=_NoOpReferenceWriter(),
+        reference_writer=NoOpReferenceWriter(),
         allowances=None,
         now=lambda: _NOW,
     )

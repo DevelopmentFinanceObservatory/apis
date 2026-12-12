@@ -45,7 +45,7 @@ _KIND_CARDS: Mapping[str, tuple[int, int]] = {
 }
 
 
-def _card_count_refusal(kind: str, count: int) -> str | None:
+def card_count_refusal(kind: str, count: int) -> str | None:
     """Why a share of `kind` cannot show `count` cards, or `None` when it can. The create
     body and a replace both ask it."""
     least, most = _KIND_CARDS[kind]
@@ -164,7 +164,7 @@ class CreateShareBody(BaseModel):
         """Why the share's kind cannot show these cards, or `None` when it can. The create
         asks after it answers an exact retry, so the retry of a card share stored with several
         cards answers that share."""
-        return _card_count_refusal(self.share_kind, len(self.cards))
+        return card_count_refusal(self.share_kind, len(self.cards))
 
     def request_digest(self) -> bytes:
         """The digest a client's write token keys: the body as sent, less the token, with its

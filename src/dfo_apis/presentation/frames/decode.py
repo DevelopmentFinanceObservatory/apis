@@ -21,7 +21,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import cast
 
-from dfo_apis.presentation.frames.admission import _io_failure, _refused, frame_refusal
+from dfo_apis.presentation.frames.admission import frame_refusal, io_failure, refused
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
@@ -42,7 +42,7 @@ _MALFORMED_CONTENT = STORED_FRAME_DECODE_ERRORS
 
 
 # How long a client waits before it retries a frame this instance had no memory to decode.
-_DECODE_RETRY_AFTER_S = 30
+DECODE_RETRY_AFTER_S = 30
 
 
 @contextmanager
@@ -54,16 +54,16 @@ def _decoding(location: StoredArtifactLocation) -> Generator[None]:
     errors for bytes they cannot parse, and `FrameError` for content outside the grammar's
     forms. Any other exception is a defect, which reaches `internal_error` with a note naming the
     digest. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing about the bytes,
-    so it refuses the retryable `io` and names a wait (`_DECODE_RETRY_AFTER_S`), since the next
+    so it refuses the retryable `io` and names a wait (`DECODE_RETRY_AFTER_S`), since the next
     try needs memory this instance may not have."""
     try:
         yield
     except MemoryError as exc:
-        raise _io_failure(
+        raise io_failure(
             action="decoding",
             digest=location.artifact_digest,
             exc=exc,
-            retry_after_s=_DECODE_RETRY_AFTER_S,
+            retry_after_s=DECODE_RETRY_AFTER_S,
         ) from exc
     except _MALFORMED_CONTENT as exc:
         logger.error(
@@ -87,7 +87,7 @@ def _decoding(location: StoredArtifactLocation) -> Generator[None]:
         raise
 
 
-def _structural_view(
+def stored_structural_view(
     frame: Mapping[str, object],
     *,
     continuation: Continuation | None,
@@ -98,10 +98,10 @@ def _structural_view(
         return compute_structural_view(frame=frame, continuation=continuation)
 
 
-def _decode_frame(
+def decode_frame(
     data: bytes, *, location: StoredArtifactLocation, max_rows: int
 ) -> tuple[Mapping[str, object], int]:
-    """The frame1 document `data` has and the bytes the cache counts for it, `_document_bytes`
+    """The frame1 document `data` has and the bytes the cache counts for it, `document_bytes`
     of its rows and columns. Both stored forms read into a canonical frame table and build the
     document from it through `canonical_frame_document`, so their cells are shared alike: a
     canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
@@ -117,11 +117,11 @@ def _decode_frame(
         else:
             refusal = frame_refusal(location.media_type, data=data, max_rows=max_rows)
             if refusal is not None:
-                raise _refused(location, refusal)
+                raise refused(location, refusal)
             table = read_canonical_frame_table(data)
         doc = canonical_frame_document(table)
     rows = cast("Sequence[Sequence[object]]", doc["rows"])
-    return doc, _document_bytes(rows=len(rows), columns=len(cast("Sequence[str]", doc["columns"])))
+    return doc, document_bytes(rows=len(rows), columns=len(cast("Sequence[str]", doc["columns"])))
 
 
 _ROW_LIST_BYTES = 56
@@ -132,7 +132,7 @@ _VALUE_CELL_BYTES = 32
 """The float or int a row's value cell holds, with its allocator overhead."""
 
 
-def _document_bytes(*, rows: int, columns: int) -> int:
+def document_bytes(*, rows: int, columns: int) -> int:
     """The estimated resident size of a built canonical frame document: per row, its list,
     one pointer per column and its value cell. Strings and units are shared across rows, so
     they add little at scale."""

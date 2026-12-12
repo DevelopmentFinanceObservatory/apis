@@ -25,7 +25,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE, write_frame1
 from tests.apis.datasets._analysis_doubles import Stores
-from tests.apis.presentation.frames.test_frame_store_composition import _NoOpReferenceWriter
+from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
 
 _SPEC = "spec_aid_dataset"
 _CV = "cv_aid_large"
@@ -110,7 +110,7 @@ def _load(stores: Stores) -> Any:
         snapshots=stores.snapshot_reader,
         artifacts=stores.artifact_store,
         graph=None,
-        reference_writer=_NoOpReferenceWriter(),
+        reference_writer=NoOpReferenceWriter(),
         allowances=None,
         spec_reader=LiveSpecReader(store=stores.store),
         recipe_reader=stores.recipe_store,

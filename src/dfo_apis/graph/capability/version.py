@@ -39,17 +39,17 @@ from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotat
 _EXEMPLAR_TRACE_ID = "0" * 32
 
 # Fixed value for exemplar bodies and the hashed capability document.
-_EXEMPLAR_CAPABILITY_VERSION = "graph_exemplar_placeholder"
+EXEMPLAR_CAPABILITY_VERSION = "graph_exemplar_placeholder"
 
 # Exclude deployment-specific build ids from the capability hash.
-_EXEMPLAR_BUILD = "graph-exemplar-build-placeholder"
+EXEMPLAR_BUILD = "graph-exemplar-build-placeholder"
 
 
 def _pin_capability_version_and_build(document: Mapping[str, object]) -> dict[str, object]:
     """Pin deployment-specific fields on a copy of the capability document."""
     pinned = dict(document)
-    pinned["capability_version"] = _EXEMPLAR_CAPABILITY_VERSION
-    pinned["build"] = _EXEMPLAR_BUILD
+    pinned["capability_version"] = EXEMPLAR_CAPABILITY_VERSION
+    pinned["build"] = EXEMPLAR_BUILD
     pinned["data_builds"] = DataBuilds().model_dump(mode="json")
     return pinned
 
@@ -60,7 +60,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
     in a fresh context to keep results deterministic.
     """
     set_trace_id(_EXEMPLAR_TRACE_ID)
-    envelope = Envelope(catalogue=catalogue, capability_version=_EXEMPLAR_CAPABILITY_VERSION)
+    envelope = Envelope(catalogue=catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION)
     sorted_codes = sorted(catalogue)
     exemplars: dict[str, dict[str, object]] = {}
     for index, code in enumerate(sorted_codes):
@@ -91,7 +91,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
     return exemplars
 
 
-def _compute_graph_capability_version(
+def compute_graph_capability_version(
     *,
     capability_document: Mapping[str, object] | None = None,
     code_catalogue: CodeCatalogue = GRAPH_CODE_CATALOGUE,
@@ -103,7 +103,7 @@ def _compute_graph_capability_version(
     """
     if capability_document is None:
         capability_document = build_capabilities(
-            capability_version=_EXEMPLAR_CAPABILITY_VERSION, build=_EXEMPLAR_BUILD
+            capability_version=EXEMPLAR_CAPABILITY_VERSION, build=EXEMPLAR_BUILD
         ).model_dump(mode="json")
     if wire_schemas is None:
         wire_schemas = served_wire_schemas()
@@ -124,4 +124,4 @@ def _compute_graph_capability_version(
 
 # This surface's `capability_version`, stamped on every graph_api
 # response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
-GRAPH_CAPABILITY_VERSION: str = _compute_graph_capability_version()
+GRAPH_CAPABILITY_VERSION: str = compute_graph_capability_version()

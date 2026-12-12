@@ -29,12 +29,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalog
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
-_BASE = "dc/base/Schema"
+BASE = "dc/base/Schema"
 _UN = "undata/eclac"
 _DEADLINE = 1_000.0
 
 # (subject, property, object) for every node arc of the fake graph.
-_ARCS: tuple[tuple[str, str, str], ...] = (
+ARCS: tuple[tuple[str, str, str], ...] = (
     ("Thing", "typeOf", "Class"),
     ("Intangible", "typeOf", "Class"),
     ("Intangible", "subClassOf", "Thing"),
@@ -64,7 +64,7 @@ _ARCS: tuple[tuple[str, str, str], ...] = (
     ("undataSeries", "rangeIncludes", "undata/eclac/SERIES"),
 )
 
-_NAMES = {
+NAMES = {
     "Person": "A person",
     "Student": "A student",
     "age": "Age",
@@ -79,20 +79,20 @@ _NAMES = {
     "undata/eclac/POVERTY": "Poverty",
 }
 
-_PROVENANCES = {"undata/eclac/SERIES": _UN, "undata/eclac/SI_POV": _UN, "undataSeries": _UN}
+PROVENANCES = {"undata/eclac/SERIES": _UN, "undata/eclac/SI_POV": _UN, "undataSeries": _UN}
 
 _LITERALS = {("undata/eclac/SI_POV", "unCode"): ("SI_POV",)}
 
 
-class _FakeGraph:
-    """`_ARCS` as the four reads answer them, each call recorded as (method, dcids, properties)
+class FakeGraph:
+    """`ARCS` as the four reads answer them, each call recorded as (method, dcids, properties)
     and each byte cap sent in `max_bytes`, the `->*` read's in `centre_max_bytes`. A dcid of `empty_in_batches` read beside others under
     `->p` answers empty unless each empty answer is read again alone, as `GraphClient` does
     with `individual_probe_budget=None`."""
 
     def __init__(
         self,
-        arcs: Sequence[tuple[str, str, str]] = _ARCS,
+        arcs: Sequence[tuple[str, str, str]] = ARCS,
         *,
         empty_in_batches: frozenset[str] = frozenset(),
         literals: Mapping[tuple[str, str], tuple[str, ...]] = _LITERALS,
@@ -111,9 +111,9 @@ class _FakeGraph:
     def _target(self, subject: str, prop: str, value: str) -> ArcTarget:
         return ArcTarget(
             value=value,
-            name=_NAMES.get(value),
+            name=NAMES.get(value),
             types=self._types(value),
-            provenances=(_PROVENANCES.get(subject, _BASE),),
+            provenances=(PROVENANCES.get(subject, BASE),),
         )
 
     def _read(
@@ -123,8 +123,8 @@ class _FakeGraph:
         for s, p, o in self.arcs:
             if s == dcid and (properties is None or p in properties):
                 entry.setdefault(p, []).append(self._target(s, p, o))
-        if dcid in _NAMES and (properties is None or "name" in properties):
-            entry["name"] = [ArcTarget(value=_NAMES[dcid], literal=True)]
+        if dcid in NAMES and (properties is None or "name" in properties):
+            entry["name"] = [ArcTarget(value=NAMES[dcid], literal=True)]
         for (s, p), values in self.literals.items():
             if s == dcid and properties is None:
                 entry[p] = [ArcTarget(value=value, literal=True) for value in values]
@@ -190,9 +190,9 @@ class _FakeGraph:
                     InArcSubject(
                         dcid=s,
                         property=prop,
-                        name=_NAMES.get(s),
+                        name=NAMES.get(s),
                         types=self._types(s),
-                        provenances=(_PROVENANCES.get(s, _BASE),),
+                        provenances=(PROVENANCES.get(s, BASE),),
                     )
                     for s in kept
                 )
@@ -253,7 +253,7 @@ def executor() -> Iterator[ThreadPoolExecutor]:
         yield pool
 
 
-def _view(dcid: str, graph: _FakeGraph, executor: ThreadPoolExecutor) -> SchemaNodeView:
+def _view(dcid: str, graph: FakeGraph, executor: ThreadPoolExecutor) -> SchemaNodeView:
     return build_node_view(
         dcid,
         reader=graph,
@@ -270,13 +270,13 @@ def _nodes(view: SchemaNodeView) -> dict[str, SchemaNode]:
 
 def test_a_class_carries_its_arcs_and_no_member_read(executor: ThreadPoolExecutor) -> None:
     """Person is outside `Enumeration`, so it lists no members and `<-typeOf` is not requested."""
-    graph = _FakeGraph()
+    graph = FakeGraph()
     view = _view("Person", graph, executor)
 
     assert view.generation == "g1"
     assert view.centre.ref == "Person"
     assert view.centre.declared_by == "base"
-    assert view.centre.provenances == [_BASE]
+    assert view.centre.provenances == [BASE]
     assert view.centre.sub_class_of == ["Thing"]
     assert view.centre.instances is None
     nodes = _nodes(view)
@@ -288,7 +288,7 @@ def test_a_class_carries_its_arcs_and_no_member_read(executor: ThreadPoolExecuto
     # An in-arc subject is declared by its arc's provenance, and an out-arc target, whose arc
     # names the centre's declarer, by none.
     assert nodes["age"].declared_by == "base"
-    assert nodes["age"].provenances == [_BASE]
+    assert nodes["age"].provenances == [BASE]
     assert nodes["Thing"].declared_by is None
     assert nodes["Thing"].provenances == []
     assert nodes["Thing"].sub_class_of == []
@@ -298,7 +298,7 @@ def test_a_class_carries_its_arcs_and_no_member_read(executor: ThreadPoolExecuto
 
 def test_a_value_list_lists_its_members(executor: ThreadPoolExecutor) -> None:
     """GenderType's closure holds `Enumeration`, so its members are read and listed."""
-    graph = _FakeGraph()
+    graph = FakeGraph()
     view = _view("GenderType", graph, executor)
 
     assert view.centre.instances == SchemaInstances(refs=["Female", "Male"], complete=True)
@@ -312,7 +312,7 @@ def test_a_value_list_lists_its_members(executor: ThreadPoolExecutor) -> None:
 
 
 def test_a_property_carries_its_domain_and_range(executor: ThreadPoolExecutor) -> None:
-    graph = _FakeGraph()
+    graph = FakeGraph()
     view = _view("age", graph, executor)
 
     assert view.centre.domain_includes == ["Person"]
@@ -330,7 +330,7 @@ def test_a_property_carries_its_domain_and_range(executor: ThreadPoolExecutor) -
 def test_a_property_reads_its_range_class_as_a_value_list(executor: ThreadPoolExecutor) -> None:
     """undataSeries ranges on undata/eclac/SERIES, which reaches `Enumeration` through a parent,
     so the range class reads as a value list from its own closure."""
-    graph = _FakeGraph()
+    graph = FakeGraph()
     view = _view("undataSeries", graph, executor)
 
     series = _nodes(view)["undata/eclac/SERIES"]
@@ -342,7 +342,7 @@ def test_a_property_reads_its_range_class_as_a_value_list(executor: ThreadPoolEx
 def test_a_value_reads_its_list(executor: ThreadPoolExecutor) -> None:
     """Female's type class descends from `Enumeration`, so it lists Female, and the property
     ranging on it joins."""
-    graph = _FakeGraph()
+    graph = FakeGraph()
     view = _view("Female", graph, executor)
 
     assert view.centre.types == ["GenderType"]
@@ -361,7 +361,7 @@ def test_a_un_series_reads_its_list_through_the_chain(executor: ThreadPoolExecut
     """A UN series' type class reaches `Enumeration` through a parent, and every edge of the
     chain in the view is one the graph answered, even where the batch read of the chain's edges
     answers a class empty."""
-    graph = _FakeGraph(empty_in_batches=frozenset({"undata/Series"}))
+    graph = FakeGraph(empty_in_batches=frozenset({"undata/Series"}))
     view = _view("undata/eclac/SI_POV", graph, executor)
 
     assert view.centre.declared_by == "un_system"
@@ -391,7 +391,7 @@ def test_a_literal_property_past_its_byte_limit_is_left_out_and_named_capped(
     is named in `capped`, though each value is short and they number under 100. A smaller
     literal property and a node-valued one stay."""
     shape = ("x" * 400,) * 90
-    graph = _FakeGraph(literals={**_LITERALS, ("undata/eclac/SI_POV", "geoJsonCoordinates"): shape})
+    graph = FakeGraph(literals={**_LITERALS, ("undata/eclac/SI_POV", "geoJsonCoordinates"): shape})
     view = _view("undata/eclac/SI_POV", graph, executor)
 
     assert sum(len(value) for value in shape) > node_view.LARGE_LITERAL_BYTES
@@ -409,7 +409,7 @@ def test_a_deep_value_list_reads_its_chain_and_marks_narrower_lists(
     """The class undata/Series reaches `Enumeration` directly and has a narrower list, so its
     own list is incomplete and the narrower class lists instances too. The deeper
     undata/eclac/SERIES reads the edges to `Enumeration`."""
-    graph = _FakeGraph()
+    graph = FakeGraph()
     series = _view("undata/Series", graph, executor)
     assert series.centre.instances == SchemaInstances(refs=[], complete=False)
     assert _nodes(series)["undata/eclac/SERIES"].instances == SchemaInstances(
@@ -503,7 +503,7 @@ def test_a_listing_past_its_cap_is_named_capped(
     class listing reads apart from the centre's own, and a cut walk below a class names
     `subClassOf+`."""
     monkeypatch.setattr(*cap)
-    view = _view(centre, _FakeGraph((*_ARCS, *extra)), executor)
+    view = _view(centre, FakeGraph((*ARCS, *extra)), executor)
 
     assert CappedListing(ref=capped[0], property=capped[1]) in view.capped
     if centre == "GenderType":
@@ -523,7 +523,7 @@ def test_a_walk_ending_at_its_limit_with_nothing_below_names_nothing_capped(
     """Student, Graduate and Doctoral fill the limit exactly, and Doctoral has no narrower
     class, so the view below Person is complete."""
     monkeypatch.setattr(node_view, *cap)
-    view = _view("Person", _FakeGraph((*_ARCS, *_GRADUATES)), executor)
+    view = _view("Person", FakeGraph((*ARCS, *_GRADUATES)), executor)
 
     assert _nodes(view)["Doctoral"].sub_class_of == ["Graduate"]
     assert view.capped == []
@@ -541,8 +541,8 @@ def test_a_level_below_a_class_reads_no_more_than_the_room_left(
         for child in (f"{parent}{i}" for i in range(3))
         for arc in ((child, "typeOf", "Class"), (child, "subClassOf", parent))
     )
-    graph = _FakeGraph(
-        (*_ARCS, ("Teacher", "typeOf", "Class"), ("Teacher", "subClassOf", "Person"), *below)
+    graph = FakeGraph(
+        (*ARCS, ("Teacher", "typeOf", "Class"), ("Teacher", "subClassOf", "Person"), *below)
     )
     view = _view("Person", graph, executor)
 
@@ -551,8 +551,8 @@ def test_a_level_below_a_class_reads_no_more_than_the_room_left(
     assert CappedListing(ref="Person", property="subClassOf+") in view.capped
 
 
-class _TooLargeWalk(_FakeGraph):
-    """`_FakeGraph` whose in-arc walk of `dcids` under `prop` answers past its byte cap."""
+class _TooLargeWalk(FakeGraph):
+    """`FakeGraph` whose in-arc walk of `dcids` under `prop` answers past its byte cap."""
 
     def __init__(self, dcids: tuple[str, ...], prop: str) -> None:
         super().__init__()
@@ -604,7 +604,7 @@ def test_a_listing_past_the_byte_cap_is_named_capped_and_the_view_builds(
 def test_a_class_lists_every_class_below_it_with_its_edges(executor: ThreadPoolExecutor) -> None:
     """The classes below a narrower class join with the `subClassOf` edge to the class above,
     so a walk down from the centre reaches each, and an uncut walk names nothing capped."""
-    graph = _FakeGraph((*_ARCS, *_GRADUATES))
+    graph = FakeGraph((*ARCS, *_GRADUATES))
     view = _view("Person", graph, executor)
 
     nodes = _nodes(view)
@@ -620,9 +620,9 @@ def test_a_value_list_with_an_untyped_narrower_class_is_incomplete(
 ) -> None:
     """A `subClassOf` subject the graph answers with no types still narrows the list, so its
     members are not all listed, and each class below it lists instances too."""
-    graph = _FakeGraph(
+    graph = FakeGraph(
         (
-            *_ARCS,
+            *ARCS,
             ("SubGender", "subClassOf", "GenderType"),
             ("SubSubGender", "subClassOf", "SubGender"),
         )
@@ -635,14 +635,14 @@ def test_a_value_list_with_an_untyped_narrower_class_is_incomplete(
 
 
 def test_a_value_with_no_type_class_sends_no_empty_read(executor: ThreadPoolExecutor) -> None:
-    graph = _FakeGraph((*_ARCS, ("Somewhere", "typeOf", "Thing")))
+    graph = FakeGraph((*ARCS, ("Somewhere", "typeOf", "Thing")))
     _view("Somewhere", graph, executor)
 
     assert Counter(method for method, _, _ in graph.calls) == {"->*": 1, "<-": 5, "+": 1}
 
 
-class _RateLimited(_FakeGraph):
-    """`_FakeGraph` whose first `failures` `->*` reads answer HTTP 429."""
+class _RateLimited(FakeGraph):
+    """`FakeGraph` whose first `failures` `->*` reads answer HTTP 429."""
 
     def __init__(self, failures: int) -> None:
         super().__init__()
@@ -689,8 +689,8 @@ def test_a_rate_limited_read_is_sent_again_within_the_budget(
     assert [call[0] for call in graph.calls].count("429") == failures
 
 
-class _RateLimitedWalk(_FakeGraph):
-    """`_FakeGraph` whose first `rangeIncludes` in-arc walk answers HTTP 429."""
+class _RateLimitedWalk(FakeGraph):
+    """`FakeGraph` whose first `rangeIncludes` in-arc walk answers HTTP 429."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -725,10 +725,10 @@ def test_chain_marks_follow_from_the_edges_in_any_order() -> None:
     """A class that reaches `Enumeration` only through a class on the walk's path is marked,
     whichever parent the edges list first."""
     for parents in (["B", "Enumeration"], ["Enumeration", "B"]):
-        neighbours = node_view._Neighbours("centre")
+        neighbours = node_view.Neighbours("centre")
         for ref in ("A", "B"):
             neighbours.add(ref)
-        node_view._mark_chain({"A": parents, "B": ["A"]}, exclude="centre", neighbours=neighbours)
+        node_view.mark_chain({"A": parents, "B": ["A"]}, exclude="centre", neighbours=neighbours)
 
         listed = SchemaInstances(refs=[], complete=False)
         assert {ref: n.instances for ref, n in neighbours.by_ref.items()} == {
@@ -739,5 +739,5 @@ def test_chain_marks_follow_from_the_edges_in_any_order() -> None:
 
 def test_a_dcid_the_graph_lacks_is_refused(executor: ThreadPoolExecutor) -> None:
     with pytest.raises(NodeNotHeldError) as raised:
-        _view("NoSuchNode", _FakeGraph(), executor)
+        _view("NoSuchNode", FakeGraph(), executor)
     assert raised.value.dcid == "NoSuchNode"

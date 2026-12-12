@@ -49,7 +49,7 @@ from dfo_data_tools.assembler.testing.frames import (
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.presentation.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
-from tests.apis.presentation.frames.test_frame_store import _posted_frame_fixture, _store
+from tests.apis.presentation.frames.test_frame_store import build_store, posted_frame_fixture
 from tests.data_tools.assembler._pipeline_support import computed_record
 
 
@@ -78,7 +78,7 @@ def test_the_frame_load_runs_under_the_door_s_read_deadline(
     load = frame_store.load
 
     def recording_load(*, frame_ref: FrameRef):
-        seen.append(frame_store_module._door_deadline.get())
+        seen.append(frame_store_module.door_read_deadline.get())
         return load(frame_ref=frame_ref)
 
     monkeypatch.setattr(frame_store, "load", recording_load)
@@ -491,7 +491,7 @@ def test_a_live_frame_load_whose_registry_read_fails_answers_a_declared_refusal(
 ):
     """A real frame store reads the registry to scope a frame ref's revocation check. Each
     fault that read can raise answers a declared refusal through the frames route, never 500."""
-    snapshots, artifacts, frame_ref, _served_id, spec_reader = _posted_frame_fixture()
+    snapshots, artifacts, frame_ref, _served_id, spec_reader = posted_frame_fixture()
     if fault == "quarantined":
         spec_reader.quarantined = frozenset({frame_ref.spec_id})
     else:
@@ -501,7 +501,7 @@ def test_a_live_frame_load_whose_registry_read_fails_answers_a_declared_refusal(
             else SpecRegistryStoreError("spec registry read failed")
         )
     surface = presentation_surface(
-        frame_store=_store(snapshots=snapshots, artifacts=artifacts, spec_reader=spec_reader),
+        frame_store=build_store(snapshots=snapshots, artifacts=artifacts, spec_reader=spec_reader),
         revision_store=revision_store,
         release_registry=release_registry,
     )

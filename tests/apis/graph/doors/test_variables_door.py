@@ -172,11 +172,11 @@ def _app(
 def _fresh_caches() -> Iterator[None]:
     """The door keeps its rows, and the members door its lists, per build id, which every
     sample shares."""
-    variables._LATEST.clear()
-    members._catalogue_lists.cache_clear()
+    variables.LATEST.clear()
+    members.catalogue_lists.cache_clear()
     yield
-    variables._LATEST.clear()
-    members._catalogue_lists.cache_clear()
+    variables.LATEST.clear()
+    members.catalogue_lists.cache_clear()
 
 
 @pytest.fixture
@@ -327,8 +327,8 @@ def test_a_cursor_from_another_listing_refuses_before_its_filters_are_read(serve
     first, so the client restarts."""
     with serve(snapshot) as client:
         page = _page(client, dataset=UN_WHO, limit=1)
-    variables._LATEST.clear()
-    members._catalogue_lists.cache_clear()
+    variables.LATEST.clear()
+    members.catalogue_lists.cache_clear()
     with serve(replace(snapshot, un_system_enabled=False)) as client:
         response = _get(client, dataset=UN_WHO, limit=1, cursor=page["next_cursor"], **stale)
 
@@ -459,10 +459,10 @@ def test_each_dataset_lists_what_the_members_route_lists_for_it(serve, tmp_path)
     catalogue = ledger_catalogue(tmp_path, index)
     with bound_catalogue(catalogue):
         datasets = {
-            *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
+            *members.catalogue_lists(catalogue.build_id).provenances_by_dataset,
             *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
         }
-        listed = {dataset: members._variables(dataset, index).rows for dataset in datasets}
+        listed = {dataset: members.variables(dataset, index).rows for dataset in datasets}
     assert any(listed.values())
 
     with bound_index(index), serve(catalogue) as client:
@@ -490,22 +490,22 @@ def test_no_dataset_lists_a_code_index_variable_the_members_route_does_not_list(
     index = ledger_code_index()
     catalogue = ledger_catalogue(tmp_path, index, **split)
     indexed = {v for dcids in index.variables_by_provenance.values() for v in dcids}
-    members._catalogue_lists.cache_clear()
+    members.catalogue_lists.cache_clear()
     try:
         with bound_catalogue(catalogue):
             datasets = {
-                *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
+                *members.catalogue_lists(catalogue.build_id).provenances_by_dataset,
                 *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
             }
             listed: dict[str, set[str]] = {}
             for dataset in datasets:
                 # A Dataset the members route refuses the variables route refuses too.
                 with contextlib.suppress(members.RelationLacked):
-                    listed[dataset] = set(members._variables(dataset, index).rows)
+                    listed[dataset] = set(members.variables(dataset, index).rows)
         with bound_index(index), serve(catalogue) as client:
             walked = {d: set(_walk(client, dataset=d)[0]) & indexed for d in listed}
     finally:
-        members._catalogue_lists.cache_clear()
+        members.catalogue_lists.cache_clear()
 
     assert walked[LEDGER] == {"Ledger_A", "Ledger_B"}
     assert {d: v - listed[d] for d, v in walked.items() if v - listed[d]} == {}
@@ -562,7 +562,7 @@ def test_a_dataset_whose_variables_search_serves_none_of_is_a_ref(serve, tmp_pat
         ),
     )
     with bound_catalogue(catalogue):
-        listed = set(members._variables(LEDGER, index).rows)
+        listed = set(members.variables(LEDGER, index).rows)
     with bound_index(index), serve(catalogue) as client:
         _, response = _table(client)
         page = _page(client, dataset=LEDGER)
@@ -577,13 +577,13 @@ def test_a_dataset_whose_variables_search_serves_none_of_is_a_ref(serve, tmp_pat
 
 def test_the_rows_are_built_once_per_key(client, monkeypatch):
     built: list[int] = []
-    build = variables._build
+    build = variables.build
 
     def counted(*args: Any) -> Any:
         built.append(1)
         return build(*args)
 
-    monkeypatch.setattr(variables, "_build", counted)
+    monkeypatch.setattr(variables, "build", counted)
     _walk(client, limit=3)
     _page(client, origin="dfo")
 
@@ -630,7 +630,7 @@ try:
         snapshot = replace(origin_snapshot(Path(base)), un=UnTables(mirror=sample_un_mirror()))
         with bound_catalogue(snapshot):
             bound = variables._bind(_StaticCoverage(build_test_index()))
-            print(variables._build(bound).digest)
+            print(variables.build(bound).digest)
 finally:
     session.pytest_unconfigure(_Config())
 """
@@ -805,7 +805,7 @@ def test_a_row_names_each_source_listing_one_of_its_datasets(client, snapshot):
     """A row names a source exactly when the source index lists one of the row's datasets under
     it, so the table's `sources` and the route's `source` filter keep the same rows."""
     with bound_catalogue(snapshot):
-        datasets_by_source = members._catalogue_lists(snapshot.build_id).datasets_by_source
+        datasets_by_source = members.catalogue_lists(snapshot.build_id).datasets_by_source
     _, response = _table(client)
     rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
 
@@ -849,13 +849,13 @@ def test_another_process_builds_the_same_table_from_the_same_builds(client):
 
 def test_the_warm_up_builds_once_for_every_route(client, snapshot, monkeypatch):
     built: list[int] = []
-    build = variables._build
+    build = variables.build
 
     def counted(*args: Any) -> Any:
         built.append(1)
         return build(*args)
 
-    monkeypatch.setattr(variables, "_build", counted)
+    monkeypatch.setattr(variables, "build", counted)
     with bound_catalogue(snapshot):
         asyncio.run(warm_variables(_StaticCoverage(build_test_index())))
     assert built == [1]
@@ -868,7 +868,7 @@ def test_the_warm_up_builds_once_for_every_route(client, snapshot, monkeypatch):
 
 def test_concurrent_first_requests_share_one_build(client, monkeypatch):
     built: list[int] = []
-    build = variables._build
+    build = variables.build
     started = threading.Event()
 
     def slow(*args: Any) -> Any:
@@ -878,7 +878,7 @@ def test_concurrent_first_requests_share_one_build(client, monkeypatch):
         time.sleep(0.3)
         return build(*args)
 
-    monkeypatch.setattr(variables, "_build", slow)
+    monkeypatch.setattr(variables, "build", slow)
     paths = [_TABLE, "/api/graph/variables"] * 4
     # Each request carries the bound release in its own copy of this context.
     contexts = [contextvars.copy_context() for _ in paths]
@@ -896,7 +896,7 @@ def test_concurrent_first_requests_share_one_build(client, monkeypatch):
 
 
 def test_a_failed_build_is_not_kept(client, monkeypatch):
-    build = variables._build
+    build = variables.build
     calls: list[int] = []
 
     def failing_once(*args: Any) -> Any:
@@ -905,7 +905,7 @@ def test_a_failed_build_is_not_kept(client, monkeypatch):
             raise RuntimeError("build failed")
         return build(*args)
 
-    monkeypatch.setattr(variables, "_build", failing_once)
+    monkeypatch.setattr(variables, "build", failing_once)
 
     assert client.get(_TABLE).status_code == 500
     assert client.get(_TABLE).status_code == 200
@@ -938,13 +938,13 @@ def _get_encoded(client: TestClient, encoding: str, if_none_match: str | None = 
 
 def test_a_selection_is_scanned_once_however_empty(client, monkeypatch):
     scans: list[Any] = []
-    scan = variables._Variables._scan
+    scan = variables.Variables._scan
 
     def counted(self: Any, filters: Any) -> Any:
         scans.append(filters)
         return scan(self, filters)
 
-    monkeypatch.setattr(variables._Variables, "_scan", counted)
+    monkeypatch.setattr(variables.Variables, "_scan", counted)
     first = _page(client, origin="un", dataset=WDI_DATASET)
     second = _page(client, origin="un", dataset=WDI_DATASET)
 
@@ -955,22 +955,22 @@ def test_a_selection_is_scanned_once_however_empty(client, monkeypatch):
 
 def test_the_selections_asked_for_least_recently_are_dropped_first(client, monkeypatch):
     scans: list[Any] = []
-    scan = variables._Variables._scan
+    scan = variables.Variables._scan
 
     def counted(self: Any, filters: Any) -> Any:
         scans.append(filters[0])
         return scan(self, filters)
 
-    monkeypatch.setattr(variables._Variables, "_scan", counted)
-    monkeypatch.setattr(variables, "_SELECTIONS_KEPT", 2)
+    monkeypatch.setattr(variables.Variables, "_scan", counted)
+    monkeypatch.setattr(variables, "SELECTIONS_KEPT", 2)
     for origin in ("dfo", "un", "dfo", "data_commons", "dfo", "un"):
         _page(client, origin=origin)
 
     assert scans == ["dfo", "un", "data_commons", "un"]
 
 
-def _key(catalogue: str) -> variables._ListingKey:
-    return variables._ListingKey(
+def _key(catalogue: str) -> variables.ListingKey:
+    return variables.ListingKey(
         catalogue=catalogue, release="r", coverage="c", code_index="i", un_system_enabled=True
     )
 
@@ -983,7 +983,7 @@ def _returning(value: Any) -> Callable[[], Any]:
 def test_a_request_bound_to_older_builds_never_evicts_a_newer_running_build():
     """During a swap, requests bound to the old builds and to the new ones each share their
     own build; a third key drops the oldest finished build and keeps the running one."""
-    latest = variables._Latest()
+    latest = variables.Latest()
     old, new, third = _key("old"), _key("new"), _key("third")
     built: list[str] = []
     release = threading.Event()
@@ -1014,7 +1014,7 @@ def test_a_request_bound_to_older_builds_never_evicts_a_newer_running_build():
 
 
 def test_a_build_whose_thread_does_not_start_fails_and_is_not_kept(monkeypatch):
-    latest = variables._Latest()
+    latest = variables.Latest()
     start = threading.Thread.start
     starts: list[int] = []
 
@@ -1036,7 +1036,7 @@ def test_a_build_whose_thread_does_not_start_fails_and_is_not_kept(monkeypatch):
 
 def test_a_failed_build_holds_none_of_its_locals():
     """A caller keeping the exception, as a log record does, keeps no rows the build made."""
-    latest = variables._Latest()
+    latest = variables.Latest()
     made: list[weakref.ref[Any]] = []
 
     class _Rows:
@@ -1079,7 +1079,7 @@ def test_a_cursor_issued_under_another_listing_is_refused(serve, snapshot, monke
     registries differ do, differ in `listing`, and a cursor from one refuses under the other."""
     with serve(snapshot) as client:
         first = _page(client, limit=1)
-    variables._LATEST.clear()
+    variables.LATEST.clear()
     # Every variable now counts as labelled, so the rows change under the same builds.
     monkeypatch.setattr(CatalogueSnapshot, "held_arcs", lambda self, ref: {})
     with serve(snapshot) as client:
@@ -1099,7 +1099,7 @@ def test_a_cursor_issued_under_another_listing_is_refused(serve, snapshot, monke
 def test_running_builds_never_evict_the_newest_finished_build():
     """With one build finished and two running, the finished build stays until two builds
     finish after it, and the build finished first among them is kept with the newest."""
-    latest = variables._Latest()
+    latest = variables.Latest()
     first, second, third = _key("first"), _key("second"), _key("third")
     gates = {name: threading.Event() for name in ("second", "third")}
 

@@ -26,8 +26,8 @@ from dfo_apis.datasets.admission.retention_admission import (
     copy_to_pinned,
 )
 from dfo_apis.presentation.frames import locate
-from dfo_apis.presentation.frames.admission import _io_failure
-from dfo_apis.presentation.frames.refs import _DERIVED_SPEC_PREFIX
+from dfo_apis.presentation.frames.admission import io_failure
+from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
@@ -152,7 +152,7 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
             `recipe_unreadable` for a store with no recipe reader or a root naming no
             dataset version.
     """
-    if not frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX):
+    if not frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
         return []
     if deps.recipe_reader is None:
         raise FrameUnavailable(
@@ -238,8 +238,8 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
                 ),
             ) from exc
         except Exception as exc:
-            # Ledger, copy-side write or inventory failure -- see `_io_failure`.
-            raise _io_failure(action="pinning", digest=canonical.artifact_digest, exc=exc) from None
+            # Ledger, copy-side write or inventory failure -- see `io_failure`.
+            raise io_failure(action="pinning", digest=canonical.artifact_digest, exc=exc) from None
 
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     try:

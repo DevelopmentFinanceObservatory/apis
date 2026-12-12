@@ -71,7 +71,7 @@ def test_the_export_loads_its_frame_under_the_door_s_read_deadline(
     load = frame_store.load
 
     def recording_load(*, frame_ref: FrameRef):
-        seen.append(frame_store_module._door_deadline.get())
+        seen.append(frame_store_module.door_read_deadline.get())
         return load(frame_ref=frame_ref)
 
     monkeypatch.setattr(frame_store, "load", recording_load)

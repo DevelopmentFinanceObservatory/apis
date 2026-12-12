@@ -401,7 +401,7 @@ def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quie
     now = datetime(2026, 11, 29, tzinfo=UTC)
 
     with caplog.at_level(logging.INFO, logger="dfo_apis.presentation.shares.slots"):
-        check = share_slots._check(
+        check = share_slots.ask_newest_frame(
             card,
             rendering=None,
             last=card,

@@ -73,7 +73,7 @@ def test_a_request_schema_keeps_a_defaulted_field_optional():
 
 
 def test_the_served_set_is_the_set_the_capability_token_hashes():
-    token = version._compute_graph_capability_version(wire_schemas=served_wire_schemas())
+    token = version.compute_graph_capability_version(wire_schemas=served_wire_schemas())
 
     assert token == GRAPH_CAPABILITY_VERSION
 

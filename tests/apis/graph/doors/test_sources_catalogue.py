@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from dfo_apis.graph.doors import sources as sources_door
-from dfo_apis.graph.doors.sources import _to_wire, build_source_catalogue
+from dfo_apis.graph.doors.sources import build_source_catalogue, to_wire
 from dfo_apis.graph.nodes.source_models import DatasetEntry, SourceCatalogue, SourceDocumentation
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.build.job import (
@@ -196,9 +196,9 @@ class TestRoute:
 class TestRouteCaching:
     @pytest.fixture(autouse=True)
     def _fresh_cache(self) -> Iterator[None]:
-        sources_door._frozen_source_catalogue.cache_clear()
+        sources_door.frozen_source_catalogue.cache_clear()
         yield
-        sources_door._frozen_source_catalogue.cache_clear()
+        sources_door.frozen_source_catalogue.cache_clear()
 
     @pytest.fixture
     def builds(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -435,7 +435,7 @@ class TestCardFacts:
 
         assert set(cards) == {_MULTI, _SOLE, _PARTIAL, _ORPHAN, _WHO, _ILO}
         for ref, card in cards.items():
-            page = _to_wire(read_provenance_doc(graph, ref, catalogue=catalogue))
+            page = to_wire(read_provenance_doc(graph, ref, catalogue=catalogue))
             assert _card(card) == _page(page), ref
         assert _card(cards[_MULTI]) == (
             None,

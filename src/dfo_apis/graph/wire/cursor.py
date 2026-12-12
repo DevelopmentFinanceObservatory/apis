@@ -6,7 +6,7 @@ values for a list that filters its items, and the listing for a list served from
 variables route binds its path as the node and the digest of its table as the listing, so its
 cursor refuses under another build. The members route binds no listing, so its next page starts
 after the key and a page read after a rebuild repeats no item and skips none present in both
-builds. The digest also covers `_ORDER_REVISION`, the revision of the relations' sort keys, so a cursor issued under another revision refuses where
+builds. The digest also covers `ORDER_REVISION`, the revision of the relations' sort keys, so a cursor issued under another revision refuses where
 it would resume at a shifted position. A cursor sent with another binding, or one that
 does not decode, raises `CursorInvalid`, which the members and variables doors refuse 400
 `request_invalid` at `/cursor`.
@@ -28,7 +28,7 @@ _DIGEST_CHARS = 16
 
 # The revision of the relations' sort keys. Revision 2 orders a code system's uncoded rows after
 # its coded ones (`dfo_data_tools.indexes.code_index.model.five_tuples.code_order`).
-_ORDER_REVISION = 2
+ORDER_REVISION = 2
 
 
 class CursorInvalid(ValueError):
@@ -54,7 +54,7 @@ class Binding:
 
     def digest(self) -> str:
         fields = [
-            _ORDER_REVISION,
+            ORDER_REVISION,
             self.node,
             self.relation,
             self.projection,

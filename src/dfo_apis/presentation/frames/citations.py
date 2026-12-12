@@ -31,7 +31,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     citation_healed_from,
 )
 from dfo_apis.datasets.wire.models.manifest import CitationModel
-from dfo_apis.presentation.frames.refs import _DERIVED_SPEC_PREFIX
+from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step
@@ -45,7 +45,7 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 logger = logging.getLogger(__name__)
 
-_CITATION_READ_CAP = 300
+CITATION_READ_CAP = 300
 """Distinct source refs `cited_manifest` sends to `read_source_citations` in one `load()` call:
 a derived frame's provenance refs in row order, a root frame's stored citation sources in their
 order. On a derived frame a ref beyond the cap is cited by its ref alone, as a ref the graph does
@@ -84,12 +84,12 @@ def cited_manifest(
     (`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`) from a read of its distinct sources with
     an empty `HEALED_FIELDS` member, or of all its distinct sources when the frame has a
     description record, whose card words what each source's document says. The read
-    covers the first `_CITATION_READ_CAP` of those. A source beyond the cap stands as
+    covers the first `CITATION_READ_CAP` of those. A source beyond the cap stands as
     stored and documents nothing. A root frame with no source to read reads nothing. With no
     graph, or no stored citation on a root frame, the stored manifest stands, documents
     nothing and is complete."""
     frame_ref = frame.frame_ref
-    if frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX):
+    if frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
         cited = roots_citation(deps, frame_ref)
         if cited is None:
             return derived_citation(
@@ -117,7 +117,7 @@ def cited_manifest(
     )
     if not refs:
         return stored_manifest, {}, True
-    live = source_citations(deps, refs[:_CITATION_READ_CAP], frame_ref=frame_ref, deadline=deadline)
+    live = source_citations(deps, refs[:CITATION_READ_CAP], frame_ref=frame_ref, deadline=deadline)
     if live is None:
         return stored_manifest, {}, False
     citation = citation_healed_from(stored_citation, live)
@@ -157,7 +157,7 @@ def derived_citation(
     behind them completed. The line routes through the DFO as the steps its description
     the record's `steps` decide
     (`dfo_data_tools.description.text.citation.figures_processed`). The read covers the first
-    `_CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
+    `CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
     named by its ref alone. A failed or overdue citation read leaves the citation out and
     is not complete, so `load` retries it. A failed documentation read leaves only that
     source's `documentation` out and is not complete either. A source the graph documents
@@ -179,7 +179,7 @@ def derived_citation(
     live: dict[str, SourceCitation] = {}
     if deps.graph is not None and refs:
         read = source_citations(
-            deps, refs[:_CITATION_READ_CAP], frame_ref=frame_ref, deadline=deadline
+            deps, refs[:CITATION_READ_CAP], frame_ref=frame_ref, deadline=deadline
         )
         if read is None:
             return stored_manifest, {}, False

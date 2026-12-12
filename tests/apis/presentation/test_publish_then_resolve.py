@@ -32,7 +32,7 @@ from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.presentation.frames.test_frame_store import _FakeGraphReader, _FakeReferenceWriter
+from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
 _PRINCIPAL = "publisher-principal"
@@ -111,7 +111,7 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         frame_store=LiveFrameStore(
             snapshots=snapshot_reader,
             artifacts=artifact_store,
-            graph=_FakeGraphReader(
+            graph=FakeGraphReader(
                 labels={
                     "USDollar": "US Dollar",
                     "Count_Person": "Total population",
@@ -120,7 +120,7 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
                     "country/ETH": "Ethiopia",
                 }
             ),
-            reference_writer=_FakeReferenceWriter(),
+            reference_writer=FakeReferenceWriter(),
             allowances=None,
             description_reader=LiveDescriptionStore(store=store),
         ),

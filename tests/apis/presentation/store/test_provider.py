@@ -17,13 +17,13 @@ from tests.apis.stores.database.conftest import RecordingConnection
 
 @pytest.fixture(autouse=True)
 def _reset_singleton(monkeypatch):
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
     yield
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
 
 
 @pytest.fixture(autouse=True)
