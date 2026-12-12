@@ -13,13 +13,15 @@ from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
 from dfo_apis.datasets.frames.decode import build_decode_plan
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.frames.groupby import (
-    MemberCoverage,
     lacks_summable_axis,
     refuse_no_summable_axis,
     refuse_unknown_by_axes,
     sums_stat_vars,
 )
 from dfo_apis.datasets.frames.move_facts import RootViewUnread
+from dfo_apis.datasets.frames.reporter_checks import (
+    MemberCoverage,
+)
 from dfo_apis.datasets.render.bundle import _axis_labels, _native_price_basis, _TotalRows
 from dfo_apis.datasets.render.collapse import (
     _STAT_VAR_COLUMN,
