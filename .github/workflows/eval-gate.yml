@@ -368,12 +368,20 @@ jobs:
           pg "CREATE ROLE reference_gate_reader NOLOGIN;"
           pg "CREATE DATABASE datasets_head;"
           pg "CREATE DATABASE datasets_base;"
+          # The step runs against trees from before and after the Datasets
+          # layout, so each tree runs the migrate module its own layout has.
+          # Only a missing dfo_apis.stores package selects the earlier
+          # dataset_store.migrate; a module missing inside dfo_apis.stores fails.
           migrate() {
+            module=dfo_apis.stores.database.migrate
+            if [ ! -d src/dfo_apis/stores ]; then
+              module=dataset_store.migrate
+            fi
             DATASET_STORE_DATABASE="$1" \
               DATASET_STORE_MIGRATOR_DB_USER=dataset_store_migrator \
               DATASET_STORE_MIGRATOR_DB_PASSWORD=ci-throwaway \
               DATASET_STORE_WORKER_DB_USER=worker-placeholder@ci.dev \
-              uv run python -m dfo_apis.stores.database.migrate up
+              uv run python -m "$module" up
           }
           # Head's migrations are the PR's, so their failure fails the run. A
           # base that does not migrate is infrastructure.
