@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    ServeDeps,
+)
 from dfo_apis.datasets.serving.reads.serve import (
     DescribedVersion,
-    ServeDeps,
     build_version,
     describe_version,
 )

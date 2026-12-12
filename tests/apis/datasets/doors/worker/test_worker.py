@@ -33,7 +33,7 @@ from dfo_apis.datasets.serving.heads.heads import (
 )
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
 from dfo_apis.datasets.serving.reads import serve as serve_module
-from dfo_apis.datasets.serving.reads.serve import WorkDeadlinePassed
+from dfo_apis.datasets.serving.reads.persisted_responses import WorkDeadlinePassed
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost, SubjectHead

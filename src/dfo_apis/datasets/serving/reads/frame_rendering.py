@@ -118,7 +118,7 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, logger
 from dfo_apis.datasets.serving.reads.move_facts_refill import queue_move_facts_refill
-from dfo_apis.datasets.serving.reads.serve import (
+from dfo_apis.datasets.serving.reads.persisted_responses import (
     bundle_citations,
     incomplete_artifact,
     refs_from_resolved_stat_vars,
