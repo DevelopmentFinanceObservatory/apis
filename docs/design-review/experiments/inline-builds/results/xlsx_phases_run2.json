@@ -1,0 +1,37 @@
+{
+ "rows": 100000,
+ "marks": {
+  "write_start": 0.002,
+  "save_start": 7.35,
+  "save_end": 7.915,
+  "finish_start": 7.915,
+  "finish_end": 8.475,
+  "write_end": 8.48
+ },
+ "lag_ms": {
+  "p50": 0.21212400017611796,
+  "p95": 0.8608117999974638,
+  "max": 170.3990250000279
+ },
+ "wakeups_over_50ms_at_s": [
+  [
+   6.897,
+   170.4
+  ],
+  [
+   7.095,
+   140.9
+  ],
+  [
+   7.294,
+   55.4
+  ]
+ ],
+ "gc_over_20ms_(generation,ms,at_s)": [],
+ "gc_total_ms": 4.5,
+ "gc_count_by_generation": {
+  "0": 9,
+  "1": 1,
+  "2": 0
+ }
+}

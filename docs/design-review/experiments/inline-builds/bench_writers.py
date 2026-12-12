@@ -11,13 +11,17 @@ from pathlib import Path
 HERE = Path(__file__).parent
 PY = "/home/user/apis/.venv/bin/python"
 FORMATS = (sys.argv[1].split(",") if len(sys.argv) > 1 else
-           ["parquet", "csv", "xlsx", "bundle_csv_deflated", "bundle_csv_stored", "bundle_xlsx_stored"])
+           ["build", "parquet", "csv", "xlsx", "bundle_csv_deflated", "bundle_csv_stored", "bundle_xlsx_stored"])
 SIZES = ([int(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2
          else [10_000, 100_000, 500_000, 1_000_000, 2_000_000])
 out_path = HERE / "results" / "writers.json"
 results = json.loads(out_path.read_text()) if out_path.exists() else {}
 for fmt in FORMATS:
     for n in SIZES:
+        if fmt == "build" and n > 1_000_000:
+            continue
+        if fmt == "bundle_xlsx_stored" and n > 100_000:
+            continue  # same time as xlsx plus a stored zip entry; not repeated at the large sizes
         runs = []
         for _ in range(3):
             p = subprocess.run([PY, str(HERE / "writer_one.py"), fmt, str(n)], capture_output=True,

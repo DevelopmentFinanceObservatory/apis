@@ -61,6 +61,43 @@ def make_frame(n: int):
     return build_frame_from_arrow(raw_table(n), role_keys=ROLE_KEYS)
 
 
+class NullSink:
+    """Discards bytes, counts them. Has write, tell and flush, as the zip writer needs of a
+    non-seekable sink (datasets_api/render.py:3935 passes the artifact store's sink the same way)."""
+
+    def __init__(self):
+        self.size = 0
+
+    def write(self, data, /):
+        n = len(data)
+        self.size += n
+        return n
+
+    def tell(self):
+        return self.size
+
+    def flush(self):
+        pass
+
+
+CACHE = "/tmp/claude-0/s/798083557427/scratchpad/inline-builds"
+
+
+def cached_frame(n: int):
+    """make_frame(n), kept as canonical Parquet in the scratchpad so a writer process starts
+    with only the frame in memory."""
+    import os
+
+    from materialise.formats import read_canonical_frame, write_canonical_frame
+
+    path = f"{CACHE}/frame_{n}.parquet"
+    if not os.path.exists(path):
+        with open(path, "wb") as fh:
+            write_canonical_frame([make_frame(n)], sink=fh)
+    with open(path, "rb") as fh:
+        return read_canonical_frame(fh.read())
+
+
 def rss_mb() -> float:
     with open("/proc/self/status") as fh:
         for line in fh:

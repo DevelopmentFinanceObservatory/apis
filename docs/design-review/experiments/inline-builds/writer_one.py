@@ -1,12 +1,15 @@
 """One writer run in a fresh process. Prints one JSON line.
 
 Usage: writer_one.py FORMAT ROWS
-FORMAT: parquet (write_canonical_frame), csv (write_csv), xlsx (write_excel),
+FORMAT: build (SDMX-CSV body -> pyarrow batches -> frame -> canonical Parquet + CSV; common.build_job),
+        parquet (write_canonical_frame), csv (write_csv), xlsx (write_excel),
         bundle_csv_deflated (zip, ZIP_DEFLATED, as datasets_api/derived.py:798),
         bundle_csv_stored (zip, ZIP_STORED, as datasets_api/render.py:3935),
         bundle_xlsx_stored (xlsx inside a stored zip).
-Peak RSS is the process VmHWM reset after the frame is built, minus the RSS at that moment,
-so it is the extra memory the writer needs on top of the frame it reads.
+The frame is read from a cached canonical Parquet file, so the process holds only the frame.
+Peak is VmHWM (reset after gc and malloc_trim) minus the RSS at that point: the extra memory
+the writer needs on top of the frame it reads. The sink discards bytes and counts them, as a
+streaming artifact sink would; write_excel still holds its whole archive in memory (its docstring).
 """
 import io
 import json
@@ -24,7 +27,11 @@ from materialise.formats import (
 )
 
 fmt, n = sys.argv[1], int(sys.argv[2])
-frame = common.make_frame(n)
+if fmt == "build":
+    body = common.sdmx_csv_body(n)  # input, resident before the baseline is taken
+    frame = None
+else:
+    frame = common.cached_frame(n)
 if fmt.startswith("bundle") and "xlsx" in fmt or fmt == "xlsx":
     if n + 1 > EXCEL_MAX_ROWS:
         print(json.dumps({"fmt": fmt, "rows": n, "refused": "excel_limit (rows incl. header > 1,048,576)"}))
@@ -35,6 +42,9 @@ FIXED = (1980, 1, 1, 0, 0, 0)
 
 
 def run(sink):
+    if fmt == "build":
+        common.build_job(body)  # parse (pyarrow batches) + frame + canonical Parquet + CSV
+        return type("W", (), {})()
     if fmt == "parquet":
         return write_canonical_frame([frame], sink=sink)
     if fmt == "csv":
@@ -53,12 +63,14 @@ def run(sink):
     return written
 
 
+import ctypes
 import gc
 
 gc.collect()
+ctypes.CDLL("libc.so.6").malloc_trim(0)
 before = common.rss_mb()
 common.reset_hwm()
-sink = io.BytesIO()
+sink = common.NullSink()
 t = time.perf_counter()
 cpu = time.process_time()
 written = run(sink)
@@ -74,7 +86,7 @@ print(
             "cpu_s": cpu,
             "peak_extra_mb": peak - before,
             "rss_before_mb": before,
-            "out_bytes": len(sink.getvalue()),
+            "out_bytes": sink.size,
         }
     )
 )

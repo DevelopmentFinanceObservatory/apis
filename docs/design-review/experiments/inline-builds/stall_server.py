@@ -8,7 +8,7 @@ Endpoints
                         start and end epoch seconds of every run.
   POST /lag/reset, GET /lag   event-loop lag samples (a task sleeping 10 ms, lateness recorded)
 
-Run: stall_server.py PORT ROWS   (ROWS is the size of the frame and of the SDMX-CSV body)
+Run: stall_server.py PORT ROWS [SWITCH_INTERVAL_S]   (ROWS is the size of the frame and of the SDMX-CSV body)
 """
 import asyncio
 import io
@@ -23,6 +23,8 @@ import common
 PORT = int(sys.argv[1])
 ROWS = int(sys.argv[2])
 BUSY_S = 0.003
+if len(sys.argv) > 3:  # optional GIL switch interval in seconds (default 0.005)
+    sys.setswitchinterval(float(sys.argv[3]))
 
 state: dict = {}
 lags: list[tuple[float, float]] = []
@@ -84,7 +86,18 @@ def _bundle_deflated() -> int:
     return len(out.getvalue())
 
 
+def _spin() -> int:
+    """Control: 9 s of a pure-Python bytecode loop, no I/O, no allocation. The floor a GIL-holding
+    Python job sets for a request on the same interpreter, whatever the job does."""
+    end = time.perf_counter() + 9.0
+    x = 0
+    while time.perf_counter() < end:
+        x += 1
+    return x
+
+
 JOBS = {
+    "spin": _spin,
     "build": lambda: common.build_job(state["body"]),
     "xlsx": lambda: common.xlsx_job(state["frame"]),
     "rows_parse": _rows_parse,

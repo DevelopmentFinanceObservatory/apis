@@ -4,7 +4,7 @@ intended send time), and while that runs, POST /job to run builds or xlsx render
 threads of the server process.
 
 Run: /home/user/apis/.venv/bin/python stall_test.py SCENARIO [SCENARIO...]
-Scenarios: idle, build1, build2, xlsx1, xlsx2, build_xlsx, rows1, bundle1 (all at 100,000 rows),
+Scenarios (suffix _si: switch interval 0.5 ms): idle, build1, build2, xlsx1, xlsx2, build_xlsx, rows1, bundle1 (all at 100,000 rows),
            xlsx_10k, xlsx_50k, xlsx_500k (xlsx at other sizes), build_500k
 Output: results/stall_<scenario>.json
 """
@@ -28,6 +28,11 @@ SCEN = {
     "xlsx1": (100_000, ["xlsx"], 3),
     "xlsx2": (100_000, ["xlsx", "xlsx"], 2),
     "build_xlsx": (100_000, ["build", "xlsx"], 2),
+    "build1_si": (100_000, ["build"], 8),
+    "build2_si": (100_000, ["build", "build"], 6),
+    "xlsx1_si": (100_000, ["xlsx"], 3),
+    "xlsx2_si": (100_000, ["xlsx", "xlsx"], 2),
+    "spin1": (100_000, ["spin"], 3),
     "rows1": (100_000, ["rows_parse"], 6),
     "bundle1": (100_000, ["bundle_csv_deflated"], 6),
     "xlsx_10k": (10_000, ["xlsx"], 20),
@@ -85,7 +90,8 @@ def summarise(x):
 async def run_scenario(name: str) -> dict:
     rows, kinds, runs = SCEN[name]
     port = 8700 + list(SCEN).index(name)
-    srv = subprocess.Popen([PY, str(HERE / "stall_server.py"), str(port), str(rows)], cwd=HERE,
+    extra = ["0.0005"] if name.endswith("_si") else []  # _si: sys.setswitchinterval(0.0005)
+    srv = subprocess.Popen([PY, str(HERE / "stall_server.py"), str(port), str(rows), *extra], cwd=HERE,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         for _ in range(300):

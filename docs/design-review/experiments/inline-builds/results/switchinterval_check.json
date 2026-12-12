@@ -1,0 +1,30 @@
+[
+ {
+  "switch_interval_s": 0.005,
+  "wall_s": 9.43,
+  "over_50ms_per_s": 4.45,
+  "p95_ms": 134.3,
+  "max_ms": 363
+ },
+ {
+  "switch_interval_s": 0.0005,
+  "wall_s": 8.16,
+  "over_50ms_per_s": 0.0,
+  "p95_ms": 2.0,
+  "max_ms": 8
+ },
+ {
+  "switch_interval_s": 0.005,
+  "wall_s": 9.47,
+  "over_50ms_per_s": 4.97,
+  "p95_ms": 143.6,
+  "max_ms": 547
+ },
+ {
+  "switch_interval_s": 0.0005,
+  "wall_s": 9.33,
+  "over_50ms_per_s": 0.0,
+  "p95_ms": 2.0,
+  "max_ms": 7
+ }
+]
