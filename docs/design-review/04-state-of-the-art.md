@@ -1,8 +1,8 @@
 # State of the art: standards and practices for the DFO API
 
-Source is evidence file A14 (2026-12-12). A14 could not read datatracker.ietf.org, rfc-editor.org, spec.openapis.org or modelcontextprotocol.io. Most statuses below rest on A14's prior knowledge (tag K) or search summaries (tag S). Where A14 marks a status as unconfirmed, this list says "status unverified", and the design must not depend on the draft's final form.
+Source is evidence file A14 (2026-12-12). A14 could not read datatracker.ietf.org, rfc-editor.org, spec.openapis.org or modelcontextprotocol.io. Most statuses below rest on A14's prior knowledge (tag K) or search summaries (tag S). Where A14 marks a status as unconfirmed, this list marks it "status unverified", and the design must not depend on the draft's final form.
 
-Audience is agents and developers first. Public policy (keys, limits, versioning, cache rules) lives in the API service. The stack stays on GCP, with additions costed.
+Audience is agents and developers first. Public policy (keys, limits, versioning, cache rules) sits in the API service. The stack stays on GCP, with additions costed.
 
 ## Resource modelling and naming
 
@@ -27,8 +27,8 @@ Audience is agents and developers first. Public policy (keys, limits, versioning
 
 - Recommendation: make `POST /datasets` naturally idempotent by deriving the id from a canonical hash of the spec. Accept `Idempotency-Key` on operations and exports, stored 24 hours with a request fingerprint. Retry only safe or idempotent calls, with backoff, jitter and `Retry-After`.
 - Source: draft-ietf-httpapi-idempotency-key-header, IETF draft, revision -09 per search, status unverified; the design must not depend on its final form. Stripe (vendor, K), Google AIP-155 `request_id`, Azure `Repeatability-Request-ID`. RFC 9110 section 9.2 on safe methods (K).
-- HTTP QUERY: one search result says RFC 10008, status unverified. Tooling support is thin. Keep `POST` for body reads, mark them safe (`readOnlyHint`, an `x-safe` extension), and plan a `QUERY` alias behind a flag.
-- DFO: P-01 and P-05. A timed-out mint should not leave callers keeping their own ledger.
+- HTTP QUERY: one search result gives RFC 10008, status unverified. Tooling support is thin. Keep `POST` for body reads, mark them safe (`readOnlyHint`, an `x-safe` extension), and plan a `QUERY` alias behind a flag.
+- DFO: P-01 and P-05. A timed-out mint should not leave callers keeping a ledger.
 
 ## HTTP caching, validators and immutable content
 
@@ -44,7 +44,7 @@ Audience is agents and developers first. Public policy (keys, limits, versioning
 
 ## Streaming versus buffered answers
 
-- Recommendation: one URL, `Accept` selects JSON or SSE. The final `result` event equals the buffered body, proved by a conformance test. Typed events (`start`, `progress`, `result`, `error`, `done`), sequence `id` on each, `Last-Event-ID` replay for a short window, heartbeats about every 15 seconds. Mid-stream failure is an `error` event, since the status is already sent.
+- Recommendation: one URL, `Accept` selects JSON or SSE. The final `result` event equals the buffered body, proved by a conformance test. Typed events (`start`, `progress`, `result`, `error`, `done`), a sequence `id` on every event, `Last-Event-ID` replay for a short window, heartbeats about every 15 seconds. Mid-stream failure is an `error` event, since the status is already sent.
 - Source: WHATWG HTML Standard, server-sent events (living standard, K); Anthropic and OpenAI streaming APIs (vendor guidelines).
 - DFO: Q-17. Check the gateway and Cloud Run pass the stream unbuffered. A14 marks that unconfirmed.
 
@@ -69,7 +69,7 @@ Audience is agents and developers first. Public policy (keys, limits, versioning
 ## Description formats and contract testing
 
 - Recommendation: one OpenAPI document as the contract, committed to the repo, with explicit `operation_id`, every problem code declared per route, and `deprecated` flags. Gate with Spectral (a DFO ruleset), oasdiff and Schemathesis (stateful, using `links`). Describe multi-step flows in Arazzo. Generate SDK cores from the description.
-- Source: OpenAPI 3.1 with JSON Schema 2020-12 (published specifications, K). OpenAPI 3.2 (September 2025 per search, adds `query` and `itemSchema` for SSE), status unverified; the primary page was not read, so do not depend on 3.2. Arazzo 1.0.1, January 2025 (S); a 1.1.0 is unconfirmed. Tooling is vendor practice.
+- Source: OpenAPI 3.1 with JSON Schema 2020-12 (published specifications, K). OpenAPI 3.2 (September 2025 per search, adds `query` and `itemSchema` for SSE) has status unverified. The primary page was not read, so do not depend on 3.2. Arazzo 1.0.1, January 2025 (S); a 1.1.0 is unconfirmed. Tooling is vendor practice.
 - DFO: P-02, Q-07 and N-11. FastAPI emits 3.1. Describe SSE with `itemSchema` or an `x-` extension on 3.1.
 
 ## Agent-facing design
@@ -81,20 +81,20 @@ Audience is agents and developers first. Public policy (keys, limits, versioning
 ## Statistical data conventions
 
 - Recommendation: per-version dataset metadata in a standard form with unit, scale, frequency, coverage, licence, source, provenance and a citation string. Units and observation status as columns in CSV and Parquet. Vintage addressing (`content_version` plus `as_of`), an availability-style query, bulk files per dataset.
-- Source: SDMX 3.1, release 1.0 May 2025 (S); Frictionless Data Package v2, CSVW, DCAT 3 (published W3C Recommendation for DCAT and CSVW, K); Croissant (K, later versions unconfirmed); FORCE11 data citation principles and DataCite (K). FRED and DBnomics as vintage examples.
+- Source: SDMX 3.1, release 1.0 May 2025 (S). Frictionless Data Package v2, CSVW, DCAT 3 (published W3C Recommendation for DCAT and CSVW, K); Croissant (K, later versions unconfirmed); FORCE11 data citation principles and DataCite (K). FRED and DBnomics as vintage examples.
 - DFO: N-04 and N-09. Publish a `datapackage.json` per version. SDMX output only if consumers ask, since the Data Commons graph is the native model.
 
 ## Internal architecture practice
 
 - Recommendation: a modular monolith with one module per bounded context (Interpretation, Dataset, Graph, Presentation, Skills). Boundaries checked in CI with import-linter or tach, plus a forbidden-import contract keeping domain code free of FastAPI, Gemini and storage SDKs. Fitness functions in CI: oasdiff, Schemathesis, a "GET never writes" test, a cache-header test, an SSE-equals-JSON test. Migrate by strangler fig and expand and contract. Long work runs as operation rows plus Cloud Tasks or Cloud Run jobs with idempotent handlers.
 - Source: Fowler, StranglerFigApplication and ParallelChange; Ford, Parsons and Kua on fitness functions; Cockburn hexagonal architecture; OpenTelemetry with W3C `traceparent` (vendor and community practice, K). tach maintenance status in 2026 unconfirmed.
-- DFO: P-09, P-13, Q-10. Ship new routes beside old ones, count use per old route, then retire. Shared cache and warm instances are allowed additions, each with a stated cost.
+- DFO: P-09, P-13, Q-10. Ship new routes beside old ones, count use per old route, then retire. Shared cache and warm instances are allowed additions, with a stated cost for both.
 
 ## Declined on purpose
 
-- GraphQL and gRPC for public callers: A14 does not assess either. Listed for the owner to confirm; HTTP plus OpenAPI already serves SDKs and MCP.
+- GraphQL and gRPC for public callers: A14 does not assess either. They are listed for the owner to confirm. HTTP plus OpenAPI already serves SDKs and MCP.
 - HATEOAS in full: A14 recommends `next_actions` and `Link` relations only, which agents follow more reliably than rebuilt URLs.
-- Webhooks: A14 defers them. A keyless public API carries SSRF and abuse risk, so polling comes first.
+- Webhooks: A14 defers them. A keyless public API has SSRF and abuse risk, so polling comes first.
 - Full AIP-160 or OData filter grammar: A14 advises waiting until a consumer needs it.
 - Date-header versioning (Stripe, Azure): A14 keeps the path major, which suits caching and logs.
 - `QUERY` as the only read method now: tooling support lags and status is unverified.
