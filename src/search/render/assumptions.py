@@ -56,9 +56,8 @@ from search.models import (
     asked_open_axes,
     role_ref,
 )
-
-from .heading import Heading, heading_for
-from .labels import _humanize_ref, join_labels
+from search.render.heading import Heading, heading_for
+from search.render.labels import _humanize_ref, join_labels
 
 CLAUSE_LEAD = "Assumed: "
 """The text that opens the assumptions clause."""

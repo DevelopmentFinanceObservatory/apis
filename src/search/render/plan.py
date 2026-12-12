@@ -9,9 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from search.models import SentenceToken, Spec
-
-from .heading import heading_for
-from .tokens import plan_tokens, sentence_from_plan
+from search.render.heading import heading_for
+from search.render.tokens import plan_tokens, sentence_from_plan
 
 
 def render_sentence_plan(

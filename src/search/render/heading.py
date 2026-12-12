@@ -66,9 +66,8 @@ from search.models import (
     Spec,
     TimeWindow,
 )
-
-from .how import HowValue, _shared_constraint_values, how_values
-from .labels import (
+from search.render.how import HowValue, _shared_constraint_values, how_values
+from search.render.labels import (
     _binding_labels,
     _binding_values,
     _entity_labels,
@@ -80,7 +79,7 @@ from .labels import (
     group_text,
     join_labels,
 )
-from .what import (
+from search.render.what import (
     _authored_measure_noun,
     _fallback_what,
     _flow_short_names,
@@ -91,7 +90,7 @@ from .what import (
     _with_short_names,
     facet_currency_units,
 )
-from .window import Period, served_period
+from search.render.window import Period, served_period
 
 __all__ = [
     "LATEST_YEAR_LABEL",

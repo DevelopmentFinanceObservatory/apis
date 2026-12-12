@@ -4,8 +4,8 @@ from typing import Annotated
 
 from pydantic import Field
 
-from .base import StrictModel
-from .vocab import AssumptionKind
+from search.models.base import StrictModel
+from search.models.vocab import AssumptionKind
 
 # The model is also the request type of `ResubmitIdentityEntry.assumptions`, so its strings
 # include the identity's bounds: a value dcid is an identity string (1,024 code points).

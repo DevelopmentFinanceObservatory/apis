@@ -39,13 +39,12 @@ from search.models import (
     SentenceToken,
     UnsupportedPart,
 )
-
-from .assumptions import clause_tokens
-from .heading import Byline, HeadingPlan, heading_for
-from .join import Owned, capitalised, join_headings, join_phrases, owned
-from .labels import _text_token
-from .no_data import composed_variable_outcome
-from .tokens import (
+from search.render.assumptions import clause_tokens
+from search.render.heading import Byline, HeadingPlan, heading_for
+from search.render.join import Owned, capitalised, join_headings, join_phrases, owned
+from search.render.labels import _text_token
+from search.render.no_data import composed_variable_outcome
+from search.render.tokens import (
     _SENTENCE_ENDS,
     _capitalize_first_token,
     byline_tokens,
@@ -53,7 +52,7 @@ from .tokens import (
     plan_tokens,
     sentence_from_plan,
 )
-from .what import _lower_first_word
+from search.render.what import _lower_first_word
 
 
 def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[SentenceToken]] | None:

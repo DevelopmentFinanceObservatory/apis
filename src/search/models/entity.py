@@ -4,10 +4,10 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .base import StrictModel
-from .grammar import GraphRef
-from .identity import IdentityString
-from .vocab import Confidence, EntityRoleKey, PartyClass, PartyKind, RoleAxis
+from search.models.base import StrictModel
+from search.models.grammar import GraphRef
+from search.models.identity import IdentityString
+from search.models.vocab import Confidence, EntityRoleKey, PartyClass, PartyKind, RoleAxis
 
 # ---------------------------------------------------------------------------
 # Entity and EntityRole

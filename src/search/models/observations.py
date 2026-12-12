@@ -11,10 +11,10 @@ from pydantic import (
     model_serializer,
 )
 
-from .base import StrictModel
-from .coverage import Headline
-from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
-from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
+from search.models.base import StrictModel
+from search.models.coverage import Headline
+from search.models.grammar import DataCommonsRef, ProvenanceRef, SourceRef
+from search.models.vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
 # SpecObservations: the observation values behind a Spec's coverage
 

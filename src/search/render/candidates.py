@@ -23,18 +23,17 @@ from search.models import (
     Spec,
     coverage_is_empty,
 )
-
-from .assumptions import clause_tokens
-from .departures import departure_tokens
-from .heading import (
+from search.render.assumptions import clause_tokens
+from search.render.departures import departure_tokens
+from search.render.heading import (
     LATEST_YEAR_LABEL,
     HeadingPlan,
     heading_for,
     sibling_how_properties,
     value_signature,
 )
-from .tokens import _capitalize_first_token, heading_tokens
-from .window import Period, _format_resolved_date
+from search.render.tokens import _capitalize_first_token, heading_tokens
+from search.render.window import Period, _format_resolved_date
 
 # Text bucket -> summary noun. How-axis properties contribute their declared
 # nouns separately. Funder tokens use role="origin" rather than an axis.

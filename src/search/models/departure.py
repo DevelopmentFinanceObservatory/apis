@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .base import StrictModel
-from .vocab import DEPARTURE_ORDER, DepartureCode
+from search.models.base import StrictModel
+from search.models.vocab import DEPARTURE_ORDER, DepartureCode
 
 WHERE_REF = "where:"
 """The `binding_ref` of the `where` token, which carries the subject and the

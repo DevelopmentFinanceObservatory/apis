@@ -14,13 +14,7 @@ from dfo_data_tools.indexes.code_index.views.labels import (
 )
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleWording
 from search.models import OpenConstraintAxisFact, Slot, SlotValue
-
-from .labels import (
-    _already_named_in,
-    _binding_values,
-    _humanize_ref,
-    join_labels,
-)
+from search.render.labels import _already_named_in, _binding_values, _humanize_ref, join_labels
 
 # A public-sector debtor's debt is public, so "public or publicly guaranteed" says nothing
 # beside one. The graph identifies which debtor types are public-sector: `IDSDebtorTypePS` and the

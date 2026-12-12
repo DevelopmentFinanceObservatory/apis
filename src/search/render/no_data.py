@@ -25,12 +25,11 @@ from search.models import (
     SentenceToken,
     Spec,
 )
-
-from .departures import departure_tokens
-from .heading import Heading, heading_for, sibling_how_properties
-from .labels import join_labels
-from .tokens import _SENTENCE_ENDS, heading_tokens
-from .what import _lower_first_word
+from search.render.departures import departure_tokens
+from search.render.heading import Heading, heading_for, sibling_how_properties
+from search.render.labels import join_labels
+from search.render.tokens import _SENTENCE_ENDS, heading_tokens
+from search.render.what import _lower_first_word
 
 if TYPE_CHECKING:
     from search.engine.source_code import SourceCodeRefusal

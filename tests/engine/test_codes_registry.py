@@ -116,18 +116,15 @@ def _warning_import_bindings(tree: ast.Module) -> dict[str, str] | None:
                     return None
                 if alias.name == "Warning":
                     bindings[alias.asname or alias.name] = "search.models.Warning"
-        elif (
-            isinstance(node, ast.ImportFrom)
-            and node.module is not None
-            and node.module.startswith("search.models.")
-        ):
-            # A submodule-form import (`from search.models.envelope import
-            # Warning`) reaches into search/models/ past its facade -- this
-            # resolver only traces the facade import forms above, so it
-            # cannot tell whether such an import binds Warning. Treated as a
-            # hard failure, same as a wildcard, rather than silently binding
-            # nothing.
-            return None
+        elif isinstance(node, ast.ImportFrom) and node.module == "search.models.envelope":
+            # Warning's defining module: the import binds the same class as the facade.
+            for alias in node.names:
+                if alias.name == "*":
+                    return None
+                if alias.name == "Warning":
+                    bindings[alias.asname or alias.name] = "search.models.Warning"
+        # An import from any other search.models submodule cannot bind Warning, which only
+        # search.models.envelope defines, so it binds nothing here.
         elif isinstance(node, ast.ImportFrom) and node.module == "search":
             for alias in node.names:
                 if alias.name == "*":
@@ -339,11 +336,10 @@ def _sweep_minted_warning_codes() -> tuple[frozenset[str], tuple[str, ...]]:
         bindings = _warning_import_bindings(tree)
         if bindings is None:
             failures.append(
-                f"{rel_path}: a wildcard import (`from search.models import *` "
-                "or `from search import *`) or an import from a search.models "
-                "submodule (`from search.models.<submodule> import ...`) cannot "
-                "be traced statically -- add a targeted import so this sweep "
-                "can tell whether it binds Warning"
+                f"{rel_path}: a wildcard import (`from search.models import *`, "
+                "`from search import *` or `from search.models.envelope import *`) "
+                "cannot be traced statically -- add a targeted import so this "
+                "sweep can tell whether it binds Warning"
             )
             continue
         for lineno, description in _indirect_class_uses(
@@ -550,9 +546,14 @@ def test_no_constant_name_collides_across_modules():
 
 
 def test_warning_import_bindings_rejects_submodule_form_imports():
-    """Unsupported submodule imports fail; both facade imports resolve Warning."""
+    """The defining module and both facade imports resolve Warning; other submodules bind none."""
     submodule_tree = ast.parse("from search.models.envelope import Warning\n")
-    assert _warning_import_bindings(submodule_tree) is None
+    submodule_bindings = _warning_import_bindings(submodule_tree)
+    assert submodule_bindings is not None
+    assert submodule_bindings["Warning"] == "search.models.Warning"
+
+    other_tree = ast.parse("from search.models.vocab import Axis\n")
+    assert _warning_import_bindings(other_tree) == {}
 
     facade_tree = ast.parse("from search.models import Warning\n")
     facade_bindings = _warning_import_bindings(facade_tree)

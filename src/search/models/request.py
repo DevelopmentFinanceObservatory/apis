@@ -13,15 +13,14 @@ from pydantic import (
 )
 
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
-
-from .asked import PartAsked
-from .assumption import Assumption
-from .base import StrictModel
-from .entity import EntityGroup
-from .envelope import Warning
-from .identity import BaseIdentity, IdentityString
-from .scope import Entry, OptionId
-from .vocab import (
+from search.models.asked import PartAsked
+from search.models.assumption import Assumption
+from search.models.base import StrictModel
+from search.models.entity import EntityGroup
+from search.models.envelope import Warning
+from search.models.identity import BaseIdentity, IdentityString
+from search.models.scope import Entry, OptionId
+from search.models.vocab import (
     SCHEMA_VERSION,
     EntityRoleKey,
     NoDataReason,

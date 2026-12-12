@@ -6,9 +6,9 @@ from typing import Literal
 
 from pydantic import Field
 
-from .base import StrictModel
-from .identity import BaseIdentity
-from .vocab import SCHEMA_VERSION
+from search.models.base import StrictModel
+from search.models.identity import BaseIdentity
+from search.models.vocab import SCHEMA_VERSION
 
 
 class SpecDefinition(StrictModel):

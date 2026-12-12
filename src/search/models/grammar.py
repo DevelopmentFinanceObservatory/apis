@@ -8,9 +8,15 @@ from pydantic import (
 )
 
 from dfo_data_tools.description.text.blocks import documentation_link
-
-from .base import StrictModel
-from .vocab import Axis, DataCommonsId, RoleAxis, SentenceAxis, SentenceSegment, ValueKind
+from search.models.base import StrictModel
+from search.models.vocab import (
+    Axis,
+    DataCommonsId,
+    RoleAxis,
+    SentenceAxis,
+    SentenceSegment,
+    ValueKind,
+)
 
 # ---------------------------------------------------------------------------
 # Leaf types

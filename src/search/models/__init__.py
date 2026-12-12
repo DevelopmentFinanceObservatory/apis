@@ -8,8 +8,7 @@ the public OpenAPI and MCP schemas and describe the contract for external client
 from __future__ import annotations
 
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
-
-from .asked import (
+from search.models.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
@@ -41,8 +40,8 @@ from .asked import (
     PartAsked,
     ReadingWarningCode,
 )
-from .assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
-from .coverage import (
+from search.models.assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
+from search.models.coverage import (
     BreadthDim,
     Coverage,
     CoverageBare,
@@ -56,7 +55,7 @@ from .coverage import (
     YearsWithData,
     coverage_is_empty,
 )
-from .departure import (
+from search.models.departure import (
     METHOD_REF,
     ORIGIN_REF,
     SOURCE_REF,
@@ -66,7 +65,7 @@ from .departure import (
     departures_in_precedence_order,
     role_ref,
 )
-from .entity import (
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRole,
@@ -74,8 +73,8 @@ from .entity import (
     EntityRoleSubject,
     ResolvedEntity,
 )
-from .envelope import Diagnostics, QueryEcho, Timing, Warning
-from .grammar import (
+from search.models.envelope import Diagnostics, QueryEcho, Timing, Warning
+from search.models.grammar import (
     Binding,
     BindingSet,
     BindingUnbound,
@@ -103,7 +102,7 @@ from .grammar import (
 # this file uses them, so dir(search.models) exposes the full symbol set,
 # and dotted-path access such as monkeypatching search.models._FACET_AXIS_SCHEMA_VERSION
 # in tests works.
-from .identity import (
+from search.models.identity import (
     _CURRENCY_PATTERN,  # noqa: F401
     _CURRENCY_ROLES,  # noqa: F401
     _IDENTITY_ENTITY_ROLE_KEYS,  # noqa: F401
@@ -139,7 +138,7 @@ from .identity import (
     _shape_denominator_tag,  # noqa: F401
     _validate_facet_axis_names,  # noqa: F401
 )
-from .observations import (
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     ObservationSeriesConversion,
@@ -153,9 +152,15 @@ from .observations import (
     SpecObservations,
     omitted_observations,
 )
-from .options import EntityOptions, FacetOptions, SlotOption, SlotOptions, SlotOptionsSource
-from .options_door import OptionsFor, OptionsRequest, OptionsResponse, OptionsSet
-from .outcomes import (
+from search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOption,
+    SlotOptions,
+    SlotOptionsSource,
+)
+from search.models.options_door import OptionsFor, OptionsRequest, OptionsResponse, OptionsSet
+from search.models.outcomes import (
     AmbiguousEntityCandidate,
     AmbiguousEntityGroup,
     AmbiguousSourceCandidate,
@@ -166,7 +171,7 @@ from .outcomes import (
     NoDataOption,
     UnitAlternative,
 )
-from .request import (
+from search.models.request import (
     _PARSED_MAX_CODE_PARTS,  # noqa: F401
     _PARSED_MAX_ENTITY_TEXT_CHARS,  # noqa: F401
     _PARSED_MAX_OPERATION_PHRASE_CHARS,  # noqa: F401
@@ -208,7 +213,7 @@ from .request import (
     WholeRequest,
     asked_open_axes,
 )
-from .response import (
+from search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
@@ -228,7 +233,7 @@ from .response import (
     Unsupported,
     UnsupportedPart,
 )
-from .scope import (
+from search.models.scope import (
     ChoiceOrigin,
     CompiledScope,
     Component,
@@ -252,7 +257,7 @@ from .scope import (
     TextOrigin,
     YearSpan,
 )
-from .spec import (
+from search.models.spec import (
     ConversionCurrency,
     DownloadFacts,
     DownloadLicence,
@@ -273,13 +278,13 @@ from .spec import (
     SpecDefinition,
     UnitConversion,
 )
-from .stated_scope_door import (
+from search.models.stated_scope_door import (
     StatedScopeEntry,
     StatedScopeReading,
     StatedScopeRequest,
     StatedScopeResponse,
 )
-from .statvar import (
+from search.models.statvar import (
     DateRange,
     ResolvedStatVars,
     SentenceFacts,
@@ -288,14 +293,14 @@ from .statvar import (
     StatVarSlotValue,
     served_date_range,
 )
-from .trace import (
+from search.models.trace import (
     ResolutionTrace,
     ResolvedFilter,
     ResolvedQualifier,
     TraceConversion,
     TraceDefaultReading,
 )
-from .vocab import (
+from search.models.vocab import (
     _FACET_AXIS_SCHEMA_VERSION,  # noqa: F401
     _FLAG_BEARING_NO_DATA_REASONS,  # noqa: F401
     _UNRESOLVED_NO_DATA_REASONS,  # noqa: F401

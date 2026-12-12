@@ -20,9 +20,8 @@ from dfo_data_tools.platform.vocabulary.roles import RoleWording
 from search.heading.measure_noun import MeasureNoun as AuthoredNoun
 from search.heading.measure_noun import measure_noun
 from search.models import ResolvedFacet, Slot
-
-from .how import _is_adjectival
-from .labels import (
+from search.render.how import _is_adjectival
+from search.render.labels import (
     _TRAILING_PARENTHETICAL,
     _already_named_in,
     _binding_labels,
@@ -31,7 +30,7 @@ from .labels import (
 )
 
 if TYPE_CHECKING:
-    from .heading import ShapeLike
+    from search.render.heading import ShapeLike
 
 
 # Generic measured properties use a more specific `StatVar` or population label when available.

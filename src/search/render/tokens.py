@@ -14,10 +14,16 @@ from typing import Literal
 
 from search.heading.words import content_words
 from search.models import METHOD_REF, SOURCE_REF, UNIT_REF, SentenceToken
-
-from .heading import LATEST_YEAR_LABEL, Byline, Heading, HeadingPlan, HowValue, RolePhrase
-from .labels import _entity_token, _slot_token, _text_token, token_states
-from .what import _lower_first_word
+from search.render.heading import (
+    LATEST_YEAR_LABEL,
+    Byline,
+    Heading,
+    HeadingPlan,
+    HowValue,
+    RolePhrase,
+)
+from search.render.labels import _entity_token, _slot_token, _text_token, token_states
+from search.render.what import _lower_first_word
 
 _BYLINE_SEPARATOR = " · "
 

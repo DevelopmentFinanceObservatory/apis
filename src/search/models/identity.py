@@ -16,10 +16,9 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, PydanticCustomError
 
 from dfo_data_tools.platform.wire.named import named_capped
-
-from .base import StrictModel
-from .grammar import HeldKind
-from .vocab import _FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
+from search.models.base import StrictModel
+from search.models.grammar import HeldKind
+from search.models.vocab import _FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
 # hashes it and returns it verbatim, alongside the richer engine response models.

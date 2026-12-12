@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pydantic import Field, field_validator
 
-from .base import StrictModel
-from .scope import OptionId, ScopeAxis, TextOrigin
+from search.models.base import StrictModel
+from search.models.scope import OptionId, ScopeAxis, TextOrigin
 
 # StatedScopeRequest/StatedScopeResponse: the stated-scope door
 # (POST /api/search/stated-scope)

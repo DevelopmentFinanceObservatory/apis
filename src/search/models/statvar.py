@@ -4,8 +4,8 @@ from collections.abc import Sequence
 
 from pydantic import Field
 
-from .base import StrictModel
-from .grammar import GraphRef, SlotKey, SlotValue
+from search.models.base import StrictModel
+from search.models.grammar import GraphRef, SlotKey, SlotValue
 
 
 class StatVarSlotValue(StrictModel):

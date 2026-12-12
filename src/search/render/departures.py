@@ -40,8 +40,7 @@ from search.models import (
     RoleAxis,
     SentenceToken,
 )
-
-from .labels import group_members_text, group_text, join_labels
+from search.render.labels import group_members_text, group_text, join_labels
 
 _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyType(
     {

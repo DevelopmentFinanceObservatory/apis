@@ -4,9 +4,9 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .base import StrictModel
-from .entity import _is_none
-from .grammar import HeldKind, TimeWindow
+from search.models.base import StrictModel
+from search.models.entity import _is_none
+from search.models.grammar import HeldKind, TimeWindow
 
 # ---------------------------------------------------------------------------
 # Coverage arms

@@ -4,9 +4,9 @@ from typing import Literal
 
 from pydantic import Field
 
-from .base import StrictModel
-from .grammar import GraphRef, ProvenanceRef, RequestedWindow, SlotKey
-from .vocab import BindingKind, BindingProvenance, QuantityForm
+from search.models.base import StrictModel
+from search.models.grammar import GraphRef, ProvenanceRef, RequestedWindow, SlotKey
+from search.models.vocab import BindingKind, BindingProvenance, QuantityForm
 
 
 class ResolvedFilter(StrictModel):

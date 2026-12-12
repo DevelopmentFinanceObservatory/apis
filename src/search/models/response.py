@@ -12,15 +12,14 @@ from pydantic import (
 )
 
 from dfo_data_tools.platform.wire.problem import Cause
-
-from .asked import PartAsked
-from .assumption import Assumption
-from .base import StrictModel
-from .departure import Departure, departures_in_precedence_order
-from .envelope import Diagnostics, QueryEcho, Timing, Warning
-from .grammar import GraphRef, SentenceToken
-from .outcomes import CandidateSet, NoData
-from .request import (
+from search.models.asked import PartAsked
+from search.models.assumption import Assumption
+from search.models.base import StrictModel
+from search.models.departure import Departure, departures_in_precedence_order
+from search.models.envelope import Diagnostics, QueryEcho, Timing, Warning
+from search.models.grammar import GraphRef, SentenceToken
+from search.models.outcomes import CandidateSet, NoData
+from search.models.request import (
     _MAX_EXCLUDED_SOURCES,
     _OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
@@ -32,8 +31,8 @@ from .request import (
     _is_false,
     _is_none,
 )
-from .spec import Spec
-from .vocab import (
+from search.models.spec import Spec
+from search.models.vocab import (
     SCHEMA_VERSION,
     DeclinedReason,
     SourceGreyReason,

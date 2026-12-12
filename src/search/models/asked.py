@@ -5,12 +5,17 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, model_validator
 
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
-
-from .base import StrictModel
-from .entity import EntityGroup
-from .identity import IdentityString
-from .scope import Entry
-from .vocab import SCOPE_AXES, MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
+from search.models.base import StrictModel
+from search.models.entity import EntityGroup
+from search.models.identity import IdentityString
+from search.models.scope import Entry
+from search.models.vocab import (
+    SCOPE_AXES,
+    MeasureAskedKind,
+    RoleAxis,
+    UndirectedRule,
+    WindowAskedKind,
+)
 
 # The datasets the code index declares, the most a request excludes. A test pins the
 # relation.

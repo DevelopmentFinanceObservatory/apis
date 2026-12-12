@@ -65,14 +65,7 @@ from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from search.models import (
-    EntityRoleKey,
-    IdentityCurrency,
-    IdentityCurrencyRole,
-    Spec,
-)
-
-from .lexicon import (
+from search.engine.unit.lexicon import (
     AMBIGUOUS_CURRENCY_NAMES,
     AMBIGUOUS_ISO_CODES,
     CONNECTIVE_WORDS,
@@ -85,6 +78,12 @@ from .lexicon import (
     ROLE_CURRENCY_PHRASES,
     UNSUPPORTED_PHRASES,
     fold_marks,
+)
+from search.models import (
+    EntityRoleKey,
+    IdentityCurrency,
+    IdentityCurrencyRole,
+    Spec,
 )
 
 __all__ = [

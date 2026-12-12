@@ -9,10 +9,10 @@ from pydantic import (
     model_serializer,
 )
 
-from .base import StrictModel
-from .coverage import Coverage
-from .grammar import SlotKey, SlotValue
-from .vocab import PartyKind, RoleAxis, SlotOptionRelation
+from search.models.base import StrictModel
+from search.models.coverage import Coverage
+from search.models.grammar import SlotKey, SlotValue
+from search.models.vocab import PartyKind, RoleAxis, SlotOptionRelation
 
 # SlotOptions: the taxonomy a slot was bound against, surfaced to the client
 

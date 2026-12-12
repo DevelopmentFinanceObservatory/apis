@@ -8,11 +8,11 @@ from pydantic import (
     field_validator,
 )
 
-from .base import StrictModel
-from .envelope import Diagnostics
-from .identity import BaseIdentity
-from .options import SlotOption
-from .vocab import SCHEMA_VERSION, _require_schema_version_int
+from search.models.base import StrictModel
+from search.models.envelope import Diagnostics
+from search.models.identity import BaseIdentity
+from search.models.options import SlotOption
+from search.models.vocab import SCHEMA_VERSION, _require_schema_version_int
 
 # OptionsRequest/OptionsResponse: the options door
 # (POST /api/search/options)

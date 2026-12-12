@@ -12,18 +12,25 @@ from pydantic import (
 )
 
 from dfo_data_tools.platform.vocabulary.roles import FlowAccount
-
-from .base import StrictModel
-from .coverage import Coverage, Headline, HeldBack, YearsWithData
-from .definition import SpecDefinition
-from .entity import EntityGroup, ResolvedEntity, _is_none
-from .grammar import DataCommonsRef, GraphRef, SentenceToken, Shape, Slot, SourceRef, TimeWindow
-from .observations import SpecObservations
-from .options import EntityOptions, FacetOptions, SlotOptions
-from .scope import PartScope
-from .statvar import ResolvedStatVars, SentenceFacts, StatVar
-from .trace import ResolutionTrace
-from .vocab import (
+from search.models.base import StrictModel
+from search.models.coverage import Coverage, Headline, HeldBack, YearsWithData
+from search.models.definition import SpecDefinition
+from search.models.entity import EntityGroup, ResolvedEntity, _is_none
+from search.models.grammar import (
+    DataCommonsRef,
+    GraphRef,
+    SentenceToken,
+    Shape,
+    Slot,
+    SourceRef,
+    TimeWindow,
+)
+from search.models.observations import SpecObservations
+from search.models.options import EntityOptions, FacetOptions, SlotOptions
+from search.models.scope import PartScope
+from search.models.statvar import ResolvedStatVars, SentenceFacts, StatVar
+from search.models.trace import ResolutionTrace
+from search.models.vocab import (
     Axis,
     CandidateBasis,
     Confidence,

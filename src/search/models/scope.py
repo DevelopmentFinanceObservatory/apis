@@ -12,10 +12,10 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .base import StrictModel
-from .definition import SpecDefinition
-from .identity import BaseIdentity
-from .vocab import (
+from search.models.base import StrictModel
+from search.models.definition import SpecDefinition
+from search.models.identity import BaseIdentity
+from search.models.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ChoiceProvenance,
     ComponentRole,
