@@ -306,7 +306,7 @@ layers =
     app
     maintenance
     datasets
-    graph
+    graph | skills
     stores
 
 [importlinter:contract:datasets-layers]

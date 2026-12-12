@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import Request
 
-import skills_api.doors._response_cache as response_cache
-from skills_api.doors._response_cache import GenerationBodyCache
+import dfo_apis.skills.response_cache as response_cache
+from dfo_apis.skills.response_cache import GenerationBodyCache
 
 
 def _request(if_none_match: str | None = None) -> Request:

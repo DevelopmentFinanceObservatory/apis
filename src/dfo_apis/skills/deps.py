@@ -9,13 +9,13 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from dfo_apis.skills.response_cache import GenerationBodyCache
+from dfo_apis.skills.routing import SKILL_ID_MAX_LENGTH
 from dfo_data_tools.indexes.skills_index.config import SKILLS_INDEX_REQUEST_WAIT_SECONDS
 from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
-from skills_api.doors._response_cache import GenerationBodyCache
-from skills_api.routing import SKILL_ID_MAX_LENGTH
 
 
 class SkillsIndexNotBuilt(Exception):

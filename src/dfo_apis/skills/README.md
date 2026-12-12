@@ -16,7 +16,7 @@ The surface mounts at `/api/skills` and operates as an independent composition r
                                 {skill_id}           resources/{path}
 ```
 
-This surface exposes four doors: health, list, skill, and resources. None of the three content doors reads the graph or builds a graph client. All three read the `index` attribute of one process-wide `dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex`, acquired at this surface's startup (`skills_api.app.skills_surface`) and shared with the Search surface, which is mounted first and supplies the live graph client. The index rebuilds in the background each time the process's graph release service swaps to a newer release, so an edit to a skill's node reaches these doors with the release that includes it.
+This surface exposes four doors: health, list, skill, and resources. None of the three content doors reads the graph or builds a graph client. All three read the `index` attribute of one process-wide `dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex`, acquired at this surface's startup (`dfo_apis.skills.app.skills_surface`) and shared with the Search surface, which is mounted first and supplies the live graph client. The index rebuilds in the background each time the process's graph release service swaps to a newer release, so an edit to a skill's node reaches these doors with the release that includes it.
 
 ### Components
 
@@ -80,7 +80,7 @@ Every skill in the catalogue, ordered by id, so an unchanged catalogue keeps the
 - `excluded` is true when search cannot match the skill on this build: its reach broke a bound, or a read the build depended on did not complete. Its warnings say why.
 - `statvar_count` counts the served statistical variables the skill's reach covers, and `statvar_count_truncated` is true when the count stopped at its cap. A provenance attachment adds nothing to the count, so a skill attached only to provenances reports 0 although it covers every observation group of those datasets.
 - `url` points a human reader at the skill's directory in `skills`, or is null. The platform never fetches it.
-- `resources` is the skill's manifest: `SKILL.md` first, then its references in path order. `size` is the byte length of the file's UTF-8 content and `digest` is `sha256:` plus the hex SHA-256 of those bytes. `media_type` comes from the extension (`skills_api.models.media_type`), `text/markdown` for `.md`, the only extension the index admits.
+- `resources` is the skill's manifest: `SKILL.md` first, then its references in path order. `size` is the byte length of the file's UTF-8 content and `digest` is `sha256:` plus the hex SHA-256 of those bytes. `media_type` comes from the extension (`dfo_apis.skills.models.media_type`), `text/markdown` for `.md`, the only extension the index admits.
 
 The index reads a skill's attachments from two arcs on its node. A `skillAppliesTo` target is an ontology node: a tuple member, a constraint property, or a constraint value, classified by its incoming arcs, and its reach runs down the hierarchy beneath it. A `skillAppliesToProvenance` target is a `Provenance` node, known as one by the arc alone. Its reach is the provenance itself, and search matches it when a spec's selected provenance facet identifies the same dcid. Search lists skills matched through an ontology node first, by hop, then exact before capped breadth, then breadth ascending, and skills matched only through a provenance after them, by id, since a whole dataset is wider than any node inside it. A skill declaring more than 500 targets across both arcs is excluded.
 
@@ -123,7 +123,7 @@ Reports status and the capability version token.
 
 ## Caching
 
-Every 200 from the list, skill and resources doors includes a strong `ETag` and `Cache-Control: public, no-cache`. A release swap rebuilds the index at once, so a cache revalidates each response by its ETag. A matching `If-None-Match` answers 304. Each door caches encoded bodies per index generation (`skills_api.doors._response_cache.GenerationBodyCache`), up to 8 MiB per door, and drops them all when the generation changes.
+Every 200 from the list, skill and resources doors includes a strong `ETag` and `Cache-Control: public, no-cache`. A release swap rebuilds the index at once, so a cache revalidates each response by its ETag. A matching `If-None-Match` answers 304. Each door caches encoded bodies per index generation (`dfo_apis.skills.response_cache.GenerationBodyCache`), up to 8 MiB per door, and drops them all when the generation changes.
 
 The index builds after the service starts serving. A request to one of the three content doors that arrives before the first build has finished waits up to 30 seconds for it (`SKILLS_INDEX_REQUEST_WAIT_SECONDS`), then refuses `503 service_unavailable`. A 200 with an empty list would read as an empty catalogue, and a 503 is never cached.
 
@@ -137,11 +137,11 @@ The surface reads no other configuration. It opens no connection: the graph read
 
 ## Path parameters
 
-`skill_id` uses the `dfo_skill_id` convertor (`skills_api.routing.SkillIdConvertor`): any one path segment except a reserved route name (`dfo_data_tools.indexes.skills_index.config.RESERVED_SKILL_IDS`, `healthz`), so `/api/skills/healthz` reaches the health door whichever door is mounted first. `path` uses Starlette's `path` convertor, so everything after `resources/`, slashes included, is the path.
+`skill_id` uses the `dfo_skill_id` convertor (`dfo_apis.skills.routing.SkillIdConvertor`): any one path segment except a reserved route name (`dfo_data_tools.indexes.skills_index.config.RESERVED_SKILL_IDS`, `healthz`), so `/api/skills/healthz` reaches the health door whichever door is mounted first. `path` uses Starlette's `path` convertor, so everything after `resources/`, slashes included, is the path.
 
 | Parameter | Ceiling | Constant |
 | :-- | --: | :-- |
-| `skill_id` | 512 | `skills_api.routing.SKILL_ID_MAX_LENGTH` |
+| `skill_id` | 512 | `dfo_apis.skills.routing.SKILL_ID_MAX_LENGTH` |
 | `path` | 512 | `dfo_data_tools.indexes.skills_index.config.RESOURCE_PATH_MAX_LENGTH` |
 
 A value past its ceiling refuses `400 request_invalid` before any lookup. Any other `skill_id` outside the catalogue refuses `404 skill_not_found`. The path ceiling is the one the index applies to reference paths, so every listed path is one the door accepts.

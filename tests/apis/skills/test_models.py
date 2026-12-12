@@ -1,12 +1,11 @@
-"""`skills_api.models`: issue-to-warning conversion, the corpus and skill split, media
+"""`dfo_apis.skills.models`: issue-to-warning conversion, the corpus and skill split, media
 types, and the wire entry built from a catalogue entry."""
 
 from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.skills_index.types import SkillIssue
-from skills_api.models import (
+from dfo_apis.skills.models import (
     SkillBody,
     SkillSummary,
     media_type,
@@ -15,8 +14,9 @@ from skills_api.models import (
     skill_warning_from_issue,
     split_skill_warnings,
 )
-from skills_api.version import served_wire_schemas
-from tests.skills_api.conftest import skill_entry
+from dfo_apis.skills.version import served_wire_schemas
+from dfo_data_tools.indexes.skills_index.types import SkillIssue
+from tests.apis.skills.conftest import skill_entry
 
 
 def test_rejection_severity_converts_to_degraded():

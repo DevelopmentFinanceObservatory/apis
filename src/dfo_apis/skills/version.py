@@ -12,6 +12,8 @@ import hashlib
 import json
 from collections.abc import Mapping
 
+from dfo_apis.skills.codes import SKILLS_CODE_CATALOGUE, SKILLS_WARNING_CATALOGUE
+from dfo_apis.skills.models import SkillBody, SkillListResponse, SkillResourceContent
 from dfo_data_tools.platform.telemetry.trace import set_trace_id
 from dfo_data_tools.platform.wire.codes import (
     CodeCatalogue,
@@ -25,8 +27,6 @@ from dfo_data_tools.platform.wire.problem import (
     ProblemIssue,
 )
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
-from skills_api.codes import SKILLS_CODE_CATALOGUE, SKILLS_WARNING_CATALOGUE
-from skills_api.models import SkillBody, SkillListResponse, SkillResourceContent
 
 # Stable trace id keeps refusal-body hashes deterministic across runs.
 _EXEMPLAR_TRACE_ID = "0" * 32

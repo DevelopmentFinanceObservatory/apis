@@ -8,13 +8,13 @@ from typing import get_args
 
 import pytest
 
-from dfo_data_tools.indexes.skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssueCode
-from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
-from skills_api.codes import (
+from dfo_apis.skills.codes import (
     SHARED_PLATFORM_CODES,
     SKILLS_CODE_CATALOGUE,
     SKILLS_WARNING_CATALOGUE,
 )
+from dfo_data_tools.indexes.skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssueCode
+from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
 _WIRE_SEVERITY = {"rejection": "degraded", "warning": "warn"}
 
@@ -24,7 +24,7 @@ def test_shared_platform_codes_are_service_unavailable_and_request_invalid():
 
 
 def test_import_time_assertion_fires_when_a_code_is_not_platform_owned(monkeypatch):
-    """Reloads `skills_api.codes` with `dfo_data_tools.platform.wire.codes
+    """Reloads `dfo_apis.skills.codes` with `dfo_data_tools.platform.wire.codes
     .PLATFORM_CODE_CATALOGUE` monkeypatched to a catalogue that carries
     neither `service_unavailable` nor `request_invalid`, and asserts the
     module's own import-time check actually raises rather than merely
@@ -33,17 +33,17 @@ def test_import_time_assertion_fires_when_a_code_is_not_platform_owned(monkeypat
     import dfo_data_tools.platform.wire.codes as platform_codes
 
     monkeypatch.setattr(platform_codes, "PLATFORM_CODE_CATALOGUE", {})
-    sys.modules.pop("skills_api.codes", None)
+    sys.modules.pop("dfo_apis.skills.codes", None)
     try:
         with pytest.raises(AssertionError):
-            importlib.import_module("skills_api.codes")
+            importlib.import_module("dfo_apis.skills.codes")
     finally:
         # Undo the monkeypatch before reimporting -- otherwise this
         # cleanup reimport would hit the very same assertion and its
         # exception would mask the one this test asserts on.
         monkeypatch.undo()
-        sys.modules.pop("skills_api.codes", None)
-        importlib.import_module("skills_api.codes")
+        sys.modules.pop("dfo_apis.skills.codes", None)
+        importlib.import_module("dfo_apis.skills.codes")
 
 
 def test_warning_catalogue_key_set_matches_skill_issue_code_exactly():

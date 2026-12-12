@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
 
+from dfo_apis.skills.app import skills_surface
 from dfo_data_tools.indexes.skills_index.frontmatter import read_front_matter
 from dfo_data_tools.indexes.skills_index.manifest import build_manifest, content_version, skill_file
 from dfo_data_tools.indexes.skills_index.types import (
@@ -17,7 +18,6 @@ from dfo_data_tools.indexes.skills_index.types import (
     SkillsIndex,
 )
 from dfo_data_tools.platform.web.app import create_app
-from skills_api.app import skills_surface
 
 ODA_CONCEPTS_DESCRIPTION = "Core ODA concepts and how the platform measures them."
 

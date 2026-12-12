@@ -7,12 +7,12 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import skills_api.app as app_module
+import dfo_apis.skills.app as app_module
 from dfo_apis.app import all_surfaces, deployed_surfaces
+from dfo_apis.skills.app import skills_surface
+from dfo_apis.skills.version import SKILLS_CAPABILITY_VERSION
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.health import HealthResponse
-from skills_api.app import skills_surface
-from skills_api.version import SKILLS_CAPABILITY_VERSION
 
 
 def test_surface_name_prefix_and_capability_version():

@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 from pydantic import Field
 
+from dfo_apis.skills.codes import WIRE_SEVERITY
 from dfo_data_tools.indexes.skills_index.types import (
     FrontMatterValue,
     SkillEntry,
@@ -15,7 +16,6 @@ from dfo_data_tools.indexes.skills_index.types import (
 )
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 from dfo_data_tools.platform.wire.response_model import ResponseModel
-from skills_api.codes import WIRE_SEVERITY
 
 
 class SkillWarning(ResponseModel):

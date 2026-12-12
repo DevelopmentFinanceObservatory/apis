@@ -167,7 +167,7 @@ def _presentation_factory(shared: _Shared) -> Surface:
 
 
 def _skills_factory(shared: _Shared) -> Surface:
-    from skills_api.app import skills_surface
+    from dfo_apis.skills.app import skills_surface
 
     return skills_surface()
 

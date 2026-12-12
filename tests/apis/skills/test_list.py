@@ -5,13 +5,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.skills.app import skills_surface
 from dfo_data_tools.indexes.skills_index.build import build_index
 from dfo_data_tools.indexes.skills_index.types import SkillIssue
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.problem import ProblemDetails
-from skills_api.app import skills_surface
-from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node, stored
-from tests.skills_api.conftest import (
+from tests.apis.skills.conftest import (
     ODA_CONCEPTS_DESCRIPTION,
     NoGraphSharedIndex,
     client_for,
@@ -19,6 +18,7 @@ from tests.skills_api.conftest import (
     skill_entry,
     surface_client,
 )
+from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node, stored
 
 
 def test_list_entry_carries_frontmatter_attached_and_resources():
@@ -300,7 +300,7 @@ def test_body_encoded_once_across_repeated_requests_within_a_generation(monkeypa
     generation, so two requests against one generation encode the payload
     once.
     """
-    import skills_api.doors._response_cache as response_cache
+    import dfo_apis.skills.response_cache as response_cache
 
     calls: list[object] = []
     original_encode_json_body = response_cache.encode_json_body
