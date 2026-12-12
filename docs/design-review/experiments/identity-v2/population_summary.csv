@@ -1,0 +1,40 @@
+origin_group,family_source_or_not_mapped,distinct_v1_documents
+ai evals/src,keys,367
+ai evals/src,not_in_taxonomy,130
+ai evals/src,not_mapped,4
+ai evals/src,provenance,34
+ai evals/tests,keys,6
+ai packages/common,pinned_stat_var,1
+ai services/data-mcp,keys,10
+ai services/data-mcp,not_in_taxonomy,14
+ai services/harness,keys,269
+ai services/harness,not_in_taxonomy,49
+ai services/harness,not_mapped,6
+ai services/harness,pinned_stat_var,2
+ai services/harness,provenance,24
+apis tests (runtime),keys,1593
+apis tests (runtime),not_in_taxonomy,2171
+apis tests (runtime),not_mapped,54
+apis tests (runtime),pinned_stat_var,95
+apis tests (runtime),provenance,169
+apis tests (runtime),single,12
+apis tests/fixtures,keys,72
+apis tests/fixtures,not_in_taxonomy,58
+apis tests/fixtures,not_mapped,8
+apis tests/fixtures,provenance,6
+apis tests/fixtures,single,1
+apis tests/materialise,keys,1
+apis tests/render,keys,7
+apis tests/render,not_in_taxonomy,8
+apis tests/render,not_mapped,4
+sdk python,keys,20
+sdk python,not_in_taxonomy,6
+sdk python,not_mapped,2
+sdk tests,keys,8
+sdk typescript,keys,1
+sdk typescript,not_in_taxonomy,4
+spec-kit python,keys,65
+spec-kit python,not_in_taxonomy,15
+spec-kit python,provenance,1
+spec-kit vectors,not_in_taxonomy,47
+spec-kit vectors,pinned_stat_var,1

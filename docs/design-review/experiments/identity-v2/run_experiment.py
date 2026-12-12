@@ -5,9 +5,10 @@ Inputs (built by the two harvesters, kept in the scratch directory):
 - py_docs.jsonl.* from harvest_plugin.py (documents the apis code hashed or
   canonicalised while a focused test selection ran).
 
-Outputs beside this script: results.json (summary numbers), population.csv (one row per
-distinct version 1 document), merges.json (every new id with two or more old ids, with
-the difference and the data check).
+Outputs beside this script: results.json (summary numbers), population_summary.csv
+(documents by origin and family source), merges_testable_and_crossing.json (merges the
+data check could test, and graph-walk merges whose unbound sets cross). The full
+population.csv and merges.json go to the scratch directory.
 
 The data check of a merge reads the dev code index fixture with the repository's own
 `code_index.members` functions: for each old document, its served (canonical) form, the
@@ -533,8 +534,25 @@ def main(scratch: Path) -> None:
         "undecided_examples": dict(list(undecided.items())[:10]),
     }
     (HERE / "results.json").write_text(json.dumps(results, indent=1) + "\n")
-    (HERE / "merges.json").write_text(json.dumps(merge_out, indent=1) + "\n")
-    with open(HERE / "population.csv", "w", newline="") as fh:
+    (scratch / "merges.json").write_text(json.dumps(merge_out, indent=1) + "\n")
+    kept = [g for g in merge_out
+            if g["data_check"] != "graph_walk_not_testable_here"
+            or g["unbound_sets_relation"] == "crossing"]
+    for g in kept:
+        g["origins"] = {o: v[:2] for o, v in g["origins"].items()}
+    (HERE / "merges_testable_and_crossing.json").write_text(json.dumps(kept, indent=1) + "\n")
+    summary = collections.Counter()
+    for sid in docs:
+        n = notes_of.get(sid)
+        cls = ("not_mapped" if sid in undecided else n.family_source)
+        for g in group_of(sid):
+            summary[(g, cls)] += 1
+    with open(HERE / "population_summary.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["origin_group", "family_source_or_not_mapped", "distinct_v1_documents"])
+        for (g, cls), k in sorted(summary.items()):
+            w.writerow([g, cls, k])
+    with open(scratch / "population.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(
             [
