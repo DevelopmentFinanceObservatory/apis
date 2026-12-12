@@ -16,6 +16,19 @@ import logging
 from collections.abc import Iterable, Iterator
 from typing import Final, Literal
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.search.models.spec import (
+    MembersNotStated,
+    Spec,
+)
 from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -23,19 +36,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
-from search.models.envelope import (
-    Warning,
-)
-from search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    Resolution,
-    ResolveResponse,
-)
-from search.models.spec import (
-    MembersNotStated,
-    Spec,
-)
 
 logger = logging.getLogger(__name__)
 

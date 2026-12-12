@@ -47,13 +47,13 @@ from tests.apis.datasets._release_doubles import IndexServingRelease
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     provenance_row,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _MEMBER_A = "FamilyMemberA"
 _MEMBER_B = "FamilyMemberB"

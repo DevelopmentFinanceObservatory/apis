@@ -54,6 +54,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.vocab import NoDataReason
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.interpretation import Interpretation
 from search.engine.measure_verdict import (
@@ -71,9 +74,6 @@ from search.engine.region.state import ResolveState, for_shape, shape_vocabulary
 from search.engine.retrieval.bound_values import shape_constraint_values, shape_population_arcs
 from search.engine.retrieval.facts import read_constraints
 from search.engine.shape import ShapeDraft, is_role_bearing
-from search.models.grammar import GraphRef
-from search.models.trace import ResolvedQualifier
-from search.models.vocab import NoDataReason
 
 
 def judge_measure_and_roles(

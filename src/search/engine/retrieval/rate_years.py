@@ -12,6 +12,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Literal
 
+from dfo_apis.search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
@@ -32,11 +37,6 @@ from search.engine.unit.conversion import (
     ConvertedYears,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
 
 type FacetKey = tuple[str | None, str | None]
 """A served facet's unit and provenance axis value (`elected_dataset.provenance_axis`, the

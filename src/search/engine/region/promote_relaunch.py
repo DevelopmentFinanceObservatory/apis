@@ -16,6 +16,13 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.models.options import (
+    EntityOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -32,13 +39,6 @@ from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.shape import ShapeDraft
-from search.models.options import (
-    EntityOptions,
-    SlotOptions,
-)
-from search.models.spec import (
-    Spec,
-)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

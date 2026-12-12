@@ -47,14 +47,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from dfo_apis.search.models.request import ParsedPart, SourceMention
+from dfo_apis.search.models.vocab import SourceRefKind
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, ProvenanceRow
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias, load_registry
 from search.engine.errors import EngineInputError
-from search.models.request import ParsedPart, SourceMention
-from search.models.vocab import SourceRefKind
 
 logger = logging.getLogger(__name__)
 

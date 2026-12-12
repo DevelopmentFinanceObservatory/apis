@@ -34,6 +34,24 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    in_window,
+)
+from dfo_apis.search.models.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.materialise.facets.selection import FacetSelection
@@ -56,24 +74,6 @@ from search.engine.region.observations.fetch import (
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.retrieval.read_plan import ReadPlan
-from search.models.coverage import (
-    CoverageExact,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    in_window,
-)
-from search.models.identity import (
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.spec import (
-    Spec,
-)
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

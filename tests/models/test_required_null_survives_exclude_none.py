@@ -12,31 +12,31 @@ import pkgutil
 
 from pydantic import BaseModel
 
-import search.models
-from search.models.base import required_nullable_fields
-from search.models.coverage import (
+import dfo_apis.search.models
+from dfo_apis.search.models.base import required_nullable_fields
+from dfo_apis.search.models.coverage import (
     HeldBack,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     GraphRef,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     IdentityFacetValueAbsent,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     StudioRoute,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     ChoiceOrigin,
     Entry,
     LedgerStep,
     ShapeBinding,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     ConversionCurrency,
     RoleAxisFact,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
 
@@ -84,7 +84,7 @@ _NULL_INSTANCES: dict[type[BaseModel], BaseModel] = {
 }
 
 
-# The public models with a required, nullable field that the `search.models` package exported
+# The public models with a required, nullable field that the `dfo_apis.search.models` package exported
 # when it re-exported its submodules' names. The walk below must find exactly these, so a walk
 # that finds nothing fails.
 _EXPECTED_MODELS = frozenset(
@@ -102,9 +102,11 @@ _EXPECTED_MODELS = frozenset(
 
 
 def _public_models_with_required_null_fields() -> set[type[BaseModel]]:
-    """Every public model of every `search.models` module that has a required, nullable field."""
+    """Every public model of every `dfo_apis.search.models` module that has a required, nullable field."""
     found: set[type[BaseModel]] = set()
-    for info in pkgutil.walk_packages(search.models.__path__, prefix=search.models.__name__ + "."):
+    for info in pkgutil.walk_packages(
+        dfo_apis.search.models.__path__, prefix=dfo_apis.search.models.__name__ + "."
+    ):
         if info.name.rsplit(".", 1)[-1].startswith("_"):
             continue
         module = importlib.import_module(info.name)

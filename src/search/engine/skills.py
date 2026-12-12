@@ -8,14 +8,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.grammar import BindingSet, BindingValue
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.skills_index.match import match_dcids
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from search.models.grammar import BindingSet, BindingValue
 
 if TYPE_CHECKING:
-    from search.models.spec import Spec
-    from search.models.vocab import Axis
+    from dfo_apis.search.models.spec import Spec
+    from dfo_apis.search.models.vocab import Axis
 
 _PROJECTED_AXES: frozenset[Axis] = frozenset({"what", "how"})
 

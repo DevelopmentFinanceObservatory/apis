@@ -99,6 +99,41 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
+from dfo_apis.search.models.asked import (
+    AskedQuestion,
+    AskedSet,
+    PartAsked,
+)
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResubmitCandidatesEntry,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+    PartScope,
+)
+from dfo_apis.search.models.vocab import (
+    ScopeAxis,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -181,41 +216,6 @@ from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.engine.spec_id import identity_spec_id
-from search.models.asked import (
-    AskedQuestion,
-    AskedSet,
-    PartAsked,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.envelope import (
-    QueryEcho,
-    Warning,
-)
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResubmitCandidatesEntry,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-)
-from search.models.response import (
-    Unsupported,
-)
-from search.models.scope import (
-    Entry,
-    PartScope,
-)
-from search.models.vocab import (
-    ScopeAxis,
-)
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error
 from search.scope.compile import Refusal

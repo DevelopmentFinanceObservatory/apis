@@ -512,7 +512,7 @@ _SERIAL_RECORDING_ENV_VARS = (
     "SEARCH_RECORD_SCENARIOS",
     "SEARCH_RECORD_BASELINE_DEPTH",
 )
-"""Recording modes in `tests/engine` that fail a test run under xdist; set to 1, the collector
+"""Recording modes in `tests/apis/search` that fail a test run under xdist; set to 1, the collector
 runs serially."""
 
 

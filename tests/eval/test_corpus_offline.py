@@ -34,6 +34,25 @@ from collections.abc import Callable, Iterable
 
 import pytest
 
+from dfo_apis.search.models.departure import (
+    Departure,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.request import (
+    ResolveRequest,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    Resolution,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import assemble
 from search.engine.errors import EngineInputError
@@ -51,27 +70,8 @@ from search.engine.shape import ShapeDraft
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from search.heading.departure_fact import DepartureFact
-from search.models.departure import (
-    Departure,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.request import (
-    ResolveRequest,
-)
-from search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    NoDataPart,
-    Part,
-    Resolution,
-)
-from search.models.spec import (
-    Spec,
-)
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_materialise_double, offline_events
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import build_materialise_double, offline_events
 
 _CASES = load_cases()
 

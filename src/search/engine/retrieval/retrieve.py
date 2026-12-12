@@ -19,6 +19,8 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.coverage import Coverage, Headline
+from dfo_apis.search.models.vocab import NoDataReason
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -27,10 +29,9 @@ from search.engine.retrieval.read_plan import preview_years
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from search.models.coverage import Coverage, Headline
-from search.models.vocab import NoDataReason
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.identity import IdentityFacetBinding
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from search.engine.retrieval.role_scope import DiscoveredScope
-    from search.models.identity import IdentityFacetBinding
 
 logger = logging.getLogger(__name__)
 

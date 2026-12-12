@@ -6,16 +6,14 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from search.engine.errors import EngineInputError
-from search.engine.spec_id import identity_spec_id
-from search.models.definition import (
+from dfo_apis.search.models.definition import (
     SpecDefinition,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     CompiledScope,
     Component,
     DroppedEntry,
@@ -24,11 +22,13 @@ from search.models.scope import (
     PartScope,
     ProviderBinding,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     SCOPE_AXES,
     EntryProvenance,
     ScopeAxis,
 )
+from search.engine.errors import EngineInputError
+from search.engine.spec_id import identity_spec_id
 from search.scope import rules as scope_rules
 from search.scope.basis import SERVED_DIFFERS_RULE
 from search.scope.compile import Compiled, Refusal, compile

@@ -30,17 +30,17 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Mapping, Sequence
 
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     SentenceToken,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Part,
     UnsupportedPart,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     SentenceSegment,
 )
 from search.render.assumptions import clause_tokens

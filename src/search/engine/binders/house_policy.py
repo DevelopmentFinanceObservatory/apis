@@ -75,6 +75,7 @@ from dataclasses import dataclass, replace
 from operator import attrgetter
 from typing import Literal, get_args
 
+from dfo_apis.search.models.scope import Entry
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
@@ -84,7 +85,6 @@ from search.engine.frame import Frame
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.retrieval.bound_values import shape_part_datasets
 from search.engine.shape import ShapeDraft
-from search.models.scope import Entry
 from search.scope.basis import (
     GRANT_EQUIVALENT_HEADLINE_FROM,
     BasisElection,

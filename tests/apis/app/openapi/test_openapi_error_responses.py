@@ -14,7 +14,7 @@ from dfo_apis.app import create_app
 from dfo_data_tools.platform.web.app import install_problem_details_openapi
 from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, ProblemDetails
 from search.engine.app import search_surface
-from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.apis.search._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})

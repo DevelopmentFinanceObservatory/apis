@@ -11,15 +11,15 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,
-)
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     DEPARTURE_ORDER,
     DepartureCode,
     OperationVerb,
     PartyClass,
     UndirectedRule,
+)
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
 )
 
 PartyReason = Literal["named_as_party", "named_source", "source_unresolved", "no_own_data"]

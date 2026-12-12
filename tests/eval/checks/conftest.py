@@ -19,11 +19,11 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from scripts.sentence_golden import spec_dicts
 from search.eval.cases import Case, Family, Gl, validate_case
 from search.eval.checks import ScoreContext, WireSchema
 from search.eval.checks.base import MembersRefused
-from search.models.response import RESOLVE_RESPONSE_ADAPTER
 
 PANEL_DIR = Path(__file__).parents[2] / "fixtures" / "sentence_panel"
 

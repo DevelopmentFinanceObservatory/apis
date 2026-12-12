@@ -30,8 +30,8 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _SETTINGS_ENV = {
     "DATASETS_GRAPH_BASE_URL": "https://graph.example.org",

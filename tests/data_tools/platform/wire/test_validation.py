@@ -12,6 +12,12 @@ from fastapi.testclient import TestClient
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.wire.models.mint import MintRequest
+from dfo_apis.search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from dfo_data_tools.platform.wire.validation import (
@@ -21,12 +27,6 @@ from dfo_data_tools.platform.wire.validation import (
     set_request_body_model,
     validation_problem,
 )
-from search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.request import ResolveRequest
 
 
 def _identity() -> dict:

@@ -22,6 +22,26 @@ from functools import partial
 from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.models.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ParsedInput,
+    RawTextInput,
+    ResolveInput,
+    ResolveRequest,
+)
+from dfo_apis.search.models.response import (
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.vocab import (
+    NoDataReason,
+)
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -90,26 +110,6 @@ from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import held_family_memo
 from search.engine.sources.wire import with_entry
 from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
-from search.models.envelope import (
-    QueryEcho,
-    Warning,
-)
-from search.models.request import (
-    DatasetResubmitInput,
-    ParsedInput,
-    RawTextInput,
-    ResolveInput,
-    ResolveRequest,
-)
-from search.models.response import (
-    NoDataPart,
-    Resolution,
-    ResolveResponse,
-    UnsupportedPart,
-)
-from search.models.vocab import (
-    NoDataReason,
-)
 
 logger = logging.getLogger(__name__)
 

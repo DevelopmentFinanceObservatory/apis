@@ -30,6 +30,27 @@ from typing import Literal
 
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityCurrencyRole,
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityShapeDenominatorRef,
+    IdentityShapeSchema,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+    Option,
+    OptionAvailability,
+    PartScope,
+    ShapeBinding,
+)
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -50,27 +71,6 @@ from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
 from dfo_data_tools.indexes.unit_words.price_basis import deflation_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
-from search.models.grammar import (
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityCurrencyRole,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityShapeDenominatorRef,
-    IdentityShapeSchema,
-    IdentityWindowRange,
-)
-from search.models.scope import (
-    Entry,
-    Option,
-    OptionAvailability,
-    PartScope,
-    ShapeBinding,
-)
 from search.scope.composite import excluded_availability, table_document
 from search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
 from search.scope.state import AxisRecord

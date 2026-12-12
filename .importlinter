@@ -307,7 +307,7 @@ layers =
     maintenance
     presentation
     datasets
-    graph | skills
+    search | graph | skills
     stores
 
 [importlinter:contract:datasets-layers]

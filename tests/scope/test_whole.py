@@ -13,36 +13,36 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.departures import served_datasets
-from search.engine.errors import EngineInputError
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityWindowRange,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     ChoiceOrigin,
     Entry,
     PartScope,
     SlotBinding,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
-from tests.engine._fake_coverage import patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import offline_resolve
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.engine.departures import served_datasets
+from search.engine.errors import EngineInputError
+from tests.apis.search._fake_coverage import patch_coverage
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import offline_resolve
 from tests.fixtures import FakeGraph
 from tests.scope import test_basis as basis_fixture
 from tests.scope import test_provider as provider_fixture

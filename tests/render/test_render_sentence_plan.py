@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingUnbound,
     Slot,
     SlotKey,
     TimeWindow,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     OpenConstraintAxisFact,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
 from search.render.plan import render_sentence, render_sentence_plan

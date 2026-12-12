@@ -15,6 +15,48 @@ from typing import Literal, NamedTuple, Protocol
 
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.models.coverage import (
+    Coverage,
+    CoverageBreadth,
+    CoverageExact,
+)
+from dfo_apis.search.models.departure import (
+    UNIT_REF,
+)
+from dfo_apis.search.models.entity import (
+    Entity,
+    EntityGroup,
+    EntityRoleDirectional,
+    ResolvedEntity,
+)
+from dfo_apis.search.models.grammar import (
+    BindingSet,
+    BindingValue,
+    GraphRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityCurrencyRole,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    RoleAxisFact,
+    Spec,
+)
+from dfo_apis.search.models.statvar import (
+    DateRange,
+    SentenceFacts,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -36,48 +78,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_wording,
 )
 from search.heading.pins import identity_pinned_properties
-from search.models.coverage import (
-    Coverage,
-    CoverageBreadth,
-    CoverageExact,
-)
-from search.models.departure import (
-    UNIT_REF,
-)
-from search.models.entity import (
-    Entity,
-    EntityGroup,
-    EntityRoleDirectional,
-    ResolvedEntity,
-)
-from search.models.grammar import (
-    BindingSet,
-    BindingValue,
-    GraphRef,
-    Slot,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityCurrencyRole,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.spec import (
-    OpenConstraintAxisFact,
-    ResolvedFacet,
-    ResolvedScope,
-    RoleAxisFact,
-    Spec,
-)
-from search.models.statvar import (
-    DateRange,
-    SentenceFacts,
-)
 from search.render.how import HowValue, _shared_constraint_values, how_values
 from search.render.labels import (
     _binding_labels,

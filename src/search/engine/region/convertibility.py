@@ -16,6 +16,21 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+    in_window,
+)
+from dfo_apis.search.models.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -100,21 +115,6 @@ from search.engine.unit.conversion import (
     counted_conversion,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    TimeWindow,
-    in_window,
-)
-from search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
 
 if TYPE_CHECKING:
     from search.engine.clients.sdmx import RoleFacetCandidate
@@ -173,7 +173,7 @@ Derived from observed usage, not measured directly: at the time this
 guard was added, the largest bound-facet Set found anywhere in this
 repository's tests, fixtures, and docs (`provenance`, `measurementMethod`,
 or the analogous `unit`/`activitySource` Set-bound axes) was 3 refs
-(`tests/engine/test_facet_refusals.py`'s three-member `measurementMethod`
+(`tests/apis/search/test_facet_refusals.py`'s three-member `measurementMethod`
 Set); most were 2. Separately, `docs/dcp-api-usage.md`'s own live
 measurement of a broad real query ("ODA grants to Kenya") confirmed
 around 26 distinct facets in total, across every axis and StatVar

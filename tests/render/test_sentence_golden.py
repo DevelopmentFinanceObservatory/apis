@@ -23,25 +23,25 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from scripts.sentence_golden import golden_parts, rerendered_candidates
-from search.heading.words import content_words
-from search.models.departure import (
+from dfo_apis.search.models.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
     role_ref,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     SentenceToken,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Part,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
+from scripts.sentence_golden import golden_parts, rerendered_candidates
+from search.heading.words import content_words
 from search.render.candidates import candidates_sentence_plan
 from search.render.envelope import compose_envelope_sentence
 from search.render.heading import declared_axis_names, heading_for, sibling_how_properties

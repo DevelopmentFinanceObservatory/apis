@@ -107,8 +107,8 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 

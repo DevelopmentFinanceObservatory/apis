@@ -12,6 +12,28 @@ from __future__ import annotations
 
 import asyncio
 
+from dfo_apis.search.models.grammar import (
+    BindingUnbound,
+    GraphRef,
+    Slot,
+    SlotKey,
+    SlotValue,
+)
+from dfo_apis.search.models.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption
 from dfo_data_tools.indexes.code_index.views.members import datasets_carry
@@ -25,28 +47,6 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
-from search.models.grammar import (
-    BindingUnbound,
-    GraphRef,
-    Slot,
-    SlotKey,
-    SlotValue,
-)
-from search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    NoDataPart,
-    Part,
-    Resolution,
-    ResolveResponse,
-)
-from search.models.spec import (
-    Spec,
-)
 from search.render.heading import heading_from_parts
 from search.render.labels import _humanize_ref
 from search.render.tokens import plan_tokens

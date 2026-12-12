@@ -23,6 +23,23 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.scope import (
+    EntitiesBinding,
+    Option,
+    OptionAvailability,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -35,23 +52,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLA
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.scope import (
-    EntitiesBinding,
-    Option,
-    OptionAvailability,
-)
-from search.models.vocab import (
-    EntityRoleKey,
 )
 from search.scope.state import AxisRecord
 from search.scope.tables import AxisTable, ScopeFacts

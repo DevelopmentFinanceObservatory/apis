@@ -56,8 +56,8 @@ from tests.apis.datasets.doors.minting.test_mint_composite import (
     _mint,
 )
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BILATERAL = "provenance/ONEDAC2aBilateral"
 _TOTAL_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"

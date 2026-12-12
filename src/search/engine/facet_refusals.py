@@ -27,6 +27,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, get_args
 
+from dfo_apis.search.models.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.vocab import (
+    FacetAxis,
+)
 from dfo_data_tools.materialise.facets.candidates import nominal_currency, read_as_datasets
 from dfo_data_tools.platform.wire.named import named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
@@ -39,18 +51,6 @@ from search.engine.region.facets import _facet_source_dcid, binding_admits_value
 from search.engine.region.refs import provenance_labels
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, published
 from search.engine.unit import refs as unit_refs
-from search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.vocab import (
-    FacetAxis,
-)
 from search.observations import facet_value_label
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")

@@ -18,7 +18,7 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.group_facets import group_served
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.engine._fake_coverage import build_coverage_index
+from tests.apis.search._fake_coverage import build_coverage_index
 
 ENTITY = "country/XYZ"
 # A second entity, distinct from `_ENTITY`, for a test that needs two

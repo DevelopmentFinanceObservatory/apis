@@ -54,6 +54,30 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal, cast, get_args
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+    IdentityShapeSchema,
+    IdentityWindow,
+    IdentityWindowLatest,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    Option,
+    OptionAvailability,
+    OptionBinding,
+    ProviderBinding,
+    SlotBinding,
+    TextOrigin,
+    YearSpan,
+)
+from dfo_apis.search.models.vocab import (
+    ScopeReasonCode,
+)
 from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
@@ -93,30 +117,6 @@ from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.spec_id import identity_spec_id
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetValueRequest,
-    IdentityShapeSchema,
-    IdentityWindow,
-    IdentityWindowLatest,
-    IdentityWindowRange,
-)
-from search.models.scope import (
-    ChoiceOrigin,
-    Entry,
-    Option,
-    OptionAvailability,
-    OptionBinding,
-    ProviderBinding,
-    SlotBinding,
-    TextOrigin,
-    YearSpan,
-)
-from search.models.vocab import (
-    ScopeReasonCode,
-)
 from search.role_kinds import entity_kind_of
 from search.scope.basis import held_measure, identity_part_shape
 from search.scope.composite import (

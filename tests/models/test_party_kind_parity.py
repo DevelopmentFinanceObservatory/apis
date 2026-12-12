@@ -7,10 +7,10 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.search.models.vocab import PartyClass as SearchPartyClass
+from dfo_apis.search.models.vocab import PartyKind as SearchPartyKind
 from dfo_data_tools.indexes.code_index.model.types import PartyClass as IndexPartyClass
 from dfo_data_tools.indexes.code_index.model.types import PartyKind as IndexPartyKind
-from search.models.vocab import PartyClass as SearchPartyClass
-from search.models.vocab import PartyKind as SearchPartyKind
 
 
 @pytest.mark.parametrize(

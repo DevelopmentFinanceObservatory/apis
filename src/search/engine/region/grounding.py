@@ -14,6 +14,40 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from dfo_apis.search.models.entity import (
+    Entity,
+    EntityRoleDirectional,
+    EntityRoleSubject,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+    ProvenanceRef,
+    RequestedWindow,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    Confidence,
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
 from dfo_data_tools.indexes.code_index.views.members import offers_slot
@@ -100,40 +134,6 @@ from search.engine.spec_build import (
     pair_slot_drafts,
 )
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models.entity import (
-    Entity,
-    EntityRoleDirectional,
-    EntityRoleSubject,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-    ProvenanceRef,
-    RequestedWindow,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityUnitRequest,
-)
-from search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.spec import (
-    NearestRealSpec,
-    Relaxation,
-    Spec,
-)
-from search.models.vocab import (
-    Confidence,
-    EntityRoleKey,
-)
 from search.observations import provenance_refs
 from search.scope.state import ScopeState
 
@@ -164,7 +164,7 @@ _LABEL_POOL: Final = ThreadPoolExecutor(
 (`_ground_answer_lookup`). A label read still queued when the types read returns is
 cancelled and made on the calling thread, so a busy pool costs no more than the reads made
 one after the other. The offline engine tests replace it with one that runs each read as it
-is submitted (`tests/engine/conftest.py`)."""
+is submitted (`tests/apis/search/conftest.py`)."""
 
 type EntityRoleBindings = list[tuple[str, EntityRoleKey]]
 type EntityRoles = Mapping[str, EntityRoleKey] | EntityRoleBindings

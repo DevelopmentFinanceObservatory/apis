@@ -18,7 +18,7 @@ import re
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
 
-from search.models.grammar import SentenceToken, Slot
+from dfo_apis.search.models.grammar import SentenceToken, Slot
 from search.render.heading import Heading, RolePhrase
 from search.render.labels import _text_token, join_labels
 from search.render.tokens import (

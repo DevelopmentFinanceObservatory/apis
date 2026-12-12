@@ -8,6 +8,40 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.entity import (
+    Entity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.options import (
+    EntityOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.vocab import (
+    FacetBasis,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -42,40 +76,6 @@ from search.engine.shape import ShapeDraft
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.bind import RequestBasis
 from search.heading.departure_fact import DepartureFact
-from search.models.coverage import (
-    Coverage,
-    Headline,
-)
-from search.models.entity import (
-    Entity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    ProvenanceRef,
-    Shape,
-    Slot,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.options import (
-    EntityOptions,
-    SlotOptions,
-)
-from search.models.request import (
-    ResubmitIdentityPayload,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.statvar import (
-    StatVar,
-)
-from search.models.vocab import (
-    FacetBasis,
-)
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.

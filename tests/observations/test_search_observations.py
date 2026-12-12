@@ -22,6 +22,24 @@ from search.observations import (
     series_rank,
 )
 
+# The Search modules (package `__init__`s aside, which count with their children) that importing
+# `search.observations` may load: what it loads once the Search hubs re-export nothing, each
+# named where it now lives.
+_ALLOWED_SEARCH_MODULES = frozenset(
+    {
+        "dfo_apis.search.models.base",
+        "dfo_apis.search.models.coverage",
+        "dfo_apis.search.models.departure",
+        "dfo_apis.search.models.entity",
+        "dfo_apis.search.models.grammar",
+        "dfo_apis.search.models.identity",
+        "dfo_apis.search.models.observations",
+        "dfo_apis.search.models.vocab",
+        "search.observations",
+        "search.render.labels",
+    }
+)
+
 _ORIGIN_ROLES = [role for role in _ROLE_AXES if axis_for_role(role) == "origin"]
 _DESTINATION_ROLES = [role for role in _ROLE_AXES if axis_for_role(role) == "destination"]
 
@@ -30,7 +48,15 @@ def test_importing_the_module_loads_no_engine_module() -> None:
     probe = (
         "import sys, search.observations\n"
         "engine = sorted(m for m in sys.modules if m.startswith('search.engine'))\n"
-        "assert not engine, engine"
+        "assert not engine, engine\n"
+        f"allowed = {sorted(_ALLOWED_SEARCH_MODULES)!r}\n"
+        "loaded = sorted(\n"
+        "    m for m, module in list(sys.modules.items())\n"
+        "    if (m in ('search', 'dfo_apis.search') or m.startswith(('search.', 'dfo_apis.search.')))\n"
+        "    and getattr(module, '__path__', None) is None\n"
+        ")\n"
+        "outside = [m for m in loaded if m not in allowed]\n"
+        "assert not outside, outside\n"
     )
     result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

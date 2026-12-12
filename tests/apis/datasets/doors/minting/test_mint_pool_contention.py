@@ -46,8 +46,8 @@ from tests.apis.datasets._version_record_store import (
 )
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _RECIPIENT = "country/KEN"

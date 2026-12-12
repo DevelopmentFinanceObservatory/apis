@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from search.models.grammar import Shape
+from dfo_apis.search.models.grammar import Shape
 
 
 def test_member_count_description_reads_as_a_population_not_a_family_tally():

@@ -84,6 +84,7 @@ from tests.apis.datasets.doors.minting.test_definition_door import _client as _b
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_materialise_semaphore import _FrameTrackingLedger
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     DEFAULT_REFRESH_DATE,
@@ -91,7 +92,6 @@ from tests.data_tools.materialise._rate_table_support import (
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.engine._fake_coverage import build_coverage_index
 
 
 class _RenderableArtifactStore(_InventoryRecordingArtifactStore):

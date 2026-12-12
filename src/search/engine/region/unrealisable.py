@@ -29,6 +29,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.trace import ResolvedQualifier
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft, slot_label, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
@@ -49,9 +52,6 @@ from search.engine.retrieval.bound_values import without_values
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
-from search.models.envelope import Warning
-from search.models.grammar import GraphRef
-from search.models.trace import ResolvedQualifier
 
 
 def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisable) -> None:

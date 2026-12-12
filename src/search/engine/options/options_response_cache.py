@@ -82,6 +82,8 @@ from typing import cast
 import rfc8785
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.models.identity import IdentityFacetValueNationalCurrency
+from dfo_apis.search.models.options_door import OptionsRequest
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -99,8 +101,6 @@ from search.engine.options.surface import (
     _entities_with_role,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.identity import IdentityFacetValueNationalCurrency
-from search.models.options_door import OptionsRequest
 
 # ---------------------------------------------------------------------------
 # The response cache's key

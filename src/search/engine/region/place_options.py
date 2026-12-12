@@ -40,6 +40,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.options_door import OptionsRequest
+from dfo_apis.search.models.response import DefinitePart, ResolveResponse
+from dfo_apis.search.models.spec import Spec
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
@@ -63,10 +67,6 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population_memo import OptionsPopulationMemo, PopulationInFlight
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from search.engine.options.surface import ComputedOptions, compute_options
-from search.models.identity import BaseIdentity
-from search.models.options_door import OptionsRequest
-from search.models.response import DefinitePart, ResolveResponse
-from search.models.spec import Spec
 
 logger = logging.getLogger(__name__)
 

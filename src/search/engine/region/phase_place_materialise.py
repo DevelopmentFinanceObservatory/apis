@@ -16,6 +16,31 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityCurrencyRole,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+)
+from dfo_apis.search.models.vocab import (
+    CandidateBasis,
+    FacetBasis,
+)
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -240,31 +265,6 @@ from search.engine.unit.bind import (
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityCurrencyRole,
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.outcomes import (
-    NoDataDenominator,
-    UnitAlternative,
-)
-from search.models.spec import (
-    NearestRealSpec,
-    Relaxation,
-)
-from search.models.vocab import (
-    CandidateBasis,
-    FacetBasis,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -285,7 +285,7 @@ _ALTERNATES_POOL: Final = ThreadPoolExecutor(
 _ALTERNATES_SLOTS: Final = threading.BoundedSemaphore(_ALTERNATES_WORKERS)
 
 # Sized from the walks a query part starts: the 73 first-answer scenarios
-# (`tests/engine/test_first_answer_place_scenarios.py`) start at most 3 and 1.1 on average,
+# (`tests/apis/search/test_first_answer_place_scenarios.py`) start at most 3 and 1.1 on average,
 # and a request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, so 16
 # workers run every walk of about 14 parts (16 / 1.1) with none queued, which is less than
 # two requests at their full fan-out. A walk has its worker for its three or so graph

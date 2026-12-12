@@ -6,6 +6,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.options import SlotOption, SlotOptions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -66,8 +68,6 @@ from search.engine.retrieval.read_plan import (
     window_gap,
 )
 from search.engine.shape import is_role_bearing
-from search.models.grammar import TimeWindow
-from search.models.options import SlotOption, SlotOptions
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -896,8 +896,8 @@ def _default_scope_short_circuit(
     ``family_total_absent`` when the representative is not the family's total.
     ``["Earth"]`` proceeds to the probe.
     """
+    from dfo_apis.search.models.coverage import CoverageBare
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-    from search.models.coverage import CoverageBare
 
     active = place_dcid is None and place_dcids is not None
     if not active:
@@ -961,8 +961,8 @@ def _no_entity_disambiguation(
     ``available_at_place=None``.
     Explicit windows are echoed, while latest requests leave the window unset.
     """
+    from dfo_apis.search.models.coverage import CoverageBare
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-    from search.models.coverage import CoverageBare
 
     no_entity_window = date_request.window if date_request is not None else None
     if not family.members:
@@ -1320,8 +1320,8 @@ def _no_data_at_place(
     flagged_match. ``family_total_absent`` is set when the representative is
     not its family's total.
     """
+    from dfo_apis.search.models.coverage import CoverageBare
     from search.engine.retrieval.retrieve import Materialised
-    from search.models.coverage import CoverageBare
 
     return Materialised(
         sv_dcids=[representative_sv],
@@ -1389,8 +1389,8 @@ def _no_data_in_years(
     a range leaves data outside the years read: under a latest or every-date read it is the
     flagged-unavailable carrier (`_no_data_at_place`).
     ``family_total_absent`` is set when `member` is not its family's total."""
+    from dfo_apis.search.models.coverage import CoverageBare
     from search.engine.retrieval.retrieve import Materialised
-    from search.models.coverage import CoverageBare
 
     sv, facets, _entities = member
     years = asked_years(date_request)

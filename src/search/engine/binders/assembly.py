@@ -17,10 +17,10 @@ from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _Universa
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.vocab import Axis
     from search.engine.binders.house_policy import PolicyChoice, PolicyPool
     from search.engine.qualifier_match import QualifierMatch
     from search.engine.shape import ShapeDraft
-    from search.models.vocab import Axis
 
 
 def anchored_draft(

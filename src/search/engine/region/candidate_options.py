@@ -6,6 +6,9 @@ import asyncio
 import functools
 from collections.abc import Callable, Mapping
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.options import EntityOptions, SlotOptions
+from dfo_apis.search.models.spec import Spec
 from search.engine.concurrency import create_owned_task
 from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
@@ -24,9 +27,6 @@ from search.engine.region.un_system import member_labels
 from search.engine.retrieval.elected_dataset import elected_datasets
 from search.engine.retrieval.read_plan import preview_years
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.models.envelope import Warning
-from search.models.options import EntityOptions, SlotOptions
-from search.models.spec import Spec
 
 
 def _candidate_facet_probe(

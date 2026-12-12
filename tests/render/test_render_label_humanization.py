@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from search.models.grammar import BindingValue, Shape, Slot, SlotValue
-from search.models.statvar import SentenceFacts, StatVar
+from dfo_apis.search.models.grammar import BindingValue, Shape, Slot, SlotValue
+from dfo_apis.search.models.statvar import SentenceFacts, StatVar
 from search.render.heading import heading_from_parts
 from search.render.labels import _humanize_ref
 from search.render.tokens import plan_tokens, sentence_from_plan

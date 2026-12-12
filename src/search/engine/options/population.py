@@ -32,6 +32,16 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingExact,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeDenominatorRef,
+    IdentityShapeDenominatorUnresolved,
+    IdentityShapeSchema,
+    IdentitySlot,
+)
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
@@ -66,16 +76,6 @@ from search.engine.retrieval.bound_values import (
     synthetic_shape_for_identity,
 )
 from search.engine.retrieval.elected_dataset import ElectedDatasets, elected_datasets
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingExact,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapeSchema,
-    IdentitySlot,
-)
 
 
 @dataclass(frozen=True, slots=True)

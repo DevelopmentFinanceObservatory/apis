@@ -77,6 +77,11 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.models.request import (
+    _PARSED_MAX_PART_SOURCES,
+    _PARSED_MAX_SOURCE_MENTION_CHARS,
+    SourceMention,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     is_organisation_name,
@@ -90,11 +95,6 @@ from search.engine.source_scope import (
     SourceReference,
     match_source_words,
     normalise_source_text,
-)
-from search.models.request import (
-    _PARSED_MAX_PART_SOURCES,
-    _PARSED_MAX_SOURCE_MENTION_CHARS,
-    SourceMention,
 )
 
 if TYPE_CHECKING:

@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.models.observations import SpecObservations, omitted_observations
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
-from search.models.observations import SpecObservations, omitted_observations
 
 
 def year_count(years: frozenset[int]) -> str:

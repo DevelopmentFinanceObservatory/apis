@@ -1,18 +1,18 @@
 """Warning codes and probe-result aliases shared by the region package.
 
-This leaf module depends on ``search.engine.events`` and ``search.models``.
+This leaf module depends on ``search.engine.events`` and ``dfo_apis.search.models``.
 """
 
 from __future__ import annotations
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.vocab import NoDataReason, elect_no_data_reason
 from search.engine.events import (
     EntityOptionsEvent,
     FacetOptionsEvent,
     ObservationsEvent,
     SlotOptionsEvent,
 )
-from search.models.envelope import Warning
-from search.models.vocab import NoDataReason, elect_no_data_reason
 
 RETRIEVAL_SCORE_WEAK = "retrieval_score_weak"
 # An alternate reading that passed the admission guards was not evaluated: the presence

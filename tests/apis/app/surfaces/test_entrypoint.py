@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.app import create_app, deployed_surfaces
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from tests.engine._search_app import with_fake_search_deps
+from tests.apis.search._search_app import with_fake_search_deps
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _FACTORY_RE = re.compile(r"--factory\s+(\S+)")
@@ -73,7 +73,7 @@ def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
     """Verifies CORS end-to-end through the actually-deployed composition
     (dfo_apis.app.create_app), which is what applies parse_cors_origins()
     app-wide in production -- distinct from search's own standalone factory
-    (search.engine.app.create_app), which tests/engine/test_app.py covers
+    (search.engine.app.create_app), which tests/apis/search/test_app.py covers
     separately.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")

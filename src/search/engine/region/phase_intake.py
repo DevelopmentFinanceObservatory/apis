@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
+from dfo_apis.search.models.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -65,7 +66,6 @@ from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.shape import ShapeDraft, role_names_by_axis
-from search.models.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from search.render.no_data import UnlistedPopulation
 from search.scope.basis import entry_measure
 from search.scope.provider import CONTRIBUTIONS

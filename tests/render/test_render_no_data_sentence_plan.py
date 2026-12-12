@@ -6,38 +6,38 @@ from typing import cast
 
 import pytest
 
-from search.engine.assemble import with_sentence
-from search.heading.departure_fact import DepartureFact
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     Coverage,
 )
-from search.models.departure import (
+from dfo_apis.search.models.departure import (
     Departure,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     GraphRef,
     SentenceToken,
     TimeWindow,
 )
-from search.models.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     NearestRealSpec,
     Relaxation,
     Spec,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     DateRange,
     StatVar,
 )
-from search.models.trace import (
+from dfo_apis.search.models.trace import (
     ResolvedQualifier,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from search.engine.assemble import with_sentence
+from search.heading.departure_fact import DepartureFact
 from search.render.departures import departures_from_facts, no_data_limit_text
 from search.render.heading import LATEST_YEAR_LABEL
 from search.render.no_data import (

@@ -53,13 +53,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from dfo_apis.search.models.scope import Entry, TextOrigin
+from dfo_apis.search.models.vocab import SCOPE_AXES, ScopeAxis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
 from search.engine.bind_repair import occurrence_negated
 from search.engine.function_words import NEGATION_CUE
 from search.engine.response_cache_keys import normalise_query
 from search.engine.time_bind import fold_accents, scan_named_years
-from search.models.scope import Entry, TextOrigin
-from search.models.vocab import SCOPE_AXES, ScopeAxis
 from search.scope.state import ScopeIntake
 from search.scope.vocabulary import measure_basis_option_id, provider_option_id
 

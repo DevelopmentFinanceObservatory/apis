@@ -18,6 +18,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from unittest.mock import patch
 
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose
@@ -33,8 +35,6 @@ from search.engine.core import resolve_async
 from search.eval.cases import CHECK_NAMES, Case
 from search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
 from search.eval.graph import GraphClient
-from search.models.request import ResolveRequest
-from search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 
 _TODAY_PLACEHOLDER = "[[TODAY]]"
 _YEAR_PLACEHOLDER = "[[YEAR]]"

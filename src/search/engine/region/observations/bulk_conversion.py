@@ -35,6 +35,8 @@ from typing import Protocol, cast
 
 import pyarrow as pa
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.observations import SpecObservations, omitted_observations
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
@@ -65,8 +67,6 @@ from search.engine.region.codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from search.engine.retrieval.elected_dataset import provenance_axis
-from search.models.envelope import Warning
-from search.models.observations import SpecObservations, omitted_observations
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED, currency_unit_ref
 
 logger = logging.getLogger(__name__)

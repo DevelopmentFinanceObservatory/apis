@@ -7,6 +7,54 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
+from dfo_apis.search.models.asked import (
+    AskedSet,
+)
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.grammar import (
+    Binding,
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    GraphRef,
+    RequestedWindow,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBinding,
+    IdentityBindingSet,
+    IdentityBindingUnbound,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueRequest,
+    IdentityShape,
+    IdentityShapeDenominatorRef,
+    IdentityShapeDenominatorUnresolved,
+    IdentityShapePin,
+    IdentitySlot,
+    IdentityWindow,
+    IdentityWindowAll,
+    IdentityWindowLatest,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    FacetBasis,
+    ValueKind,
+)
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -63,54 +111,6 @@ from search.engine.retrieval.whole_reading import (
 from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
-from search.models.asked import (
-    AskedSet,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.grammar import (
-    Binding,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    GraphRef,
-    RequestedWindow,
-    Slot,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBinding,
-    IdentityBindingSet,
-    IdentityBindingUnbound,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueRequest,
-    IdentityShape,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapePin,
-    IdentitySlot,
-    IdentityWindow,
-    IdentityWindowAll,
-    IdentityWindowLatest,
-    IdentityWindowRange,
-)
-from search.models.request import (
-    ResubmitIdentityPayload,
-)
-from search.models.scope import (
-    Entry,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    FacetBasis,
-    ValueKind,
-)
 from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
 from search.scope.tables import PartFacts, ScopeFacts

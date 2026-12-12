@@ -19,6 +19,8 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.vocab import EntityRoleKey
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.extract import DateRequest
@@ -33,8 +35,6 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts, MemberFacts
 from search.engine.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS
 from search.engine.shape import ShapeDraft
-from search.models.grammar import TimeWindow
-from search.models.vocab import EntityRoleKey
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles

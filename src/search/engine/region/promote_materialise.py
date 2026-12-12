@@ -5,6 +5,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Sequence
 
+from dfo_apis.search.models.grammar import GraphRef, TimeWindow
+from dfo_apis.search.models.identity import IdentityFacetBinding
+from dfo_apis.search.models.response import Unsupported
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
@@ -43,9 +46,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.shape import identity_shape_for, is_role_bearing
 from search.engine.spec_build import build_slot, build_unsupported_definition, pair_slot_drafts
-from search.models.grammar import GraphRef, TimeWindow
-from search.models.identity import IdentityFacetBinding
-from search.models.response import Unsupported
 
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
 

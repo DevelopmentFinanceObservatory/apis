@@ -12,6 +12,28 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
+from dfo_apis.search.models.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.vocab import (
+    FacetAxis,
+    FacetBasis,
+)
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -42,28 +64,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
-from search.models.coverage import (
-    Coverage,
-    Headline,
-)
-from search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueNationalCurrency,
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    SeriesFacetRef,
-)
-from search.models.spec import (
-    ResolvedFacet,
-)
-from search.models.vocab import (
-    FacetAxis,
-    FacetBasis,
-)
 from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:

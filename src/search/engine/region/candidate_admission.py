@@ -10,6 +10,7 @@ import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from dfo_apis.search.models.envelope import Warning
 from search.engine.degraded_reads import carry
 from search.engine.region.availability import _shape_group_key
 from search.engine.region.candidates import _Alternate, _Candidate, _materialise_alt_shapes
@@ -24,7 +25,6 @@ from search.engine.region.phase_place_materialise import (
 )
 from search.engine.region.state import AlternateUnevaluatedReason, ResolveState
 from search.engine.retrieval.retrieve import Materialised
-from search.models.envelope import Warning
 
 _UNEVALUATED_MESSAGES: dict[AlternateUnevaluatedReason, str] = {
     "no_capacity": (

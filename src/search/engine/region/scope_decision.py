@@ -16,6 +16,32 @@ import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    ProvenanceRef,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.scope import (
+    DroppedEntry,
+    Option,
+    PartScope,
+    ProviderBinding,
+    ScopeChoice,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -26,32 +52,6 @@ from search.engine.region.codes import (
     STATED_CHOICE_NOT_APPLIED,
 )
 from search.engine.spec_id import identity_spec_id
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    ProvenanceRef,
-)
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.scope import (
-    DroppedEntry,
-    Option,
-    PartScope,
-    ProviderBinding,
-    ScopeChoice,
-)
-from search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
 from search.scope import build as scope_build
 from search.scope.basis import basis_dataset, unbound_basis_record
 from search.scope.edits import apply_binding

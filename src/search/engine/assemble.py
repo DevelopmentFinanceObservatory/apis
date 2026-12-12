@@ -7,6 +7,57 @@ from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.asked import (
+    AskedExclusion,
+    PartAsked,
+)
+from dfo_apis.search.models.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.departure import (
+    UNIT_REF,
+    Departure,
+)
+from dfo_apis.search.models.envelope import (
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.outcomes import (
+    AmbiguousEntityGroup,
+    AmbiguousSourceGroup,
+    CandidateSet,
+    NoData,
+    NoDataDenominator,
+    NoDataOption,
+    UnitAlternative,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    EntityRefs,
+    NoDataPart,
+    Unsupported,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    _UNRESOLVED_NO_DATA_REASONS,
+    DepartureCode,
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+    Ordering,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -30,57 +81,6 @@ from search.engine.qualifier_match import _normalize
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.skills import match_spec_skills
 from search.heading.departure_fact import DepartureFact, ordered_facts
-from search.models.asked import (
-    AskedExclusion,
-    PartAsked,
-)
-from search.models.assumption import (
-    Assumption,
-)
-from search.models.departure import (
-    UNIT_REF,
-    Departure,
-)
-from search.models.envelope import (
-    Timing,
-    Warning,
-)
-from search.models.outcomes import (
-    AmbiguousEntityGroup,
-    AmbiguousSourceGroup,
-    CandidateSet,
-    NoData,
-    NoDataDenominator,
-    NoDataOption,
-    UnitAlternative,
-)
-from search.models.request import (
-    Operation,
-    ParsedPart,
-    PartOrigin,
-)
-from search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    EntityRefs,
-    NoDataPart,
-    Unsupported,
-    UnsupportedPart,
-)
-from search.models.scope import (
-    PartScope,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    _UNRESOLVED_NO_DATA_REASONS,
-    DepartureCode,
-    EntityRoleKey,
-    NoDataGate,
-    NoDataReason,
-    Ordering,
-)
 from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
 from search.render.candidates import candidate_differences, candidates_sentence_plan
 from search.render.departures import departures_from_facts
@@ -103,15 +103,15 @@ from search.scope.basis import offers_basis_of, with_deflation_basis
 from search.scope.composite import composite_exclusions
 
 if TYPE_CHECKING:
-    from search.engine.region.result import RegionResult
-    from search.engine.source_code import SourceCodeRefusal
-    from search.models.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
+    from dfo_apis.search.models.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
         GraphRef,
     )
-    from search.models.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
+    from dfo_apis.search.models.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
         NearestRealSpec,
         Spec,
     )
+    from search.engine.region.result import RegionResult
+    from search.engine.source_code import SourceCodeRefusal
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"

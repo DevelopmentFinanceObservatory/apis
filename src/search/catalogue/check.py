@@ -23,24 +23,24 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
-from search.catalogue.examples import Example
-from search.models.observations import (
+from dfo_apis.search.models.observations import (
     SpecObservations,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     ResolveRequest,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
     ResolveResponse,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     DepartureCode,
     EntityRoleKey,
     ObservationsOmissionReason,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
+from search.catalogue.examples import Example
 
 ROLE_KEYS: Final[Mapping[Role | None, EntityRoleKey]] = {
     None: "observationAbout",

@@ -11,6 +11,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.trace import ResolvedQualifier
 from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
@@ -146,9 +149,6 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.engine.written_phrase import written_phrase
 from search.heading.departure_fact import DepartureFact
-from search.models.envelope import Warning
-from search.models.grammar import GraphRef
-from search.models.trace import ResolvedQualifier
 from search.scope.basis import (
     BASIS_RULE,
     HEADLINE_OPTION,

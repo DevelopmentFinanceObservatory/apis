@@ -369,9 +369,9 @@ Search behaviour is configured through environment variables.
 Execute the engine test suite with `pytest` or `just`:
 
 ```bash
-uv run pytest tests/engine/
+uv run pytest tests/apis/search/
 # or
-just test tests/engine/
+just test tests/apis/search/
 ```
 
 Tests cover:

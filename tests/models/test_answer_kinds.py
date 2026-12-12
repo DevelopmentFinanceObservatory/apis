@@ -7,19 +7,19 @@ import jsonschema
 import pytest
 from pydantic import ValidationError
 
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     GraphRef,
 )
-from search.models.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoData,
     NoDataDenominator,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedInput,
     ParsedPart,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
@@ -30,7 +30,7 @@ from search.models.response import (
     Scope,
     UnsupportedPart,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
 from tests.conftest import base_response, minimal_spec

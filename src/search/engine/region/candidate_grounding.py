@@ -12,6 +12,39 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
+from dfo_apis.search.models.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.entity import (
+    Entity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from dfo_apis.search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -123,39 +156,6 @@ from search.engine.spec_build import (
 )
 from search.engine.unit.conversion import bound_prices, with_unit_conversion
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models.coverage import (
-    Coverage,
-    Headline,
-)
-from search.models.entity import (
-    Entity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    ProvenanceRef,
-    Shape,
-    Slot,
-)
-from search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.options import (
-    SlotOptions,
-)
-from search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from search.models.statvar import (
-    StatVar,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-)
 
 logger = logging.getLogger(__name__)
 

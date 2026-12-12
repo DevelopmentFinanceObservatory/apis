@@ -34,8 +34,8 @@ from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReference
 from tests.apis.datasets.doors.worker.test_worker_e2e import api_and_worker
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.wire.test_version_record_writer import RecordingVersionRecordWriter
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"

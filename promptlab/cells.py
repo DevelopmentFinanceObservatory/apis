@@ -18,6 +18,7 @@ from typing import Any, get_args
 
 from pydantic import ValidationError
 
+from dfo_apis.search.models.request import ResolveRequest
 from promptlab.bindmenu import MenuEntry, parse_menu, truncate_menu
 from promptlab.compose import compose
 from promptlab.expectations import (
@@ -40,7 +41,6 @@ from search.engine.errors import EngineInputError
 from search.engine.extract import EXTRACTION_CALLS, Extraction, dates_to_request, extract
 from search.eval.cases import Case, ShapeKey
 from search.eval.runner import build_request
-from search.models.request import ResolveRequest
 
 
 async def _run_concurrently(coros: Iterable[Coroutine[Any, Any, None]]) -> None:

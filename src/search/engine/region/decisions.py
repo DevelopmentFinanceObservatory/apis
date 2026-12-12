@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import logging
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.grammar import GraphRef
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import DegradedReads
 from search.engine.place import default_place_scope_message
 from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.place_set import PlaceSet
-from search.models.envelope import Warning
-from search.models.grammar import GraphRef
 
 logger = logging.getLogger(__name__)
 

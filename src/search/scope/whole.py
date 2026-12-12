@@ -36,16 +36,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,
-    role_key_axis,
-)
-from dfo_data_tools.platform.wire.problem import Alternative, Cause
-from search.engine.errors import EngineInputError
-from search.models.request import (
+from dfo_apis.search.models.request import (
     WholeRequest,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     ChoiceOrigin,
     CompiledScope,
     DerivedSide,
@@ -54,9 +48,15 @@ from search.models.scope import (
     PartScope,
     SideBinding,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     ScopeAxis,
 )
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
+from dfo_data_tools.platform.wire.problem import Alternative, Cause
+from search.engine.errors import EngineInputError
 from search.scope import rules as scope_rules
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal, RefusalCode

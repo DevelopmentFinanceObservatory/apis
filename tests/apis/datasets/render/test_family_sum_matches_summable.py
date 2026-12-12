@@ -28,6 +28,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.statvar import ResolvedStatVars
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -42,8 +44,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
-from search.models.identity import BaseIdentity
-from search.models.statvar import ResolvedStatVars
 from search.scope.composite import _stat_vars, served_components
 from search.scope.tables import ScopeFacts
 from tests._group_order import reverse_group_by
@@ -70,6 +70,7 @@ from tests.apis.datasets.doors.minting.test_mint_composite import (
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.runtime import test_composite_download as download
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.search._builders import unbound_slot, value_slot
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -79,7 +80,6 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.engine._builders import unbound_slot, value_slot
 
 _SUMMABLE_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow")
 # The imputed five-tuple declares two of the CRS code systems.

@@ -15,6 +15,33 @@ from typing import NamedTuple
 
 import pytest
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from dfo_apis.search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
+    TextOrigin,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    EntryProvenance,
+)
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -23,43 +50,16 @@ from search.engine.errors import EngineInputError
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.request import (
-    DatasetResubmitInput,
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
-from search.models.response import (
-    DefinitePart,
-    Resolution,
-)
-from search.models.scope import (
-    ChoiceOrigin,
-    Entry,
-    PartScope,
-    TextOrigin,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.vocab import (
-    EntryProvenance,
-)
 from search.scope.build import build_part_scope
 from search.scope.sector import read_sector, sector_concept, sector_rule
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import ScopeFacts
+from tests.apis.search._binders import elected_reply
+from tests.apis.search._fake_coverage import empty_coverage_snapshot, patch_coverage
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import offline_resolve
+from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
-from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import offline_resolve
-from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph
 
 _KEN = "country/KEN"

@@ -24,6 +24,7 @@ from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.search.models.grammar import TimeWindow
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -46,7 +47,6 @@ from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
-from search.models.grammar import TimeWindow
 from search.observations import ObservationSettings
 from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
@@ -61,12 +61,12 @@ from tests.apis.datasets._snapshot_doubles import (
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_materialise_semaphore import _FrameTrackingLedger
+from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import build_observations_planned
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._canonical_frame import canonical_frame_of_frame1
 from tests.data_tools.materialise._packed_series_conversions import pack_series_conversions
-from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_observations_planned
 from tests.fixtures import FakeGraph
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

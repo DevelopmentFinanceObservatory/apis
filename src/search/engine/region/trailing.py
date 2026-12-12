@@ -23,6 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.grammar import TimeWindow
 from search.engine.departures import shortened_trailing_fact, stale_trailing_fact
 from search.engine.extract import DateRequest
 from search.engine.region.codes import DATE_COVERAGE_PARTIAL
@@ -36,8 +38,6 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     year_of,
 )
-from search.models.envelope import Warning
-from search.models.grammar import TimeWindow
 from search.scope_window import scope_window_settings
 
 if TYPE_CHECKING:

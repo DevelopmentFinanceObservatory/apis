@@ -6,6 +6,29 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.models.departure import (
+    Departure,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+    SentenceToken,
+)
+from dfo_apis.search.models.outcomes import (
+    NoDataDenominator,
+)
+from dfo_apis.search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+    PartyClass,
+)
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -14,29 +37,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     RoleAxis,
     role_axis_for_text,
-)
-from search.models.departure import (
-    Departure,
-)
-from search.models.grammar import (
-    GraphRef,
-    SentenceToken,
-)
-from search.models.outcomes import (
-    NoDataDenominator,
-)
-from search.models.spec import (
-    NearestRealSpec,
-    Spec,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    NoDataGate,
-    NoDataReason,
-    PartyClass,
 )
 from search.render.departures import departure_tokens
 from search.render.heading import Heading, heading_for, sibling_how_properties

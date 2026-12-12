@@ -44,6 +44,45 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.models.departure import (
+    SOURCE_REF,
+    UNIT_REF,
+    WHERE_REF,
+    role_ref,
+)
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+    ProvenanceRef,
+    Slot,
+)
+from dfo_apis.search.models.identity import (
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.observations import (
+    ObservationSeries,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.scope import (
+    ProviderBinding,
+    SlotBinding,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    BindingProvenance,
+    OperationVerb,
+    PartyClass,
+)
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite, provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, DeclaredParent
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
@@ -63,45 +102,6 @@ from search.heading.departure_fact import (
     ordered_facts,
 )
 from search.heading.words import content_words
-from search.models.departure import (
-    SOURCE_REF,
-    UNIT_REF,
-    WHERE_REF,
-    role_ref,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-    ProvenanceRef,
-    Slot,
-)
-from search.models.identity import (
-    IdentityWindowRange,
-)
-from search.models.observations import (
-    ObservationSeries,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.scope import (
-    ProviderBinding,
-    SlotBinding,
-)
-from search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from search.models.vocab import (
-    BindingProvenance,
-    OperationVerb,
-    PartyClass,
-)
 from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual

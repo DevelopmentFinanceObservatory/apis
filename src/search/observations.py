@@ -27,6 +27,27 @@ from typing import Protocol
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.search.models.grammar import (
+    DataCommonsRef,
+    ProvenanceRef,
+    SourceRef,
+)
+from dfo_apis.search.models.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    ObservationSeriesConversion,
+    SeriesAxisRef,
+    SeriesConversionFallbackExample,
+    SeriesEntityRef,
+    SeriesFacetRef,
+    SeriesStatVarRef,
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    PreviewOrder,
+)
 from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -40,27 +61,6 @@ from dfo_data_tools.materialise.download.bundle_sources import composite_bundle_
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.models.grammar import (
-    DataCommonsRef,
-    ProvenanceRef,
-    SourceRef,
-)
-from search.models.observations import (
-    ObservationPoint,
-    ObservationSeries,
-    ObservationSeriesConversion,
-    SeriesAxisRef,
-    SeriesConversionFallbackExample,
-    SeriesEntityRef,
-    SeriesFacetRef,
-    SeriesStatVarRef,
-    SpecObservations,
-    omitted_observations,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    PreviewOrder,
-)
 from search.render.labels import _humanize_ref, join_labels
 
 logger = logging.getLogger(__name__)

@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.engine.capabilities import build_capabilities as build_search_capabilities
-from tests.engine._search_app import with_fake_search_deps
+from tests.apis.search._search_app import with_fake_search_deps
 
 
 def _datasets_capabilities_payload() -> dict[str, object]:

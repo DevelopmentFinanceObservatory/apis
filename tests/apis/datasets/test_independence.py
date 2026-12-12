@@ -16,6 +16,26 @@ import sys
 
 _ENGINE_ONLY_PACKAGES = ("google.genai",)
 
+# The Search modules (package `__init__`s aside, which count with their children) that importing
+# the Datasets surface may load: what it loads once the Search hubs re-export nothing, each
+# named where it now lives.
+_ALLOWED_SEARCH_MODULES = frozenset(
+    {
+        "dfo_apis.search.models.base",
+        "dfo_apis.search.models.coverage",
+        "dfo_apis.search.models.departure",
+        "dfo_apis.search.models.entity",
+        "dfo_apis.search.models.grammar",
+        "dfo_apis.search.models.identity",
+        "dfo_apis.search.models.observations",
+        "dfo_apis.search.models.vocab",
+        "search.observations",
+        "search.render.labels",
+        "search.role_kinds",
+        "search.scope_window",
+    }
+)
+
 _BLOCK = (
     "import sys\n"
     "from importlib.abc import MetaPathFinder\n"
@@ -44,6 +64,14 @@ def test_import_does_not_need_engine_only_packages():
         "leaked = sorted(m for m in sys.modules if m.startswith('search.engine'))\n"
         "assert not leaked, f'dfo_apis.datasets.doors.surface import pulled in: {leaked}'\n"
         "assert 'resolvekit' not in sys.modules, 'dfo_apis.datasets.doors.surface import loaded resolvekit'\n"
+        f"allowed = {sorted(_ALLOWED_SEARCH_MODULES)!r}\n"
+        "loaded = sorted(\n"
+        "    m for m, module in list(sys.modules.items())\n"
+        "    if (m in ('search', 'dfo_apis.search') or m.startswith(('search.', 'dfo_apis.search.')))\n"
+        "    and getattr(module, '__path__', None) is None\n"
+        ")\n"
+        "outside = [m for m in loaded if m not in allowed]\n"
+        "assert not outside, f'dfo_apis.datasets.doors.surface import loaded Search modules outside the allowed set: {outside}'\n"
     )
 
 

@@ -13,18 +13,18 @@ from typing import get_args
 
 import pytest
 
-from search.engine.retrieval.bound_values import canonicalise_identity
-from search.engine.spec_id import identity_spec_id, mint_identity
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     BaseIdentity,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     EntitiesBinding,
     Entry,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     ScopeReasonCode,
 )
+from search.engine.retrieval.bound_values import canonicalise_identity
+from search.engine.spec_id import identity_spec_id, mint_identity
 from search.scope.compile import Compiled, Refusal, compile
 from search.scope.edits import ScopeTableError, apply_binding
 from search.scope.tables import AxisTable, CompileFacts

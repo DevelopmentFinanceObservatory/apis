@@ -19,13 +19,13 @@ from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
     to_materialisation_request,
 )
+from dfo_apis.search.models.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
-from search.models.identity import BaseIdentity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.doors.minting.test_definition_door import (
@@ -41,9 +41,9 @@ from tests.apis.datasets.identities.test_resolve_definition_members_index import
     _person_family_graph,
     _person_family_index,
 )
-from tests.engine.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
-from tests.engine.test_crs_family_member_digest import run as _search_resolve
-from tests.engine.test_resubmit_alternative_measure_axis_gap import (
+from tests.apis.search.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
+from tests.apis.search.test_crs_family_member_digest import run as _search_resolve
+from tests.apis.search.test_resubmit_alternative_measure_axis_gap import (
     five_slot_crs_resubmit,
     measure_axis_set_resubmit,
     resubmit_over_rows,

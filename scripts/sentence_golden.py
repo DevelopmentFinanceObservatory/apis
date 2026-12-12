@@ -19,7 +19,7 @@ options, open-axis and role-axis facts, measure label, the trace's sources and s
 with its recorded sentence. The slot filters carry each slot's key, binding kind, values and
 provenance, so a replay reads every declared default the answer stated. Beside `resolved`
 each Spec stores `sentence_facts`, what the renderer reads that the wire does not carry: the
-facts of its served members (`search.models.statvar.SentenceFacts`),
+facts of its served members (`dfo_apis.search.models.statvar.SentenceFacts`),
 which the in-process panel run records from each answer, and, for a Spec whose measure label
 names code pairs, those pairs (`measure_label_named_values`), which the script derives from
 the Spec's `measure_axis_values` and the measure index of the release `GRAPH_RELEASE_URI` names,
@@ -78,26 +78,26 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from dfo_data_tools.indexes.binding.release import bound_served_release
-from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
-from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
-from search.models.assumption import (
+from dfo_apis.search.models.assumption import (
     Assumption,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     SentenceToken,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Part,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     SentenceFacts,
 )
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 from search.render.assumptions import assumptions_for, common_assumptions
 from search.render.candidates import candidate_differences, candidates_sentence_plan
 from search.render.envelope import compose_envelope_sentence

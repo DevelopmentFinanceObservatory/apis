@@ -7,14 +7,14 @@ import re
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.models.scope import Entry, PartScope, TextOrigin
+from dfo_apis.search.models.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope, scoped_reads
 from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
 from dfo_data_tools.indexes.code_index.model import scope_conventions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region.scope_decision import stated_scope_warnings
 from search.engine.spec_id import identity_spec_id
-from search.models.scope import Entry, PartScope, TextOrigin
-from search.models.vocab import SCOPE_OPTION_ID_PATTERN
 from search.scope import rules as scope_rules
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal
@@ -27,7 +27,7 @@ from search.scope.vocabulary import (
     option_axis,
     sector_option_id,
 )
-from tests.engine._fake_coverage import empty_coverage_snapshot
+from tests.apis.search._fake_coverage import empty_coverage_snapshot
 from tests.scope._axes import (
     BASE,
     CONFLICTS,

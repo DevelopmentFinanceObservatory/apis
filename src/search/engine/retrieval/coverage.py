@@ -34,6 +34,18 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.coverage import (
+    BreadthDim,
+    CoverageBare,
+    CoverageBreadth,
+    CoverageExact,
+    Headline,
+    HeadlineYear,
+    MissingYear,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
@@ -59,18 +71,6 @@ from search.engine.retrieval.read_plan import (
     series_points,
     served_dates,
     year_of,
-)
-from search.models.coverage import (
-    BreadthDim,
-    CoverageBare,
-    CoverageBreadth,
-    CoverageExact,
-    Headline,
-    HeadlineYear,
-    MissingYear,
-)
-from search.models.grammar import (
-    TimeWindow,
 )
 
 if TYPE_CHECKING:

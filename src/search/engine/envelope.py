@@ -8,6 +8,27 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator, Mapping
 
+from dfo_apis.search.models.envelope import (
+    Diagnostics,
+    QueryEcho,
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Part,
+    Resolution,
+    ResolveResponse,
+    Skill,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    EntryPath,
+    PipelineStepName,
+)
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
@@ -17,27 +38,6 @@ from search.engine.events import (
     EventSink,
     ResponseEvent,
     StepEvent,
-)
-from search.models.envelope import (
-    Diagnostics,
-    QueryEcho,
-    Timing,
-    Warning,
-)
-from search.models.response import (
-    CatalogueAnswer,
-    DeclinedAnswer,
-    Part,
-    Resolution,
-    ResolveResponse,
-    Skill,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.vocab import (
-    EntryPath,
-    PipelineStepName,
 )
 from search.render.envelope import compose_envelope_sentence
 

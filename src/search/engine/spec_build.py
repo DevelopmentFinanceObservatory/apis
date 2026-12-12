@@ -10,6 +10,80 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.models.coverage import (
+    Coverage,
+    Headline,
+    HeldBack,
+    YearsWithData,
+)
+from dfo_apis.search.models.entity import (
+    Entity,
+    EntityGroup,
+    EntityRole,
+    EntityRoleDirectional,
+    EntityRoleSubject,
+    ResolvedEntity,
+)
+from dfo_apis.search.models.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    DataCommonsRef,
+    GraphRef,
+    ProvenanceRef,
+    RequestedWindow,
+    SentenceToken,
+    Shape,
+    ShapeUpstream,
+    Slot,
+    SlotKey,
+    SlotValue,
+    SourceRef,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec import (
+    DownloadFacts,
+    MeasureAxisValue,
+    OpenAxisValueCount,
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    ResolvedSpec,
+    RoleAxisFact,
+)
+from dfo_apis.search.models.statvar import (
+    DateRange,
+    ResolvedStatVars,
+    SourceCode,
+    StatVar,
+    StatVarSlotValue,
+    served_date_range,
+)
+from dfo_apis.search.models.trace import (
+    ResolutionTrace,
+    ResolvedFilter,
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from dfo_apis.search.models.vocab import (
+    SCHEMA_VERSION,
+    Confidence,
+    QuantityForm,
+)
 from dfo_data_tools.description.text.blocks import ranked_values
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -85,80 +159,6 @@ from search.engine.spec_id import (
 )
 from search.engine.unit.conversion import counted_conversion
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.coverage import (
-    Coverage,
-    Headline,
-    HeldBack,
-    YearsWithData,
-)
-from search.models.entity import (
-    Entity,
-    EntityGroup,
-    EntityRole,
-    EntityRoleDirectional,
-    EntityRoleSubject,
-    ResolvedEntity,
-)
-from search.models.grammar import (
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    DataCommonsRef,
-    GraphRef,
-    ProvenanceRef,
-    RequestedWindow,
-    SentenceToken,
-    Shape,
-    ShapeUpstream,
-    Slot,
-    SlotKey,
-    SlotValue,
-    SourceRef,
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityWindowRange,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.options import (
-    EntityOptions,
-    FacetOptions,
-    SlotOptions,
-)
-from search.models.spec import (
-    DownloadFacts,
-    MeasureAxisValue,
-    OpenAxisValueCount,
-    OpenConstraintAxisFact,
-    ResolvedFacet,
-    ResolvedScope,
-    ResolvedSpec,
-    RoleAxisFact,
-)
-from search.models.statvar import (
-    DateRange,
-    ResolvedStatVars,
-    SourceCode,
-    StatVar,
-    StatVarSlotValue,
-    served_date_range,
-)
-from search.models.trace import (
-    ResolutionTrace,
-    ResolvedFilter,
-    ResolvedQualifier,
-    TraceDefaultReading,
-)
-from search.models.vocab import (
-    SCHEMA_VERSION,
-    Confidence,
-    QuantityForm,
-)
 from search.scope.basis import identity_window
 from search.scope.provider import provider_total_code
 from search.scope.region import policy_members, without_residuals
@@ -166,20 +166,20 @@ from search.scope.sector import sector_concept
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.spec import (  # circular at runtime, safe under TYPE_CHECKING
+        Spec,
+        SpecAlternativeMeasure,
+    )
+    from dfo_apis.search.models.vocab import (  # circular at runtime, safe under TYPE_CHECKING
+        BindingKind,
+        BindingProvenance,
+    )
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
-    from search.models.spec import (  # circular at runtime, safe under TYPE_CHECKING
-        Spec,
-        SpecAlternativeMeasure,
-    )
-    from search.models.vocab import (  # circular at runtime, safe under TYPE_CHECKING
-        BindingKind,
-        BindingProvenance,
-    )
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
     from search.scope.composite import CompositeMint
@@ -888,10 +888,10 @@ def _measure_alternatives(
     names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
-    from search.models.definition import (
+    from dfo_apis.search.models.definition import (
         SpecDefinition,
     )
-    from search.models.spec import (
+    from dfo_apis.search.models.spec import (
         SpecAlternativeMeasure,
     )
 
@@ -1604,10 +1604,10 @@ def build_spec(
             identity.
 
     """
-    from search.models.definition import (
+    from dfo_apis.search.models.definition import (
         SpecDefinition,
     )
-    from search.models.spec import (
+    from dfo_apis.search.models.spec import (
         Spec,
     )
 

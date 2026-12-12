@@ -9,7 +9,7 @@ from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from search.engine.app import search_surface
 from search.engine.config import settings
-from tests.engine._search_app import set_search_deps
+from tests.apis.search._search_app import set_search_deps
 
 
 class _Dummy:

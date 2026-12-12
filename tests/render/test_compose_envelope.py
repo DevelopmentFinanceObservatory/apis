@@ -7,23 +7,22 @@ from typing import cast
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
-from search.models.assumption import (
+from dfo_apis.search.models.assumption import (
     Assumption,
 )
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from search.models.departure import (
+from dfo_apis.search.models.departure import (
     METHOD_REF,
     UNIT_REF,
     Departure,
 )
-from search.models.envelope import (
+from dfo_apis.search.models.envelope import (
     Warning,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingUnbound,
     BindingValue,
     SentenceToken,
@@ -32,33 +31,34 @@ from search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     IdentityBindingValue,
 )
-from search.models.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
     NoData,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Unsupported,
     UnsupportedPart,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     ResolvedFacet,
     Spec,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
-from search.models.trace import (
+from dfo_apis.search.models.trace import (
     ResolvedQualifier,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     NoDataGate,
 )
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from search.render.envelope import compose_envelope_sentence
 from search.render.no_data import no_data_phrase, no_data_sentence_plan
 from search.render.plan import plain_sentence_plan, render_sentence_plan

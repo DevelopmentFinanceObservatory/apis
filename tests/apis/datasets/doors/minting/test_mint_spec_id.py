@@ -38,7 +38,7 @@ from tests.apis.datasets._identity_builders import (
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _STAT_VAR_REF = f"dcid:{_STAT_VAR}"

@@ -26,7 +26,7 @@ from promptlab.store import (
 from search.engine.extract import EXTRACTION_CALLS
 from search.eval.cases import Case, validate_case
 from search.eval.checks import score_results
-from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.apis.search._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 _CASES_PATH = Path(__file__).parent / "fixtures" / "e2e_cases.yaml"

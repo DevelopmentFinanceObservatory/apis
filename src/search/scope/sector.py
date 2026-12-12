@@ -24,6 +24,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+    Option,
+    OptionAvailability,
+    SlotBinding,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -32,17 +43,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     grouping_of,
 )
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-)
-from search.models.scope import (
-    Entry,
-    Option,
-    OptionAvailability,
-    SlotBinding,
-)
 from search.render.labels import join_labels
 from search.scope.composite import table_document
 from search.scope.state import AxisRecord, ScopeState

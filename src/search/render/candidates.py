@@ -12,25 +12,25 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
-from search.models.assumption import (
+from dfo_apis.search.models.assumption import (
     Assumption,
 )
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     coverage_is_empty,
 )
-from search.models.departure import (
+from dfo_apis.search.models.departure import (
     Departure,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingSet,
     BindingValue,
     SentenceToken,
     Slot,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     SentenceSegment,
 )
 from search.render.assumptions import clause_tokens

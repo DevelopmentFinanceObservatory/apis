@@ -70,7 +70,7 @@ _load_dotenv()
 USER_AGENT: str = "dfo-apis (+https://github.com/DevelopmentFinanceObservatory/apis)"
 
 # Fixed parsed-door caps duplicated as Pydantic ``Field(max_length=...)``
-# literals in search.models, which avoids an engine import cycle and engine-extra dependency.
+# literals in dfo_apis.search.models, which avoids an engine import cycle and engine-extra dependency.
 # Oversized parsed input raises
 # Parsed inputs raise ``request_invalid``. ``max_variables`` clamps with a warning.
 # Keeping these values out of the environment keeps model and capability caps aligned.
@@ -84,7 +84,7 @@ SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
 # Text cap per stated-scope request, duplicated as the Field literal in
-# search.models.stated_scope_door. Each text may have up to `max_query_chars` characters.
+# dfo_apis.search.models.stated_scope_door. Each text may have up to `max_query_chars` characters.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
 SEARCH_MAX_TIME_TEXT_CHARS: int = 100

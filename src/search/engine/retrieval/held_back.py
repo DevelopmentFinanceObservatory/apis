@@ -26,6 +26,9 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.coverage import HeldBack
+from dfo_apis.search.models.grammar import HeldKind, TimeWindow
+from dfo_apis.search.models.identity import IdentityWindow, IdentityWindowRange
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from dfo_data_tools.materialise.facets.candidates import bound_coverage_facets_of
@@ -38,9 +41,6 @@ from search.engine.retrieval.read_plan import (
     opt_in,
     read_range,
 )
-from search.models.coverage import HeldBack
-from search.models.grammar import HeldKind, TimeWindow
-from search.models.identity import IdentityWindow, IdentityWindowRange
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

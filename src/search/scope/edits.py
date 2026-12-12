@@ -14,6 +14,26 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeSchema,
+    IdentitySlot,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.scope import (
+    EntitiesBinding,
+    OptionBinding,
+    ProviderBinding,
+    ShapeBinding,
+    SideBinding,
+    SlotBinding,
+    YearSpan,
+)
+from dfo_apis.search.models.vocab import (
+    ScopeAxis,
+)
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     provenance_datasets,
@@ -26,26 +46,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.types import CompositeKind
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeSchema,
-    IdentitySlot,
-    IdentityWindowRange,
-)
-from search.models.scope import (
-    EntitiesBinding,
-    OptionBinding,
-    ProviderBinding,
-    ShapeBinding,
-    SideBinding,
-    SlotBinding,
-    YearSpan,
-)
-from search.models.vocab import (
-    ScopeAxis,
-)
 
 BindingKind = Literal["slot", "entities", "shape", "provider", "side"]
 IdentityMember = Literal["slots", "entities", "shape", "facets", "requested_window"]

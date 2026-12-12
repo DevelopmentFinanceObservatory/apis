@@ -32,8 +32,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_ca
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from search.engine.config import settings
 from search.engine.retrieval.facts import _dcids_for
+from tests.apis.search._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.engine._fake_sdmx import filter_text
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
 
@@ -847,12 +847,12 @@ def failure_report(failures: Mapping[str, Exception]) -> str:
 def main() -> None:
     import argparse
 
+    from dfo_apis.search.models.request import ResolveRequest
     from search.engine.clients.graph_client import LiveGraphClient
     from search.engine.clients.llm import LLM
     from search.eval.cases import load_case_files
     from search.eval.live_clients import bind_run_catalogue
     from search.eval.runner import build_request
-    from search.models.request import ResolveRequest
 
     parser = argparse.ArgumentParser(description="Search fixture recorder")
     parser.add_argument(
@@ -961,7 +961,7 @@ def main() -> None:
     _write_json(_FIXTURES_DIR / "sdmx_obs.json", sdmx_obs_store)
     _write_json(_FIXTURES_DIR / "sdmx_availability.json", sdmx_availability_store)
 
-    print("\nDone. Run 'uv run pytest -q tests/fixtures tests/engine' to verify.")
+    print("\nDone. Run 'uv run pytest -q tests/fixtures tests/apis/search' to verify.")
 
 
 if __name__ == "__main__":

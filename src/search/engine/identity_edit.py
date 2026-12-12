@@ -14,6 +14,15 @@ from typing import cast
 
 from dfo_spec_kit import identity as _identity
 
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingExact,
+    IdentityShape,
+    IdentityShapePin,
+)
+from dfo_apis.search.models.vocab import (
+    ScopeReasonCode,
+)
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -36,15 +45,6 @@ from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingExact,
-    IdentityShape,
-    IdentityShapePin,
-)
-from search.models.vocab import (
-    ScopeReasonCode,
-)
 
 _MULTILATERAL_DESTINATION: ScopeReasonCode = "multilateral_destination"
 """The cause a composite posted with a destination off its population's side refuses

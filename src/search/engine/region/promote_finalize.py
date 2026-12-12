@@ -4,6 +4,19 @@ from __future__ import annotations
 
 from typing import cast
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.identity import (
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
@@ -38,19 +51,6 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import plan_window_gap, serves_nothing
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.envelope import (
-    Warning,
-)
-from search.models.identity import (
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.spec import (
-    Spec,
-)
 
 
 def _promote_facet_probe(state: _PromoteState, mat_result: Materialised) -> FacetProbe:

@@ -27,25 +27,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
-from dfo_data_tools.indexes.code_index.model.scope_conventions import (
-    NETTING_BASIS_SLOT,
-    BasisMeasure,
-)
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,
-    role_key_axis,
-)
-from dfo_data_tools.platform.wire.validation import pointer_segment
-from search.engine.departures import direction_inferred, served_datasets
-from search.engine.errors import EngineInputError
-from search.engine.region.codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
-from search.engine.region.source_choice import asked_exclusion_warnings
-from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
-from search.engine.spec_id import identity_spec_id
-from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models.asked import (
+from dfo_apis.search.models.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
@@ -73,37 +55,55 @@ from search.models.asked import (
     PartAsked,
     ReadingWarningCode,
 )
-from search.models.entity import (
+from dfo_apis.search.models.entity import (
     EntityGroup,
 )
-from search.models.envelope import (
+from dfo_apis.search.models.envelope import (
     Warning,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     RequestedWindow,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     PartOrigin,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     Entry,
     PartScope,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
-from search.models.trace import (
+from dfo_apis.search.models.trace import (
     ResolvedFilter,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     WindowAskedKind,
 )
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    NETTING_BASIS_SLOT,
+    BasisMeasure,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
+from dfo_data_tools.platform.wire.validation import pointer_segment
+from search.engine.departures import direction_inferred, served_datasets
+from search.engine.errors import EngineInputError
+from search.engine.region.codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
+from search.engine.region.source_choice import asked_exclusion_warnings
+from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
+from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
+from search.engine.spec_id import identity_spec_id
+from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.scope.basis import entry_measure
 from search.scope.state import ScopeState
 

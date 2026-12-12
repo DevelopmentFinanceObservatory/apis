@@ -18,6 +18,36 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.entity import (
+    Entity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    Slot,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    Confidence,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -181,36 +211,6 @@ from search.engine.unit.conversion import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models.entity import (
-    Entity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    Slot,
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    SpecObservations,
-)
-from search.models.options import (
-    EntityOptions,
-    FacetOptions,
-    SlotOptions,
-)
-from search.models.spec import (
-    NearestRealSpec,
-    Spec,
-)
-from search.models.vocab import (
-    Confidence,
-)
 
 if TYPE_CHECKING:
     from search.engine.region.candidates import _Candidate

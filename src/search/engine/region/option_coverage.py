@@ -14,6 +14,34 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
+from dfo_apis.search.models.entity import (
+    Entity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    NULL_REF_FACET_AXES,
+    BaseIdentity,
+    IdentityFacetValueNationalCurrency,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.vocab import (
+    FacetAxis,
+    ValueKind,
+)
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
@@ -106,34 +134,6 @@ from search.engine.unit.conversion import (
     merged_conversion,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.entity import (
-    Entity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-    Slot,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    NULL_REF_FACET_AXES,
-    BaseIdentity,
-    IdentityFacetValueNationalCurrency,
-    IdentityShapeSchema,
-)
-from search.models.options import (
-    EntityOptions,
-    FacetOptions,
-    SlotOption,
-    SlotOptions,
-)
-from search.models.vocab import (
-    FacetAxis,
-    ValueKind,
-)
 from search.observations import facet_value_label
 
 logger = logging.getLogger(__name__)

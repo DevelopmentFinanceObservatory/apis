@@ -14,8 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from search.models.outcomes import NoData
-from search.models.vocab import NO_DATA_RESOLUTION_ORDER, NoDataReason, elect_no_data_reason
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.vocab import (
+    NO_DATA_RESOLUTION_ORDER,
+    NoDataReason,
+    elect_no_data_reason,
+)
 
 _SRC = Path(__file__).resolve().parents[2] / "src"
 

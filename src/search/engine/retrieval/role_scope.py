@@ -20,6 +20,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.coverage import CoverageBare
+from dfo_apis.search.models.vocab import EntityRoleKey
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe
@@ -59,8 +61,6 @@ from search.engine.retrieval.read_plan import (
     role_years,
     window_gap,
 )
-from search.models.coverage import CoverageBare
-from search.models.vocab import EntityRoleKey
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:

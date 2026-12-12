@@ -30,6 +30,19 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.models.asked import (
+    AskedReading,
+    AskedReadingKind,
+)
+from dfo_apis.search.models.request import (
+    MAX_DIRECTION_READINGS,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
@@ -90,19 +103,6 @@ from search.engine.shape import (
     role_names_by_axis,
 )
 from search.heading.departure_fact import UndirectedRule
-from search.models.asked import (
-    AskedReading,
-    AskedReadingKind,
-)
-from search.models.request import (
-    MAX_DIRECTION_READINGS,
-)
-from search.models.scope import (
-    Entry,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-)
 from search.role_kinds import entity_kind_of, role_takes
 from search.scope.region import (
     REGION_RULE,

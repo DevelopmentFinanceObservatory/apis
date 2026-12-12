@@ -16,36 +16,36 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from scripts.sentence_golden import golden_parts
-from search.models.assumption import (
+from dfo_apis.search.models.assumption import (
     Assumption,
 )
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from search.models.entity import (
+from dfo_apis.search.models.entity import (
     ResolvedEntity,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingValue,
     GraphRef,
     SlotValue,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     Operation,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     ResolvedScope,
     Spec,
 )
-from search.models.trace import (
+from dfo_apis.search.models.trace import (
     ResolvedFilter,
 )
+from scripts.sentence_golden import golden_parts
 from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
 from search.render.candidates import candidates_sentence_plan
 from search.render.heading import heading_for

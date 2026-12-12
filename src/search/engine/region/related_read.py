@@ -40,6 +40,9 @@ from concurrent.futures import wait as wait_futures
 from dataclasses import dataclass
 from typing import Any
 
+from dfo_apis.search.models.grammar import RequestedWindow
+from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.vocab import EntityRoleKey
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient
@@ -57,9 +60,6 @@ from search.engine.retrieval.bound_values import (
     shape_query,
 )
 from search.engine.retrieval.retrieve import Materialised
-from search.models.grammar import RequestedWindow
-from search.models.spec import Spec
-from search.models.vocab import EntityRoleKey
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ class ReadRunner:
 
 
 # Starts every related read. The offline engine tests replace it with one that runs each read
-# before returning (`tests/engine/conftest.py`).
+# before returning (`tests/apis/search/conftest.py`).
 read_runner = ReadRunner()
 
 

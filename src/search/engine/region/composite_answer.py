@@ -45,6 +45,32 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.coverage import (
+    HeldBack,
+)
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedSpec,
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
@@ -98,32 +124,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
 from search.engine.retrieval.held_back import window_held_back
-from search.models.coverage import (
-    HeldBack,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.observations import (
-    SpecObservations,
-    omitted_observations,
-)
-from search.models.request import (
-    ResubmitIdentityPayload,
-)
-from search.models.spec import (
-    ResolvedSpec,
-    Spec,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-)
 from search.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,

@@ -46,6 +46,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 
+from dfo_apis.search.models.grammar import Binding, BindingSet, BindingValue, GraphRef, SlotValue
+from dfo_apis.search.models.spec import Spec
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.measure_verdict import (
     PropertyEvidence,
@@ -57,8 +59,6 @@ from search.engine.measure_verdict import (
 from search.engine.qualifier_match import declared_measures_named, holds_words
 from search.heading.departure_fact import DepartureFact
 from search.heading.words import FUNCTION_WORDS, content_words
-from search.models.grammar import Binding, BindingSet, BindingValue, GraphRef, SlotValue
-from search.models.spec import Spec
 
 
 def closest_match_fact(

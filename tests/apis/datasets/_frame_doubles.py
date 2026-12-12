@@ -26,7 +26,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _STAT_VAR_REF = f"dcid:{_STAT_VAR}"

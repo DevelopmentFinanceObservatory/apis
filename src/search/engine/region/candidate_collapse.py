@@ -10,6 +10,24 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    CandidateBasis,
+)
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -115,24 +133,6 @@ from search.engine.shape import ShapeDraft
 from search.engine.unit.bind import with_unit_lexicon_version
 from search.engine.unit.conversion import served_prices
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.identity import (
-    IdentityUnitRequest,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    CandidateBasis,
-)
 
 
 def _offer_place_warnings(

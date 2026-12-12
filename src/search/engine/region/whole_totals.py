@@ -29,6 +29,22 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RolePopulation,
@@ -63,22 +79,6 @@ from search.engine.retrieval.whole_reading import (
     whole_total_set_of,
 )
 from search.heading.departure_fact import DepartureFact
-from search.models.departure import (
-    role_ref,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityWindow,
-)
-from search.models.spec import (
-    Spec,
-)
 from search.render.departures import (
     WHOLE_MEMBER_NOUNS,
     all_population_text,

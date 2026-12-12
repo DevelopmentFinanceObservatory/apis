@@ -45,6 +45,16 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
+from dfo_apis.search.models.grammar import (
+    Expansion,
+    GraphRef,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityShapeDenominatorRef,
+    IdentityShapeDenominatorUnresolved,
+    IdentityShapeSchema,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
@@ -178,18 +188,10 @@ from search.engine.shape import (
     role_class,
 )
 from search.engine.spec_id import mint_identity
-from search.models.grammar import (
-    Expansion,
-    GraphRef,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapeSchema,
-)
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.grammar import Slot, TimeWindow
+    from dfo_apis.search.models.spec import Spec
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -202,8 +204,6 @@ if TYPE_CHECKING:
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
-    from search.models.grammar import Slot, TimeWindow
-    from search.models.spec import Spec
 
 logger = logging.getLogger(__name__)
 

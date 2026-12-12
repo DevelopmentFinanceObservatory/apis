@@ -37,9 +37,9 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationUsageError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 _COUNTRIES = ("country/KEN", "country/TGO", "country/ETH")
 _OTHER_COUNTRIES = ("country/USA", "country/CAN")

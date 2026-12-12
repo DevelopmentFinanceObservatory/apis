@@ -37,6 +37,26 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
+from dfo_apis.search.models.coverage import (
+    Headline,
+    HeadlineYear,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+    in_window,
+    in_years,
+)
+from dfo_apis.search.models.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.observations import (
+    ServedLatest,
+    SpecObservations,
+    omitted_observations,
+)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
@@ -140,26 +160,6 @@ from search.engine.retrieval.read_plan import (
     read_in_years,
     served_latest,
     year_of,
-)
-from search.models.coverage import (
-    Headline,
-    HeadlineYear,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    TimeWindow,
-    in_window,
-    in_years,
-)
-from search.models.identity import (
-    IdentityUnitRequest,
-)
-from search.models.observations import (
-    ServedLatest,
-    SpecObservations,
-    omitted_observations,
 )
 from search.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
@@ -907,7 +907,7 @@ def _in_years(
     and a read left with no point dropped. A read over the span of a composite's served years
     (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
-    is kept, as `search.models.grammar.in_window` keeps it."""
+    is kept, as `dfo_apis.search.models.grammar.in_window` keeps it."""
     kept: dict[_SeriesKey, _SeriesRead] = {}
     for key, read in reads.items():
         points = [point for point in read.points if in_years(point[0], years)]

@@ -49,6 +49,7 @@ from dfo_data_tools.materialise.run.generation import absent_zero_members
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -77,7 +78,6 @@ from tests.data_tools.materialise._ledger import (
     ledger_index,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 _LEDGER_DATASET = ElectedDataset(
     provenance=LEDGER, provenances=(NORTH, SOUTH), recorded_provenances=(NORTH, SOUTH)

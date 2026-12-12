@@ -4,7 +4,7 @@ A graph reference on the Search wire is `{ref, label}`, the shape the Graph API 
 script rewrites the repository in place and is idempotent: a second run changes nothing.
 
 Models. The `dcid` field becomes `ref` on the models whose instances are a graph reference
-with a display name, in `src/search/models`:
+with a display name, in `src/dfo_apis/search/models`:
 
 - `GraphRef` (grammar.py) and, by inheritance, `ProvenanceRef`;
 - `AmbiguousEntityCandidate` (outcomes.py), one candidate of `NoData.ambiguous_entities`;
@@ -90,9 +90,9 @@ _REPO = Path(__file__).resolve().parent.parent
 _OLD, _NEW = "dcid", "ref"
 
 _MODEL_FILES: dict[str, tuple[str, ...]] = {
-    "src/search/models/grammar.py": ("GraphRef", "ProvenanceRef"),
-    "src/search/models/outcomes.py": ("AmbiguousEntityCandidate",),
-    "src/search/models/entity.py": ("EntityGroup",),
+    "src/dfo_apis/search/models/grammar.py": ("GraphRef", "ProvenanceRef"),
+    "src/dfo_apis/search/models/outcomes.py": ("AmbiguousEntityCandidate",),
+    "src/dfo_apis/search/models/entity.py": ("EntityGroup",),
 }
 # The names ty prints for the renamed models' instances.
 _TYPE_NAMES = frozenset({"GraphRef", "ProvenanceRef", "AmbiguousEntityCandidate", "EntityGroup"})
@@ -337,8 +337,8 @@ def _search_fields() -> list[tuple[str, Any]]:
     # `search.engine.config` builds its settings at import and requires a graph base; the
     # script reads only class annotations and makes no request.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
+    import dfo_apis.search.models as models
     import search.engine.region.result as results
-    import search.models as models
 
     fields = []
     for module in (models, results):
@@ -437,9 +437,9 @@ def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
 
 
 def _renamed_models() -> tuple[type[BaseModel], ...]:
-    from search.models.entity import EntityGroup
-    from search.models.grammar import GraphRef
-    from search.models.outcomes import AmbiguousEntityCandidate
+    from dfo_apis.search.models.entity import EntityGroup
+    from dfo_apis.search.models.grammar import GraphRef
+    from dfo_apis.search.models.outcomes import AmbiguousEntityCandidate
 
     return (GraphRef, AmbiguousEntityCandidate, EntityGroup)
 
@@ -531,10 +531,10 @@ class _Record:
 
 
 def _fixture_types() -> dict[str, Any]:
-    from search.models.grammar import SentenceToken
-    from search.models.response import Part
-    from search.models.spec import Spec
-    from search.models.statvar import SentenceFacts
+    from dfo_apis.search.models.grammar import SentenceToken
+    from dfo_apis.search.models.response import Part
+    from dfo_apis.search.models.spec import Spec
+    from dfo_apis.search.models.statvar import SentenceFacts
 
     resolved = Spec.model_fields["resolved"].annotation
 

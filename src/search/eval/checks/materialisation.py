@@ -59,6 +59,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
+from dfo_apis.search.models.grammar import HeldKind, TimeWindow, in_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -115,7 +116,6 @@ from search.eval.checks.base import (
     unverifiable,
 )
 from search.eval.checks.specs import SpecView
-from search.models.grammar import HeldKind, TimeWindow, in_window
 
 _FACET_AXIS_FIELDS = {
     "provenance": "provenance_id",

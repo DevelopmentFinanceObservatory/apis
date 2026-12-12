@@ -33,6 +33,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.vocab import QuantityForm
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 from search.engine.function_words import FUNCTION_WORDS, JOINING_WORDS
@@ -41,9 +44,6 @@ from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.retrieval.bound_values import ratio_twins_of, shape_five_tuple
 from search.engine.retrieval.facts import _dcids_for, read_constraints, read_five_tuple, read_name
 from search.engine.shape import ShapeDraft, counts_persons, is_role_bearing, measures_count
-from search.models.grammar import GraphRef
-from search.models.request import Operation
-from search.models.vocab import QuantityForm
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient

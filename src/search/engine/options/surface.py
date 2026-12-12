@@ -14,6 +14,31 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+    RequestedWindow,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+)
+from dfo_apis.search.models.options import (
+    SlotOption,
+)
+from dfo_apis.search.models.options_door import (
+    OptionsRequest,
+    OptionsResponse,
+    OptionsSet,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -85,31 +110,6 @@ from search.engine.retrieval.read_plan import (
     reads_dates,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models.entity import (
-    ResolvedEntity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-    RequestedWindow,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-)
-from search.models.options import (
-    SlotOption,
-)
-from search.models.options_door import (
-    OptionsRequest,
-    OptionsResponse,
-    OptionsSet,
-)
 
 from .resolve import ResolvedOptionsTarget
 

@@ -16,6 +16,22 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.scope import (
+    Entry,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -287,22 +303,6 @@ from search.engine.shape import (
 from search.engine.source_code import SeriesCodeMembers, names_only_code
 from search.engine.source_scope import SourceScope
 from search.engine.time_bind import parse_time_text
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.scope import (
-    Entry,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-    TraceDefaultReading,
-)
 from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure
 

@@ -41,18 +41,18 @@ from pydantic import (
 )
 from yaml.constructor import ConstructorError
 
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     Slot,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     IdentityCurrency,
     IdentityFacetBinding,
     IdentityShapeSchema,
 )
-from search.models.request import (
+from dfo_apis.search.models.request import (
     ParsedPart,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     AssumptionKind,
     DataCommonsId,
     DeclinedReason,

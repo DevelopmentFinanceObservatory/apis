@@ -5,6 +5,38 @@ from __future__ import annotations
 import subprocess
 import sys
 
+# The Search modules (package `__init__`s aside, which count with their children) that importing
+# `search.render.plan` may load: what it loads once the Search hubs re-export nothing, each named
+# where it now lives.
+_ALLOWED_SEARCH_MODULES = frozenset(
+    {
+        "dfo_apis.search.models.base",
+        "dfo_apis.search.models.coverage",
+        "dfo_apis.search.models.definition",
+        "dfo_apis.search.models.departure",
+        "dfo_apis.search.models.entity",
+        "dfo_apis.search.models.grammar",
+        "dfo_apis.search.models.identity",
+        "dfo_apis.search.models.observations",
+        "dfo_apis.search.models.options",
+        "dfo_apis.search.models.scope",
+        "dfo_apis.search.models.spec",
+        "dfo_apis.search.models.statvar",
+        "dfo_apis.search.models.trace",
+        "dfo_apis.search.models.vocab",
+        "search.heading.measure_noun",
+        "search.heading.pins",
+        "search.heading.words",
+        "search.render.heading",
+        "search.render.how",
+        "search.render.labels",
+        "search.render.plan",
+        "search.render.tokens",
+        "search.render.what",
+        "search.render.window",
+    }
+)
+
 
 def test_render_plan_imports_without_the_engine():
     """`search.render.plan` and the heading facts it reads load first and alone: none of
@@ -16,6 +48,14 @@ def test_render_plan_imports_without_the_engine():
         "leaked = sorted(m for m in sys.modules if m == 'search.engine' "
         "or m.startswith('search.engine.'))\n"
         "assert not leaked, f'render import pulled in: {leaked}'\n"
+        f"allowed = {sorted(_ALLOWED_SEARCH_MODULES)!r}\n"
+        "loaded = sorted(\n"
+        "    m for m, module in list(sys.modules.items())\n"
+        "    if (m in ('search', 'dfo_apis.search') or m.startswith(('search.', 'dfo_apis.search.')))\n"
+        "    and getattr(module, '__path__', None) is None\n"
+        ")\n"
+        "outside = [m for m in loaded if m not in allowed]\n"
+        "assert not outside, f'render import loaded Search modules outside the allowed set: {outside}'\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, check=False

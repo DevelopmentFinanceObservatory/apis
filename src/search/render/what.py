@@ -7,6 +7,8 @@ import string
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.models.grammar import Slot
+from dfo_apis.search.models.spec import ResolvedFacet
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, is_price_basis
@@ -19,8 +21,6 @@ from dfo_data_tools.indexes.unit_words.unit_class import (
 from dfo_data_tools.platform.vocabulary.roles import RoleWording
 from search.heading.measure_noun import MeasureNoun as AuthoredNoun
 from search.heading.measure_noun import measure_noun
-from search.models.grammar import Slot
-from search.models.spec import ResolvedFacet
 from search.render.how import _is_adjectival
 from search.render.labels import (
     _TRAILING_PARENTHETICAL,

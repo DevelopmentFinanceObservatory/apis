@@ -9,10 +9,10 @@ family apart.
 
 from __future__ import annotations
 
+from dfo_apis.search.models.identity import BaseIdentity, IdentityShapeSchema
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import elected_pins, identity_family_query
-from search.models.identity import BaseIdentity, IdentityShapeSchema
 
 
 def identity_pinned_properties(identity: BaseIdentity) -> frozenset[str]:

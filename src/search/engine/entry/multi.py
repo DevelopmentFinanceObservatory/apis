@@ -8,6 +8,7 @@ import functools
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
+from dfo_apis.search.models.envelope import QueryEcho, Warning
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.clients.graph import EngineGraphClient
@@ -26,7 +27,6 @@ from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
-from search.models.envelope import QueryEcho, Warning
 
 
 async def _stream_combined_regions(

@@ -6,17 +6,16 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.region import phase_answer
-from search.models.request import (
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
 )
-from search.models.scope import (
+from dfo_apis.search.models.scope import (
     ChoiceOrigin,
     DroppedEntry,
     Entry,
@@ -26,10 +25,11 @@ from search.models.scope import (
     SlotBinding,
     TextOrigin,
 )
+from search.engine.region import phase_answer
 from search.scope import rules as scope_rules
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable
-from tests.engine._harness import offline_resolve
+from tests.apis.search._harness import offline_resolve
 
 _HELD = "sector:1"
 _NET = "measure_basis:net"

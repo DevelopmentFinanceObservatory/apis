@@ -14,9 +14,9 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping
 
+from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.vocab import ScopeAxis
 from dfo_data_tools.indexes.code_index.model import declarations, scope_conventions
-from search.models.identity import BaseIdentity
-from search.models.vocab import ScopeAxis
 from search.scope.basis import HEADLINE_OPTION, basis_rule
 from search.scope.provider import INCLUSIVE, provider_rule
 from search.scope.region import region_rule

@@ -16,6 +16,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BOUND_FACETS,
     CSV_HEADER,
@@ -26,7 +27,6 @@ from tests.data_tools.materialise._group_support import (
     group_request,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 # B is the only member bound to `_OTHER_ENTITY`, so it forms its own chunk.
 _MEMBERS = (

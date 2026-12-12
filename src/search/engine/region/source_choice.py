@@ -22,6 +22,31 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.models.asked import (
+    AskedExclusion,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.request import (
+    SourceMention,
+)
+from dfo_apis.search.models.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -60,31 +85,6 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.heading.departure_fact import PartyReason
-from search.models.asked import (
-    AskedExclusion,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-)
-from search.models.request import (
-    SourceMention,
-)
-from search.models.scope import (
-    PartScope,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
 from search.render.heading import heading_for
 
 if TYPE_CHECKING:

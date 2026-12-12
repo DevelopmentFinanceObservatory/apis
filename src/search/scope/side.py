@@ -44,6 +44,22 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date
 
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.scope import (
+    Option,
+    OptionAvailability,
+    SideBinding,
+)
+from dfo_apis.search.models.vocab import (
+    SCOPE_OPTION_ID_PATTERN,
+    ScopeAxis,
+)
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -62,22 +78,6 @@ from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.region.coverage_series import series_held, series_span
 from search.engine.retrieval.bound_values import identity_dataset, served_members
 from search.engine.retrieval.whole_reading import identity_years, whole_reading
-from search.models.grammar import (
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityWindow,
-)
-from search.models.scope import (
-    Option,
-    OptionAvailability,
-    SideBinding,
-)
-from search.models.vocab import (
-    SCOPE_OPTION_ID_PATTERN,
-    ScopeAxis,
-)
 from search.scope.provider import _window_days
 from search.scope.region import policy_members_between, policy_members_throughout
 from search.scope.state import AxisRecord

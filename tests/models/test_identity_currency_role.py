@@ -10,7 +10,7 @@ import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 from pydantic import ValidationError
 
-from search.models.identity import BaseIdentity
+from dfo_apis.search.models.identity import BaseIdentity
 
 
 def _spec_kit_dir() -> Path | None:

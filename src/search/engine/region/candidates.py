@@ -14,6 +14,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    CandidateBasis,
+)
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
@@ -75,22 +91,6 @@ from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
 from search.engine.shape import ShapeDraft, is_role_bearing
 from search.engine.source_scope import SourceScope
-from search.models.envelope import (
-    Warning,
-)
-from search.models.observations import (
-    SpecObservations,
-    omitted_observations,
-)
-from search.models.request import (
-    Operation,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    CandidateBasis,
-)
 from search.scope.state import ScopeState
 
 logger = logging.getLogger(__name__)

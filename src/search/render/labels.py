@@ -5,16 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,
-)
-from search.models.departure import (
+from dfo_apis.search.models.departure import (
     role_ref,
 )
-from search.models.entity import (
+from dfo_apis.search.models.entity import (
     EntityGroup,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     Binding,
     BindingSet,
     BindingValue,
@@ -23,8 +20,11 @@ from search.models.grammar import (
     Slot,
     SlotValue,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     SentenceAxis,
+)
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
 )
 
 _CAMEL_BOUNDARY = re.compile(
@@ -273,7 +273,7 @@ def _is_region(dcid: str | None) -> bool:
     """Whether the group node `dcid` is a continent or subregion by the membership policy
     (`MembershipPolicy.holds_region`), whatever its graph type. The places inside one are said
     to be in it."""
-    # Imported here: Datasets imports `search.render` through `search.models` without the
+    # Imported here: Datasets imports `search.render` through `dfo_apis.search.models` without the
     # engine extra, which includes resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 

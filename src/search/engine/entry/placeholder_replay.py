@@ -24,6 +24,7 @@ import dataclasses
 import logging
 from collections.abc import Mapping
 
+from dfo_apis.search.models.request import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -50,7 +51,6 @@ from search.engine.region.phase_place_materialise import unit_alternatives
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import RegionResult, with_entity_words
 from search.engine.unit.bind import UnitDefaultPolicy, UnitNotResolved, bind_unit_text
-from search.models.request import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
 
 logger = logging.getLogger(__name__)
 

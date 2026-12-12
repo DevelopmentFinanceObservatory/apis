@@ -23,11 +23,11 @@ from typing import Any
 
 import httpx
 
+from dfo_apis.search.models.request import ResolveRequest
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case
 from search.eval.checks.base import MembersReader, MembersRefused
 from search.eval.dataset import resubmit_identity
-from search.models.request import ResolveRequest
 
 logger = logging.getLogger(__name__)
 

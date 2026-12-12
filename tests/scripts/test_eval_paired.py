@@ -26,6 +26,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
@@ -35,7 +36,6 @@ from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
 from search.eval.runner import Sample, run_cases
 from search.eval.summary import pr_comment_markdown
-from search.models.response import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import build_view_release

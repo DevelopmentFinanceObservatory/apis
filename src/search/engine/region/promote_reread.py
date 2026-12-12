@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.identity import IdentityShapeSchema
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -33,8 +35,6 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.derive import group_shape_id, member_group_class
 from search.engine.retrieval.facts import _value_for, read_five_tuple
 from search.engine.shape import identity_shape_for
-from search.models.envelope import Warning
-from search.models.identity import IdentityShapeSchema
 
 
 def _family_measurement_qualifier(arcs: dict) -> str | None:

@@ -17,12 +17,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from search.models.vocab import elect_no_data_reason
+from dfo_apis.search.models.vocab import elect_no_data_reason
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.vocab import NoDataReason
     from search.engine.qualifier_match import QualifierMatch
     from search.engine.shape import ShapeDraft
-    from search.models.vocab import NoDataReason
 
 type PinnedPart = Literal["form", "pinned_code"]
 """The pinned part of a question a reading fails: the normalisation form it names, or a

@@ -31,6 +31,53 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import cast
 
+from dfo_apis.search.models.coverage import (
+    CoverageExact,
+    Headline,
+    HeadlineYear,
+)
+from dfo_apis.search.models.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    BindingValue,
+    ProvenanceRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.observations import (
+    ObservationSeries,
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.scope import (
+    Component,
+    OptionAvailability,
+)
+from dfo_apis.search.models.spec import (
+    DownloadFacts,
+    DownloadLicence,
+    ResolvedFacet,
+    ResolvedScope,
+    RoleAxisFact,
+    Spec,
+)
+from dfo_apis.search.models.statvar import (
+    DateRange,
+    ResolvedStatVars,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    ObservationsOmissionReason,
+    PreviewOrder,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -74,53 +121,6 @@ from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
 from search.engine.spec_id import identity_spec_id
-from search.models.coverage import (
-    CoverageExact,
-    Headline,
-    HeadlineYear,
-)
-from search.models.entity import (
-    ResolvedEntity,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    BindingValue,
-    ProvenanceRef,
-    Slot,
-    SlotValue,
-    TimeWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-)
-from search.models.observations import (
-    ObservationSeries,
-    SpecObservations,
-    omitted_observations,
-)
-from search.models.scope import (
-    Component,
-    OptionAvailability,
-)
-from search.models.spec import (
-    DownloadFacts,
-    DownloadLicence,
-    ResolvedFacet,
-    ResolvedScope,
-    RoleAxisFact,
-    Spec,
-)
-from search.models.statvar import (
-    DateRange,
-    ResolvedStatVars,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    ObservationsOmissionReason,
-    PreviewOrder,
-)
 from search.observations import composite_facet_ref, provenance_refs
 from search.render.labels import join_labels
 from search.scope.tables import ScopeFacts

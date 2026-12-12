@@ -16,6 +16,20 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
+from dfo_apis.search.models.identity import (
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedEntity,
+    ParsedPart,
+    SourceMention,
+    asked_open_axes,
+)
+from dfo_apis.search.models.vocab import (
+    EntryPath,
+    NoDataReason,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -67,20 +81,6 @@ from search.engine.source_code import (
 from search.engine.source_scope import SourceRefusal, SourceScope, without_source_words
 from search.engine.stated_scope import without_scope_phrases
 from search.engine.surface_resolution import resolve_names
-from search.models.identity import (
-    IdentityBindingValue,
-)
-from search.models.request import (
-    Operation,
-    ParsedEntity,
-    ParsedPart,
-    SourceMention,
-    asked_open_axes,
-)
-from search.models.vocab import (
-    EntryPath,
-    NoDataReason,
-)
 from search.scope.state import ScopeIntake
 
 if TYPE_CHECKING:

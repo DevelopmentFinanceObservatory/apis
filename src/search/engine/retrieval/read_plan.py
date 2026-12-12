@@ -43,6 +43,8 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.models.grammar import HeldKind, TimeWindow, in_window
+from dfo_apis.search.models.observations import ServedLatest
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
@@ -84,8 +86,6 @@ from search.engine.retrieval.facet_election import (
     select_role_candidate,
     window_of,
 )
-from search.models.grammar import HeldKind, TimeWindow, in_window
-from search.models.observations import ServedLatest
 from search.observations import PreviewMode, preview_mode
 from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years

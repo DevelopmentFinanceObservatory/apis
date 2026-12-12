@@ -9,38 +9,38 @@ from pathlib import Path
 
 import pytest
 
-from search.engine.retrieval.bound_values import MeasurePartition
-from search.engine.spec_build import measure_label_for_partition
-from search.heading.words import content_words
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from search.models.entity import (
+from dfo_apis.search.models.entity import (
     EntityGroup,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
     Slot,
     SlotValue,
 )
-from search.models.options import (
+from dfo_apis.search.models.options import (
     SlotOption,
     SlotOptions,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     OpenConstraintAxisFact,
     ResolvedFacet,
     Spec,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
+from search.engine.retrieval.bound_values import MeasurePartition
+from search.engine.spec_build import measure_label_for_partition
+from search.heading.words import content_words
 from search.render.candidates import candidates_sentence_plan
 from search.render.envelope import compose_envelope_sentence
 from search.render.heading import heading_for

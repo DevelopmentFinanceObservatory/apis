@@ -25,6 +25,20 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
+from dfo_apis.search.models.departure import (
+    UNIT_REF,
+    Departure,
+)
+from dfo_apis.search.models.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.grammar import (
+    SentenceToken,
+)
+from dfo_apis.search.models.vocab import (
+    DepartureCode,
+    OperationVerb,
+)
 from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.code_index.views.donor_classes import private_donors_left_out
 from dfo_data_tools.indexes.code_index.views.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
@@ -36,20 +50,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_wording,
 )
 from search.heading.departure_fact import DepartureFact, ordered_facts
-from search.models.departure import (
-    UNIT_REF,
-    Departure,
-)
-from search.models.entity import (
-    EntityGroup,
-)
-from search.models.grammar import (
-    SentenceToken,
-)
-from search.models.vocab import (
-    DepartureCode,
-    OperationVerb,
-)
 from search.render.labels import group_members_text, group_text, join_labels
 
 _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyType(

@@ -7,6 +7,14 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    ResolveResponse,
+)
+from dfo_apis.search.models.vocab import (
+    DepartureCode,
+    ObservationsOmissionReason,
+)
 from search.catalogue.check import (
     DATA_DESCRIBING_DEPARTURES,
     EMPTY_PREVIEW_REASONS,
@@ -21,14 +29,6 @@ from search.catalogue.check import (
 )
 from search.catalogue.examples import Example
 from search.engine.errors import EngineInputError
-from search.models.response import (
-    RESOLVE_RESPONSE_ADAPTER,
-    ResolveResponse,
-)
-from search.models.vocab import (
-    DepartureCode,
-    ObservationsOmissionReason,
-)
 from tests.conftest import base_response
 from tests.search_catalogue.support import (
     Elected,

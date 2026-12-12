@@ -24,6 +24,42 @@ import httpx
 import pytest
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.models.grammar import (
+    ProvenanceRef,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+    IdentityShapeSchema,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    Operation,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    SourceMention,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Resolution,
+)
+from dfo_apis.search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
+)
+from dfo_apis.search.models.spec import (
+    ResolvedFacet,
+    Spec,
+    UnitConversion,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -54,42 +90,6 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.models.grammar import (
-    ProvenanceRef,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetValueRequest,
-    IdentityShapeSchema,
-    IdentityWindowRange,
-)
-from search.models.request import (
-    DatasetResubmitInput,
-    Operation,
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    SourceMention,
-)
-from search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    Resolution,
-)
-from search.models.scope import (
-    ChoiceOrigin,
-    Entry,
-    PartScope,
-)
-from search.models.spec import (
-    ResolvedFacet,
-    Spec,
-    UnitConversion,
-)
 from search.render.plan import render_sentence_plan
 from search.scope.basis import (
     applicable_convention,
@@ -101,6 +101,17 @@ from search.scope.basis import (
     with_deflation_basis,
 )
 from search.scope.edits import apply_binding
+from tests.apis.search._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
+from tests.apis.search._fake_coverage import patch_coverage
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import (
+    MATERIALISE_BASE_URL,
+    ObsFacetFixture,
+    build_materialise_double,
+    csv_header,
+    offline_resolve,
+)
+from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
@@ -109,17 +120,6 @@ from tests.data_tools.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
-from tests.engine._fake_coverage import patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import (
-    MATERIALISE_BASE_URL,
-    ObsFacetFixture,
-    build_materialise_double,
-    csv_header,
-    offline_resolve,
-)
-from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph
 
 _USA = "country/USA"

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.models.vocab import Axis
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 from search.engine.bind import (
@@ -33,7 +34,6 @@ from search.engine.stated_words_read import (
     served_series,
     serves_beyond_label,
 )
-from search.models.vocab import Axis
 
 type Prop = tuple[Axis, str]
 """A constraint slot: its axis and property dcid."""

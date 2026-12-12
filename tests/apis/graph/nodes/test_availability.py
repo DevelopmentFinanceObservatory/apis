@@ -23,12 +23,12 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, Da
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 

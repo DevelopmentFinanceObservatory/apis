@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.models.entity import EntityGroup
+from dfo_apis.search.models.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.models.entity import EntityGroup
-from search.models.identity import BaseIdentity
 from search.scope.rules import AXIS_RULES
 from search.scope.tables import ScopeFacts
-from tests.engine._fake_coverage import empty_coverage_snapshot
+from tests.apis.search._fake_coverage import empty_coverage_snapshot
 from tests.scope.test_region import _LISTED, _RANK, _SUMMED
 from tests.scope.test_region import _facts as _region_facts
 from tests.scope.test_sector import _HEALTH, _base

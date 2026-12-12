@@ -10,11 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.entity import ResolvedEntity
+from dfo_apis.search.models.spec import ResolvedScope
+from dfo_apis.search.models.vocab import EntityRoleKey
 from dfo_data_tools.materialise.reads.place_scope import scope_places
 from search.engine.retrieval.coverage import scope_members
-from search.models.entity import ResolvedEntity
-from search.models.spec import ResolvedScope
-from search.models.vocab import EntityRoleKey
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient

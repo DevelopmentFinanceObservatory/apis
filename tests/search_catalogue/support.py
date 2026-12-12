@@ -7,6 +7,25 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.request import (
+    ResolveRequest,
+)
+from dfo_apis.search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    DefinitePart,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.search.models.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    ObservationsOmissionReason,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from search.catalogue.artifact import (
@@ -24,25 +43,6 @@ from search.catalogue.artifact import (
     build_key,
     publish,
     read_pointer,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.request import (
-    ResolveRequest,
-)
-from search.models.response import (
-    RESOLVE_RESPONSE_ADAPTER,
-    DefinitePart,
-    Resolution,
-    ResolveResponse,
-)
-from search.models.statvar import (
-    StatVar,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    ObservationsOmissionReason,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample

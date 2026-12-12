@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -13,10 +13,10 @@ from search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     OpenConstraintAxisFact,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
 from search.render.heading import heading_from_parts
@@ -565,7 +565,7 @@ def test_keep_how_properties_prevents_the_fold():
     """keep_how_properties names a how-slot property dcid that must render even
     when used_sv_name would otherwise fold it away -- the guard
     assemble.assemble_candidates uses to keep two candidates distinct (see
-    tests/engine/test_assemble_candidates_sentences.py)."""
+    tests/apis/search/test_assemble_candidates_sentences.py)."""
     how_slot = Slot(
         key=_slot_key("how", "activitySource", "Activity Source", "activity source"),
         binding=BindingValue(

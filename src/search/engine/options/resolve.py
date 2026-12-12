@@ -92,6 +92,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
+from dfo_apis.search.models.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.grammar import (
+    RequestedWindow,
+)
+from dfo_apis.search.models.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.options_door import (
+    OptionsRequest,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
@@ -118,23 +135,6 @@ from search.engine.region.resubmit_request import _requested_window_from_identit
 from search.engine.retrieval.bound_values import (
     canonicalise_identity,
     refuse_source_outside_family,
-)
-from search.models.entity import (
-    ResolvedEntity,
-)
-from search.models.grammar import (
-    RequestedWindow,
-)
-from search.models.identity import (
-    BaseIdentity,
-    IdentityFacetBinding,
-    IdentityShapeSchema,
-)
-from search.models.options_door import (
-    OptionsRequest,
-)
-from search.models.vocab import (
-    EntityRoleKey,
 )
 from search.role_kinds import graph_types
 

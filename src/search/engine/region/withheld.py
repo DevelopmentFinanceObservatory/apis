@@ -24,6 +24,7 @@ import dataclasses
 from collections.abc import Sequence
 from typing import Final, Protocol, runtime_checkable
 
+from dfo_apis.search.models.envelope import Warning
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.concurrency import current_scope
@@ -34,7 +35,6 @@ from search.engine.departures import unavailable_entity_facts, warning_key
 from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE, WITHHELD_BY_REGISTRY
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import RegionResult, with_departure_facts
-from search.models.envelope import Warning
 
 _SUBJECT_ROLE: Final = "observationAbout"
 

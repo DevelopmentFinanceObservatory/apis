@@ -61,6 +61,16 @@ from typing import Literal, cast
 
 from dfo_spec_kit import identity
 
+from dfo_apis.search.models.identity import (
+    IdentityCurrency,
+    IdentityCurrencyRole,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+)
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
@@ -78,16 +88,6 @@ from search.engine.unit.lexicon import (
     ROLE_CURRENCY_PHRASES,
     UNSUPPORTED_PHRASES,
     fold_marks,
-)
-from search.models.identity import (
-    IdentityCurrency,
-    IdentityCurrencyRole,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.vocab import (
-    EntityRoleKey,
 )
 
 __all__ = [
@@ -533,7 +533,7 @@ def _currency_wire_value(currency: str | IdentityCurrencyRole) -> object:
     """The completed currency member as it belongs on the wire: an ISO code
     string as-is, or ``{"role": ...}`` for a role-bound currency -- the
     shape ``dfo_spec_kit.identity``'s ``_build_currency`` and
-    ``search.models.identity.IdentityCurrency`` both accept."""
+    ``dfo_apis.search.models.identity.IdentityCurrency`` both accept."""
     if isinstance(currency, IdentityCurrencyRole):
         return {"role": currency.role}
     return currency

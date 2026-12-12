@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.models.grammar import BindingValue, Slot, SlotKey, SlotValue
+from dfo_apis.search.models.grammar import BindingValue, Slot, SlotKey, SlotValue
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.render._helpers import _ref, _rendered, _spec, _unbound_source_slot, assert_round_trip

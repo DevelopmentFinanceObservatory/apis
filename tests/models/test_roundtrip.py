@@ -3,22 +3,22 @@
 import pytest
 from pydantic import ValidationError
 
-from search.models.identity import BaseIdentity, IdentityBindingExact, IdentityBindingValue
-from search.models.request import (
+from dfo_apis.search.models.identity import BaseIdentity, IdentityBindingExact, IdentityBindingValue
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from search.models.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Resolution,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     Spec,
 )
 from search.scope.build import served_scope

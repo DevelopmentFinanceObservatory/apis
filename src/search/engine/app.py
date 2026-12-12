@@ -49,6 +49,26 @@ from pydantic import ValidationError
 
 import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
+from dfo_apis.search.models.options_door import (
+    OptionsRequest,
+    OptionsResponse,
+)
+from dfo_apis.search.models.request import (
+    RawTextInput,
+    ResolveRequest,
+)
+from dfo_apis.search.models.response import (
+    ResolveResponse,
+)
+from dfo_apis.search.models.scope import (
+    TextOrigin,
+)
+from dfo_apis.search.models.stated_scope_door import (
+    StatedScopeEntry,
+    StatedScopeReading,
+    StatedScopeRequest,
+    StatedScopeResponse,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
@@ -190,26 +210,6 @@ from search.engine.unit.conversion_catalogue import (
     ConversionCatalogueService,
     bound_conversion_catalogue,
     load_conversion_catalogue,
-)
-from search.models.options_door import (
-    OptionsRequest,
-    OptionsResponse,
-)
-from search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-)
-from search.models.response import (
-    ResolveResponse,
-)
-from search.models.scope import (
-    TextOrigin,
-)
-from search.models.stated_scope_door import (
-    StatedScopeEntry,
-    StatedScopeReading,
-    StatedScopeRequest,
-    StatedScopeResponse,
 )
 
 logger = logging.getLogger(__name__)

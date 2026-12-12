@@ -405,7 +405,7 @@ check:
     if [ -z "$dir" ]; then
         echo "ERROR: no dfo-spec-kit checkout found." >&2
         echo "" >&2
-        echo "tests/engine/test_identity_vectors.py needs one to run. Clone it as a" >&2
+        echo "tests/apis/search/test_identity_vectors.py needs one to run. Clone it as a" >&2
         echo "sibling of this checkout:" >&2
         echo "  git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit" >&2
         echo "or point DFO_SPEC_KIT_DIR at an existing checkout instead. See" >&2

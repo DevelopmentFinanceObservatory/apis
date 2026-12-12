@@ -13,6 +13,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.run.pipeline import materialise_group, materialise_spec
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BARE_A,
     BARE_B,
@@ -28,7 +29,6 @@ from tests.data_tools.materialise._group_support import (
     sdmx_client_for,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:

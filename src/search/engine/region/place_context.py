@@ -18,6 +18,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.vocab import EntityRoleKey
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.engine.config import settings
@@ -43,8 +45,6 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.heading.departure_fact import DepartureFact
-from search.models.envelope import Warning
-from search.models.vocab import EntityRoleKey
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -67,8 +67,8 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import offline_version_pair
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.release.support import build_test_release, sample_tables
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _CHARGE = BUILD_CHARGE
 _ledger = ledger_of

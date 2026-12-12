@@ -16,6 +16,10 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.observations import omitted_observations
+from dfo_apis.search.models.options import FacetOptions
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
@@ -41,10 +45,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
-from search.models.envelope import Warning
-from search.models.observations import omitted_observations
-from search.models.options import FacetOptions
-from search.models.response import DefinitePart, Resolution
 
 logger = logging.getLogger(__name__)
 

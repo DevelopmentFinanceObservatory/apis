@@ -37,14 +37,14 @@ from pathlib import Path
 
 import httpx
 
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.statvar import SentenceFacts
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.release.serving.service import get_release_service
 from search.engine.closest_match import bound_code_names, reading_inputs, spec_closest_match_fact
 from search.eval.apis_auth import apis_auth
 from search.heading.words import content_words
-from search.models.grammar import GraphRef
-from search.models.spec import Spec
-from search.models.statvar import SentenceFacts
 from search.render.heading import heading_for
 
 _DCID_PREFIX = "dcid:"

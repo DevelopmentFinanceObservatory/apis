@@ -54,7 +54,7 @@ from tests.apis.datasets.test_materialise_semaphore import (
     _swapping_release,
 )
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.engine._fake_coverage import FakeCoverageService
+from tests.apis.search._fake_coverage import FakeCoverageService
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _WORKER_URL = "https://worker.example.org"

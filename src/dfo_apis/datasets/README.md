@@ -54,7 +54,7 @@ Registers canonical dataset specifications directly in the registry.
 | :----- | :----------------------- | :--------------------------------------------- |
 | `POST` | `/api/datasets/register` | Persists a canonical specification definition. |
 
-Each definition's `identity` field has a document shaped as `search.models.identity.BaseIdentity`, published at `GET /api/search/json-schema`.
+Each definition's `identity` field has a document shaped as `dfo_apis.search.models.identity.BaseIdentity`, published at `GET /api/search/json-schema`.
 
 ### 3. Mint door
 

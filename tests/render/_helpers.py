@@ -15,22 +15,19 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from scripts.sentence_golden import spec_stating_facts
-from search.engine.spec_build import _resolved_entities, _resolved_stat_vars
-from search.engine.spec_id import build_spec_identity
-from search.models.coverage import (
+from dfo_apis.search.models.coverage import (
     Coverage,
     CoverageBare,
 )
-from search.models.definition import (
+from dfo_apis.search.models.definition import (
     SpecDefinition,
 )
-from search.models.entity import (
+from dfo_apis.search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
 )
-from search.models.grammar import (
+from dfo_apis.search.models.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -43,28 +40,31 @@ from search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.models.identity import (
+from dfo_apis.search.models.identity import (
     IdentityFacetBinding,
 )
-from search.models.observations import (
+from dfo_apis.search.models.observations import (
     SpecObservations,
 )
-from search.models.spec import (
+from dfo_apis.search.models.spec import (
     OpenConstraintAxisFact,
     ResolvedFacet,
     ResolvedScope,
     ResolvedSpec,
     Spec,
 )
-from search.models.statvar import (
+from dfo_apis.search.models.statvar import (
     StatVar,
 )
-from search.models.trace import (
+from dfo_apis.search.models.trace import (
     ResolutionTrace,
 )
-from search.models.vocab import (
+from dfo_apis.search.models.vocab import (
     Axis,
 )
+from scripts.sentence_golden import spec_stating_facts
+from search.engine.spec_build import _resolved_entities, _resolved_stat_vars
+from search.engine.spec_id import build_spec_identity
 from search.render.plan import render_sentence, render_sentence_plan
 
 

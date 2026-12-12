@@ -38,6 +38,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.doors.components import build_components_door
 from dfo_apis.presentation.doors.frames import build_frames_door
 from dfo_apis.presentation.shares.door import build_shares_door
+from dfo_apis.search.models.vocab import NoDataReason
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -45,7 +46,6 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from search.engine.config import SEARCH_RESOLVE_DOORS
 from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE, STATED_CHOICE_NOT_APPLIED
 from search.engine.region.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
-from search.models.vocab import NoDataReason
 from search.scope.provider import WITHHELD_WHYS, NotOfferedWhy, Withheld, WithheldWhy
 from tests.code_registry import registered_endpoints, registered_status_codes
 

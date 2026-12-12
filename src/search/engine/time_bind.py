@@ -38,9 +38,9 @@ import unicodedata
 from collections.abc import Callable
 from typing import NamedTuple
 
+from dfo_apis.search.models.envelope import Warning
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 from search.engine.extracted_date import ExtractedDate
-from search.models.envelope import Warning
 
 TIME_TEXT_NOT_PARSED: str = "time_text_not_parsed"
 

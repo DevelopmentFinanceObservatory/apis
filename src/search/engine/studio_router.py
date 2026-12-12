@@ -32,11 +32,11 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 from pydantic import ValidationError
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.models.request import RawTextInput, ResolveInput
+from dfo_apis.search.models.response import StudioRoute
 from search.engine.binders import jev_client
 from search.engine.binders.jev_client import JevError, JevLane, JevQuestion, JevResponse
 from search.engine.response_cache_keys import normalise_query
-from search.models.request import RawTextInput, ResolveInput
-from search.models.response import StudioRoute
 
 if TYPE_CHECKING:
     from typesafe_sdk import JSONContent

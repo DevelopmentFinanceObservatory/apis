@@ -1,6 +1,6 @@
 """Name values in a refusal or warning message without printing a list or a whole string.
 
-This standard-library module is shared by `dfo_data_tools.platform.wire.validation`, `search.models`,
+This standard-library module is shared by `dfo_data_tools.platform.wire.validation`, `dfo_apis.search.models`,
 `search.engine` and `datasets_api`, so a message that names dcids, keys or labels stays
 short whatever the request included.
 """

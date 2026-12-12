@@ -1,6 +1,6 @@
 # Runs the invariant grids over their full products. On a pull request
 # ci.yml runs each grid's committed covering array (tests/_covering_array.py,
-# tests/engine/_grid_cells.py): every four factor values some cell holds, in
+# tests/apis/search/_grid_cells.py): every four factor values some cell holds, in
 # about a twentieth of the answer grid's cells and half the cells of the role
 # and pinned-resubmit read-plan grids. The standard read-plan grid has four
 # factors, so its covering array is its full product and it always runs whole.
@@ -95,8 +95,8 @@ jobs:
         shell: bash
         run: >-
           uv run pytest -q -n auto
-          tests/engine/test_answer_invariants.py
-          tests/engine/test_read_plan_grid.py
+          tests/apis/search/test_answer_invariants.py
+          tests/apis/search/test_read_plan_grid.py
           | tee "$RUNNER_TEMP/pytest.log"
 
       - name: Open or update the failure issue

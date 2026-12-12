@@ -42,6 +42,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import convert_by_series, split_by_roles
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     RATE_CSV_HEADER,
     RateTableServer,
@@ -51,7 +52,6 @@ from tests.data_tools.materialise._rate_table_support import (
 )
 from tests.data_tools.materialise._table_support import table_from_cells
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 # Subject-only precomputed candidates bypass this required coverage index.
 _UNUSED_COVERAGE = build_coverage_index([], role_names={})

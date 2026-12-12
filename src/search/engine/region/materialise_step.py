@@ -8,6 +8,9 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.vocab import NoDataReason
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft, slot_label
@@ -38,9 +41,6 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
 from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
-from search.models.envelope import Warning
-from search.models.spec import Spec
-from search.models.vocab import NoDataReason
 from search.render.heading import heading_for
 from search.render.what import breakdown_phrase
 

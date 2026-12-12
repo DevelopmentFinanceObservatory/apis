@@ -10,13 +10,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.app import all_surfaces
+from dfo_apis.search.models.vocab import NoDataReason
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
     CodeCollision,
     merge_catalogues,
 )
-from search.models.vocab import NoDataReason
 
 
 def test_merge_disjoint_catalogues():

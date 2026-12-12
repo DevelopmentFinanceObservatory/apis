@@ -37,6 +37,7 @@ import pytest
 import search.observations
 from dfo_apis.datasets.doors.stored.observations import observations_body
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.search.models.spec import Spec
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -53,7 +54,6 @@ from search.engine.clients.graph import Facet as EngineFacet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.models.spec import Spec
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -61,6 +61,11 @@ from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetSt
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.search._binders import elected_reply
+from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search._harness import door_roles_for_test_query
+from tests.apis.search._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,
@@ -72,11 +77,6 @@ from tests.data_tools.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
-from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import door_roles_for_test_query
-from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 _SDMX_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"

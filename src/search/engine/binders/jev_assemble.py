@@ -26,6 +26,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.vocab import QuantityForm
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.bind import (
     DraftBindingEvidence,
@@ -77,8 +79,6 @@ from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.retrieval.bound_values import bound_values_from_bindings
 from search.engine.shape import ShapeDraft
-from search.models.grammar import GraphRef
-from search.models.vocab import QuantityForm
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."
 

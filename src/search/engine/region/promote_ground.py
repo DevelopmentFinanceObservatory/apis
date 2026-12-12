@@ -5,6 +5,28 @@ from __future__ import annotations
 import functools
 from typing import cast
 
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.identity import (
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.spec import (
+    Spec,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+)
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
@@ -125,28 +147,6 @@ from search.engine.unit.conversion import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    TimeWindow,
-)
-from search.models.identity import (
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from search.models.spec import (
-    Spec,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    NoDataGate,
-    NoDataReason,
-)
 
 
 def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) -> None:

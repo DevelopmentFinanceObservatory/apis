@@ -18,6 +18,8 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
+from dfo_apis.search.models.envelope import QueryEcho, Warning
+from dfo_apis.search.models.request import Operation, ParsedInput, ParsedPart
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -83,8 +85,6 @@ from search.engine.source_scope import (
 from search.engine.sources.wire import listed_sources
 from search.engine.stated_scope import part_scope_intakes
 from search.engine.time_bind import parse_time_text, time_window_defaulted_warning
-from search.models.envelope import QueryEcho, Warning
-from search.models.request import Operation, ParsedInput, ParsedPart
 
 logger = logging.getLogger(__name__)
 

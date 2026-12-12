@@ -9,6 +9,53 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.models.asked import (
+    AskedExclusion,
+    AskedReading,
+    PartAsked,
+)
+from dfo_apis.search.models.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
+)
+from dfo_apis.search.models.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.vocab import (
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+    Ordering,
+    StatusLiteral,
+)
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -43,53 +90,6 @@ from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models.asked import (
-    AskedExclusion,
-    AskedReading,
-    PartAsked,
-)
-from search.models.assumption import (
-    Assumption,
-)
-from search.models.envelope import (
-    Warning,
-)
-from search.models.grammar import (
-    GraphRef,
-)
-from search.models.options import (
-    SlotOptions,
-)
-from search.models.outcomes import (
-    NoDataDenominator,
-    UnitAlternative,
-)
-from search.models.request import (
-    Operation,
-    ParsedPart,
-    PartOrigin,
-    ResubmitIdentityEntry,
-)
-from search.models.response import (
-    Unsupported,
-)
-from search.models.scope import (
-    PartScope,
-)
-from search.models.spec import (
-    NearestRealSpec,
-    Spec,
-)
-from search.models.trace import (
-    ResolvedQualifier,
-)
-from search.models.vocab import (
-    EntityRoleKey,
-    NoDataGate,
-    NoDataReason,
-    Ordering,
-    StatusLiteral,
-)
 from search.render.assumptions import NameCorrection
 from search.render.no_data import UnlistedPopulation
 
@@ -316,7 +316,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
+    # `dfo_apis.search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.

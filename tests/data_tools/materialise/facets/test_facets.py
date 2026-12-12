@@ -73,10 +73,10 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Alternative
+from tests.apis.search._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import served_alone
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 
