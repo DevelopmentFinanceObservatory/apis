@@ -48,6 +48,15 @@ def _canon(value: Any) -> Any:
     return repr(value)
 
 
+def _sorted(value: Any) -> Any:
+    """`value` with every list sorted, recursively."""
+    if isinstance(value, dict):
+        return {k: _sorted(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return sorted((_sorted(v) for v in value), key=lambda x: json.dumps(x, sort_keys=True))
+    return value
+
+
 def _note(kind: str, entry: dict) -> None:
     with _LOCK:
         if _CURRENT:
@@ -86,11 +95,18 @@ def _record_call(kind: str, name: str, args: tuple, kwargs: dict) -> None:
         sort_keys=True,
         default=repr,
     )
+    sorted_canonical = json.dumps(
+        {"m": name, "a": _sorted(_canon(list(args))), "k": _sorted(_canon(kwargs))},
+        sort_keys=True,
+        default=repr,
+    )
     _note(
         kind,
         {
             "m": name,
             "digest": hashlib.sha1(canonical.encode()).hexdigest()[:16],
+            # The same arguments with every list sorted, as tests/engine/_request_log.py keys them.
+            "digest_sorted": hashlib.sha1(sorted_canonical.encode()).hexdigest()[:16],
             "args": canonical[:300],
         },
     )

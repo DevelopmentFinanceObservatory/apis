@@ -26,6 +26,7 @@ from __future__ import annotations
 import collections
 import csv
 import glob
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -201,6 +202,7 @@ def main(scratch: Path) -> None:
 
     merge_out = []
     verdicts = collections.Counter()
+    relations = collections.Counter()
     diff_counter = collections.Counter()
     for nid, olds in sorted(merges.items(), key=lambda kv: -len(kv[1])):
         base = olds[0]
@@ -217,6 +219,15 @@ def main(scratch: Path) -> None:
         else:
             verdict = "graph_walk_not_testable_here"
         verdicts[verdict] += 1
+        unbound_sets = [
+            frozenset(
+                sl["property"] for sl in docs[o]["slots"] if sl["binding"]["state"] == "unbound"
+            )
+            for o in olds
+        ]
+        nested = all(a <= b or b <= a for a in unbound_sets for b in unbound_sets)
+        relation = "nested" if nested else "crossing"
+        relations[(verdict, relation)] += 1
         merge_out.append(
             {
                 "new_id": nid,
@@ -227,6 +238,8 @@ def main(scratch: Path) -> None:
                 or docs[base]["shape"].get("id"),
                 "family_source": notes_of[base].family_source,
                 "data_check": verdict,
+                "unbound_sets_relation": relation,
+                "unbound_sets": [sorted(u) for u in unbound_sets],
                 "members": {
                     o: {
                         "status": c[0],
@@ -301,6 +314,49 @@ def main(scratch: Path) -> None:
                 }
             )
 
+    # Alias claim: node ids the population binds, in two recorded code-index snapshots
+    dev_codes = collections.defaultdict(set)
+    for row in json.loads(
+        gzip.decompress((APIS / "tests/fixtures/code_index/index.json.gz").read_bytes())
+    )["codes"]:
+        dev_codes[row["code_system"]].add(row["dcid"])
+    prod = json.loads((APIS / "tests/fixtures/code_index/production_codes.json").read_text())
+    prod_codes = {cs: set(v) for cs, v in prod["codes"].items()}
+    shared_systems = sorted(set(dev_codes) & set(prod_codes))
+    dev_all = set().union(*(dev_codes[c] for c in shared_systems))
+    prod_all = set().union(*(prod_codes[c] for c in shared_systems))
+    used = collections.Counter()
+    for doc in docs.values():
+        refs = set()
+        for sl in doc["slots"]:
+            b = sl["binding"]
+            refs.update([b["ref"]] if isinstance(b.get("ref"), str) else b.get("refs", []))
+        used.update(refs)
+    in_scope = {r for r in used if r in dev_all or r in prod_all}
+    alias = {
+        "snapshots": {
+            "dev_code_index": "tests/fixtures/code_index/index.json.gz, exported 2026-10-13",
+            "production_code_index": "tests/fixtures/code_index/production_codes.json, "
+            + prod["release"]["read_timestamp"],
+        },
+        "code_systems_in_both": shared_systems,
+        "ids_in_dev_not_prod": len(dev_all - prod_all),
+        "ids_in_prod_not_dev": len(prod_all - dev_all),
+        "population_ref_ids_in_scope": len(in_scope),
+        "population_ref_ids_in_both": len(in_scope & dev_all & prod_all),
+        "population_ref_ids_dev_only": sorted(in_scope - prod_all),
+        "population_ref_ids_prod_only": sorted(in_scope - dev_all),
+        "definitions_binding_a_dev_only_id": sum(
+            1
+            for doc in docs.values()
+            if any(
+                (sl["binding"].get("ref") in (dev_all - prod_all))
+                or set(sl["binding"].get("refs", [])) & (dev_all - prod_all)
+                for sl in doc["slots"]
+            )
+        ),
+    }
+
     # vectors: old to new cardinality
     vec_sids = [s for s in docs if "vector_positive" in kinds[s]]
     vec_new = {s: new_of[s] for s in vec_sids}
@@ -309,6 +365,30 @@ def main(scratch: Path) -> None:
         for nid, olds in merges.items()
         if len([s for s in olds if s in vec_new]) > 1
     }
+
+    # The vectors again, with the one family the vector suite itself describes
+    # (DevelopmentFinancePurpose and DevelopmentFinanceScheme on developmentFinanceFlow),
+    # as published version 2 vectors would carry it in a test taxonomy.
+    import idv2 as _idv2
+
+    by_five = _idv2._taxonomy()["by_five"]
+    suite_key = "|developmentFinanceFlow|||"
+    by_five[suite_key] = [{
+        "five_tuple": suite_key, "rank": 0, "id": "vector-suite@" + suite_key,
+        "properties": ["DevelopmentFinancePurpose", "DevelopmentFinanceScheme"],
+        "datasets": [], "invariants": {},
+    }]
+    suite_new = {}
+    for sid in vec_sids:
+        try:
+            suite_new[sid] = v2_id_of(v2_identity(docs[sid])[0])
+        except (FamilyUndecided, spec1.IdentityError):
+            suite_new[sid] = None
+    del by_five[suite_key]
+    suite_groups = collections.defaultdict(list)
+    for sid, nid in suite_new.items():
+        suite_groups[nid].append(sid)
+    suite_merges = {n: o for n, o in suite_groups.items() if len(o) > 1}
 
     # canonical_identity: how often the release rewrote a document in tests
     canon_changed = sum(1 for r in canon if r.get("changed"))
@@ -375,6 +455,7 @@ def main(scratch: Path) -> None:
             "old_ids_in_merges": sum(len(v) for v in merges.values()),
             "merge_differences": dict(diff_counter),
             "merge_data_check": dict(verdicts),
+            "merge_unbound_relation": {f"{k[0]}:{k[1]}": v for k, v in relations.items()},
             "invariant_bindings_dropped": invariant_drops,
             "documents_binding_a_property_outside_their_family": outside,
         },
@@ -385,9 +466,15 @@ def main(scratch: Path) -> None:
             "mapped_to_none": sum(1 for v in vec_new.values() if v is None),
             "distinct_v2_ids": len({v for v in vec_new.values() if v}),
             "merges": {nid: {s: vector_names[s] for s in olds} for nid, olds in vec_merges.items()},
+            "with_vector_suite_family": {
+                "distinct_v2_ids": len({v for v in suite_new.values() if v}),
+                "mapped_to_none": sum(1 for v in suite_new.values() if v is None),
+                "merges": {n: {s_: vector_names[s_] for s_ in o} for n, o in suite_merges.items()},
+            },
             "negative_vectors_refused_by_v2": len(negative) - len(neg_accepted),
             "negative_vectors_accepted_by_v2": neg_accepted,
         },
+        "alias_claim": alias,
         "served_id_differs_on_dev_index": {
             "documents": len(served_changed),
             "examples": served_changed[:5],

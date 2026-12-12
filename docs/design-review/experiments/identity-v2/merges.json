@@ -1,5 +1,121 @@
 [
  {
+  "new_id": "spec_39c6f001ec33e616a9286e05cc0a5dc9",
+  "old_ids": [
+   "spec_bff18a4394bc88e75eab5ace12af5e92",
+   "spec_f1015f36c3da1dc3c87361f4024b28aa",
+   "spec_f4c7666d9bf0cb5360be084ee969d925",
+   "spec_cc52e4d8079590ed1649aa3878b4680e",
+   "spec_bc7d628a05507123e2e82eb6db07590a"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "age",
+    "armedForcesStatus",
+    "educationalAttainment",
+    "employment",
+    "gender",
+    "incomeStatus",
+    "literacyStatus",
+    "maritalStatus",
+    "nativity",
+    "placeOfBirth",
+    "placeOfResidenceClassification",
+    "race",
+    "religion",
+    "residenceType"
+   ],
+   [],
+   [
+    "age",
+    "armedForcesStatus",
+    "educationalAttainment",
+    "employment",
+    "gender",
+    "literacyStatus",
+    "nativity",
+    "placeOfBirth",
+    "placeOfResidenceClassification",
+    "race",
+    "religion",
+    "residenceType"
+   ],
+   [
+    "gender"
+   ],
+   [
+    "age",
+    "gender"
+   ]
+  ],
+  "members": {
+   "spec_bff18a4394bc88e75eab5ace12af5e92": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f1015f36c3da1dc3c87361f4024b28aa": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f4c7666d9bf0cb5360be084ee969d925": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_cc52e4d8079590ed1649aa3878b4680e": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_bc7d628a05507123e2e82eb6db07590a": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_bff18a4394bc88e75eab5ace12af5e92": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_emitted_spec_resubmit_round_trip.py",
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_semantic_null_serialization.py"
+   ],
+   "spec_f1015f36c3da1dc3c87361f4024b28aa": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_place_scope_default.py",
+    "apis-pytest/tests/engine/test_response_cache_part_memo.py"
+   ],
+   "spec_f4c7666d9bf0cb5360be084ee969d925": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_definition_hash_property.py",
+    "apis-pytest/tests/engine/test_origin_wire.py",
+    "apis-pytest/tests/engine/test_part_restatement.py"
+   ],
+   "spec_cc52e4d8079590ed1649aa3878b4680e": [
+    "apis-pytest/tests/engine/test_place_scope_default.py"
+   ],
+   "spec_bc7d628a05507123e2e82eb6db07590a": [
+    "apis-pytest/tests/engine/test_place_scope_default.py"
+   ]
+  }
+ },
+ {
   "new_id": "spec_fd301646360d68c1a565e92bb93c9a45",
   "old_ids": [
    "spec_f8ff0ca5ad202870904fd51149b171a6",
@@ -14,6 +130,32 @@
   "measure": "count",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "crossing",
+  "unbound_sets": [
+   [
+    "age",
+    "armedForcesStatus",
+    "educationalAttainment",
+    "employment",
+    "gender",
+    "incomeStatus",
+    "literacyStatus",
+    "maritalStatus",
+    "nativity",
+    "placeOfBirth",
+    "placeOfResidenceClassification",
+    "race",
+    "religion",
+    "residenceType"
+   ],
+   [
+    "placeOfResidenceClassification"
+   ],
+   [],
+   [
+    "gender"
+   ]
+  ],
   "members": {
    "spec_f8ff0ca5ad202870904fd51149b171a6": {
     "status": "graph_walk",
@@ -43,15 +185,16 @@
   "origins": {
    "spec_f8ff0ca5ad202870904fd51149b171a6": [
     "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_emitted_spec_resubmit_round_trip.py",
     "apis-pytest/tests/engine/test_parts_shape.py",
-    "apis-pytest/tests/engine/test_semantic_null_serialization.py",
-    "apis-pytest/tests/engine/test_slot_options.py"
+    "apis-pytest/tests/engine/test_semantic_null_serialization.py"
    ],
    "spec_34512d8dee426d222033a7514538b76c": [
     "apis-pytest/tests/engine/test_resubmit_regressions.py"
    ],
    "spec_f28a3b0c6d46c2ab8bb99edb1c14799f": [
-    "apis-pytest/tests/engine/test_conjunction.py"
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_resubmit_inapplicable_slots.py"
    ],
    "spec_7a44f1a4cb9b2d846327239e0b9a059f": [
     "apis-pytest/tests/engine/test_resubmit_narrow.py"
@@ -72,6 +215,18 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "economicSector"
+   ],
+   [
+    "economicSector",
+    "naics",
+    "schoolGradeLevel"
+   ],
+   []
+  ],
   "members": {
    "spec_d4ec64fe9c2ca1f51bfe85ba72e4f329": {
     "status": "graph_walk",
@@ -105,11 +260,11 @@
   }
  },
  {
-  "new_id": "spec_39c6f001ec33e616a9286e05cc0a5dc9",
+  "new_id": "spec_30101bebd332314a66203e7eafc97fbe",
   "old_ids": [
-   "spec_bff18a4394bc88e75eab5ace12af5e92",
-   "spec_f1015f36c3da1dc3c87361f4024b28aa",
-   "spec_f4c7666d9bf0cb5360be084ee969d925"
+   "spec_2c01da14a206c4e3063af97abaffe0c4",
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9",
+   "spec_d85d207aaf6573ff75fbfbb5d8701804"
   ],
   "vectors": {},
   "differences": [
@@ -118,20 +273,47 @@
   "measure": "count",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "crossing",
+  "unbound_sets": [
+   [
+    "age",
+    "employment",
+    "employmentStatus",
+    "gender",
+    "maritalStatus",
+    "nativity",
+    "placeOfBirth"
+   ],
+   [
+    "age",
+    "armedForcesStatus",
+    "educationalAttainment",
+    "employment",
+    "gender",
+    "literacyStatus",
+    "nativity",
+    "placeOfBirth",
+    "placeOfResidenceClassification",
+    "race",
+    "religion",
+    "residenceType"
+   ],
+   []
+  ],
   "members": {
-   "spec_bff18a4394bc88e75eab5ace12af5e92": {
+   "spec_2c01da14a206c4e3063af97abaffe0c4": {
     "status": "graph_walk",
     "provenance": null,
     "member_count": null,
     "members_sample": null
    },
-   "spec_f1015f36c3da1dc3c87361f4024b28aa": {
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9": {
     "status": "graph_walk",
     "provenance": null,
     "member_count": null,
     "members_sample": null
    },
-   "spec_f4c7666d9bf0cb5360be084ee969d925": {
+   "spec_d85d207aaf6573ff75fbfbb5d8701804": {
     "status": "graph_walk",
     "provenance": null,
     "member_count": null,
@@ -139,22 +321,15 @@
    }
   },
   "origins": {
-   "spec_bff18a4394bc88e75eab5ace12af5e92": [
-    "apis-pytest/tests/engine/test_conjunction.py",
-    "apis-pytest/tests/engine/test_parts_shape.py",
-    "apis-pytest/tests/engine/test_semantic_null_serialization.py",
-    "apis-pytest/tests/engine/test_slot_options.py"
+   "spec_2c01da14a206c4e3063af97abaffe0c4": [
+    "ai/services/harness/tests/fixtures/turn/family_spec_blocks.json"
    ],
-   "spec_f1015f36c3da1dc3c87361f4024b28aa": [
-    "apis-pytest/tests/engine/test_conjunction.py",
-    "apis-pytest/tests/engine/test_parts_shape.py",
-    "apis-pytest/tests/engine/test_response_cache_part_memo.py"
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9": [
+    "apis-pytest/tests/engine/test_origin_wire.py",
+    "apis-pytest/tests/engine/test_raw_text_entity_mentions.py"
    ],
-   "spec_f4c7666d9bf0cb5360be084ee969d925": [
-    "apis-pytest/tests/engine/test_conjunction.py",
-    "apis-pytest/tests/engine/test_definition_hash_property.py",
-    "apis-pytest/tests/engine/test_part_restatement.py",
-    "apis-pytest/tests/engine/test_parts_shape.py"
+   "spec_d85d207aaf6573ff75fbfbb5d8701804": [
+    "apis-pytest/tests/engine/test_origin_wire.py"
    ]
   }
  },
@@ -172,6 +347,18 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "guarantee"
+   ],
+   [
+    "guarantee",
+    "instrument",
+    "maturity"
+   ]
+  ],
   "members": {
    "spec_e439ea2e171082b3ace2d8ec0e17c4d8": {
     "status": "graph_walk",
@@ -206,6 +393,174 @@
   }
  },
  {
+  "new_id": "spec_2f14359c6d23a8e408690ef67285adb1",
+  "old_ids": [
+   "spec_99f1de8bca545c839eba8287d2ac330f",
+   "spec_ac7cba2316f1134dfd0030dc08b7545e",
+   "spec_74e9a04193545b8d28dff39827682567"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsPurpose",
+    "crsTypeOfFlow",
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   [
+    "crsPurpose",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   [
+    "crsPurpose",
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_99f1de8bca545c839eba8287d2ac330f": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_ac7cba2316f1134dfd0030dc08b7545e": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_74e9a04193545b8d28dff39827682567": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_99f1de8bca545c839eba8287d2ac330f": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_ac7cba2316f1134dfd0030dc08b7545e": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_74e9a04193545b8d28dff39827682567": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_57596fe915f457ceeab3f9723221f324",
+  "old_ids": [
+   "spec_a0196a6699239f248c36b62e95122c6c",
+   "spec_759da4e31bf6b6137e85f3353a036c3d",
+   "spec_fe4657867ab1a09a6a298fbc36b565d6"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "crossing",
+  "unbound_sets": [
+   [
+    "crsPurpose",
+    "crsTypeOfFlow",
+    "financialFlowType"
+   ],
+   [
+    "crsPurpose",
+    "financialFlowType"
+   ],
+   [
+    "crsPurpose",
+    "dac2aAidType",
+    "financialFlowType"
+   ]
+  ],
+  "members": {
+   "spec_a0196a6699239f248c36b62e95122c6c": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_759da4e31bf6b6137e85f3353a036c3d": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_fe4657867ab1a09a6a298fbc36b565d6": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_a0196a6699239f248c36b62e95122c6c": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_759da4e31bf6b6137e85f3353a036c3d": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_fe4657867ab1a09a6a298fbc36b565d6": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
   "new_id": "spec_46c459d61f56d2efe3b96e5b6c34d877",
   "old_ids": [
    "spec_5a5fea59154425c950ef1bdc5292d2c5",
@@ -225,6 +580,14 @@
   "measure": "developmentFinanceFlow",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "DevelopmentFinancePurpose",
+    "DevelopmentFinanceScheme"
+   ],
+   []
+  ],
   "members": {
    "spec_5a5fea59154425c950ef1bdc5292d2c5": {
     "status": "graph_walk",
@@ -272,6 +635,13 @@
   "measure": "developmentFinanceFlow",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "DevelopmentFinanceScheme"
+   ],
+   []
+  ],
   "members": {
    "spec_05c956feb593aeb53f30d654bf682f6e": {
     "status": "graph_walk",
@@ -312,6 +682,23 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "crossing",
+  "unbound_sets": [
+   [
+    "financialPositionType",
+    "financingResource",
+    "guaranteeStatus",
+    "idsConcessionality",
+    "idsCreditorType",
+    "idsDebtorType",
+    "includesIMFCredit",
+    "interestRateVariability",
+    "maturityBand"
+   ],
+   [
+    "positionType"
+   ]
+  ],
   "members": {
    "spec_840f5f51e1327b91cb325f79ced43e94": {
     "status": "graph_walk",
@@ -348,6 +735,19 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "financingResource",
+    "idsConcessionality",
+    "idsCreditorType",
+    "idsDebtorType",
+    "includesIMFCredit",
+    "interestRateVariability",
+    "maturityBand"
+   ],
+   []
+  ],
   "members": {
    "spec_2e2f12832ed71ee094bdac349a63737f": {
     "status": "graph_walk",
@@ -384,6 +784,15 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "economicSector",
+    "naics",
+    "schoolGradeLevel"
+   ],
+   []
+  ],
   "members": {
    "spec_b5673e60c045b10f8beeed2ce50dbd18": {
     "status": "graph_walk",
@@ -423,6 +832,13 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "economicSector"
+   ],
+   []
+  ],
   "members": {
    "spec_11f02c5a1e5d0120124977df9d68e3f8": {
     "status": "graph_walk",
@@ -459,6 +875,17 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "economicSector"
+   ],
+   [
+    "economicSector",
+    "naics",
+    "schoolGradeLevel"
+   ]
+  ],
   "members": {
    "spec_25c18e1a4d45b9f8455974bf3f055da5": {
     "status": "graph_walk",
@@ -484,42 +911,6 @@
   }
  },
  {
-  "new_id": "spec_30101bebd332314a66203e7eafc97fbe",
-  "old_ids": [
-   "spec_2c01da14a206c4e3063af97abaffe0c4",
-   "spec_567bf6828e3cc23c7d70e121cc36f2f9"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "count",
-  "family_source": "not_in_taxonomy",
-  "data_check": "graph_walk_not_testable_here",
-  "members": {
-   "spec_2c01da14a206c4e3063af97abaffe0c4": {
-    "status": "graph_walk",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   },
-   "spec_567bf6828e3cc23c7d70e121cc36f2f9": {
-    "status": "graph_walk",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   }
-  },
-  "origins": {
-   "spec_2c01da14a206c4e3063af97abaffe0c4": [
-    "ai/services/harness/tests/fixtures/turn/family_spec_blocks.json"
-   ],
-   "spec_567bf6828e3cc23c7d70e121cc36f2f9": [
-    "apis-pytest/tests/engine/test_raw_text_entity_mentions.py"
-   ]
-  }
- },
- {
   "new_id": "spec_73edc5b31fbef25de355c80aa6388a88",
   "old_ids": [
    "spec_10bf62f9687154286b463d206f03a086",
@@ -532,6 +923,13 @@
   "measure": "count",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "causeOfDeath"
+   ],
+   []
+  ],
   "members": {
    "spec_10bf62f9687154286b463d206f03a086": {
     "status": "graph_walk",
@@ -571,6 +969,20 @@
   "measure": "count",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "age",
+    "ageGroupClassification",
+    "causeOfDeath",
+    "ethnicity",
+    "gender",
+    "incidentType",
+    "race",
+    "residentStatus"
+   ],
+   []
+  ],
   "members": {
    "spec_7923e67e0706d6d9738c78cb374ee8fb": {
     "status": "graph_walk",
@@ -601,43 +1013,46 @@
   }
  },
  {
-  "new_id": "spec_6e44724b6ebb1b9d05e846a27fd4c18d",
+  "new_id": "spec_2fabe4186cc7b745b9b750d8769ce15b",
   "old_ids": [
-   "spec_30cca6671c6fedabbf4633981dddbd83",
-   "spec_99e476a2a747a9862e5db96e0582fd5a"
+   "spec_ef92a4cf0eb4cf868805ab3ef3fc029d",
+   "spec_29db9f4ffb9409ef3053061e1a56e35b"
   ],
   "vectors": {},
   "differences": [
    "unbound_slot_set"
   ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "same_rows_on_fixture_release",
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "age"
+   ]
+  ],
   "members": {
-   "spec_30cca6671c6fedabbf4633981dddbd83": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
+   "spec_ef92a4cf0eb4cf868805ab3ef3fc029d": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
    },
-   "spec_99e476a2a747a9862e5db96e0582fd5a": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
+   "spec_29db9f4ffb9409ef3053061e1a56e35b": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
    }
   },
   "origins": {
-   "spec_30cca6671c6fedabbf4633981dddbd83": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
-    "apis-pytest/tests/engine/test_whole_total_bind_e2e.py"
+   "spec_ef92a4cf0eb4cf868805ab3ef3fc029d": [
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_response_cache_part_memo.py"
    ],
-   "spec_99e476a2a747a9862e5db96e0582fd5a": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   "spec_29db9f4ffb9409ef3053061e1a56e35b": [
+    "apis-pytest/tests/engine/test_place_scope_default.py"
    ]
   }
  },
@@ -654,6 +1069,13 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "prop/B"
+   ]
+  ],
   "members": {
    "spec_88e6572eac4325b1b68e3a82cfadfc52": {
     "status": "graph_walk",
@@ -690,6 +1112,24 @@
   "measure": "count",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "age",
+    "armedForcesStatus",
+    "educationalAttainment",
+    "employment",
+    "gender",
+    "literacyStatus",
+    "nativity",
+    "placeOfBirth",
+    "placeOfResidenceClassification",
+    "race",
+    "religion",
+    "residenceType"
+   ],
+   []
+  ],
   "members": {
    "spec_1e81b575d2df5f8a5e120c895fc45ba8": {
     "status": "graph_walk",
@@ -727,6 +1167,13 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "interestRateVariability"
+   ],
+   []
+  ],
   "members": {
    "spec_9f4692c6807eea7b1a24e1964f72b80c": {
     "status": "graph_walk",
@@ -763,6 +1210,14 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "economicSector",
+    "naics"
+   ]
+  ],
   "members": {
    "spec_05da141cdcb97f267702369d7648537c": {
     "status": "graph_walk",
@@ -788,164 +1243,6 @@
   }
  },
  {
-  "new_id": "spec_3f610030ae402d69ce9885e3d661699c",
-  "old_ids": [
-   "spec_422241b945bf6426af24c6fd4f0a3f4d",
-   "spec_0027e312163ff88baaf5a5177849e2a6"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "graph_walk_not_testable_here",
-  "members": {
-   "spec_422241b945bf6426af24c6fd4f0a3f4d": {
-    "status": "refused:CompositeProvenanceRead",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   },
-   "spec_0027e312163ff88baaf5a5177849e2a6": {
-    "status": "refused:CompositeProvenanceRead",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   }
-  },
-  "origins": {
-   "spec_422241b945bf6426af24c6fd4f0a3f4d": [
-    "apis-pytest/tests/engine/test_merged_composite_mint.py"
-   ],
-   "spec_0027e312163ff88baaf5a5177849e2a6": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ]
-  }
- },
- {
-  "new_id": "spec_179ec02372998797b2f4b3a61b0bb764",
-  "old_ids": [
-   "spec_6f617578509bb4024318783b6984d46d",
-   "spec_a46a684c7dd7fad08f7357fb6f3d193e"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "same_rows_on_fixture_release",
-  "members": {
-   "spec_6f617578509bb4024318783b6984d46d": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   },
-   "spec_a46a684c7dd7fad08f7357fb6f3d193e": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   }
-  },
-  "origins": {
-   "spec_6f617578509bb4024318783b6984d46d": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
-    "apis-pytest/tests/engine/test_merged_composite_mint.py"
-   ],
-   "spec_a46a684c7dd7fad08f7357fb6f3d193e": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ]
-  }
- },
- {
-  "new_id": "spec_9c332a30121af3b195964dd60af524d6",
-  "old_ids": [
-   "spec_e4f41b075fe62907458fcf4c1c3b9952",
-   "spec_914810898f2a846f56b288a358aab14f"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "same_rows_on_fixture_release",
-  "members": {
-   "spec_e4f41b075fe62907458fcf4c1c3b9952": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   },
-   "spec_914810898f2a846f56b288a358aab14f": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   }
-  },
-  "origins": {
-   "spec_e4f41b075fe62907458fcf4c1c3b9952": [
-    "apis-pytest/tests/engine/test_merged_composite_mint.py"
-   ],
-   "spec_914810898f2a846f56b288a358aab14f": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ]
-  }
- },
- {
-  "new_id": "spec_32684d8ffde59ada7706c8277f307a96",
-  "old_ids": [
-   "spec_10279e4bf18d77777535701fc8989df4",
-   "spec_ca50afe329db63bc149810b69c26a0f6"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "same_rows_on_fixture_release",
-  "members": {
-   "spec_10279e4bf18d77777535701fc8989df4": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   },
-   "spec_ca50afe329db63bc149810b69c26a0f6": {
-    "status": "index",
-    "provenance": "provenance/OECDDAC2A",
-    "member_count": 1,
-    "members_sample": [
-     "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
-    ]
-   }
-  },
-  "origins": {
-   "spec_10279e4bf18d77777535701fc8989df4": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
-    "apis-pytest/tests/engine/test_merged_composite_mint.py"
-   ],
-   "spec_ca50afe329db63bc149810b69c26a0f6": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ]
-  }
- },
- {
   "new_id": "spec_1071437b4ba049d95f06d485e83b760c",
   "old_ids": [
    "spec_8194402bfdb0bb761469c1134e382eac",
@@ -958,6 +1255,13 @@
   "measure": "measuredProp",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "crsPurpose"
+   ]
+  ],
   "members": {
    "spec_8194402bfdb0bb761469c1134e382eac": {
     "status": "graph_walk",
@@ -994,6 +1298,14 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [],
+   [
+    "economicSector",
+    "naics"
+   ]
+  ],
   "members": {
    "spec_378a43a220d41bfc6c08179d73eaf7e0": {
     "status": "graph_walk",
@@ -1010,7 +1322,8 @@
   },
   "origins": {
    "spec_378a43a220d41bfc6c08179d73eaf7e0": [
-    "apis-pytest/tests/engine/test_definition_hash_property.py"
+    "apis-pytest/tests/engine/test_definition_hash_property.py",
+    "apis-pytest/tests/engine/test_where_slot_self_describing.py"
    ],
    "spec_9737ad0fe117d2d702a93c1a588f4134": [
     "apis-pytest/tests/engine/test_candidates_trigger.py"
@@ -1030,6 +1343,16 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "guarantee",
+    "positionType"
+   ],
+   [
+    "positionType"
+   ]
+  ],
   "members": {
    "spec_66c8cac56b0558ede562780241bd7b5a": {
     "status": "graph_walk",
@@ -1066,6 +1389,13 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "guarantee"
+   ],
+   []
+  ],
   "members": {
    "spec_b0ad3970c1ee3419ad3fd796985bd4d8": {
     "status": "graph_walk",
@@ -1102,6 +1432,16 @@
   "measure": "amount",
   "family_source": "not_in_taxonomy",
   "data_check": "graph_walk_not_testable_here",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "guarantee"
+   ],
+   [
+    "guarantee",
+    "maturity"
+   ]
+  ],
   "members": {
    "spec_e72bee1306d47c6230be0e76f23ebab4": {
     "status": "graph_walk",
@@ -1126,42 +1466,6 @@
   }
  },
  {
-  "new_id": "spec_f4ee5dbad54131728c1df189431eee00",
-  "old_ids": [
-   "spec_f2d0b63feea5b600010a28b57d09ea02",
-   "spec_9961232eb39741f150bd101eb210290b"
-  ],
-  "vectors": {},
-  "differences": [
-   "unbound_slot_set"
-  ],
-  "measure": "amount",
-  "family_source": "keys",
-  "data_check": "graph_walk_not_testable_here",
-  "members": {
-   "spec_f2d0b63feea5b600010a28b57d09ea02": {
-    "status": "refused:CompositeProvenanceRead",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   },
-   "spec_9961232eb39741f150bd101eb210290b": {
-    "status": "refused:CompositeProvenanceRead",
-    "provenance": null,
-    "member_count": null,
-    "members_sample": null
-   }
-  },
-  "origins": {
-   "spec_f2d0b63feea5b600010a28b57d09ea02": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ],
-   "spec_9961232eb39741f150bd101eb210290b": [
-    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
-   ]
-  }
- },
- {
   "new_id": "spec_78d6e31be3278e7f4e21722bb6581fb4",
   "old_ids": [
    "spec_cbcf3c6f6be479a220bd947d86477b78",
@@ -1174,6 +1478,13 @@
   "measure": "attributedAmount",
   "family_source": "provenance",
   "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dacTypeOfFinance"
+   ],
+   []
+  ],
   "members": {
    "spec_cbcf3c6f6be479a220bd947d86477b78": {
     "status": "index",
@@ -1198,6 +1509,675 @@
    ],
    "spec_650c0048d2ad05dbefac942dd8534dab": [
     "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_7addc23bb054a0a8af46ab3ec47d5074",
+  "old_ids": [
+   "spec_6ba5dc6f34cb17f6105e783110d84e01",
+   "spec_a31875ad8eb33171a7f33ce5c0850063"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsTypeOfFlow",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   [
+    "financialFlowType",
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_6ba5dc6f34cb17f6105e783110d84e01": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode15111_Nominal"
+    ]
+   },
+   "spec_a31875ad8eb33171a7f33ce5c0850063": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode15111_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_6ba5dc6f34cb17f6105e783110d84e01": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_a31875ad8eb33171a7f33ce5c0850063": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_6ffdd9eba001457625ccf0531d184ac2",
+  "old_ids": [
+   "spec_95160a821cec4f118948af1f094070f0",
+   "spec_18bf113032514697003b3c91f5053b6b"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsTypeOfFlow",
+    "dac2aAidType",
+    "nettingBasis"
+   ],
+   [
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_95160a821cec4f118948af1f094070f0": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 7,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22081_Nominal"
+    ]
+   },
+   "spec_18bf113032514697003b3c91f5053b6b": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 7,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode22081_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_95160a821cec4f118948af1f094070f0": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_18bf113032514697003b3c91f5053b6b": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_aa2b83ce4ea26b486ed6ca57ae6ecb83",
+  "old_ids": [
+   "spec_8a7ad0d31add0eb0c7c6c2183e7cff17",
+   "spec_5e65552c3bd56dbf737dca399859d6b8"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dac2aAidType",
+    "financialFlowType"
+   ],
+   [
+    "financialFlowType"
+   ]
+  ],
+  "members": {
+   "spec_8a7ad0d31add0eb0c7c6c2183e7cff17": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode15150_Nominal"
+    ]
+   },
+   "spec_5e65552c3bd56dbf737dca399859d6b8": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode15150_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_8a7ad0d31add0eb0c7c6c2183e7cff17": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_5e65552c3bd56dbf737dca399859d6b8": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_df96de062fcf09715b1cac786d8aef62",
+  "old_ids": [
+   "spec_378093735dafe7e0305ce6277f355593",
+   "spec_f64b24ff0f785036eebaf38b6b53b194"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsTypeOfFlow",
+    "nettingBasis"
+   ],
+   [
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_378093735dafe7e0305ce6277f355593": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode23642_Nominal"
+    ]
+   },
+   "spec_f64b24ff0f785036eebaf38b6b53b194": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode23642_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_378093735dafe7e0305ce6277f355593": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_f64b24ff0f785036eebaf38b6b53b194": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_558ba543c94d9436ea98180f0bac42d4",
+  "old_ids": [
+   "spec_61ddbfbb1597c14fb0d7106af6ec113a",
+   "spec_86e353a62a00b60e66b6d22e9b190f9e"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsTypeOfFlow",
+    "financialFlowType"
+   ],
+   [
+    "financialFlowType"
+   ]
+  ],
+  "members": {
+   "spec_61ddbfbb1597c14fb0d7106af6ec113a": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 11,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43050_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43060_Nominal"
+    ]
+   },
+   "spec_86e353a62a00b60e66b6d22e9b190f9e": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 11,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43050_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43060_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_61ddbfbb1597c14fb0d7106af6ec113a": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_86e353a62a00b60e66b6d22e9b190f9e": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_18773992ed1f72c0e9d2476853ca1570",
+  "old_ids": [
+   "spec_c3ba67ad41d6af5ed61a95fc465354aa",
+   "spec_c736cd62d2095fa3951b6f5048d94c09"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsPurpose",
+    "dac2aAidType"
+   ],
+   [
+    "crsPurpose"
+   ]
+  ],
+  "members": {
+   "spec_c3ba67ad41d6af5ed61a95fc465354aa": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_c736cd62d2095fa3951b6f5048d94c09": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_c3ba67ad41d6af5ed61a95fc465354aa": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_c736cd62d2095fa3951b6f5048d94c09": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_59548c4674216160461124da2d84cb45",
+  "old_ids": [
+   "spec_00b84fef85213a8dd9da4acfbe35fe0d",
+   "spec_26f5c28f357ea0304b0bafa665c59c60"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   [
+    "financialFlowType",
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_00b84fef85213a8dd9da4acfbe35fe0d": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode33130_Nominal"
+    ]
+   },
+   "spec_26f5c28f357ea0304b0bafa665c59c60": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode33130_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_00b84fef85213a8dd9da4acfbe35fe0d": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_26f5c28f357ea0304b0bafa665c59c60": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_3c2229d189693d5e0718b23f7849c2b5",
+  "old_ids": [
+   "spec_3706561c898a32a89bf4d512ae001367",
+   "spec_24825bc2c89fe628c1d68a94f9531e52"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dac2aAidType"
+   ],
+   []
+  ],
+  "members": {
+   "spec_3706561c898a32a89bf4d512ae001367": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 11,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12220_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12230_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12240_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12250_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12261_Nominal"
+    ]
+   },
+   "spec_24825bc2c89fe628c1d68a94f9531e52": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 11,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12220_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12230_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12240_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12250_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12261_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_3706561c898a32a89bf4d512ae001367": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_24825bc2c89fe628c1d68a94f9531e52": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_ed8c3f66c0a9ff0494b32bdc90c6a825",
+  "old_ids": [
+   "spec_6af933c42ca4f54158dafd61c2c281ac",
+   "spec_196eeab95c4079feeff9c03d7e631e3c"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsPurpose",
+    "crsTypeOfFlow",
+    "nettingBasis"
+   ],
+   [
+    "crsPurpose",
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_6af933c42ca4f54158dafd61c2c281ac": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   },
+   "spec_196eeab95c4079feeff9c03d7e631e3c": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 255,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode100_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11110_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11120_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11130_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode11182_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_6af933c42ca4f54158dafd61c2c281ac": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_196eeab95c4079feeff9c03d7e631e3c": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_4e983f2cb0d8d2e9d7cced1e1c1eb12f",
+  "old_ids": [
+   "spec_603da686d8662b9d375b8fd33572f610",
+   "spec_67760e93190fe998f1254c783ad98b5a"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dac2aAidType"
+   ],
+   []
+  ],
+  "members": {
+   "spec_603da686d8662b9d375b8fd33572f610": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 57,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode200_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21040_Nominal"
+    ]
+   },
+   "spec_67760e93190fe998f1254c783ad98b5a": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 57,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode200_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode21040_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_603da686d8662b9d375b8fd33572f610": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_67760e93190fe998f1254c783ad98b5a": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_2e104c3181b72b31465ba9c40c1257fe",
+  "old_ids": [
+   "spec_d65d1bff8a78118f81a886fab4030b8b",
+   "spec_798866e7f7622a91e01b0a509d5c7a20"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   [
+    "financialFlowType",
+    "nettingBasis"
+   ]
+  ],
+  "members": {
+   "spec_d65d1bff8a78118f81a886fab4030b8b": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43072_Nominal"
+    ]
+   },
+   "spec_798866e7f7622a91e01b0a509d5c7a20": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode43072_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_d65d1bff8a78118f81a886fab4030b8b": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_798866e7f7622a91e01b0a509d5c7a20": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_c0509c897562abb219038e0387fc72d6",
+  "old_ids": [
+   "spec_83a9033a14f3afc0e90ebc06a4232c59",
+   "spec_67eab219cf3ef80811d935f07130b3ab"
+  ],
+  "vectors": {},
+  "differences": [
+   "bound_slots",
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "unbound_sets_relation": "nested",
+  "unbound_sets": [
+   [
+    "crsTypeOfFlow",
+    "dac2aAidType"
+   ],
+   []
+  ],
+  "members": {
+   "spec_83a9033a14f3afc0e90ebc06a4232c59": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 7,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41081_Nominal"
+    ]
+   },
+   "spec_67eab219cf3ef80811d935f07130b3ab": {
+    "status": "index",
+    "provenance": "provenance/ONEImputedMultilateralSectors",
+    "member_count": 7,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41010_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41020_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41030_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41040_Nominal",
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode41081_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_83a9033a14f3afc0e90ebc06a4232c59": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
+   ],
+   "spec_67eab219cf3ef80811d935f07130b3ab": [
+    "apis-pytest/tests/engine/test_family_agreement_fuzz.py"
    ]
   }
  }

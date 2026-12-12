@@ -1,0 +1,212 @@
+[
+ {
+  "id": "48959304276",
+  "created": "2026-12-12T09:44:12Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 0,0,0,0",
+  "title": "fix(datasets): stop the composed shutdown test hanging its worker"
+ },
+ {
+  "id": "48930806478",
+  "created": "2026-12-12T04:27:22Z",
+  "conclusion": "success",
+  "class": "success without eval: change filter found nothing the eval reads",
+  "title": "test(fanout): start the cut-leg deadline after the fakes are built"
+ },
+ {
+  "id": "48847934558",
+  "created": "2026-12-11T18:30:04Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 0,0,0,0",
+  "title": "Eval gate"
+ },
+ {
+  "id": "48631152192",
+  "created": "2026-12-10T19:41:38Z",
+  "conclusion": "success",
+  "class": "success without eval: change filter found nothing the eval reads",
+  "title": "test(engine): fix two timing races that fail CI on a loaded runner"
+ },
+ {
+  "id": "48556873943",
+  "created": "2026-12-10T13:29:40Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 1,0,1,1 (new_case_failure on new dq-ext cases)",
+  "title": "Eval gate"
+ },
+ {
+  "id": "48309821693",
+  "created": "2026-12-09T13:12:58Z",
+  "conclusion": "skipped",
+  "class": "skipped: draft or label event, no eval",
+  "title": "feat(eval): resample failing nightly cases past the caches and compare"
+ },
+ {
+  "id": "48278818781",
+  "created": "2026-12-09T10:13:04Z",
+  "conclusion": "skipped",
+  "class": "skipped: draft or label event, no eval",
+  "title": "feat(eval): pass definite answers from a candidate set and assert depa"
+ },
+ {
+  "id": "48169307255",
+  "created": "2026-12-08T21:48:19Z",
+  "conclusion": "failure",
+  "class": "failure: Google Cloud auth step (Dependabot PR, no secrets)",
+  "title": "chore(deps-dev): bump ty from 0.0.112 to 1.0.0 in the uv-major group"
+ },
+ {
+  "id": "48168187810",
+  "created": "2026-12-08T21:42:16Z",
+  "conclusion": "failure",
+  "class": "failure: Google Cloud auth step (Dependabot PR, no secrets)",
+  "title": "chore(deps): bump the uv-minor-and-patch group with 2 updates"
+ },
+ {
+  "id": "48166981039",
+  "created": "2026-12-08T21:35:45Z",
+  "conclusion": "failure",
+  "class": "failure: Google Cloud auth step (Dependabot PR, no secrets)",
+  "title": "chore(deps): bump astral-sh/setup-uv from 10.4.0 to 10.4.1 in the gith"
+ },
+ {
+  "id": "48162521514",
+  "created": "2026-12-08T21:12:25Z",
+  "conclusion": "success",
+  "class": "success without eval: change filter found nothing the eval reads",
+  "title": "test(analysis): fingerprint stored answer members per case"
+ },
+ {
+  "id": "48117898409",
+  "created": "2026-12-08T17:24:28Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "fix(analysis): key stored answers by series points and bound their wor"
+ },
+ {
+  "id": "48108458931",
+  "created": "2026-12-08T16:38:32Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "release: apis 64c4ca3 to production"
+ },
+ {
+  "id": "48103656417",
+  "created": "2026-12-08T16:15:30Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "feat(eval): run a core case set on pull requests, every case on reques"
+ },
+ {
+  "id": "48070046774",
+  "created": "2026-12-08T13:25:48Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "feat(analysis): state a per-period list's first, latest, lowest and hi"
+ },
+ {
+  "id": "48060166434",
+  "created": "2026-12-08T12:29:34Z",
+  "conclusion": "success",
+  "class": "success without eval: change filter found nothing the eval reads",
+  "title": "docs(eval): describe the eval gate as advisory"
+ },
+ {
+  "id": "48055723245",
+  "created": "2026-12-08T12:03:21Z",
+  "conclusion": "skipped",
+  "class": "skipped: draft or label event, no eval",
+  "title": "feat(eval): run a core case set on pull requests, every case on reques"
+ },
+ {
+  "id": "47984343821",
+  "created": "2026-12-08T04:09:21Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "Eval gate"
+ },
+ {
+  "id": "47984292900",
+  "created": "2026-12-08T04:08:58Z",
+  "conclusion": "skipped",
+  "class": "skipped: draft or label event, no eval",
+  "title": "ci(eval): probe the paired eval for #727 (do not merge)"
+ },
+ {
+  "id": "47984259135",
+  "created": "2026-12-08T04:08:43Z",
+  "conclusion": "failure",
+  "class": "failure: Key the resolvekit caches step",
+  "title": "refactor(data-tools): group the data tools and analysis engine by what"
+ },
+ {
+  "id": "47952485263",
+  "created": "2026-12-08T00:18:12Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "feat(datasets): sweep move facts for recently read files when the stam"
+ },
+ {
+  "id": "47932906605",
+  "created": "2026-12-07T22:20:01Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "release: apis bd3a465 to production"
+ },
+ {
+  "id": "47914707385",
+  "created": "2026-12-07T20:43:37Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "release: apis c18c717 to production, the readers first"
+ },
+ {
+  "id": "47914527176",
+  "created": "2026-12-07T20:42:40Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "fix(assembler): bind a place-type column's joined cell as well as its "
+ },
+ {
+  "id": "47909053913",
+  "created": "2026-12-07T20:14:31Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "release: apis 001dd01 to production, the writers second"
+ },
+ {
+  "id": "47903295590",
+  "created": "2026-12-07T19:46:46Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "fix(datasets): refill a file's move facts from every door that lists i"
+ },
+ {
+  "id": "47901341515",
+  "created": "2026-12-07T19:35:46Z",
+  "conclusion": "failure",
+  "class": "failure: every shard exit 3, stage_eval_data could not rebuild the DFO layer (graph could not answer base parties)",
+  "title": "feat(analysis): state rank totals, caveat ranks by member scope, and s"
+ },
+ {
+  "id": "47687039691",
+  "created": "2026-12-06T18:43:49Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 1,0,0,0 (regression: DACPrivateDonors dropped, the PR intent)",
+  "title": "feat(code-index): leave private donors out of ODA's donor side"
+ },
+ {
+  "id": "47657342081",
+  "created": "2026-12-06T13:50:45Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 0,0,0,0",
+  "title": "fix(assembler): match a bound place-type column by the levels its cell"
+ },
+ {
+  "id": "47585148404",
+  "created": "2026-12-05T23:57:27Z",
+  "conclusion": "success",
+  "class": "success, eval judged; shard codes 0,0,0,0",
+  "title": "Eval gate"
+ }
+]

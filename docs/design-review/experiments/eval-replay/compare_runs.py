@@ -17,7 +17,7 @@ import hashlib
 import json
 import sys
 
-VOLATILE = {"trace_id", "elapsed_ms", "timing_ms"}
+VOLATILE = {"trace_id", "elapsed_ms", "timing_ms", "ms"}
 
 
 def strip(value, path="", seen=None):
@@ -53,6 +53,17 @@ def diff_paths(a, b, path="") -> list[str]:
     return [] if a == b else [path or "<root>"]
 
 
+def by_part(events: list) -> dict:
+    """Events grouped by `variable_index`, order kept within each part: the stream with
+    the interleaving of concurrent parts removed. Step events (progress) are left out."""
+    groups: dict[str, list] = {}
+    for event in events:
+        if event.get("type") == "StepEvent":
+            continue
+        groups.setdefault(str(event.get("variable_index")), []).append(event)
+    return groups
+
+
 def load(path: str) -> dict[str, dict]:
     runs = {}
     for line in open(path, encoding="utf-8"):
@@ -72,10 +83,14 @@ def views(record: dict) -> dict:
         "response_raw": digest(raw),
         "response": digest(strip(raw)),
         "events": digest(strip(events)),
+        "events_by_part": digest(by_part(strip(events))),
         "llm_seq": digest(llm),
         "llm_set": digest(sorted(llm)),
         "graph_seq": digest(graph),
         "graph_set": digest(sorted(graph)),
+        "graph_set_sorted_args": digest(
+            sorted(c.get("digest_sorted", c["digest"]) for c in record.get("graph", []))
+        ),
         "sdmx_seq": digest(sdmx),
         "sdmx_set": digest(sorted(sdmx)),
         "materialise_set": digest(sorted(record.get("materialise", []))),

@@ -21,7 +21,9 @@ The rule, in order:
    Keys no family holds, or two minimal families, give `FamilyUndecided`.
 5. A slot bound (`value` or `exact`) to an invariant value of a dataset the provenance
    facet names is dropped: every row of that dataset has the value.
-6. The id is "spec_" + the first 32 hex of SHA-256 over the RFC 8785 bytes of the result,
+6. A property of the definition's taxonomy family that the definition does not mention
+   is written as an explicit `absent` slot (rows asserting it are excluded, as today).
+7. The id is "spec_" + the first 32 hex of SHA-256 over the RFC 8785 bytes of the result,
    with `identity_version` "spec2" hashed as the domain separator.
 
 Use:
@@ -65,6 +67,7 @@ class Notes:
     family_source: str | None = None  # "single", "provenance", "keys", "not_in_taxonomy"
     aliased: list[tuple[str, str]] = field(default_factory=list)
     outside_taxonomy: list[str] = field(default_factory=list)
+    absent: list[str] = field(default_factory=list)
 
 
 @lru_cache(maxsize=1)
@@ -149,9 +152,14 @@ def v2_identity(definition: dict) -> tuple[dict, Notes]:
     notes = Notes()
     doc = copy.deepcopy(definition)
     family_in = None
+    absent_in: list[str] = []
     if doc.get("identity_version") == IDENTITY_VERSION:
         family_in = doc.pop("family", None)
         doc["identity_version"] = "spec1"  # same grammar otherwise
+        absent_in = [s["property"] for s in doc.get("slots", [])
+                     if s.get("binding", {}).get("state") == "absent"]
+        doc["slots"] = [s for s in doc.get("slots", [])
+                        if s.get("binding", {}).get("state") != "absent"]
     proj = spec1.build_projection(doc)
 
     # 2. aliases
@@ -235,6 +243,28 @@ def v2_identity(definition: dict) -> tuple[dict, Notes]:
     renorm["identity_version"] = IDENTITY_VERSION
     if "family" in out:
         renorm["family"] = out["family"]
+    # 7. A property of the family the definition does not mention is excluded: today's
+    # code admits only rows whose properties the slots name
+    # (`code_index.members._matching_rows`), and a breakdown decision leaves a property
+    # out on purpose (`ShapeDraft.omitted_slots`). Version 2 states it as `absent`, so an
+    # unbound slot can leave the hash and a later taxonomy addition defaults to unbound.
+    if family is not None:
+        mentioned = keys | set(absent_in)
+        absent = sorted(set(family["properties"]) - mentioned) + sorted(absent_in)
+        notes.absent = sorted(set(absent))
+        if notes.absent:
+            renorm["slots"] = sorted(
+                renorm["slots"]
+                + [{"property": p, "binding": {"state": "absent"}} for p in notes.absent],
+                key=lambda s: s["property"],
+            )
+    elif absent_in:
+        notes.absent = sorted(absent_in)
+        renorm["slots"] = sorted(
+            renorm["slots"]
+            + [{"property": p, "binding": {"state": "absent"}} for p in notes.absent],
+            key=lambda s: s["property"],
+        )
     return renorm, notes
 
 

@@ -166,5 +166,19 @@
   "cpu_s_median": 8.269733564,
   "peak_extra_mb_median": 2.43359375,
   "out_bytes": 4344426
+ },
+ "xlsx@500000": {
+  "fmt": "xlsx",
+  "rows": 500000,
+  "runs": 3,
+  "wall_s_median": 45.450795836,
+  "wall_s_all": [
+   46.808,
+   43.142,
+   45.451
+  ],
+  "cpu_s_median": 41.746635361,
+  "peak_extra_mb_median": 2.4609375,
+  "out_bytes": 21412000
  }
 }
