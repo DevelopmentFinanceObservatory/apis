@@ -22,7 +22,8 @@ from dfo_apis.datasets.serving.heads import kinds
 from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader

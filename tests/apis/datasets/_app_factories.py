@@ -23,7 +23,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, Tas
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.specs.reader import SpecReader

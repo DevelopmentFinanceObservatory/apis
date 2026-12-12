@@ -32,7 +32,7 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.wire.records.versions import StoredHeadRead
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionState
 from dfo_apis.stores.specs.identity import recompute_identity

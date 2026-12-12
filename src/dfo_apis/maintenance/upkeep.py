@@ -17,7 +17,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
     utc_now,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )

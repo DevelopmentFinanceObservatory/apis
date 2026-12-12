@@ -15,8 +15,9 @@ from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.render.retention import RetentionUnreadable, version_retention
 from dfo_apis.datasets.versions.manifests import manifest as manifest_module
 from dfo_apis.datasets.versions.manifests.manifest import version_document
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier

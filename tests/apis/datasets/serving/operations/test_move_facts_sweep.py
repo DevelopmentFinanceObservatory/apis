@@ -58,7 +58,7 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     FactsUnreadable,
     RefillOutcome,
 )
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.pool import PoolTimeoutError

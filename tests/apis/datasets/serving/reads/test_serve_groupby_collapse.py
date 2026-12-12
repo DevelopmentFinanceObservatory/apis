@@ -24,7 +24,7 @@ import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.storage.description_store import read_description
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.specs.identity import recompute_identity
