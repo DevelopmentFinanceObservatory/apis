@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
+from dfo_apis.search.render.no_data import no_data_phrase
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
@@ -37,7 +38,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.source_scope import SourceReference, SourceScope
-from search.render.no_data import no_data_phrase
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

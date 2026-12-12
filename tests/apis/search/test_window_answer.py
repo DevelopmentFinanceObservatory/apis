@@ -20,6 +20,7 @@ from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.binders import Binder
@@ -42,7 +43,6 @@ from search.engine.retrieval.role_resolve import _zero_observation_carrier
 from search.engine.retrieval.standard import _newest_year_ahead, _no_data_in_years
 from search.engine.time_bind import parse_time_text
 from search.engine.unit.conversion import ConversionPeriod
-from search.render.plan import render_sentence
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._binders import ReplyBinder, elected_reply

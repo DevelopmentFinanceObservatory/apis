@@ -31,8 +31,8 @@ payload or a posted body) has its `dcid` key renamed too.
 JSON. Each fixture below is walked beside the model type it records, and a `dcid` key
 becomes `ref` only in an object the walk places at one of the models above:
 
-- `tests/render/heading_words_specs.json` (spec key to recorded Spec) and
-  `tests/render/mls_001_spec.json` (one recorded Spec), each Spec carrying its
+- `tests/apis/search/render/heading_words_specs.json` (spec key to recorded Spec) and
+  `tests/apis/search/render/mls_001_spec.json` (one recorded Spec), each Spec carrying its
   `SentenceFacts` under `sentence_facts`;
 - `tests/fixtures/first_answer_place_scenarios.json`, whose `answer.specs`,
   `answer.flagged_match` and `answer.alternate_match` hold `ResolvedSpec` dumps;
@@ -558,8 +558,8 @@ def _fixture_types() -> dict[str, Any]:
 
 
 _JSON_FIXTURES: tuple[tuple[str, str], ...] = (
-    ("tests/render/heading_words_specs.json", "specs"),
-    ("tests/render/mls_001_spec.json", "spec"),
+    ("tests/apis/search/render/heading_words_specs.json", "specs"),
+    ("tests/apis/search/render/mls_001_spec.json", "spec"),
     ("tests/fixtures/first_answer_place_scenarios.json", "scenarios"),
 )
 _GOLDEN_GLOB = "tests/fixtures/sentence_panel/*.jsonl.gz"

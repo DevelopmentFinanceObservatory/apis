@@ -19,9 +19,9 @@ import pytest
 
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.render.heading import heading_for
 from scripts.sentence_golden import golden_parts
 from search.engine.closest_match import spec_closest_match_fact
-from search.render.heading import heading_for
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

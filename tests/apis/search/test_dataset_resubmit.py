@@ -54,6 +54,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
@@ -71,7 +72,6 @@ from search.engine.region.facet_probe import facet_probe
 from search.engine.region.observations import dispatch as _observations_dispatch_mod
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable
 from tests.apis.search.support._axis_doubles import (

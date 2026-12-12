@@ -35,6 +35,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
+from dfo_apis.search.render.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -43,7 +44,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     grouping_of,
 )
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
-from search.render.labels import join_labels
 from search.scope.composite import table_document
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable, ScopeFacts, allowed_values

@@ -89,6 +89,7 @@ from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 from search.engine.region.withheld import with_withheld_warning
 from search.engine.spec_build import build_shape_model
 from search.heading.departure_fact import DepartureFact
+from tests.apis.search.render._helpers import _unbound_source_slot
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple
 from tests.apis.search.support._fail_open_deadline import (
@@ -108,7 +109,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.fixtures import FakeGraph
 from tests.fixtures.provenance import arc_targets
-from tests.render._helpers import _unbound_source_slot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

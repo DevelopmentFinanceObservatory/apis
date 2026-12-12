@@ -23,6 +23,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import BreadthDim, CoverageBreadth, CoverageExact
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -41,7 +42,6 @@ from search.engine.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope
-from search.render.plan import render_sentence
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

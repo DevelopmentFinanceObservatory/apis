@@ -42,6 +42,8 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.render.labels import join_labels
+from dfo_apis.search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
@@ -75,8 +77,6 @@ from search.engine.same_shape import (
 from search.engine.source_scope import compile_part_sources
 from search.engine.unit.bind import unit_text_naming
 from search.engine.unit.conversion import conversion_unavailable_warning
-from search.render.labels import join_labels
-from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.doors.response import Part

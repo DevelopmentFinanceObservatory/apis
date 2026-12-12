@@ -26,6 +26,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -42,8 +44,6 @@ from search.engine.region import promote_ground
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.render.plan import render_sentence_plan
-from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._axis_doubles import axis_confirming_reader

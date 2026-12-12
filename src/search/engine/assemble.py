@@ -59,6 +59,24 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
     Ordering,
 )
+from dfo_apis.search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
+from dfo_apis.search.render.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.departures import departures_from_facts
+from dfo_apis.search.render.heading import (
+    HeadingPlan,
+    declared_axis_names,
+    heading_for,
+    sibling_how_properties,
+)
+from dfo_apis.search.render.no_data import (
+    ScopeSources,
+    UnlistedPopulation,
+    alternate_preserves_bound_role,
+    no_data_message,
+    no_data_sentence_plan,
+)
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import plan_words, sentence_from_plan
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -81,24 +99,6 @@ from search.engine.departures import (
 from search.engine.qualifier_match import _normalize
 from search.engine.skills import match_spec_skills
 from search.heading.departure_fact import DepartureFact, ordered_facts
-from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
-from search.render.candidates import candidate_differences, candidates_sentence_plan
-from search.render.departures import departures_from_facts
-from search.render.heading import (
-    HeadingPlan,
-    declared_axis_names,
-    heading_for,
-    sibling_how_properties,
-)
-from search.render.no_data import (
-    ScopeSources,
-    UnlistedPopulation,
-    alternate_preserves_bound_role,
-    no_data_message,
-    no_data_sentence_plan,
-)
-from search.render.plan import render_sentence_plan
-from search.render.tokens import plan_words, sentence_from_plan
 from search.scope.basis import offers_basis_of, with_deflation_basis
 from search.scope.composite import composite_exclusions
 

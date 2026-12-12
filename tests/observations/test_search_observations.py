@@ -35,8 +35,8 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.grammar",
         "dfo_apis.search.models.terms.identity",
         "dfo_apis.search.models.terms.vocab",
+        "dfo_apis.search.render.labels",
         "search.observations",
-        "search.render.labels",
     }
 )
 

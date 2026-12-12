@@ -31,6 +31,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_partly_stated,
 )
 from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.render.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import (
     SCHEMA_REFUSAL,
     SupportsLLM,
@@ -45,7 +46,6 @@ from search.engine.quantity import (
     denominator_meaning,
     schema_denominator_kind,
 )
-from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft

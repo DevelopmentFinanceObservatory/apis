@@ -48,6 +48,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
+from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -76,8 +78,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.state import ResolveState
 from search.engine.retrieval import role_resolve
-from search.render.heading import LATEST_YEAR_LABEL
-from search.render.plan import render_sentence_plan
 from search.scope import composite as scope_composite
 from search.scope import provider
 from search.scope.tables import ScopeFacts

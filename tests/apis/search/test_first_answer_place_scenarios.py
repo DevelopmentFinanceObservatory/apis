@@ -68,6 +68,7 @@ from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.render.assumptions import assumptions_for
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -88,7 +89,6 @@ from search.engine.region.observations import fetch as observation_fetch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.render.assumptions import assumptions_for
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._facet_option_builds import wrap_facet_option_builds

@@ -9,11 +9,11 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexM
 from dfo_apis.search.families.values.bound_values import OpenAxisFact, open_constraint_axes
 from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.spec_build import _open_axis_facts
-from search.render.plan import render_sentence
+from tests.apis.search.render._helpers import _spec, _what_slot
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
-from tests.render._helpers import _spec, _what_slot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

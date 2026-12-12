@@ -12,13 +12,13 @@ import pytest
 
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.clients.graph import Facet
 from search.engine.region.facets import answer_facet_dcids, answer_facets
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries
-from search.render.plan import render_sentence_plan
-from search.render.tokens import sentence_from_plan
-from tests.render._helpers import _spec
+from tests.apis.search.render._helpers import _spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -45,6 +45,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     DateRange,
 )
+from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import EngineGraphClient, Facet
@@ -63,7 +64,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.time_bind import parse_time_text
-from search.render.plan import render_sentence
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,

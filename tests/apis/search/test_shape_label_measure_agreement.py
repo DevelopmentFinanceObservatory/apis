@@ -28,9 +28,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.spec_build import build_spec
-from search.render.plan import render_sentence
 from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple, value_slot
 
 pytestmark = pytest.mark.usefixtures(

@@ -47,6 +47,8 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
+from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -108,8 +110,6 @@ from search.engine.source_scope import (
     match_source_words,
     source_label,
 )
-from search.render.heading import heading_for
-from search.render.tokens import plan_words
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

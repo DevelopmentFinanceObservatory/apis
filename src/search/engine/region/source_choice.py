@@ -54,6 +54,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
+from dfo_apis.search.render.heading import heading_for
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -85,7 +86,6 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.heading.departure_fact import PartyReason
-from search.render.heading import heading_for
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult

@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
+from dfo_apis.search.render.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
@@ -43,7 +44,6 @@ from search.engine.extract import (
     ExtractionResult,
 )
 from search.engine.surface_resolution import resolve_names
-from search.render.assumptions import NameCorrection
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_choice_options import FERTILITY, ShapeZeroLLM, fertility_client

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trim a sentence panel run into the golden `tests/render/test_sentence_golden.py` reads.
+"""Trim a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads.
 
 The sentence panel run in process (`scripts/sentence_panel/run.py --in-process`) writes one
 `raw-<slice>.jsonl` per slice, each line a query, the full `/api/search/resolve` response and
@@ -95,14 +95,14 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
+from dfo_apis.search.render.assumptions import assumptions_for, common_assumptions
+from dfo_apis.search.render.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.envelope import compose_envelope_sentence
+from dfo_apis.search.render.heading import declared_axis_names, sibling_how_properties
+from dfo_apis.search.render.plan import render_sentence_plan, sentence_from_plan
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
-from search.render.assumptions import assumptions_for, common_assumptions
-from search.render.candidates import candidate_differences, candidates_sentence_plan
-from search.render.envelope import compose_envelope_sentence
-from search.render.heading import declared_axis_names, sibling_how_properties
-from search.render.plan import render_sentence_plan, sentence_from_plan
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO / "tests" / "fixtures" / "sentence_panel"

@@ -48,6 +48,8 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.render.assumptions import NameCorrection
+from dfo_apis.search.render.no_data import alternate_preserves_bound_role
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
     UNCOUNTED_CALLS,
@@ -210,8 +212,6 @@ from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
 from search.engine.unit.bind import names_price_basis, names_unit_request
 from search.heading.departure_fact import DepartureFact
-from search.render.assumptions import NameCorrection
-from search.render.no_data import alternate_preserves_bound_role
 from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)

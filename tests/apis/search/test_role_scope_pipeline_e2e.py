@@ -13,6 +13,7 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
+from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
@@ -27,7 +28,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import every_member_phrases
 from search.engine.region.state import EngineOptions
-from search.render.plan import render_sentence
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,

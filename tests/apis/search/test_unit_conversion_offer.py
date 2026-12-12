@@ -66,11 +66,11 @@ from search.engine.unit.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
+from tests.apis.search.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 from tests.apis.search.support._builders import conjoin_spec
 from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE
 from tests.apis.search.support._conjoin_fixtures import region_result as conjoin_region
 from tests.apis.search.support._role_candidates import role_candidate
-from tests.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

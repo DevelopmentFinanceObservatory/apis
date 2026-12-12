@@ -10,9 +10,9 @@ import sys
 # The modules the `search` and `dfo_apis.search.models` packages imported when they re-exported.
 _CORE_MODULES = (
     "dfo_apis.search.models",
-    "search.render.no_data",
-    "search.render.plan",
-    "search.render.tokens",
+    "dfo_apis.search.render.no_data",
+    "dfo_apis.search.render.plan",
+    "dfo_apis.search.render.tokens",
     "dfo_apis.search.models.parts.asked",
     "dfo_apis.search.models.parts.assumption",
     "dfo_apis.search.models.spec.coverage",

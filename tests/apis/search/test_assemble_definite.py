@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.spec.coverage import Headline, HeadlineYear
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.assemble import build_definite_part
-from search.render.plan import render_sentence_plan
-from search.render.tokens import sentence_from_plan
 from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(

@@ -67,6 +67,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityWindowRange,
 )
+from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -90,7 +91,6 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.render.plan import render_sentence_plan
 from search.scope.basis import (
     applicable_convention,
     basis_binding,

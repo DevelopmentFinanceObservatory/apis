@@ -69,6 +69,8 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
+from dfo_apis.search.render.assumptions import NameCorrection
+from dfo_apis.search.render.no_data import UnlistedPopulation
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -90,8 +92,6 @@ from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.render.assumptions import NameCorrection
-from search.render.no_data import UnlistedPopulation
 
 if TYPE_CHECKING:
     from search.engine.bind import SlotBindingDraft

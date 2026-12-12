@@ -52,6 +52,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindow,
 )
 from dfo_apis.search.models.terms.scope_window import first_read_year
+from dfo_apis.search.render.departures import (
+    WHOLE_MEMBER_NOUNS,
+    all_population_text,
+    private_outside,
+    whole_residual_text,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RolePopulation,
@@ -80,12 +86,6 @@ from search.engine.retrieval.whole_reading import (
     whole_total_set_of,
 )
 from search.heading.departure_fact import DepartureFact
-from search.render.departures import (
-    WHOLE_MEMBER_NOUNS,
-    all_population_text,
-    private_outside,
-    whole_residual_text,
-)
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

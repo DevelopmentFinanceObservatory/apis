@@ -27,6 +27,7 @@ from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
 from search.engine.unit.price_bases import servable_price_bases
 from search.engine.unit.refs import PRICES_UNREAD, UnitPrices
+from tests.apis.search.render._helpers import _spec
 from tests.apis.search.test_unit_conversion_offer import (
     CATALOGUE,
     CRS,
@@ -35,7 +36,6 @@ from tests.apis.search.test_unit_conversion_offer import (
     pair_plan,
     requested,
 )
-from tests.render._helpers import _spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

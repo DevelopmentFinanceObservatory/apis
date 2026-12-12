@@ -75,6 +75,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.render.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -306,7 +307,6 @@ from search.engine.role_text import names_flow_parties, role_axis_for_text
 from search.engine.source_code import SeriesCodeMembers, names_only_code
 from search.engine.source_scope import SourceScope
 from search.engine.time_bind import parse_time_text
-from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure
 
 logger = logging.getLogger(__name__)

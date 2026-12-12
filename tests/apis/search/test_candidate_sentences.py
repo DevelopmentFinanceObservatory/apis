@@ -6,8 +6,8 @@ import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.doors.response import CandidatesPart
+from tests.apis.search.render._helpers import assert_round_trip
 from tests.apis.search.support._harness import offline_resolve
-from tests.render._helpers import assert_round_trip
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

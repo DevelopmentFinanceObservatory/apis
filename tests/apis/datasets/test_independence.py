@@ -31,8 +31,8 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.role_kinds",
         "dfo_apis.search.models.terms.scope_window",
         "dfo_apis.search.models.terms.vocab",
+        "dfo_apis.search.render.labels",
         "search.observations",
-        "search.render.labels",
     }
 )
 

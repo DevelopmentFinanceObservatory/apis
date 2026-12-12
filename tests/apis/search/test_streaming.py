@@ -52,6 +52,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
     EngineInputError,
@@ -80,7 +81,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
-from search.render.tokens import sentence_from_plan
 from tests.apis.search.support._base_identity import subject_entity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.render.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,
@@ -36,7 +37,6 @@ from search.engine.qualifier_match import (
     QualifierTie,
     names_plain_name,
 )
-from search.render.labels import join_labels
 
 if TYPE_CHECKING:
     from search.engine.exclusion_read import LeftOut

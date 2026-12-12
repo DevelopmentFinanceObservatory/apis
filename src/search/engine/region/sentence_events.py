@@ -41,15 +41,15 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
+from dfo_apis.search.render.heading import heading_from_parts
+from dfo_apis.search.render.labels import _humanize_ref
+from dfo_apis.search.render.tokens import plan_tokens
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption
 from dfo_data_tools.indexes.code_index.views.members import datasets_carry
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.spec_build import build_shape_model
-from search.render.heading import heading_from_parts
-from search.render.labels import _humanize_ref
-from search.render.tokens import plan_tokens
 
 # Values shown per slot in the shape-skeleton event's slot_options, same order
 # of magnitude as the bind prompt's _MAX_TAXONOMY_VALUES_SHOWN (bind.py).

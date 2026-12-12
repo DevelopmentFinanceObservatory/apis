@@ -538,8 +538,8 @@ class TestUnrealisableValuesUnbound:
     read; an engine-chosen value goes silently."""
 
     def test_a_request_named_value_no_member_holds_refuses_and_flags_the_read(self):
-        from search.render.heading import heading_for
-        from search.render.tokens import plan_words
+        from dfo_apis.search.render.heading import heading_for
+        from dfo_apis.search.render.tokens import plan_words
 
         without = _resolve_unemployment(_gender_binding("unbound"))
         result = _resolve_unemployment(_gender_binding("value", "Female"))

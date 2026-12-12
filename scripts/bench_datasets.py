@@ -1,7 +1,7 @@
 """Bench the Datasets API's mint, retrieval and snapshot requests against a deployed base URL.
 
 Two shapes, both definitions the deployed Search service returned and
-`tests/render/heading_words_specs.json` records:
+`tests/apis/search/render/heading_words_specs.json` records:
 
 - q1, a walked family read subject-only: `weo-019-0`, the nominal economic-activity amounts of
   seven countries. The code index holds no `EconomicActivity` family, so its members are
@@ -64,7 +64,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from search.eval.apis_auth import apis_auth
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_RECORDED_DEFINITIONS = _REPO_ROOT / "tests" / "render" / "heading_words_specs.json"
+_RECORDED_DEFINITIONS = _REPO_ROOT / "tests/apis/search/render/heading_words_specs.json"
 DEFAULT_BASE_URL = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
 
 # Shape name, recorded definition key, and what the shape exercises.

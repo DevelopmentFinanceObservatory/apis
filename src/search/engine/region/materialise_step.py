@@ -19,6 +19,8 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.render.what import breakdown_phrase
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft, slot_label
@@ -41,8 +43,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
 from search.heading.departure_fact import DepartureFact
-from search.render.heading import heading_for
-from search.render.what import breakdown_phrase
 
 __all__ = [
     "Departed",

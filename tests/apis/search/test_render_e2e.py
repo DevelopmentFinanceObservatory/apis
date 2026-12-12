@@ -24,16 +24,16 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
+from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.render.tokens import sentence_from_plan
+from tests.apis.search.render._helpers import assert_round_trip
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph
-from tests.render._helpers import assert_round_trip
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

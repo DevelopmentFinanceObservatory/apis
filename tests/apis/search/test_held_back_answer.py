@@ -21,6 +21,8 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import _requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
+from dfo_apis.search.render.departures import departure_text
+from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
@@ -33,8 +35,6 @@ from search.engine.region.resubmit_request import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.time_bind import parse_time_text
-from search.render.departures import departure_text
-from search.render.plan import render_sentence
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

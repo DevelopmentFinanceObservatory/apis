@@ -25,6 +25,8 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -42,8 +44,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.render.plan import render_sentence_plan
-from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

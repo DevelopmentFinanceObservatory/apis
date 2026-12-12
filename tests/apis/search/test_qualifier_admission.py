@@ -26,6 +26,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -88,7 +89,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.retrieval.derive import derive_shapes
 from search.heading.departure_fact import DepartureFact
-from search.render.plan import render_sentence
 from tests.apis.search import test_two_ended_menu as two_ended_menu
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import place_sets

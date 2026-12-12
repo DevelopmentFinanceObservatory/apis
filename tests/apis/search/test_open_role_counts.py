@@ -31,13 +31,13 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
+from dfo_apis.search.render import heading
+from dfo_apis.search.render.heading import _open_role_reading
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, RoleAxis
 from search.engine.region import grounding
 from search.engine.retrieval import coverage
 from search.engine.spec_build import RoleAxisFactInput, _role_axis_facts
-from search.render import heading
-from search.render.heading import _open_role_reading
 from search.scope.composite import CompositeMint
 
 pytestmark = pytest.mark.usefixtures(

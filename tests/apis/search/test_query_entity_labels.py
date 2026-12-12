@@ -8,6 +8,9 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
+from dfo_apis.search.render.heading import heading_from_parts
+from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
+from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
@@ -16,9 +19,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard
 from search.engine.spec_build import build_shape_model
-from search.render.heading import heading_from_parts
-from search.render.plan import render_sentence, render_sentence_plan
-from search.render.tokens import plan_tokens, sentence_from_plan
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

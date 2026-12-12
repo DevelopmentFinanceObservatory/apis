@@ -471,7 +471,7 @@ python = ".venv"
 # is French for "years" in the relative-date phrases time_bind reads.
 # "exclues" is French query text in tests/apis/search/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
+skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
 
 [tool.ruff]

@@ -29,6 +29,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntryPath,
     PipelineStepName,
 )
+from dfo_apis.search.render.envelope import compose_envelope_sentence
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
@@ -39,7 +40,6 @@ from search.engine.events import (
     ResponseEvent,
     StepEvent,
 )
-from search.render.envelope import compose_envelope_sentence
 
 
 def now_ms() -> int:
