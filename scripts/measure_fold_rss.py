@@ -97,7 +97,7 @@ from dfo_frame_grammar.arrow import build_frame_from_arrow
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, rss_bytes
 from dfo_apis.datasets.frames.move_facts import facts_stamp
-from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render import render_and_store
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
@@ -475,7 +475,7 @@ _RELEASE_ID = "measure-fold-rss"
 def _render(
     frame: Frame, *, shape: FrameShape, code_index: CodeIndex, store: _DroppingStore
 ) -> None:
-    render.render_and_store(
+    render_and_store.render_and_store(
         frame_chunks=lambda: iter((frame,)),
         frame_rows=frame.table.num_rows,
         options=MintOptions(

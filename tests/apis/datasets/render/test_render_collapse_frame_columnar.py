@@ -16,7 +16,7 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import RenderedDefinition, render_and_store
+from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

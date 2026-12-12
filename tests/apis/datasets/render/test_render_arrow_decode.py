@@ -14,6 +14,7 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import collapse, render_and_store
 from dfo_apis.datasets.render import reshape as render
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration
@@ -44,7 +45,7 @@ _REFS = tuple(f"dcid:SV_{at}" for at in range(6))
 _RENDERING = Rendering(column_types={"value": "number"})
 
 
-def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> render._FrameSlice:
+def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse._FrameSlice:
     """A slice of a seeded frame over `_REFS`, units structured and plain. With `null_refs`
     some `stat_var` cells are null, which a slice trusts and the lookup reads as a miss."""
     rng = random.Random(seed)
@@ -70,7 +71,7 @@ def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> render._FrameSlic
             None if rng.random() < 0.1 else ref for ref in table.column("stat_var").to_pylist()
         ]
         table = table.set_column(0, "stat_var", pa.array(cells, pa.string()))
-    return render._FrameSlice(columns=frame.columns, table=table)
+    return collapse._FrameSlice(columns=frame.columns, table=table)
 
 
 def _seeded_lookup(seed: int, code_systems: tuple[str, ...]) -> dict[str, dict[str, str]]:
@@ -116,7 +117,7 @@ def test_an_arrow_decode_gives_the_rows_warnings_and_files_of_the_row_decode(
     assert decoded is not None
     arrow, arrow_warnings = decoded
     assert isinstance(arrow, ArrowRows)
-    assert not isinstance(arrow, render._FrameSlice)
+    assert not isinstance(arrow, collapse._FrameSlice)
     assert (arrow.columns, arrow.rows) == (rows.columns, rows.rows)
     assert arrow_warnings == warnings
     assert _digest(write_parquet, arrow) == _digest(write_parquet, rows)
@@ -146,7 +147,7 @@ def test_a_decoded_name_that_repeats_a_column_leaves_the_decode_to_the_rows():
         ("stat_var", "stat_var_crsPurpose", "time_period", "value", "unit"),
         [("dcid:SV_0", "country/KEN", "2020", 1.0, "USDollar")],
     )
-    table = render._FrameSlice(columns=frame.columns, table=frame.table)
+    table = collapse._FrameSlice(columns=frame.columns, table=frame.table)
     plan = render.DecodePlan(requests=(("stat_var", "crsPurpose"),), lookup={})
 
     assert render._decode_in_arrow(table, plan=plan) is None
@@ -213,7 +214,7 @@ def _render_frame_file(fmt: str):
         for recipient in ("country/KEN", "country/ETH")
         for year in ("2021", "2022")
     ]
-    return render.render_and_store(
+    return render_and_store.render_and_store(
         facts_stamp=serving_facts_stamp(_two_system_index()),
         frame_chunks=frame_chunks_of(
             ("stat_var", "recipient", "time_period", "value", "unit", "provenance"),

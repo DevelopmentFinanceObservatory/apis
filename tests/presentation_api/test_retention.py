@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from datetime import UTC, datetime
 
-from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.stores.dataset_records.snapshot import Revocation
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.retention import stated_retention

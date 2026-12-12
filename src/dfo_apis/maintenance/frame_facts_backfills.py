@@ -14,17 +14,23 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut, cut_frame
+from dfo_apis.datasets.render.collapse import (
+    member_coverage,
+    reporter_warnings,
+)
 from dfo_apis.datasets.render.recorded_rendering import own_frame_mode, recorded_mintings
+from dfo_apis.datasets.render.renditions import (
+    stored_frame_location,
+)
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key, overlapping_reporters
 from dfo_apis.datasets.render.reshape import (
     FoldPastCeiling,
     FrameMode,
     entity_roles,
-    groupby_collapse_sha256,
-    member_coverage,
     refuse_past_fold_ceiling,
-    reporter_warnings,
-    stored_frame_location,
+)
+from dfo_apis.datasets.render.streaming import (
+    groupby_collapse_sha256,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
 from dfo_apis.datasets.serving.reads.serve import refs_from_resolved_stat_vars

@@ -28,7 +28,7 @@ import rfc8785
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.columnar import named_reporters
-from dfo_apis.datasets.render.reshape import reporter_warnings
+from dfo_apis.datasets.render.collapse import reporter_warnings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning

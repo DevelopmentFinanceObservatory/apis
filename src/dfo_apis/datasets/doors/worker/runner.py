@@ -81,7 +81,7 @@ from dfo_apis.datasets.doors.minting.definition import (
 )
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.identities.adapter import family_basis, identity_composite
-from dfo_apis.datasets.render.reshape import artifact_rendering_keys
+from dfo_apis.datasets.render.renditions import artifact_rendering_keys
 from dfo_apis.datasets.runtime.timings import collecting, door_call
 from dfo_apis.datasets.serving.heads.render_ahead import render_ahead
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS

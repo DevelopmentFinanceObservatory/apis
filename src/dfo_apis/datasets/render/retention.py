@@ -34,10 +34,12 @@ from datetime import datetime
 from typing import cast
 
 from dfo_apis.datasets.render.recorded_rendering import serving_frames
-from dfo_apis.datasets.render.reshape import (
-    is_statistics_rendering,
+from dfo_apis.datasets.render.renditions import (
     servable_frame_location,
     stored_frame_location,
+)
+from dfo_apis.datasets.render.reshape import (
+    is_statistics_rendering,
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.wire.models.manifest import Manifest, RetentionModel

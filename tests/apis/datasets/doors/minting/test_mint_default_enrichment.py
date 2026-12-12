@@ -12,7 +12,7 @@ import pytest
 
 import dfo_apis.datasets.serving.reads.snapshots as snapshot_module
 from dfo_apis.datasets.doors.stored import snapshot
-from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.store import Tier

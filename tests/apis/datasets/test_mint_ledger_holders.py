@@ -38,7 +38,7 @@ from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
 from dfo_apis.datasets.doors.computed import publish as publish_door
 from dfo_apis.datasets.doors.stored import observations as observations_door
-from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import serve
@@ -627,7 +627,7 @@ def test_a_publish_reads_and_writes_no_record_and_reads_no_graph_under_its_reser
     assert publish(client, publish_body(steps=steps)).status_code == 200
     store_as_frame1_era(store, stores[-1], subject_id=OPS_ID, content_version=OCV)
     compared: list[bool] = []
-    hashed = render.stored_frame_sha256
+    hashed = renditions.stored_frame_sha256
 
     def watched_hash(*args, **kwargs):
         compared.append(holding())

@@ -43,9 +43,11 @@ _EXEMPT: dict[Site, str] = {
     ("dfo_apis/maintenance/frame1_backfill.py", "run_backfill_frame1", "ArtifactRecord"): (
         "re-links a canonical frame document, which has no party-kind cell"
     ),
-    ("dfo_apis/datasets/render/reshape.py", "render_and_store_canonical_frame", "ArtifactRecord"): (
-        "links the canonical frame, which has no party-kind cell"
-    ),
+    (
+        "dfo_apis/datasets/render/render_and_store.py",
+        "render_and_store_canonical_frame",
+        "ArtifactRecord",
+    ): ("links the canonical frame, which has no party-kind cell"),
     ("dfo_apis/datasets/serving/operations/store.py", "compute_operation_id", "rendering_key"): (
         "an operation id, not an artifact link key"
     ),

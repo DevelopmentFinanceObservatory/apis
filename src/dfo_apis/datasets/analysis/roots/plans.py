@@ -33,10 +33,12 @@ from dfo_apis.datasets.frames.default_enrichment import (
     with_default_enrichment,
 )
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound, selected_contributors
+from dfo_apis.datasets.render.renditions import (
+    servable_frame_location,
+)
 from dfo_apis.datasets.render.reshape import (
     is_statistics_rendering,
     refuse_past_fold_ceiling,
-    servable_frame_location,
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import UnstoredFile
 from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due

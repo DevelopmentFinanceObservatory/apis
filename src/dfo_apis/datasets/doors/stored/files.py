@@ -78,19 +78,23 @@ from dfo_apis.datasets.frames.query_options import (
     parse_query_options,
     pointer_for_key,
 )
+from dfo_apis.datasets.render.bundle import (
+    stored_artifact_file_name,
+)
 from dfo_apis.datasets.render.recorded_rendering import (
     recorded_minting,
     recorded_party_cut,
     serving_frames,
 )
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     artifact_rendering,
     artifact_rendering_keys,
-    complete_rendering,
     rendering_options,
     rendition_token,
-    stored_artifact_file_name,
     stored_frame_location,
+)
+from dfo_apis.datasets.render.reshape import (
+    complete_rendering,
 )
 from dfo_apis.datasets.runtime.config import DOWNLOAD_SIGNED_URL_TTL
 from dfo_apis.datasets.runtime.delivery import record_file

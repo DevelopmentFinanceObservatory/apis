@@ -65,7 +65,7 @@ from dfo_apis.datasets.doors import (
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     rendition_token,
     servable_frame_location,

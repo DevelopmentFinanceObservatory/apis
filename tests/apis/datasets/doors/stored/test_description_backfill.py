@@ -32,7 +32,7 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
-from dfo_apis.datasets.render.reshape import STATISTICS_MEDIA_TYPE
+from dfo_apis.datasets.render.renditions import STATISTICS_MEDIA_TYPE
 from dfo_apis.datasets.versions.manifests.description_record import backfill_record, served_record
 from dfo_apis.datasets.versions.manifests.origin import (
     un_unavailable_warnings,

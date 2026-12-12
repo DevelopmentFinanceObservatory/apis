@@ -248,7 +248,7 @@ from dfo_apis.datasets.doors.computed.publish_body import (
 )
 from dfo_apis.datasets.doors.deps import Deps, DepsCell, DepsNotStarted
 from dfo_apis.datasets.doors.examples import PUBLISH_BODY
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     linked_stored_frame,
     stored_frame_sha256,
 )

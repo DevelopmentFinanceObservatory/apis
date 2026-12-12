@@ -16,9 +16,11 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.render.reshape import (
-    CANONICAL_FRAME_RENDERING,
+from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
+)
+from dfo_apis.datasets.render.renditions import (
+    CANONICAL_FRAME_RENDERING,
 )
 from dfo_apis.datasets.serving.reads.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter

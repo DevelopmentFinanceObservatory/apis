@@ -57,7 +57,7 @@ from dfo_apis.datasets.identities.adapter import (
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery, open_roles_left_open
-from dfo_apis.datasets.render.reshape import linked_under
+from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps

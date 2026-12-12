@@ -70,8 +70,8 @@ from dfo_apis.datasets.analysis.runner.verification import (
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
 from dfo_apis.datasets.doors.deps import build_ledger
-from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render import renditions
+from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
 )
@@ -140,7 +140,7 @@ def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
 
 def _stored_frame_of(stores: Stores, ref: FrameRef) -> Frame:
     """The stored frame of the pair `ref`."""
-    frame = render.linked_stored_frame(
+    frame = renditions.linked_stored_frame(
         stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
         artifact_store=stores.artifact_store,
         now=stores.now,
@@ -612,13 +612,13 @@ def _hashless(stores: Stores, ref: FrameRef) -> None:
 def _counted_decodes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The digest of each stored frame copy decoded from here on (`render.read_stored_frame`)."""
     decoded: list[str] = []
-    read = render.read_stored_frame
+    read = renditions.read_stored_frame
 
     def counted(data: bytes, *, media_type: str, digest: str) -> object:
         decoded.append(digest)
         return read(data, media_type=media_type, digest=digest)
 
-    monkeypatch.setattr(render, "read_stored_frame", counted)
+    monkeypatch.setattr(renditions, "read_stored_frame", counted)
     return decoded
 
 
@@ -739,7 +739,7 @@ def test_a_run_reads_the_hashless_stored_frame_under_a_reservation_of_its_own(
     ]
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     held_at: list[tuple[str, int]] = []
-    get, read = LiveArtifactStore.get, render.read_stored_frame
+    get, read = LiveArtifactStore.get, renditions.read_stored_frame
 
     def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
         if artifact_digest == canonical.artifact_digest:
@@ -751,7 +751,7 @@ def test_a_run_reads_the_hashless_stored_frame_under_a_reservation_of_its_own(
         return read(data, media_type=media_type, digest=digest)
 
     monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
-    monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    monkeypatch.setattr(renditions, "read_stored_frame", watched_read)
     roots = source(stores)
     prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
 

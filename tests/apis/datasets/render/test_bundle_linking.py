@@ -15,11 +15,13 @@ import pytest
 
 from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.doors import deps as deps_module
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     METADATA_INCOMPLETE,
-    METADATA_KEY,
     artifact_rendering,
     artifact_rendering_keys,
+)
+from dfo_apis.datasets.render.reshape import (
+    METADATA_KEY,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current

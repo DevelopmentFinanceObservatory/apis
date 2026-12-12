@@ -20,7 +20,8 @@ import pytest
 
 from dfo_apis.datasets.doors.stored import files as files_module
 from dfo_apis.datasets.doors.stored.files import build_files_door
-from dfo_apis.datasets.render.reshape import FrameMode, artifact_rendering
+from dfo_apis.datasets.render.renditions import artifact_rendering
+from dfo_apis.datasets.render.reshape import FrameMode
 from dfo_apis.datasets.render.retention import version_retention
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current

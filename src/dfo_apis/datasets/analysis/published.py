@@ -8,10 +8,12 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_to_json, unit_cells,
 
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore, RecipeWritten, RunWarnings
-from dfo_apis.datasets.render.reshape import (
-    is_canonical_frame_rendering,
+from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
     render_and_store_frame_file,
+)
+from dfo_apis.datasets.render.renditions import (
+    is_canonical_frame_rendering,
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.manifests.description_record import (

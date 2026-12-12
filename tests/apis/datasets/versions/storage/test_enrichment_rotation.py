@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.render.reshape import current_enrichment_locations
+from dfo_apis.datasets.render.renditions import current_enrichment_locations
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveHeadStore,
     LiveVersionLister,

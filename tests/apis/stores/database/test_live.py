@@ -56,7 +56,7 @@ from dfo_apis.datasets.doors.minting.heads import head_content_version
 from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import OperationSuperseded, run_operation
-from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since

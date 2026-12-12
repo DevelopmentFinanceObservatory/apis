@@ -56,7 +56,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
 )
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     STATISTICS_MEDIA_TYPE,
     artifact_rendering,
     linked_stored_frame,

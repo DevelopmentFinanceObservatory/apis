@@ -78,10 +78,12 @@ from dfo_apis.datasets.analysis.recipes.store import (
 )
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key, resolved_periods
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
+    render_and_store_frame_file,
+)
+from dfo_apis.datasets.render.renditions import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
-    render_and_store_frame_file,
     stored_frame_location,
 )
 from dfo_apis.datasets.render.retention import version_retention

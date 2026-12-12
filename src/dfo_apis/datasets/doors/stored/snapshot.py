@@ -13,7 +13,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.reshape import linked_under
+from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.render.retention import with_retention
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
