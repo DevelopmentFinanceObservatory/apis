@@ -50,7 +50,7 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.render.retention import WORKING_TIER_RETENTION
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion

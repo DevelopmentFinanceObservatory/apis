@@ -26,8 +26,10 @@ from dfo_apis.datasets.runtime.config import (
     stored_render_rows_fitting,
 )
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )

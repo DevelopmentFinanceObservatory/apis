@@ -23,7 +23,7 @@ from dfo_apis.datasets.admission.ledger import held_reservation
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

@@ -19,9 +19,13 @@ import pytest
 
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.render.renditions import current_enrichment_locations
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
+)
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     current_rendering_keys,
     enriched_rendering_key,

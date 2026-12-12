@@ -63,10 +63,14 @@ from dfo_apis.datasets.serving.operations.task_client import (
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, TaskCreates
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import ExportStore, LiveExportStore
-from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
+)
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS

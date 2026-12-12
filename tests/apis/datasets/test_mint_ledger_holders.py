@@ -44,7 +44,8 @@ from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import persisted_responses, serve
 from dfo_apis.datasets.versions.manifests import version_descriptions
 from dfo_apis.datasets.versions.manifests.description_record import PublishedFrameFacts
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader

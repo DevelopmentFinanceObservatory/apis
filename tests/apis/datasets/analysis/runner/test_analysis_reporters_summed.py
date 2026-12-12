@@ -63,7 +63,7 @@ from dfo_apis.datasets.versions.storage.description_store import (
     LiveDescriptionStore,
     read_description,
 )
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES
 from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message

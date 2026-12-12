@@ -72,7 +72,7 @@ from dfo_apis.datasets.serving.reads import (
 from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage import version_store as version_store_module
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records import versions as versions_module
 from dfo_apis.datasets.wire.refusals import (

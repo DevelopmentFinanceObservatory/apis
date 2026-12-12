@@ -51,8 +51,10 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_move_facts,
 )
 from dfo_apis.datasets.versions.manifests import contributors
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row

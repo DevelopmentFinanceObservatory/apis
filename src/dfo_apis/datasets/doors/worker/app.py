@@ -112,9 +112,13 @@ from dfo_apis.datasets.serving.operations.task_client import (
     build_live_task_client,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
+)
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS

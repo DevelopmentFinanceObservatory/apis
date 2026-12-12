@@ -30,9 +30,11 @@ from dfo_apis.datasets.serving.operations.move_facts_sweep import (
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_MARKER
-from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionLister,
+from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
+)
+from dfo_apis.datasets.versions.storage.version_lister import (
+    LiveVersionLister,
 )
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR

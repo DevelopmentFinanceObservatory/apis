@@ -23,7 +23,8 @@ from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import CANONICAL_FRAME_STORE_FAILED_MARKER
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )

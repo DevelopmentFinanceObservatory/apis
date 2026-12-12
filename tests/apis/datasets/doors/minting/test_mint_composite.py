@@ -30,7 +30,7 @@ from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity

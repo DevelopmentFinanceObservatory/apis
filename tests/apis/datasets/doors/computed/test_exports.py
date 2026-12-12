@@ -59,8 +59,10 @@ from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.reads.definition_deps import StoredTraceMissingResolvedStatVars
 from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.codes.exports import (

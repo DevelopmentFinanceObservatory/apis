@@ -71,8 +71,10 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_move_facts,
     refill_target,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     enriched_rendering_key,
 )
 from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, FactsKey, Manifest, facts_row

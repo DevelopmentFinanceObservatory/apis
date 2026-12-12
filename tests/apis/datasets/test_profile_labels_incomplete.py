@@ -18,7 +18,7 @@ import pytest
 
 from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.serving.reads.serve import _with_rebuilt_reads
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,

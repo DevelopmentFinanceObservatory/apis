@@ -34,7 +34,7 @@ from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.newest_frames import DatasetsNewestFrames
 from tests.apis.datasets.analysis.runner.test_analysis_root_pins import (
