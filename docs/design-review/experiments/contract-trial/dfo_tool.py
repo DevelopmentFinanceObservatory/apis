@@ -872,6 +872,12 @@ def main() -> None:
     parser.add_argument("tool")
     parser.add_argument("arguments", nargs="?", default="{}")
     ns = parser.parse_args()
+    if ns.tool == "tools":
+        # What a host shows the model from `tools/list`: names, descriptions and input schemas.
+        for t in TOOLS.values():
+            schema = t.get("inputSchema") or t.get("input_schema") or {}
+            print(f"## {t['name']}\n{t['description']}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n")
+        return
     api = Api(ns.base, fixture_token(urlsplit(ns.base).path.rstrip("/").rsplit("/", 1)[-1]))
     args: Any = ns.arguments
     cut = None

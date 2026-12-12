@@ -580,7 +580,7 @@ def main():
         for u in unparsed:
             print("UNPARSED", u["key"], u["error"], u["raw"][:80].replace("\n", " "))
         return
-    spec, schemas, registry = load_spec()
+    spec, _schemas, registry = load_spec()
     results = []
     for ex in examples:
         key = ex["key"]
@@ -641,7 +641,7 @@ def main():
     audit = audit_codes(spec, md)
     undefined = count_undefined(spec)
     summary = {
-        "examples": len([r for r in results]),
+        "examples": len(results),
         "valid": sum(r["outcome"] == "valid" for r in results),
         "invalid": sum(r["outcome"] == "invalid" for r in results),
         "skipped": sum(r["outcome"] == "skipped" for r in results),

@@ -416,7 +416,8 @@ def facts(vid: str, entry: dict) -> dict:
             data = file_bytes(vid, entry, fmt)
             files[fmt] = {
                 "href": rows_href(sid, vid, fmt),
-                "bytes": len(data),
+                # A world may declare more rows than its fixture holds. The size follows the declared count.
+                "bytes": len(data) * max(1, coverage["rows"] // max(1, len(rows))),
                 "sha256": hashlib.sha256(data).hexdigest(),
             }
         else:
