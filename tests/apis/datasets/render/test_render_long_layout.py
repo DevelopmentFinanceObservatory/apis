@@ -24,8 +24,15 @@ from dfo_frame_grammar.grammar import UnitRequest
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
+from dfo_apis.datasets.render import bundle as render_bundle
+from dfo_apis.datasets.render import render_and_store as render_render_and_store
+from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
-from dfo_apis.datasets.render.reshape import RenderedDefinition, reads_graph_names, render_and_store
+from dfo_apis.datasets.render.render_and_store import (
+    RenderedDefinition,
+    reads_graph_names,
+    render_and_store,
+)
 from dfo_apis.datasets.wire.models.manifest import CitationSource
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -896,7 +903,7 @@ def test_the_refill_reads_the_graph_for_the_facts_as_the_render_did(
     rendered, body = _render(options, graph=_CountingGraph())
     graph = _CountingGraph()
 
-    refilled = render_module.file_move_facts(
+    refilled = render_render_and_store.file_move_facts(
         body,
         frame=next(iter(_frame_chunks((_ROWS,), source="arrow")())),
         frame_mode=render_module.FrameMode.RAW,
@@ -928,13 +935,14 @@ def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_
     """A file minted with the default enrichment holds every column its move facts read, so
     the render's own read, before the file is written, is the only one."""
     events: list[str] = []
-    commit = render_module._commit_stored
+    commit = render_bundle._commit_stored
 
     def committed(*args, **kwargs):
         events.append("written")
         return commit(*args, **kwargs)
 
-    monkeypatch.setattr(render_module, "_commit_stored", committed)
+    monkeypatch.setattr(render_bundle, "_commit_stored", committed)
+    monkeypatch.setattr(render_render_and_store, "_commit_stored", committed)
     graph = _OrderedGraph(GraphReadError("graph unavailable"), events=events, answers=1)
     columns = with_default_enrichment(None, roles=_ENTITY_COLUMNS)
 
@@ -950,16 +958,16 @@ def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_
     ("left", "read_for"),
     [
         pytest.param(
-            render_module._MOVE_FACTS_MARGIN_S + render_module._MOVE_FACTS_BUDGET_S + 10.0,
-            render_module._MOVE_FACTS_BUDGET_S,
+            streaming._MOVE_FACTS_MARGIN_S + streaming._MOVE_FACTS_BUDGET_S + 10.0,
+            streaming._MOVE_FACTS_BUDGET_S,
             id="budget",
         ),
         pytest.param(
-            render_module._MOVE_FACTS_MARGIN_S + render_module._MOVE_FACTS_BUDGET_S / 2,
-            render_module._MOVE_FACTS_BUDGET_S / 2,
+            streaming._MOVE_FACTS_MARGIN_S + streaming._MOVE_FACTS_BUDGET_S / 2,
+            streaming._MOVE_FACTS_BUDGET_S / 2,
             id="margin",
         ),
-        pytest.param(render_module._MOVE_FACTS_MARGIN_S / 2, None, id="skipped"),
+        pytest.param(streaming._MOVE_FACTS_MARGIN_S / 2, None, id="skipped"),
     ],
 )
 def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline(
@@ -974,8 +982,10 @@ def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline
     their margin before the render's deadline, so the render returns in time for the mint's
     own work after it. With less than the margin left the facts are skipped. Either way the
     file states no facts."""
+    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock.now)
     monkeypatch.setattr(render_module, "_monotonic", lambda: clock.now)
-    caplog.set_level(logging.INFO, logger=render_module.__name__)
+    monkeypatch.setattr(streaming, "_monotonic", lambda: clock.now)
+    caplog.set_level(logging.INFO, logger=renditions.__name__)
     graph = _FailingGraph(GraphReadError("graph unavailable"), clock=clock, answers=1)
     started = clock.now
     deadline = started + left
@@ -992,9 +1002,7 @@ def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline
     if read_for is None:
         assert graph.deadlines == [deadline]
         assert [
-            record.getMessage()
-            for record in caplog.records
-            if record.name == render_module.__name__
+            record.getMessage() for record in caplog.records if record.name == renditions.__name__
         ] == [f"datasets_move_facts_skipped subject_id=family left_s={left:.2f}"]
     else:
         assert graph.deadlines == [deadline, started + read_for]
@@ -1432,7 +1440,7 @@ def test_a_party_kind_token_outside_the_long_layout_reads_its_cells_from_the_ind
     cell with a warning, and the render completes. The move facts are switched off: once the
     file is written, those of a render that read a name read its roles' types
     (`render.with_root_enrichment`)."""
-    monkeypatch.setattr(render_module, "states_move_facts", lambda _options: False)
+    monkeypatch.setattr(render_render_and_store, "states_move_facts", lambda _options: False)
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 
     rendered, body = _render(

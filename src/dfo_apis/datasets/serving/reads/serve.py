@@ -84,14 +84,20 @@ from dfo_apis.datasets.identities.adapter import (
     identity_requested_window,
     pinned_provenance_scope,
 )
+from dfo_apis.datasets.render.bundle import (
+    stored_artifact_entry,
+)
+from dfo_apis.datasets.render.render_and_store import (
+    render_and_store_canonical_frame,
+    render_and_store_series_statistics,
+)
+from dfo_apis.datasets.render.renditions import (
+    incomplete_rendering,
+)
 from dfo_apis.datasets.render.reporter_counts import FramedReporters
 from dfo_apis.datasets.render.reshape import (
     DerivedVersion,
     complete_rendering,
-    incomplete_rendering,
-    render_and_store_canonical_frame,
-    render_and_store_series_statistics,
-    stored_artifact_entry,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import count, phase, record_elapsed

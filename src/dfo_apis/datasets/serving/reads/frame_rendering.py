@@ -125,27 +125,35 @@ from dfo_apis.datasets.identities.adapter import (
     family_basis,
     identity_composite,
 )
+from dfo_apis.datasets.render.collapse import (
+    member_coverage,
+)
 from dfo_apis.datasets.render.recorded_rendering import serving_frames
+from dfo_apis.datasets.render.render_and_store import (
+    RenderedDefinition,
+    render_and_store,
+    render_and_store_canonical_frame,
+    render_and_store_series_statistics,
+    states_move_facts,
+)
+from dfo_apis.datasets.render.renditions import (
+    artifact_rendering_keys,
+    is_incomplete_rendering,
+    refuse_frame1_past_decode_bound,
+    resolved_rendering_keys,
+    servable_frame_location,
+    stored_frame_location,
+    stored_frame_sha256,
+)
 from dfo_apis.datasets.render.reporter_counts import FramedReporters
 from dfo_apis.datasets.render.reshape import (
     DerivedVersion,
     FrameMode,
-    RenderedDefinition,
-    artifact_rendering_keys,
     entity_roles,
-    is_incomplete_rendering,
     is_statistics_rendering,
-    member_coverage,
-    refuse_frame1_past_decode_bound,
+)
+from dfo_apis.datasets.render.streaming import (
     refuse_pivot_over_stored_caps,
-    render_and_store,
-    render_and_store_canonical_frame,
-    render_and_store_series_statistics,
-    resolved_rendering_keys,
-    servable_frame_location,
-    states_move_facts,
-    stored_frame_location,
-    stored_frame_sha256,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import count, label, phase

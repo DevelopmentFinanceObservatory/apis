@@ -17,7 +17,7 @@ from dfo_apis.datasets.doors.stored.snapshot import (
     build_snapshot_door,
 )
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp, stored_judged
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
     LAYOUT_KEY,

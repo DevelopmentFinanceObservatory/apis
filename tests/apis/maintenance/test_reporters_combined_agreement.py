@@ -20,8 +20,8 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
+from dfo_apis.datasets.render.renditions import stored_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
-from dfo_apis.datasets.render.reshape import stored_frame_location
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message
 from dfo_apis.maintenance.frame_facts_backfills import (

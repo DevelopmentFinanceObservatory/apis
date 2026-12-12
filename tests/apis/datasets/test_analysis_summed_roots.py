@@ -57,6 +57,7 @@ from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting import definition
+from dfo_apis.datasets.render import render_and_store, renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads import heads as heads_heads
@@ -963,7 +964,7 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
     client, store, root = _rig()
     (artifact_store,) = stores
     if case == "object_missing":
-        frame = render_module.servable_frame_location(
+        frame = renditions.servable_frame_location(
             LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_artifact_locations(
                 root["spec_id"], root["content_version"]
             ),
@@ -1314,7 +1315,7 @@ def test_a_head_whose_stored_frame_aged_out_renews_it_and_builds_nothing(
     locations = LiveSnapshotReader(
         store=store, facts_stamp=EVERY_FACTS_ROW
     ).read_artifact_locations(root["spec_id"], root["content_version"])
-    assert render_module.servable_frame_location(locations, now=datetime.now(UTC)) is not None
+    assert renditions.servable_frame_location(locations, now=datetime.now(UTC)) is not None
 
 
 def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_renewing(
@@ -1364,7 +1365,7 @@ def _lose_frame_object(monkeypatch: pytest.MonkeyPatch, store: Any, root: dict) 
     locations = LiveSnapshotReader(
         store=store, facts_stamp=EVERY_FACTS_ROW
     ).read_artifact_locations(root["spec_id"], root["content_version"])
-    frame = render_module.servable_frame_location(locations, now=datetime.now(UTC))
+    frame = renditions.servable_frame_location(locations, now=datetime.now(UTC))
     assert frame is not None
     digest = frame.artifact_digest
     lost = {digest}
@@ -2914,13 +2915,13 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
         False,
     )
     taps: list[object] = []
-    move_facts_tap = render_module.move_facts_tap
+    move_facts_tap = render_and_store.move_facts_tap
 
     def tapping(**kwargs: Any) -> Any:
         taps.append(kwargs["options"])
         return move_facts_tap(**kwargs)
 
-    monkeypatch.setattr(render_module, "move_facts_tap", tapping)
+    monkeypatch.setattr(render_and_store, "move_facts_tap", tapping)
     with bounded_materialise_slot(deps.materialise_ledger, charge=planned.charge, wait_seconds=0):
         rendered = current.render_unstored(
             subject_id=spec_id,
@@ -3236,6 +3237,7 @@ def test_a_sum_recorded_under_an_earlier_render_format_renders_once_with_code_ce
             )
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
+        earlier.setattr(streaming, "build_decode_plan", label_cells)
         earlier.setattr(stamped, "RENDER_FORMAT", "axis_label")
         earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
         earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")
@@ -3302,6 +3304,7 @@ def test_an_aged_out_sum_of_an_earlier_render_format_renders_again_under_latest_
             )
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
+        earlier.setattr(streaming, "build_decode_plan", label_cells)
         earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
         earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
         earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")
@@ -3363,6 +3366,7 @@ def test_a_root_whose_render_names_another_frame_answers_202_and_its_retry_answe
             )
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
+        earlier.setattr(streaming, "build_decode_plan", label_cells)
         earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
         earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
         earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")

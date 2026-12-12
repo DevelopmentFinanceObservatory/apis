@@ -8,10 +8,12 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
     RenderedDefinition,
-    artifact_rendering,
     render_and_store,
+)
+from dfo_apis.datasets.render.renditions import (
+    artifact_rendering,
     rendering_options,
 )
 from dfo_apis.datasets.serving.operations.store import compute_operation_id

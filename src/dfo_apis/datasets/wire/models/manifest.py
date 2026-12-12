@@ -1349,7 +1349,7 @@ class Manifest(BaseModel):
     inline `statistics` no fact carries. The per-series detail itself lives in the
     `series-statistics/1` Parquet artifact every door that returns a
     `Manifest` lists in `artifacts` whenever `series_count` is not `None`
-    (`dfo_apis.datasets.render.reshape.render_and_store_series_statistics`), never
+    (`dfo_apis.datasets.render.render_and_store.render_and_store_series_statistics`), never
     inline on this model.
 
     `output_options` is `None` on a version record minted before the field

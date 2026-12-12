@@ -14,7 +14,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render import reshape as render_module
-from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

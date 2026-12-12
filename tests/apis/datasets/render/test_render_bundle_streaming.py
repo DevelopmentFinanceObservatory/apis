@@ -7,7 +7,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from io import BytesIO
 
-from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_apis.datasets.wire.models.manifest import CitationSource
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup

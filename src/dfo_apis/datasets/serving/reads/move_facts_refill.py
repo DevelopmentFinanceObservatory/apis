@@ -100,19 +100,27 @@ from dfo_apis.datasets.frames.move_facts import (
     served_partial_years,
     serving_facts_stamp,
 )
+from dfo_apis.datasets.render.bundle import (
+    states_rendered_move_facts,
+)
+from dfo_apis.datasets.render.collapse import (
+    member_coverage,
+)
 from dfo_apis.datasets.render.recorded_rendering import serving_frames
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
     FileMoveFacts,
-    Frame1PastDecodeBound,
-    FrameMode,
     file_move_facts,
+    states_move_facts,
+)
+from dfo_apis.datasets.render.renditions import (
+    Frame1PastDecodeBound,
     is_canonical_frame_rendering,
     linked_stored_frame,
-    member_coverage,
     refuse_frame1_past_decode_bound,
     rendering_options,
-    states_move_facts,
-    states_rendered_move_facts,
+)
+from dfo_apis.datasets.render.reshape import (
+    FrameMode,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
 from dfo_apis.datasets.runtime.delivery import record_manifest

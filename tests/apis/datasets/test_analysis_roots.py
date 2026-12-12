@@ -65,7 +65,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
@@ -2211,7 +2211,13 @@ _FOLD_MODULES = (
     "dfo_data_tools.materialise.output.groupby_codes",
     "dfo_apis.datasets.frames.groupby",
     "dfo_apis.datasets.render.reshape",
+    "dfo_apis.datasets.render.render_and_store",
+    "dfo_apis.datasets.render.streaming",
 )
+
+# Definitions no refusing function calls by name that still decide a refusal: `member_coverage`
+# builds the `MemberCoverage` that the groupby reshapes take as their `member_coverage` argument.
+_FOLD_HELPERS = (("dfo_apis.datasets.render.collapse", "member_coverage"),)
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
@@ -2223,7 +2229,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "07b83cc7dc2a760b980465ca7c91484ade80c0dbc6dccfc01089a2c9c2657429",
+    9: "4a712d1623d998660f2387a5115df9919ffed2516546e02373304054f47f3d36",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2385,6 +2391,7 @@ def _fold_definitions() -> dict[tuple[str, str], _Definition]:
         ]
         assert raising, f"{name} raises no RollupNotSummableError"
         pending.extend((name, key) for key in raising)
+    pending.extend(_FOLD_HELPERS)
     kept: dict[tuple[str, str], _Definition] = {}
     while pending:
         module, name = pending.pop()

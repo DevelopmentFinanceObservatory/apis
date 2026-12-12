@@ -18,6 +18,7 @@ import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow, canonical_frame_bytes
 
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.render import collapse as render_collapse
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -64,13 +65,15 @@ def _options(
     )
 
 
-def _collapse(options: MintOptions) -> render.GroupbyCollapseRendering:
+def _collapse(options: MintOptions) -> render_collapse.GroupbyCollapseRendering:
     rendered, _body = _render(_ALL, options)
     assert rendered.collapse is not None
     return rendered.collapse
 
 
-def _cut_to(collapse: render.GroupbyCollapseRendering, codes: dict[str, list[str]]) -> Frame:
+def _cut_to(
+    collapse: render_collapse.GroupbyCollapseRendering, codes: dict[str, list[str]]
+) -> Frame:
     """The collapse's frame with only the rows whose `stat_var_<axis>` cell is listed."""
     table = collapse.frame.table
     mask = pa.array([True] * table.num_rows)

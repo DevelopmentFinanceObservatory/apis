@@ -87,10 +87,12 @@ from dfo_apis.datasets.doors.examples import OPERATION_ID
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.identities.adapter import family_basis
-from dfo_apis.datasets.render.reshape import (
-    is_statistics_rendering,
+from dfo_apis.datasets.render.renditions import (
     rendition_token,
     resolved_rendering_keys,
+)
+from dfo_apis.datasets.render.reshape import (
+    is_statistics_rendering,
 )
 from dfo_apis.datasets.render.retention import with_retention
 from dfo_apis.datasets.runtime.config import (

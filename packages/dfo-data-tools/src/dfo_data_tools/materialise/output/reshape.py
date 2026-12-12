@@ -403,7 +403,7 @@ def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnav
     """Builds one `enrichment_unavailable` warning naming `column` (the
     request's `f"{entity_column}_{field}"` output name) and `count`
     (how many rows left that column's cell empty). Public: `fill_lookup_columns`
-    is the whole-table caller, and `dfo_apis.datasets.render.reshape._stream_bare_pivot`
+    is the whole-table caller, and `dfo_apis.datasets.render.streaming._stream_bare_pivot`
     is a second caller that never builds a `Table` for `fill_lookup_columns`
     to scan -- a streamed pivot's enrichment request only ever needs this
     warning (`pivot`'s docstring: the enrichment column itself never

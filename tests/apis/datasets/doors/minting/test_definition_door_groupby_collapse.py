@@ -19,7 +19,8 @@ import dfo_apis.datasets.render.reshape as render_module
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 from dfo_apis.datasets.admission.background_admission import BACKGROUND_HEADER
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.render import renditions
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
     DatasetsBuildSettings,
@@ -1189,10 +1190,10 @@ def test_a_groupby_that_leaves_an_earlier_grammar_versions_frame_unchanged_is_th
             )
 
     hashed: list[object] = []
-    hash_frame = render_module.frame_sha256
+    hash_frame = renditions.frame_sha256
     hash_chunks = render_module.stream_frame_sha256
     monkeypatch.setattr(
-        render_module, "frame_sha256", lambda frame: hashed.append(frame) or hash_frame(frame)
+        renditions, "frame_sha256", lambda frame: hashed.append(frame) or hash_frame(frame)
     )
     monkeypatch.setattr(
         render_module,

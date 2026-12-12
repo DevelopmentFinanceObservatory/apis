@@ -55,11 +55,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from dfo_apis.datasets.render.renditions import (
+    is_incomplete_rendering,
+    rendering_options,
+)
 from dfo_apis.datasets.render.reshape import (
     complete_rendering,
-    is_incomplete_rendering,
     is_statistics_rendering,
-    rendering_options,
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps, head_rendering
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys
