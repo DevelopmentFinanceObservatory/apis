@@ -45,7 +45,7 @@ bucket, with no pinned canonical copy and no working one stored at or after it. 
 canonical frame only while one serves, so each such copy would serve its frame1 document, and
 meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
 card load reads as a frame1 document but would refuse as a canonical frame, one of more than
-250,000 rows (`dfo_apis.presentation.frames.frame_store.frame_refusal`), is left unconverted with one
+250,000 rows (`dfo_apis.presentation.frames.admission.frame_refusal`), is left unconverted with one
 `WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
 for a version stating none, the rows its document has, since the card load prefers a
 canonical copy and would stop drawing the card. For each other version it reads the frame

@@ -148,7 +148,7 @@ def frame_disposition(
     is judged by the card load's
     rule (`dfo_apis.presentation.frames.frame_store.drawable_frame`), for a dataset and a derived pair alike,
     and is `artifact_missing` when the load's admission check refuses it
-    (`dfo_apis.presentation.frames.frame_store.frame_refusal`) on its recorded size or the rows its version
+    (`dfo_apis.presentation.frames.admission.frame_refusal`) on its recorded size or the rows its version
     records. A published frame records no rows, and the publish door bounds its rows as the load
     does.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
@@ -173,10 +173,12 @@ def stored_disposition(
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from dfo_apis.presentation.frames.frame_store import (
-        drawable_frame,
+    from dfo_apis.presentation.frames.admission import (
         frame_refusal,
         recorded_frame_rows,
+    )
+    from dfo_apis.presentation.frames.frame_store import (
+        drawable_frame,
     )
     from dfo_data_tools.assembler.core.ports import FrameUnavailable
 

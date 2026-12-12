@@ -1,6 +1,6 @@
 """`backfill-frame1` against Presentation's card load: a legacy frame1 document the load
 reads keeps serving when its canonical copy would pass the load's row bound
-(`dfo_apis.presentation.frames.frame_store.frame_refusal`), and the verify and the reference gate agree."""
+(`dfo_apis.presentation.frames.admission.frame_refusal`), and the verify and the reference gate agree."""
 
 from __future__ import annotations
 
