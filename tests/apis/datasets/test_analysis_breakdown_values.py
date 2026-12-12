@@ -12,8 +12,9 @@ import pytest
 from dfo_client_contract import analysis_summary
 from dfo_client_contract.analysis_summary import check_wire_summary, summary_bytes
 
-from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.analysis.runner.requests import StepNode, resolved_breakdown_values
+from dfo_apis.datasets.analysis.runner import planning
+from dfo_apis.datasets.analysis.runner.planning import resolved_breakdown_values
+from dfo_apis.datasets.analysis.runner.requests import StepNode
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
@@ -265,7 +266,7 @@ def test_a_stored_recipe_filter_value_keeps_the_rows_of_its_code(
         "rendering": {"columns": [], "groupby": {"by": ["testAxis", "time_period"], "op": "sum"}},
     }
     with monkeypatch.context() as as_stored:
-        as_stored.setattr(analysis, "resolved_breakdown_values", lambda step, _codes: step)
+        as_stored.setattr(planning, "resolved_breakdown_values", lambda step, _codes: step)
         first = _post(client, _keep(summed, "testAxis", stored))
     assert first.status_code == 200, first.text
     (member,) = first.json()["ref"]["members"]

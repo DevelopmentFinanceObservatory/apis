@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.analysis.runner import answers, computing
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from tests.apis.datasets.analysis.runner.test_analysis_root_pins import _PLAIN, _Rig
 
@@ -52,7 +53,7 @@ def body_fingerprint(golden: Mapping[str, Any]) -> str:
 def test_the_answer_format_is_bumped_when_the_members_of_an_answer_body_change() -> None:
     fingerprint = body_fingerprint(json.loads(_GOLDEN.read_text()))
 
-    assert (analysis.ANSWER_FORMAT, fingerprint) == (_PINNED_FORMAT, _PINNED_FINGERPRINT), (
+    assert (computing.ANSWER_FORMAT, fingerprint) == (_PINNED_FORMAT, _PINNED_FINGERPRINT), (
         "The members of a stored answer body in root_plan_golden.json changed, or the format "
         "was bumped alone. Raise `analysis.ANSWER_FORMAT` (and its comment) when the body's "
         f"members change, then set _PINNED_FORMAT to it and _PINNED_FINGERPRINT to {fingerprint!r}."
@@ -101,8 +102,10 @@ def test_an_answer_stored_without_series_points_is_not_served_to_the_next_format
         return {**served, "bounded": bounded}
 
     with monkeypatch.context() as earlier:
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/14")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/14")
+        earlier.setattr(answers, "ANSWER_FORMAT", "analysis_answer/14")
         earlier.setattr(analysis, "wire_summary", without_series_points)
+        earlier.setattr(answers, "wire_summary", without_series_points)
         stored = rig.run(rendering, group_by=group_by)
 
     answered = rig.run(rendering, group_by=group_by)

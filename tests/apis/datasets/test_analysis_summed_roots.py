@@ -31,21 +31,27 @@ from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.roots import (
     source as analysis_roots,
 )
+from dfo_apis.datasets.analysis.runner import answers as runner_answers
+from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import (
     requests as analysis,
+)
+from dfo_apis.datasets.analysis.runner.computing import (
+    merged_roots,
+    plan_roots,
+)
+from dfo_apis.datasets.analysis.runner.planning import (
+    PlannedRoot,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     DatasetRoot,
     LocatedRoot,
-    PlannedRoot,
     ResolvedRoot,
     RootPin,
     SpecRoot,
     StoredHead,
-    merged_roots,
-    plan_roots,
 )
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -715,16 +721,16 @@ def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> 
         (PlannedRoot(root=SpecRoot(spec_id=spec_id)), needed()),
     ]
 
-    analysis._bounded(staged, cap=100)
+    verification._bounded(staged, cap=100)
 
     class Locating:
         def locate(self, root: ResolvedRoot) -> LocatedRoot:
             return LocatedRoot.of(root)
 
-    located = analysis._made_in_memory(
+    located = verification._made_in_memory(
         staged,
         source=cast("analysis.RootSource", Locating()),
-        unavailable=analysis._Unavailable(),
+        unavailable=verification._Unavailable(),
     )
     assert (len(located), len(reads)) == (2, 1)
 
@@ -1598,7 +1604,11 @@ def _count_work(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
 
         return wrapped
 
-    for module, name in ((current, "_render_stored_rendering"), (analysis, "_evaluated")):
+    for module, name in (
+        (current, "_render_stored_rendering"),
+        (computing, "_evaluated"),
+        (runner_answers, "_evaluated"),
+    ):
         monkeypatch.setattr(module, name, counted(name, getattr(module, name)))
     return work
 
@@ -3227,7 +3237,8 @@ def test_a_sum_recorded_under_an_earlier_render_format_renders_once_with_code_ce
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
         earlier.setattr(stamped, "RENDER_FORMAT", "axis_label")
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")
         old = posted(client, root)
     assert old.status_code == 200, old.text
     assert old.json()["frame_content_version"] != control.json()["frame_content_version"]
@@ -3292,7 +3303,8 @@ def test_an_aged_out_sum_of_an_earlier_render_format_renders_again_under_latest_
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
         earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")
         old = posted(client, root)
     assert old.status_code == 200, old.text
     derived = _derived_version(store)["content_version"]
@@ -3352,7 +3364,8 @@ def test_a_root_whose_render_names_another_frame_answers_202_and_its_retry_answe
 
         earlier.setattr(render_module, "build_decode_plan", label_cells)
         earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/3")
+        earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/3")
         old = posted(client, root)
     assert old.status_code == 200, old.text
     derived = _derived_version(store)["content_version"]
@@ -3470,7 +3483,7 @@ def test_the_run_the_next_key_and_a_verification_read_each_root_alike(
     if kind == "stored":
         body["latest"] = "stored"
     keyed: list[tuple[str, list[bytes]]] = []
-    request_key = analysis.request_key
+    request_key = runner_answers.request_key
 
     def keying(working: Any, resolved: Any, **kwargs: Any) -> str:
         key = request_key(working, resolved, **kwargs)
@@ -3479,15 +3492,16 @@ def test_the_run_the_next_key_and_a_verification_read_each_root_alike(
         )
         return key
 
-    monkeypatch.setattr(analysis, "request_key", keying)
+    monkeypatch.setattr(runner_answers, "request_key", keying)
     computed: list[list[bytes]] = []
-    evaluated = analysis._evaluated_frames
+    evaluated = computing._evaluated_frames
 
     def evaluating(working: Any, roots: Any, *args: Any, **kwargs: Any) -> Any:
         computed.append(sorted(json.dumps(root.record, sort_keys=True).encode() for root in roots))
         return evaluated(working, roots, *args, **kwargs)
 
-    monkeypatch.setattr(analysis, "_evaluated_frames", evaluating)
+    monkeypatch.setattr(computing, "_evaluated_frames", evaluating)
+    monkeypatch.setattr(verification, "_evaluated_frames", evaluating)
 
     ran = client.post("/api/datasets/analysis", json=body)
     run = keyed[-1]

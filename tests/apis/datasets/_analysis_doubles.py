@@ -19,6 +19,9 @@ from dfo_apis.datasets.analysis.published import (
 )
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.runner.computing import (
+    derived_facts_stamp,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     STORED,
     AnalysisPending,
@@ -30,7 +33,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootNotStored,
     SpecRoot,
     StoredHead,
-    derived_facts_stamp,
 )
 from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
