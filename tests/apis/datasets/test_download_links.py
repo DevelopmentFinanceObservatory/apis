@@ -28,6 +28,7 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current_module
+from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, StoredArtifact, Tier
@@ -422,14 +423,17 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
             log.record("write")
             return super().put(data, tier=tier)
 
-    for name, kind in (("read_stored_frame", "decode"), ("render_and_store", "render")):
-        real = getattr(current_module, name)
+    for module, name, kind in (
+        (stored_reads, "read_stored_frame", "decode"),
+        (current_module, "render_and_store", "render"),
+    ):
+        real = getattr(module, name)
 
         def logged(*args, _real=real, _kind=kind, **kwargs):
             log.record(_kind)
             return _real(*args, **kwargs)
 
-        monkeypatch.setattr(current_module, name, logged)
+        monkeypatch.setattr(module, name, logged)
     coverage = _coverage_service()
     take_snapshot = coverage.snapshot
 

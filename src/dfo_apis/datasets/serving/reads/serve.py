@@ -1,6 +1,6 @@
 """`serve_definition` runs synchronously on the Datasets surface's work executor, or in the worker.
 It builds a version, describes it and records it, in three stages, and renders nothing.
-`dfo_apis.datasets.serving.reads.frame_rendering.serve_current` calls it for every materialising entry point, and answers a
+`dfo_apis.datasets.serving.heads.current.serve_current` calls it for every materialising entry point, and answers a
 call that asks for a rendering from the recorded version as it answers a head
 (`current.head_rendering`).
 

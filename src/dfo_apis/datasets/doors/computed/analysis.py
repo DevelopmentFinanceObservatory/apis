@@ -272,7 +272,7 @@ from dfo_apis.datasets.runtime.delivery import record_analysis
 from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call, phase
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.codes.analysis import ANALYSIS_STATUSES
 from dfo_apis.datasets.wire.codes.catalogue import CODE_CATALOG
 from dfo_apis.datasets.wire.models.manifest import WarningModel

@@ -32,13 +32,17 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.doors.minting.definition import _resolve_spec_requests
+from dfo_apis.datasets.serving.heads.current import (
+    serve_current,
+)
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    StoredHeadAnswer,
+    serve_stored_head,
+)
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
-    StoredHeadAnswer,
-    serve_current,
-    serve_stored_head,
 )
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter

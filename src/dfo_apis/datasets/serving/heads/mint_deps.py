@@ -14,7 +14,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import NullTaskClient, TaskClient
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.records.versions import (
     HeadStore,
     NullHeadWriter,

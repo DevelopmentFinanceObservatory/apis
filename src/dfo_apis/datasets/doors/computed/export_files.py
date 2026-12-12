@@ -133,7 +133,7 @@ from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.render.renditions import is_incomplete_rendering
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest_facts
 from dfo_apis.datasets.versions.storage.export_store import ExportRecord
 from dfo_apis.datasets.versions.storage.reference_store import EXPORT_REFERENCE_KIND

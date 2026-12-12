@@ -37,6 +37,7 @@ from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
@@ -643,7 +644,7 @@ def _fail_head_check(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """The head past its recheck window, and its check failed for good."""
     rig.heads.age_head(rig.spec_id, age=_PAST_INTERVAL)
     monkeypatch.setattr(
-        current,
+        head_freshness,
         "request_head_check",
         lambda **_: (
             "failed",

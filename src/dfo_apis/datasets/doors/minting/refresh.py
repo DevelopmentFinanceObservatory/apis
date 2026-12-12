@@ -142,9 +142,13 @@ from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import (
     head_rendering,
+)
+from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
 from dfo_apis.datasets.wire.models.manifest import Manifest

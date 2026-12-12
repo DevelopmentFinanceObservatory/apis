@@ -19,7 +19,9 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import build_identity_document, to_materialisation_request
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps, Trigger, serve_current
+from dfo_apis.datasets.serving.heads.current import serve_current
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.frame_rendering import Trigger
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable

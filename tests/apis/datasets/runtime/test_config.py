@@ -40,8 +40,10 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
+)
+from dfo_apis.datasets.serving.reads.stored_reads import (
     StoredRenderPlan,
     located_frame_charge,
 )

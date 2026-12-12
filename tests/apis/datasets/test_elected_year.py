@@ -27,10 +27,12 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import build_identity_document, to_materialisation_request
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.reads.frame_rendering import (
-    DefinitionDeps,
+from dfo_apis.datasets.serving.heads.current import (
     serve_current,
     serve_current_head,
+)
+from dfo_apis.datasets.serving.reads.definition_deps import (
+    DefinitionDeps,
 )
 from dfo_apis.datasets.versions.manifests.manifest import version_document, year_members
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter

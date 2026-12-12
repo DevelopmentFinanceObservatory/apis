@@ -111,7 +111,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
 )
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.serving.reads.frame_rendering import served_trace
+from dfo_apis.datasets.serving.reads.definition_deps import served_trace
 from dfo_apis.datasets.serving.reads.move_facts_refill import deliver_manifest
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
 from dfo_apis.datasets.versions.storage.rendering_names import record_rendering_names

@@ -177,7 +177,7 @@ from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.doors.deps import Deps
-    from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+    from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
     from dfo_apis.datasets.wire.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import (
         SnapshotReader,
@@ -1213,7 +1213,7 @@ def _frame_copies(
 
 def _facts_fold_groups(version: StoredVersion, *, deps: DefinitionDeps) -> int | None:
     # The import is deferred: `current` imports this module's queue.
-    from dfo_apis.datasets.serving.reads.frame_rendering import facts_fold_groups
+    from dfo_apis.datasets.serving.reads.stored_reads import facts_fold_groups
 
     return facts_fold_groups(stored_manifest(version), stored=version, deps=deps)
 

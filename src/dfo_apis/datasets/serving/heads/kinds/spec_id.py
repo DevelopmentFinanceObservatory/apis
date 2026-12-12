@@ -60,10 +60,10 @@ from dfo_apis.datasets.identities.surgery import apply_scope_surgery, open_roles
 from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.heads.current import serve_current, serve_current_head
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import submit_over_budget
-from dfo_apis.datasets.serving.reads.frame_rendering import serve_current, serve_current_head
 from dfo_apis.datasets.wire.codes.materialise import (
     CompositeUnservable,
     CompositeWindowUnsupported,
