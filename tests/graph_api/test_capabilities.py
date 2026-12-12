@@ -27,8 +27,7 @@ from graph_api.schema_models import (
 )
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
-
-from .conftest import FakeGraphNodeReader, make_app, make_client
+from tests.graph_api.conftest import FakeGraphNodeReader, make_app, make_client
 
 
 def _capabilities() -> GraphCapabilities:

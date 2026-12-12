@@ -20,8 +20,7 @@ from graph_api.doors.schema_search import build_schema_search_door
 from graph_api.doors.sources import build_sources_door
 from graph_api.doors.variables import build_variables_door
 from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
-
-from .conftest import FakeGraphNodeReader
+from tests.graph_api.conftest import FakeGraphNodeReader
 
 # Routes that serve no registry endpoint: they refuse only with platform codes.
 _UNBOUND_PATHS = frozenset(

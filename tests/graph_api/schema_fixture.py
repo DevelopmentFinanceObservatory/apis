@@ -8,8 +8,7 @@ from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from .conftest import FakeGraphNodeReader
+from tests.graph_api.conftest import FakeGraphNodeReader
 
 DFO = "provenance/DFOOntology"
 SCHEMA = "dc/base/Schema"

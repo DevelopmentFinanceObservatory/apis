@@ -29,8 +29,7 @@ from dfo_data_tools.description.records.facts import (
     StatusCounts,
     VariableFacts,
 )
-
-from .test_frame_store import (
+from tests.presentation_store.test_frame_store import (
     _COMPOSED_ROWS,
     _QUOTIENT_ENTRY,
     _QUOTIENT_LABEL,

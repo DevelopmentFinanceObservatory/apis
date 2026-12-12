@@ -32,8 +32,7 @@ from tests.data_tools.materialise._ledger import (
     SOUTH,
     ledger_index,
 )
-
-from .conftest import FakeGraphNodeReader, make_client, wait_until
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client, wait_until
 
 _CRS = "provenance/CRS"
 _DAC = "provenance/DAC1"

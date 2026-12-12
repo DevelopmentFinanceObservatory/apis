@@ -43,8 +43,7 @@ from tests.data_tools.release.support import (
     origin_release,
     release_keyed_alike,
 )
-
-from .conftest import FakeGraphNodeReader, make_client
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client
 
 _WHO = "dc/base/UN_WHO"
 _WB = "dc/base/WorldBankDatasets"

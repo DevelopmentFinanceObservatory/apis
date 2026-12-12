@@ -11,8 +11,7 @@ from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from skills_api.app import skills_surface
 from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node, stored
-
-from .conftest import (
+from tests.skills_api.conftest import (
     ODA_CONCEPTS_DESCRIPTION,
     NoGraphSharedIndex,
     client_for,

@@ -32,9 +32,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     un_mirror,
     un_variable,
 )
-
-from .conftest import FakeGraphNodeReader
-from .schema_fixture import (
+from tests.graph_api.conftest import FakeGraphNodeReader
+from tests.graph_api.schema_fixture import (
     CATALOGUE,
     DFO,
     INDEX,

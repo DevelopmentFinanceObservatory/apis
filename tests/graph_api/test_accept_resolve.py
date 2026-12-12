@@ -14,8 +14,7 @@ import pytest
 import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-
-from .conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client, make_resolver
 
 _DEFAULT_KINDS = [
     "country",

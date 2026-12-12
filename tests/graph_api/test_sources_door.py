@@ -39,8 +39,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH
-
-from .conftest import FakeGraphNodeReader, make_client, send_past_a_full_pool, wait_until
+from tests.graph_api.conftest import (
+    FakeGraphNodeReader,
+    make_client,
+    send_past_a_full_pool,
+    wait_until,
+)
 
 _FIXTURES_DIR = Path(__file__).parent / "fixtures"
 

@@ -12,8 +12,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from graph_api.card_definition import CardDefinition, build_definitions
 from graph_api.reader import NodeArcsByDcid
-
-from .conftest import FakeGraphNodeReader
+from tests.graph_api.conftest import FakeGraphNodeReader
 
 _CRS = "Amount_FinancialFlow_Net_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSPurposeCode11110_Nominal"
 _CRS_ARCS = {

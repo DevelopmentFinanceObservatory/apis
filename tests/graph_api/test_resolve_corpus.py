@@ -13,8 +13,7 @@ import pytest
 import yaml
 
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-
-from .conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client, make_resolver
 
 _CORPUS = (
     Path(__file__).parents[1]

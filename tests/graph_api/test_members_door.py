@@ -73,8 +73,7 @@ from tests.data_tools.materialise._ledger import (
     SOUTH,
     ledger_index,
 )
-
-from .conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client, make_resolver
 
 _AUTHORITY = Authority(name="curated", version="v1")
 _SOVEREIGNTY = Sovereignty(

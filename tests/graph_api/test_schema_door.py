@@ -39,9 +39,8 @@ from graph_api.schema_models import (
     CHECK_MAX_ROWS,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
-
-from .conftest import FakeGraphNodeReader, FakeUnGraph, make_client, wait_until
-from .schema_fixture import STAMP, TERMS, index_of, index_row, listing, node_targets
+from tests.graph_api.conftest import FakeGraphNodeReader, FakeUnGraph, make_client, wait_until
+from tests.graph_api.schema_fixture import STAMP, TERMS, index_of, index_row, listing, node_targets
 
 _DFO = "provenance/DFOOntology"
 _DOCUMENT = "/api/graph/schema"

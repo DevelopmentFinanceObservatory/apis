@@ -29,9 +29,8 @@ from graph_api import node_view
 from graph_api.deps import DcpExecutorSaturated
 from graph_api.doors import schema as schema_door
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from .conftest import make_client
-from .test_node_view import _ARCS, _BASE, _NAMES, _PROVENANCES, _FakeGraph
+from tests.graph_api.conftest import make_client
+from tests.graph_api.test_node_view import _ARCS, _BASE, _NAMES, _PROVENANCES, _FakeGraph
 
 _ROUTE = "/api/graph/schema/node/"
 _IDENTITY = {"Accept-Encoding": "identity"}
