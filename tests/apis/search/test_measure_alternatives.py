@@ -8,6 +8,13 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    measure_axis_value,
+    sibling_partitions,
+)
 from dfo_apis.search.models.spec.spec import (
     SpecAlternativeMeasure,
 )
@@ -31,13 +38,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     label_for_pairs,
 )
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    measure_axis_value,
-    sibling_partitions,
-)
-from search.engine.retrieval.member_facts import IndexMemberFacts
-from search.engine.shape import identity_shape_for
 from search.engine.spec_build import (
     _measure_alternatives,
     measure_axis_values,

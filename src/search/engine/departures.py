@@ -44,6 +44,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.families.values.bound_values import identity_dataset
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -92,7 +93,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.engine.retrieval.bound_values import identity_dataset
 from search.heading.departure_fact import (
     DepartureFact,
     PartyReason,

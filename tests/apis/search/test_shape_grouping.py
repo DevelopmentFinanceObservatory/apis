@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.representative import (
+from dfo_apis.search.families.representative import (
     shape_agreement_representative,
     shape_bare_representative,
 )
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,

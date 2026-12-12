@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.values.bound_values import identity_dataset
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -27,8 +29,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.engine.extract import TrailingSpan
-from search.engine.named_group import NamedGroup
-from search.engine.retrieval.bound_values import identity_dataset
 
 
 def total_label(total: str) -> str:

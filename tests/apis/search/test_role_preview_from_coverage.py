@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
     OBSERVATIONS_PROBE_FAILED,
@@ -14,7 +15,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import minimal_constraint_svs
 from search.observations import observation_settings
 from tests.apis.search.support._fake_coverage import (
@@ -285,7 +285,7 @@ def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeyp
 
 # The standard (observationAbout) branch's own equivalent regression guard --
 # proving it, too, never calls enumerate_members -- lives in
-# tests/apis/search/test_group_preview_membership.py, alongside its other tests.
+# tests/apis/search/families/series/test_group_preview_membership.py, alongside its other tests.
 
 
 def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):

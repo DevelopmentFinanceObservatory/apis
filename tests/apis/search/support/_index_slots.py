@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import shape_query, vocabulary_datasets
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -30,8 +32,6 @@ from search.engine.region.phase_rank_bind import (
     _QueryQualifiers,
     _read_sources,
 )
-from search.engine.retrieval.bound_values import shape_query, vocabulary_datasets
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 
 
 def index_slot_properties(

@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
     ONLY_ALTERNATE_HAS_DATA,
@@ -25,7 +26,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _elected_stat_vars
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import ReplyBinder, nominee_ratings
 from tests.apis.search.support._fake_coverage import (

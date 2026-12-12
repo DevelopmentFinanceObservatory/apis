@@ -31,6 +31,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import cast
 
+from dfo_apis.search.families.identity_edit import open_within
+from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -118,8 +120,6 @@ from dfo_data_tools.materialise.run.composite import (
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.identity_edit import open_within
-from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
 from search.observations import composite_facet_ref, provenance_refs
 from search.render.labels import join_labels

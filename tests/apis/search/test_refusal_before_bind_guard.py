@@ -12,6 +12,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -21,7 +22,6 @@ from search.engine.interpretation import Interpretation
 from search.engine.region import phase_rank_bind
 from search.engine.region.phase_rank_bind import _refusal_before_bind
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 pytestmark = pytest.mark.usefixtures(

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
 from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,
     OptionsResponse,
@@ -84,7 +85,6 @@ from search.engine.facet_refusals import (
     facet_satisfies_bindings,
     facets_satisfy_bindings,
 )
-from search.engine.place import REGION_MEMBER_TYPE, expand_places
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     bound_facet_refs,

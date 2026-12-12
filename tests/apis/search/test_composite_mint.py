@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -30,7 +31,6 @@ from search.engine.region import (
     phase_shared,
     promote_ground,
 )
-from search.engine.retrieval.bound_values import served_members
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import DiscoveredScope
 from search.scope import composite

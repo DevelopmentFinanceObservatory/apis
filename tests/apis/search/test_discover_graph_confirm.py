@@ -23,9 +23,9 @@ pytestmark = pytest.mark.usefixtures(
 
 def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() -> None:
     """A label miss leaves binder bytes intact and humanizes the response Slots."""
+    from dfo_apis.search.families.shape import shape_draft_from
     from search.engine.bind import _build_universal_bind_prompt
     from search.engine.region.grounding import _ground_answer
-    from search.engine.shape import shape_draft_from
 
     properties = [
         "placeOfResidenceClassification",
@@ -82,8 +82,8 @@ def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
     """The direct pre-bind SlotKey construction follows the wire-label rule."""
     import asyncio
 
+    from dfo_apis.search.families.shape import shape_draft_from
     from search.engine.region.sentence_events import _build_shape_event
-    from search.engine.shape import shape_draft_from
 
     raw_property = "placeOfResidenceClassification"
     shape = shape_draft_from(
@@ -113,8 +113,8 @@ def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
 def test_graph_confirm_resolve_specificity_sort() -> None:
     """The StatVar matching both bound constraints sorts before its sibling, on a debtor
     flow confirmed against coverage."""
+    from dfo_apis.search.families.shape import shape_draft_from
     from search.engine.retrieval.role_resolve import graph_confirm_resolve
-    from search.engine.shape import shape_draft_from
 
     PROP_A = "prop:A"
     PROP_B = "prop:B"

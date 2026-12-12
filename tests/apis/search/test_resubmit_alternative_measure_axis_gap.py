@@ -14,6 +14,13 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
+from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values.bound_values import (
+    elect_default_partition,
+    identity_query,
+    measure_family_partitions,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -31,13 +38,6 @@ from dfo_data_tools.indexes.code_index.views.members import index_family
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval import bound_values as bound_values_module
-from search.engine.retrieval.bound_values import (
-    elect_default_partition,
-    identity_query,
-    measure_family_partitions,
-)
-from search.engine.shape import ShapeDraft, identity_shape_for
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import destination_entity, make_base

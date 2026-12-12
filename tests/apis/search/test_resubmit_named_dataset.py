@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.values.bound_values import identity_query, observed_measure_family
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -41,7 +42,6 @@ from search.engine.region import promote_ground
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.bound_values import identity_query, observed_measure_family
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from search.engine.qualifier_match import QualifierMatch, QualifierReadings
 from search.engine.region.qualifier_readings import match_query_readings, reading_for_shape
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

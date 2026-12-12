@@ -8,8 +8,14 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+import dfo_apis.search.families.values.bound_values as bound_values_module
 import search.engine.region.promote_reread as promote_reread_module
-import search.engine.retrieval.bound_values as bound_values_module
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import (
+    apply_declaration_version,
+    apply_slot_expansions,
+    slot_expansions,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -39,12 +45,6 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _suggest_nearest_real
-from search.engine.retrieval.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
-    slot_expansions,
-)
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_spec
 from search.scope.state import ScopeState
 from tests.apis.search.support._builders import (

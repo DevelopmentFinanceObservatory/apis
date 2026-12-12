@@ -26,6 +26,7 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -56,7 +57,6 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.shape import ShapeDraft
 from tests._covering_array import Grid, uncovered
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support import _grid_cells

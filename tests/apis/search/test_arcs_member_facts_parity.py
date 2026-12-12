@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.grammar import GraphRef, Slot, SlotKey
 from search.engine.region.arcs import (
     inapplicable_slots_from_arcs,
@@ -11,7 +12,6 @@ from search.engine.region.arcs import (
     unresolved_slots_from_arcs,
     unresolved_slots_from_member_facts,
 )
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.spec_build import build_stat_vars
 
 pytestmark = pytest.mark.usefixtures(

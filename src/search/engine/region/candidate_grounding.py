@@ -12,6 +12,20 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
+from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    MeasureFamilyCacheKey,
+    MeasurePartition,
+    OpenAxisFact,
+    apply_declaration_version,
+    apply_slot_expansions,
+    entity_role_keys,
+    observed_measure_family,
+    served_open_axes,
+    shape_query,
+    slot_expansions,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -128,23 +142,9 @@ from search.engine.region.scope import (
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import MintedComposite, ResolveState
 from search.engine.region.trailing import settle_trailing
-from search.engine.retrieval.bound_values import (
-    MeasureFamilyCacheKey,
-    MeasurePartition,
-    OpenAxisFact,
-    apply_declaration_version,
-    apply_slot_expansions,
-    entity_role_keys,
-    observed_measure_family,
-    served_open_axes,
-    shape_query,
-    slot_expansions,
-)
 from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.member_facts import MemberFacts
 from search.engine.retrieval.read_plan import ReadPlan, plan_probes
 from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-from search.engine.shape import ShapeDraft
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,

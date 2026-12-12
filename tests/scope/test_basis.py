@@ -24,6 +24,7 @@ import httpx
 import pytest
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
@@ -82,7 +83,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.facts import FiveTuple
 from search.engine.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import (

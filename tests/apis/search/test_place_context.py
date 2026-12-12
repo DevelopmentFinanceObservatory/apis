@@ -15,6 +15,12 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.places.place import (
+    ConsultedPresence,
+    default_place_scope_message,
+    read_default_presence,
+)
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     DIRECTION_DISCARDED,
@@ -32,11 +38,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.departures import warning_key
-from search.engine.place import (
-    ConsultedPresence,
-    default_place_scope_message,
-    read_default_presence,
-)
 from search.engine.region import place_context as place_context_module
 from search.engine.region.observations.bulk_scope import bulk_scope_for
 from search.engine.region.phase_place_materialise import (
@@ -53,7 +54,6 @@ from search.engine.region.place_context import (
 from search.engine.region.place_roles import PlaceAssignment, PlaceRoles
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_resubmit_place_scope_default as placeless_resubmit

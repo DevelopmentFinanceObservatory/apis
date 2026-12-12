@@ -16,6 +16,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
@@ -55,7 +56,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, MemberConflict
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.unit.conversion import bound_prices, served_prices
 from search.heading.departure_fact import DepartureFact
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

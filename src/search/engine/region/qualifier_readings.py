@@ -9,6 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 
+from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    _MEASURE_AXIS_DRAFT_FIELDS,
+    index_carries_shape,
+    shape_carries_measure_value,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import _label_named_in_text
@@ -19,13 +26,6 @@ from search.engine.qualifier_match import (
     match_qualifier_readings,
 )
 from search.engine.region.place_spans import place_spans, readings_outside_places
-from search.engine.retrieval.bound_values import (
-    _MEASURE_AXIS_DRAFT_FIELDS,
-    index_carries_shape,
-    shape_carries_measure_value,
-)
-from search.engine.series_declarations import declared_measurement_qualifier
-from search.engine.shape import ShapeDraft
 
 
 def shape_carries_measure_match(shape: ShapeDraft, match: QualifierMatch) -> bool:

@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
@@ -180,7 +180,7 @@ def _family_axis():
 
 def test_collapse_raises_an_unscored_survivor_to_the_familys_scored_member():
     """A collapsed family uses its scored member's value when the survivor lacks a score."""
-    from search.engine.retrieval.bound_values import collapse_measure_families
+    from dfo_apis.search.families.values.bound_values import collapse_measure_families
 
     shapes = (
         _family_shape("t1", score=None),
@@ -193,7 +193,7 @@ def test_collapse_raises_an_unscored_survivor_to_the_familys_scored_member():
 
 def test_collapse_leaves_an_all_unscored_family_unscored():
     """An all-unscored family keeps an unscored survivor."""
-    from search.engine.retrieval.bound_values import collapse_measure_families
+    from dfo_apis.search.families.values.bound_values import collapse_measure_families
 
     shapes = (
         _family_shape("t1", score=None),

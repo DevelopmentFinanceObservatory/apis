@@ -8,6 +8,16 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.facts import FiveTuple
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    OpenAxisFact,
+    OptionServedFact,
+    RoleClassWalks,
+    WalkedMembers,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -53,18 +63,9 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import WarningKey, warning_key
 from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-    RoleClassWalks,
-    WalkedMembers,
-)
-from search.engine.retrieval.facts import FiveTuple
 from search.engine.retrieval.read_plan import ReadPlan
 from search.engine.retrieval.retrieve import (
     Materialised,
@@ -72,13 +73,13 @@ from search.engine.retrieval.retrieve import (
     NoDataDraft,
     UnsupportedDraft,
 )
-from search.engine.shape import ShapeDraft
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.bind import RequestBasis
 from search.heading.departure_fact import DepartureFact
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.option_coverage import RoleServedFilter
 
@@ -90,7 +91,6 @@ if TYPE_CHECKING:
     from search.engine.region.related_read import PendingRelated
     from search.engine.region.requirements import Judgement
     from search.engine.region.state import Requirement
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.scope.composite import CompositeMint
 
 

@@ -13,6 +13,8 @@ from typing import ClassVar, cast
 
 import pytest
 
+from dfo_apis.search.families.series.reading_coverage import observed_years
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
@@ -28,7 +30,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.reading_coverage import observed_years
 from search.engine.region import availability
 from search.engine.region.availability import (
     _subject_has_data,
@@ -42,7 +43,6 @@ from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fail_open_deadline import (

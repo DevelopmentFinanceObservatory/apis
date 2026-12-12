@@ -10,6 +10,7 @@ import dataclasses
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.values.bound_values import synthetic_shape_for_identity
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
@@ -25,7 +26,6 @@ from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
-from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._base_identity import make_base, make_identity

@@ -14,6 +14,7 @@ from typing import get_args
 import httpx
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -86,7 +87,6 @@ from search.engine.region.resubmit_request import _rebind_source_slot
 from search.engine.region.result import RegionResult
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 from search.engine.region.withheld import with_withheld_warning
-from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
 from search.heading.departure_fact import DepartureFact
 from tests.apis.search.support._base_identity import make_identity, subject_entity

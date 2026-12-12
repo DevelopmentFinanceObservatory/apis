@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -43,7 +44,6 @@ from search.engine.region.phase_rank_bind import judge_value_requirements
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

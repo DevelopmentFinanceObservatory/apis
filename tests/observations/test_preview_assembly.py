@@ -6,6 +6,7 @@ from functools import partial
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
@@ -13,7 +14,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.region.observations import fetch
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.observations import (
     PreviewMode,
     SeriesRead,

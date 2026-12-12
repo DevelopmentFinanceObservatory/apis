@@ -19,6 +19,17 @@ from typing import Literal, NamedTuple, cast
 
 import pytest
 
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
+from dfo_apis.search.families.series.reading_coverage import ObservedYears
+from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import (
+    DefaultReading,
+    _HeldMembers,
+    collapse_measure_families,
+    index_member_rows,
+    price_basis_order,
+)
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
@@ -37,7 +48,6 @@ from search.engine.interpretation import Interpretation, InterpretationSet
 from search.engine.qualifier_match import QualifierMatch, QualifierReadings, declared_measures_named
 from search.engine.quantity import DenominatorRead, NamedDenominator, quantity_requirement
 from search.engine.quantity_read import QuantityOutput
-from search.engine.reading_coverage import ObservedYears
 from search.engine.region import alternate_guard
 from search.engine.region.admissibility import (
     judge_measure_and_roles,
@@ -54,30 +64,20 @@ from search.engine.region.alternate_guard import (
     query_pins,
     twin_alternates,
 )
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from search.engine.region.phase_rank_bind import _named_measure_nouns
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.qualifier_readings import shape_carries_measure_match
 from search.engine.region.state import ResolveState
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
-from search.engine.retrieval.bound_values import (
-    DefaultReading,
-    _HeldMembers,
-    collapse_measure_families,
-    index_member_rows,
-    price_basis_order,
-)
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
-from search.engine.series_declarations import declared_measurement_qualifier
-from search.engine.shape import ShapeDraft, SlotKeyDraft
+from tests.apis.search.families.test_count_units import MORTALITY, REPORTED_CASES
 from tests.apis.search.support._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve, ref_dcid
 from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
-from tests.apis.search.test_count_units import MORTALITY, REPORTED_CASES
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -2889,7 +2889,7 @@ def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_ano
     one silent on the expenditure type, or one of another population type stands. So does
     one whose held family has a member silent on it (`shape_population_arcs`)."""
     monkeypatch.setattr(
-        "search.engine.retrieval.bound_values._held_members",
+        "dfo_apis.search.families.values.bound_values._held_members",
         lambda key: _HeldMembers(
             arcs={"sv_education_total": _arcs({"expensor": "Government"})},
             roles={"sv_education_total": None},

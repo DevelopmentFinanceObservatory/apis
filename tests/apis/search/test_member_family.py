@@ -10,9 +10,8 @@ import sys
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model import shared as shared_module
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from search.engine.retrieval.bound_values import (
+from dfo_apis.search.families.series.facts import FiveTuple
+from dfo_apis.search.families.values.bound_values import (
     RoleKeys,
     five_tuple_member_facts,
     index_carries_shape,
@@ -25,8 +24,9 @@ from search.engine.retrieval.bound_values import (
     shape_query,
     shape_slot_properties,
 )
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.facts import FiveTuple
 from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     PLAIN,

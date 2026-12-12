@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import Pool, ShapeDraft
     from dfo_apis.search.models.terms.grammar import GraphRef
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import CandidateMenu, SlotBindingDraft, _UniversalBindOutput
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
     from search.engine.interpretation import Interpretation
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
     from search.engine.quantity_read import QuantityOutput
-    from search.engine.shape import Pool, ShapeDraft
 
 
 class ApplyPolicies(Protocol):

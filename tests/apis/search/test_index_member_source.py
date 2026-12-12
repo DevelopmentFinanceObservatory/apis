@@ -12,8 +12,21 @@ import json
 
 import pytest
 
-import search.engine.retrieval.bound_values as bound_values_module
+import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import (
+    declaration_version,
+    five_tuple_member_facts,
+    identity_query,
+    index_decides_membership,
+    measure_family_partitions,
+    shape_member_facts,
+    shape_query,
+    source_binding,
+    synthetic_shape_for_identity,
+)
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
@@ -27,25 +40,12 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.options.population import options_population
 from search.engine.options.population_memo import _population_key
 from search.engine.region.grounding import _shape_with_taxonomy
-from search.engine.retrieval.bound_values import (
-    declaration_version,
-    five_tuple_member_facts,
-    identity_query,
-    index_decides_membership,
-    measure_family_partitions,
-    shape_member_facts,
-    shape_query,
-    source_binding,
-    synthetic_shape_for_identity,
-)
-from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.standard import (
     _admit_standard_members,
     _AdmittedStandardMembers,
     _elect_family,
 )
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._fake_coverage import (

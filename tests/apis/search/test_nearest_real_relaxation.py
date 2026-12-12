@@ -10,6 +10,10 @@ import functools
 
 import pytest
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import RoleClassWalks
 from dfo_apis.search.models.parts.warning_codes import (
     ENTITY_LABEL_UNRESOLVED,
     OPTION_COVERAGE_PROBE_FAILED,
@@ -33,19 +37,15 @@ from dfo_data_tools.materialise.reads.place_scope import (
 )
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
 from search.engine.region import grounding as grounding_module
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.place_context import PlaceContext, PlaceMode, UnsettledPlace
 from search.engine.region.place_roles import PlaceAssignment, where_binding
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.retrieval import role_resolve as role_resolve_module
-from search.engine.retrieval.bound_values import RoleClassWalks
 from search.engine.retrieval.coverage import citable_source_ids
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import facets_served
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
 from search.scope.state import ScopeState
 from tests.apis.search.support import _answer_invariants_world as fixture_world

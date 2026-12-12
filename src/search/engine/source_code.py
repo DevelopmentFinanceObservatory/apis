@@ -34,6 +34,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.families.values.bound_values import elects_within
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -42,7 +43,6 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
-from search.engine.retrieval.bound_values import elects_within
 from search.engine.source_scope import SourceReference, SourceScope, source_label
 
 if TYPE_CHECKING:

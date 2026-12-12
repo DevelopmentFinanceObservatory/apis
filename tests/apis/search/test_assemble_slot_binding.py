@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
@@ -18,7 +19,6 @@ from dfo_apis.search.models.terms.vocab import (
     BindingKind,
 )
 from search.engine.bind import SlotBindingDraft
-from search.engine.shape import SlotKeyDraft
 from search.engine.spec_build import bind_when_slot, build_slot
 
 pytestmark = pytest.mark.usefixtures(

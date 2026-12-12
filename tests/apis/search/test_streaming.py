@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 import search.engine.app as app_module
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
@@ -78,7 +79,6 @@ from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import EngineOptions
-from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_spec
 from search.render.tokens import sentence_from_plan
 from tests.apis.search.support._base_identity import subject_entity

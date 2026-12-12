@@ -11,6 +11,13 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    elects_within,
+    held_family_memo,
+    shape_family,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
     SourceMention,
@@ -178,14 +185,7 @@ from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
-from search.engine.retrieval.bound_values import (
-    RoleClassWalks,
-    elects_within,
-    held_family_memo,
-    shape_family,
-)
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft, is_role_bearing
 from search.engine.source_code import SeriesCodeMembers, pin_binding
 from search.engine.source_scope import (
     SourceScope,

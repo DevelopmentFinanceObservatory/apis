@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.identity_edit import open_requested_role
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
@@ -17,7 +18,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.identity_edit import open_requested_role
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.options.resolve import (
     _check_entity_role_admission,

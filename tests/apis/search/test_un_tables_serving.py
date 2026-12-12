@@ -14,6 +14,8 @@ from typing import cast
 import httpx
 import pytest
 
+from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -34,13 +36,11 @@ from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.facts import read_constraints, read_five_tuple
 from search.engine.retrieval.standard import (
     Candidates,
     _admit_standard_members,
     _AdmittedStandardMembers,
 )
-from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
@@ -1053,12 +1053,12 @@ def test_a_series_with_no_total_and_one_breakdown_answers_by_it_with_a_departure
 def test_a_lone_breakdown_warning_names_its_unbound_slots(
     labels: tuple[str, ...], bound: tuple[str, ...], message: str
 ) -> None:
+    from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
     from search.engine.region.materialise_step import (
         lone_breakdown_absent,
         resubmit_family_total_absent_departure,
     )
     from search.engine.retrieval.standard import Narrow
-    from search.engine.shape import ShapeDraft, SlotKeyDraft
 
     slots = tuple(
         SlotKeyDraft(axis="how", property_dcid=f"p{i}", label=label)
@@ -1362,13 +1362,13 @@ def test_a_narrowed_part_whose_walk_settles_another_query_raises(bind_catalogue)
     serves, so assembling the answer raises; a walk of the identity's own query passes."""
     from types import SimpleNamespace
 
-    from search.engine.region.grounding import check_breakdown_settled
-    from search.engine.retrieval.bound_values import (
+    from dfo_apis.search.families.values.bound_values import (
         StatedMembers,
         WalkedMembers,
         identity_query,
         walk_key,
     )
+    from search.engine.region.grounding import check_breakdown_settled
 
     (answer,) = resolve_by_wealth_quintile(hold_wealth_series(bind_catalogue, un_pass=False)).specs
     query = identity_query(answer.definition.identity)

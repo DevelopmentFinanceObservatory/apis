@@ -11,6 +11,7 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from search.engine.bind import (
@@ -40,7 +41,6 @@ from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_rank_bind import _slot_defaults
 from search.engine.region.pipeline import resolve_variable
-from search.engine.shape import ShapeDraft, shape_draft_from
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

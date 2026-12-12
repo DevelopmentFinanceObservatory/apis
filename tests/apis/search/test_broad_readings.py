@@ -13,6 +13,8 @@ from collections.abc import Sequence
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
@@ -28,8 +30,6 @@ from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutp
 from search.engine.bind_repair import apply_broad_readings
 from search.engine.core import resolve_async
 from search.engine.quantity_read import QuantityOutput
-from search.engine.retrieval.bound_values import served_members
-from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -21,6 +21,8 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import shape_vocabulary
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.runtime.clients import (
     jev_client,
@@ -89,9 +91,7 @@ from search.engine.region.admissibility import rule_four_verdicts
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import shape_vocabulary
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import UndirectedReading
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -10,6 +10,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     RawTextInput,
@@ -36,7 +37,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_v
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.retrieval.standard import standard_option_coverage
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     PINNED_DATE,

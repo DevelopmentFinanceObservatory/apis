@@ -10,16 +10,8 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
-from dfo_data_tools.indexes.code_index.model.types import (
-    IndexStamp,
-    MeasureAxis,
-    MeasurePartitionLabel,
-    StatVarRow,
-)
-from search.engine.qualifier_match import QualifierMatch
-from search.engine.retrieval.bound_values import (
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
     MeasurePartition,
     PartitionLabelMatch,
     collapse_measure_families,
@@ -29,7 +21,15 @@ from search.engine.retrieval.bound_values import (
     shape_carries_measure_value,
     sibling_partitions,
 )
-from search.engine.shape import ShapeDraft
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureAxis,
+    MeasurePartitionLabel,
+    StatVarRow,
+)
+from search.engine.qualifier_match import QualifierMatch
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

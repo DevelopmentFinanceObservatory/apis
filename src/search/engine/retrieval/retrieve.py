@@ -1,6 +1,6 @@
 """Materialise stage: thin resolve dispatcher.
 
-``dfo_data_tools.materialise`` forks on ``search.engine.shape.is_role_bearing`` alone, to
+``dfo_data_tools.materialise`` forks on ``dfo_apis.search.families.shape.is_role_bearing`` alone, to
 ``retrieval.role_resolve.graph_confirm_resolve`` for a role-bearing shape and to
 ``retrieval.standard.standard_resolve`` for every other shape.
 
@@ -19,6 +19,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.models.spec.coverage import Coverage, Headline
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
@@ -28,18 +29,17 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.retrieval.read_plan import preview_years
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
-from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.places.place import ConsultedPresence
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.models.terms.identity import IdentityFacetBinding
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.clients.sdmx import RoleFacetCandidate
     from search.engine.extract import DateRequest
-    from search.engine.place import ConsultedPresence
     from search.engine.retrieval.coverage import CoverageForm
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from search.engine.retrieval.role_scope import DiscoveredScope
 

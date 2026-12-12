@@ -22,6 +22,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import applies_value, shape_datasets
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -49,8 +51,6 @@ from search.engine.region.state import (
     shape_vocabulary,
     with_requirement,
 )
-from search.engine.retrieval.bound_values import applies_value, shape_datasets
-from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import PriceBasis
 
 if TYPE_CHECKING:

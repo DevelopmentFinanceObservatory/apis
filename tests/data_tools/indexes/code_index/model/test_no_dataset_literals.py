@@ -35,6 +35,21 @@ _DECLARATIONS = (
 _MOVED_ENGINE_FILES = tuple(
     _REPO / "src" / "dfo_apis" / "search" / path
     for path in (
+        "families/axis.py",
+        "families/count_units.py",
+        "families/identity_edit.py",
+        "families/places/multilaterals.py",
+        "families/places/named_group.py",
+        "families/places/place.py",
+        "families/representative.py",
+        "families/series/code_reads.py",
+        "families/series/equivalent_series.py",
+        "families/series/facts.py",
+        "families/series/member_facts.py",
+        "families/series/reading_coverage.py",
+        "families/series_declarations.py",
+        "families/shape.py",
+        "families/values/bound_values.py",
         "models/doors/openapi_examples.py",
         "models/doors/schema.py",
         "models/parts/warning_codes.py",

@@ -7,6 +7,18 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 
+from dfo_apis.search.families.series.facts import (
+    FiveTuple,
+    group_roles,
+    read_constraints,
+    read_five_tuple,
+)
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.bound_values import (
+    elected_role_class_shape,
+    identity_query,
+    walked_family_label,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -25,19 +37,7 @@ from search.engine.region.grounding import _shape_with_taxonomy, membership_unve
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.bound_values import (
-    elected_role_class_shape,
-    identity_query,
-    walked_family_label,
-)
 from search.engine.retrieval.derive import index_shape_label, member_group_class, value_labels_of
-from search.engine.retrieval.facts import (
-    FiveTuple,
-    group_roles,
-    read_constraints,
-    read_five_tuple,
-)
-from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
 
 logger = logging.getLogger(__name__)
 

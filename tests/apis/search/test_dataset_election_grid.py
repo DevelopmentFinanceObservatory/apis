@@ -45,6 +45,38 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    SlotKeyDraft,
+    identity_shape_for,
+    is_role_bearing,
+    role_names_by_axis,
+)
+from dfo_apis.search.families.values.bound_values import (
+    PartNotServed,
+    RoleKeys,
+    SeriesRows,
+    bind_shared_values,
+    bound_source,
+    bound_values_from_bindings,
+    canonical_pin_bindings,
+    canonicalise_identity,
+    elected_role_class_shape,
+    entity_role_keys,
+    identity_dataset,
+    identity_query,
+    index_member_rows,
+    part_datasets,
+    part_source,
+    refuse_source_outside_family,
+    shape_datasets,
+    shape_invariants,
+    shape_member_facts,
+    shape_query,
+    source_binding,
+    stated_members,
+)
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveRequest,
@@ -185,32 +217,7 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.retrieval.bound_values import (
-    PartNotServed,
-    RoleKeys,
-    SeriesRows,
-    bind_shared_values,
-    bound_source,
-    bound_values_from_bindings,
-    canonical_pin_bindings,
-    canonicalise_identity,
-    elected_role_class_shape,
-    entity_role_keys,
-    identity_dataset,
-    identity_query,
-    index_member_rows,
-    part_datasets,
-    part_source,
-    refuse_source_outside_family,
-    shape_datasets,
-    shape_invariants,
-    shape_member_facts,
-    shape_query,
-    source_binding,
-    stated_members,
-)
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.member_facts import IndexMemberFacts, MemberFacts
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import (
     BoundValuesUnrealisable,
@@ -220,13 +227,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import _admit_population, _AdmittedPopulation
 from search.engine.role_text import DoorRole
-from search.engine.shape import (
-    ShapeDraft,
-    SlotKeyDraft,
-    identity_shape_for,
-    is_role_bearing,
-    role_names_by_axis,
-)
 from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

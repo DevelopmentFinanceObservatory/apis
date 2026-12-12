@@ -11,6 +11,9 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import RoleKeys
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -18,12 +21,9 @@ from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, Defa
 from search.engine.binders import GeminiBinder
 from search.engine.events import FrameEvent, StepEvent
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.place import ConsultedPresence, read_default_presence
 from search.engine.region.phase_place_materialise import _carry_readings
 from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import TakerStatVars, presence_covering
-from search.engine.retrieval.bound_values import RoleKeys
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -170,7 +170,10 @@ def test_a_leg_whose_region_stands_on_less_than_it_read_sets_degraded_leg():
 def test_an_unsettled_presence_read_no_answer_uses_notes_nothing() -> None:
     presence = DefaultPresence(countries=(), scopes={}, unsettled=frozenset({_SERVED}))
     with (
-        patch("search.engine.place.default_presence.read_default_presence", return_value=presence),
+        patch(
+            "dfo_apis.search.families.places.place.default_presence.read_default_presence",
+            return_value=presence,
+        ),
         recording_degraded_reads() as lost,
     ):
         read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[], consulted=[])

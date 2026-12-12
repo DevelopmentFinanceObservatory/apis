@@ -325,8 +325,8 @@ def _synthetic_flat_index() -> CodeIndex:
 
 
 def test_a_flat_index_sourced_systems_menu_is_its_values_unrolled(monkeypatch):
+    from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
     from search.engine import bind as bind_module
-    from search.engine.shape import ShapeDraft, SlotKeyDraft
 
     monkeypatch.setattr(bind_module, "get_index", lambda: _synthetic_flat_index())
 

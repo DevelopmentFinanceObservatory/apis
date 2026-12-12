@@ -28,6 +28,7 @@ import search.engine.retrieval.role_resolve as role_resolve
 import search.engine.retrieval.role_scope as role_scope
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -53,7 +54,6 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.coverage import CoverageForm, scope_members
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,

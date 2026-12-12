@@ -27,9 +27,9 @@ from search.engine.quantity_read import read_stated_quantity
 from search.engine.stated_words_read import read_stated_words
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.quantity_read import QuantityOutput
-    from search.engine.shape import ShapeDraft
 
 # The rated pool's bounds (`rated_pool`): a shape joins with a rating above
 # `RATED_POOL_FLOOR` and at least (1 - `RATED_POOL_FRACTION`) times the best rating.

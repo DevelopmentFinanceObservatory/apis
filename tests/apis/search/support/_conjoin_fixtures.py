@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.families.values.bound_values import MeasurePartition, OpenAxisFact
 from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import StatusLiteral
 from search.engine.conjoin import assemble_region
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact
 from tests.apis.search.support._builders import shape_five_tuple as _shape
 
 

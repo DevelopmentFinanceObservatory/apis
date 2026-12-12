@@ -14,6 +14,27 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    OptionServedFact,
+    RoleKeys,
+    SeriesRows,
+    ServedRows,
+    ServedSeries,
+    ServedSeriesRows,
+    bound_values_from_bindings,
+    entity_role_keys,
+    held_family_exact,
+    identity_query,
+    members_by_value,
+    query_members,
+    served_rows,
+    shape_member_facts,
+    shape_query,
+    synthetic_shape_for_identity,
+    without_values,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -84,25 +105,6 @@ from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.retrieval.bound_values import (
-    OptionServedFact,
-    RoleKeys,
-    SeriesRows,
-    ServedRows,
-    ServedSeries,
-    ServedSeriesRows,
-    bound_values_from_bindings,
-    entity_role_keys,
-    held_family_exact,
-    identity_query,
-    members_by_value,
-    query_members,
-    served_rows,
-    shape_member_facts,
-    shape_query,
-    synthetic_shape_for_identity,
-    without_values,
-)
 from search.engine.retrieval.download import coverage_kept_years, series_rows
 from search.engine.retrieval.elected_dataset import (
     NO_DATASETS,
@@ -111,7 +113,6 @@ from search.engine.retrieval.elected_dataset import (
     published,
     publishes,
 )
-from search.engine.retrieval.member_facts import IndexMemberFacts, MemberFacts
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,
@@ -125,7 +126,6 @@ from search.engine.retrieval.read_plan import (
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import open_role_axis_members
 from search.engine.retrieval.standard import standard_option_coverage
-from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.conversion import (
     CountConversion,

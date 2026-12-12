@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from search.engine.bind import SlotBindingDraft, validate_requested_all_bindings
 from search.engine.region.phase_rank_bind import _open_operation_slots
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

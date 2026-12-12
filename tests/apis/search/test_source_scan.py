@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
@@ -113,7 +114,6 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 from search.engine.source_code import SeriesCodeMembers, SourceCodeRefusal
 from search.engine.source_scan import (
     find_organisations,

@@ -16,6 +16,9 @@ import time
 
 import pytest
 
+from dfo_apis.search.families import identity_edit
+from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values.bound_values import identity_query
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
@@ -45,7 +48,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
 from search.engine.options.options_response_cache import options_response_cache_key
@@ -54,8 +56,6 @@ from search.engine.options.surface import compute_options
 from search.engine.region import composite_answer
 from search.engine.region.observations.bulk_pair_reads import _bound_key
 from search.engine.response_cache_keys import part_memo_key
-from search.engine.retrieval import bound_values
-from search.engine.retrieval.bound_values import identity_query
 from search.heading import pins
 from search.heading.pins import identity_pinned_properties
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage

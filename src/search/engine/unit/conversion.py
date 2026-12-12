@@ -53,6 +53,7 @@ from typing import Final, Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -84,7 +85,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     resolve_deflator_role,
 )
 from search.engine.departures import served_datasets
-from search.engine.retrieval.member_facts import MemberFacts
 from search.engine.retrieval.read_plan import (
     ReadPlan,
     plan_roles,

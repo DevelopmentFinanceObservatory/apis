@@ -6,10 +6,10 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.families.shape import UpstreamSource
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.retrieval.derive import upstream_source
-from search.engine.shape import UpstreamSource
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

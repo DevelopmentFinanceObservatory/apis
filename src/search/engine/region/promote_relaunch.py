@@ -16,6 +16,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import _OptionProbeResult
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
@@ -38,7 +39,6 @@ from search.engine.region.observations.dispatch import PreviewReader
 from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.shape import ShapeDraft
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.families.values.bound_values import _expand_values
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
@@ -99,7 +100,6 @@ from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
-from search.engine.retrieval.bound_values import _expand_values
 from search.engine.source_scan import find_source_hits
 from search.engine.source_scope import (
     SourceReference,

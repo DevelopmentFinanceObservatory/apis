@@ -33,6 +33,36 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.series.facts import (
+    FiveTuple,
+    GroupRoles,
+    _dcids_for,
+    group_roles,
+    read_constraints,
+    read_declared_roles,
+    read_five_tuple,
+    read_slot_taxonomy,
+    standard_shape_id_for,
+    union_roles,
+)
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.series.reading_coverage import ReadingCoverage, observed_years
+from dfo_apis.search.families.shape import (
+    STANDARD_SHAPE_LABEL,
+    ShapeDraft,
+    UpstreamSource,
+    identity_shape_for,
+    is_role_bearing,
+    shape_draft_from,
+)
+from dfo_apis.search.families.values.bound_values import (
+    _held_members,
+    five_tuple_families,
+    five_tuple_member_facts,
+    member_family,
+    ratio_twins_of,
+    walked_family_label,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
 from dfo_apis.search.runtime.errors import GraphCapExceededError, RoleSignatureError
@@ -60,37 +90,7 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_roles,
 )
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
-from search.engine.reading_coverage import ReadingCoverage, observed_years
-from search.engine.retrieval.bound_values import (
-    _held_members,
-    five_tuple_families,
-    five_tuple_member_facts,
-    member_family,
-    ratio_twins_of,
-    walked_family_label,
-)
-from search.engine.retrieval.facts import (
-    FiveTuple,
-    GroupRoles,
-    _dcids_for,
-    group_roles,
-    read_constraints,
-    read_declared_roles,
-    read_five_tuple,
-    read_slot_taxonomy,
-    standard_shape_id_for,
-    union_roles,
-)
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.topics import is_topic_candidate, topic_leaves
-from search.engine.shape import (
-    STANDARD_SHAPE_LABEL,
-    ShapeDraft,
-    UpstreamSource,
-    identity_shape_for,
-    is_role_bearing,
-    shape_draft_from,
-)
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.wire.facets import Facet

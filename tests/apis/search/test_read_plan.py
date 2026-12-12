@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
+from dfo_apis.search.families.series.facts import FiveTuple
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
@@ -43,8 +45,6 @@ from search.engine.region.option_coverage import RoleServedFilter
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
 from search.engine.retrieval.download import download_facts
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
-from search.engine.retrieval.facts import FiveTuple
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     NoYearsToRead,

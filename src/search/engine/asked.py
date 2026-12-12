@@ -27,6 +27,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
+from dfo_apis.search.families.values.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from dfo_apis.search.models.doors.request import (
     PartOrigin,
 )
@@ -102,7 +103,6 @@ from dfo_data_tools.platform.wire.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.scope.basis import entry_measure
 from search.scope.state import ScopeState

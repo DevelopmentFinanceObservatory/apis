@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    bound_values_from_bindings,
+    declaration_version,
+    slot_expansions,
+)
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.bound_values import (
-    bound_values_from_bindings,
-    declaration_version,
-    slot_expansions,
-)
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
@@ -234,7 +234,7 @@ def test_a_parent_code_crs_ask_returns_data_instead_of_no_data():
 
 def test_parent_code_without_expansion_would_be_a_binding_mismatch():
     """Without descendant expansion, the malaria-control leaf falls outside health's binding."""
-    from search.engine.retrieval.bound_values import _collapse_bindings
+    from dfo_apis.search.families.values.bound_values import _collapse_bindings
 
     pre_expansion = _collapse_bindings([_binding("crsPurpose", [_HEALTH])])
     assert _MALARIA_CONTROL not in pre_expansion["crsPurpose"]

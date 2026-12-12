@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import _OptionProbeResult
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
@@ -19,7 +20,6 @@ from search.engine.extract import DateRequest
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 
 
 def _relaunch_slot_options(

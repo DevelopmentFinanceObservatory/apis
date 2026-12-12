@@ -8,6 +8,13 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.facts import read_declared_constraint_properties
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    bound_values_from_bindings,
+    shape_population_arcs,
+)
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.spec.spec import Spec
@@ -19,17 +26,11 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.closest_match import substituted_measure_fact
 from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
 from search.engine.region.grounding import (
     EntityRoles,
     carrier_flag_warnings,
     role_scope_defaulted_warnings,
 )
-from search.engine.retrieval.bound_values import (
-    bound_values_from_bindings,
-    shape_population_arcs,
-)
-from search.engine.retrieval.facts import read_declared_constraint_properties
 from search.engine.retrieval.retrieve import (
     FamilyTotalAbsent,
     Materialised,
@@ -39,7 +40,6 @@ from search.engine.retrieval.retrieve import (
     materialise,
 )
 from search.engine.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
-from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
 from search.render.heading import heading_for
 from search.render.what import breakdown_phrase

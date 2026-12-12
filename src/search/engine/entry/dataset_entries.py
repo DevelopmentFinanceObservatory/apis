@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
+from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.models.doors.request import (
     ResubmitCandidate,
     ResubmitCandidatesEntry,
@@ -57,7 +58,6 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit import resolve_spec_resubmit

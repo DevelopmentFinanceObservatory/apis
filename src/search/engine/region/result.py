@@ -9,6 +9,13 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    OpenAxisFact,
+    OptionServedFact,
+)
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
@@ -77,15 +84,8 @@ from search.engine.departures import (
 )
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-)
-from search.engine.retrieval.member_facts import MemberFacts
 from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.role_text import every_member_axis, every_member_breakdown
-from search.engine.shape import ShapeDraft
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput

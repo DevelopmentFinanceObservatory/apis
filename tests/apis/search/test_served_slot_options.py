@@ -13,6 +13,8 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, identity_shape_for
+from dfo_apis.search.families.values.bound_values import OptionServedFact, SeriesRows
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -58,9 +60,7 @@ from search.engine.region.option_coverage import (
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import NO_LABELS
-from search.engine.retrieval.bound_values import OptionServedFact, SeriesRows
 from search.engine.same_shape import collapse_same_shape
-from search.engine.shape import ShapeDraft, SlotKeyDraft, identity_shape_for
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
@@ -972,9 +972,9 @@ _INSTRUMENT = "idsInstrument"
 
 
 def _instrument_pick(value: str, *roles: str):
+    from dfo_apis.search.families.series.member_facts import IndexMemberFacts
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from search.engine.region.option_coverage import _IndexPick
-    from search.engine.retrieval.member_facts import IndexMemberFacts
 
     row = StatVarRow(
         dcid=f"Debt_{value}",

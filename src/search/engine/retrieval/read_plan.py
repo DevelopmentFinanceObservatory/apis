@@ -43,6 +43,11 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.families.series.reading_coverage import (
+    CoverageYears,
+    ReadingCoverage,
+    observed_years,
+)
 from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
@@ -72,7 +77,6 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest
 from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
 from search.engine.extract import read_window
-from search.engine.reading_coverage import CoverageYears, ReadingCoverage, observed_years
 from search.engine.retrieval.elected_dataset import (
     elected_datasets,
     provenance_axis,
@@ -91,6 +95,7 @@ from search.engine.retrieval.facet_election import (
 from search.observations import PreviewMode, preview_mode
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
@@ -99,7 +104,6 @@ if TYPE_CHECKING:
     from search.engine.clients.sdmx import RoleFacetCandidate, RoleTuple
     from search.engine.extract import DateRequest
     from search.engine.retrieval.facet_policy import DeclaredPolicies
-    from search.engine.retrieval.member_facts import MemberFacts
 
 type PlanYears = CoverageYears
 """The years a preview reads: a year range, `"latest"` for the read's one latest period

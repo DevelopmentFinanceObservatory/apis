@@ -12,6 +12,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -44,7 +45,6 @@ from search.engine.frame import Frame, FrameNormalisation, Stated, StatedBy, doo
 from search.engine.qualifier_match import QualifierMatch, QualifierTie, names_plain_name
 from search.engine.region.phase_rank_bind import _HousePolicyStep
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

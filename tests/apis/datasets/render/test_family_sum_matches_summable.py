@@ -19,7 +19,7 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
-import search.engine.retrieval.bound_values as bound_values_module
+import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import SpliceCheck, adds_stat_vars
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.render import reshape as render
@@ -28,6 +28,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.search.families.values.bound_values import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -43,7 +44,6 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from search.engine.retrieval.bound_values import apply_slot_summability
 from search.scope.composite import _stat_vars, served_components
 from search.scope.tables import ScopeFacts
 from tests._group_order import reverse_group_by

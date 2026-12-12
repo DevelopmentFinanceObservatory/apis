@@ -29,6 +29,11 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.values.bound_values import (
+    identity_dataset,
+    identity_variables,
+    served_members,
+)
 from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
@@ -66,11 +71,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.extract import DateRequest
 from search.engine.region.coverage_series import series_held
-from search.engine.retrieval.bound_values import (
-    identity_dataset,
-    identity_variables,
-    served_members,
-)
 from search.engine.retrieval.whole_reading import (
     WholeReading,
     YearsAsked,

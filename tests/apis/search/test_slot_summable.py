@@ -7,8 +7,14 @@ import dataclasses
 
 import pytest
 
-import search.engine.retrieval.bound_values as bound_values_module
+import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import collapse_axes
+from dfo_apis.search.families.values.bound_values import (
+    apply_slot_expansions,
+    apply_slot_summability,
+    identity_dataset,
+    slot_expansions,
+)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -28,12 +34,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.bound_values import (
-    apply_slot_expansions,
-    apply_slot_summability,
-    identity_dataset,
-    slot_expansions,
-)
 from search.engine.spec_build import build_spec, identity_shape_from_wire
 from tests.apis.search.support._builders import (
     binding_set_slot,

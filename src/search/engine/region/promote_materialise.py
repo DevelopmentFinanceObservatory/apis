@@ -5,6 +5,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Sequence
 
+from dfo_apis.search.families.identity_edit import population_members
+from dfo_apis.search.families.shape import identity_shape_for, is_role_bearing
+from dfo_apis.search.families.values.bound_values import identity_query, shape_member_facts
 from dfo_apis.search.models.doors.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
@@ -15,7 +18,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
-from search.engine.identity_edit import population_members
 from search.engine.region.grounding import _build_entity, memoised_labels, role_bindings
 from search.engine.region.materialise_step import (
     NoDataMaterialise,
@@ -34,7 +36,6 @@ from search.engine.region.resubmit_request import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.unrealisable import unbind_posted
-from search.engine.retrieval.bound_values import identity_query, shape_member_facts
 from search.engine.retrieval.elected_dataset import elected_datasets, published
 from search.engine.retrieval.read_plan import NoYearsToRead, role_years
 from search.engine.retrieval.retrieve import (
@@ -44,7 +45,6 @@ from search.engine.retrieval.retrieve import (
     NoDataDraft,
     UnsupportedDraft,
 )
-from search.engine.shape import identity_shape_for, is_role_bearing
 from search.engine.spec_build import build_slot, build_unsupported_definition, pair_slot_drafts
 
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft

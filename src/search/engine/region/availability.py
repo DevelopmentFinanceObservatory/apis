@@ -32,6 +32,18 @@ import dataclasses
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.reading_coverage import (
+    ReadingCoverage,
+    holds_in,
+    observed_years,
+)
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    index_carries_shape,
+    role_classes_tie,
+    shape_query,
+)
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
@@ -39,8 +51,6 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
-from search.engine.reading_coverage import ReadingCoverage, holds_in, observed_years
 from search.engine.region.coverage_series import holds_series, requested_window
 from search.engine.region.place_roles import (
     PlaceAssignment,
@@ -50,13 +60,7 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.place_set import PlaceSet
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import (
-    index_carries_shape,
-    role_classes_tie,
-    shape_query,
-)
 from search.engine.retrieval.standard import _facet_reads
-from search.engine.shape import ShapeDraft, is_role_bearing
 
 type _ShapeGroupKey = tuple[str, str, str, str, str | None, str | None, bool, frozenset[str]]
 

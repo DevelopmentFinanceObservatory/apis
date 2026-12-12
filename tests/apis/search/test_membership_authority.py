@@ -22,6 +22,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    MembershipAuthority,
+    ResubmitWalk,
+    RoleClassWalks,
+    RoleKeys,
+    elected_role_class_shape,
+    entity_role_keys,
+    shape_query,
+)
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.terms.entity import EntityGroup
@@ -54,18 +64,8 @@ from search.engine.region.promote_state import _PromoteState
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions, served_stat_vars
 from search.engine.response_cache_keys import is_storable
-from search.engine.retrieval.bound_values import (
-    MembershipAuthority,
-    ResubmitWalk,
-    RoleClassWalks,
-    RoleKeys,
-    elected_role_class_shape,
-    entity_role_keys,
-    shape_query,
-)
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._builders import (
@@ -324,7 +324,7 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
     request's walks degraded. One that truncates without proof or leaves a candidate
     undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
     naming its reason."""
-    caplog.set_level(logging.WARNING, logger="search.engine.retrieval.bound_values")
+    caplog.set_level(logging.WARNING, logger="dfo_apis.search.families.values.bound_values")
     shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
     reader = (
         _WithholdingWalkReader(BY_CREDITOR) if walk == "undismissed" else UNSETTLED_WALKS[walk]()
@@ -719,7 +719,7 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     enumerator = _FullReadEnumerator() if full_read else MemberEnumerator()
     monkeypatch.setattr(
-        "search.engine.retrieval.bound_values.shared_enumerator", lambda: enumerator
+        "dfo_apis.search.families.values.bound_values.shared_enumerator", lambda: enumerator
     )
     graph = FakeGraph(
         nodes={**PLACES, **DEBT_NODES},
@@ -752,7 +752,7 @@ def test_a_resubmits_walk_is_named_by_the_posted_identitys_spec_id(
     spec = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0]
     enumerator = _FullReadEnumerator()
     monkeypatch.setattr(
-        "search.engine.retrieval.bound_values.shared_enumerator", lambda: enumerator
+        "dfo_apis.search.families.values.bound_values.shared_enumerator", lambda: enumerator
     )
 
     _resubmit(spec.definition.identity, member_graph=walk_reader(DEBT_NODES))

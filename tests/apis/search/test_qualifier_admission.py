@@ -18,6 +18,12 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import (
+    held_codes,
+    shape_for_part,
+    vocabulary_datasets,
+)
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -80,13 +86,7 @@ from search.engine.region.place_spans import provider_texts
 from search.engine.region.qualifier_readings import match_query_readings
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, shape_vocabulary
-from search.engine.retrieval.bound_values import (
-    held_codes,
-    shape_for_part,
-    vocabulary_datasets,
-)
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
 from search.render.plan import render_sentence
 from tests.apis.search import test_two_ended_menu as two_ended_menu

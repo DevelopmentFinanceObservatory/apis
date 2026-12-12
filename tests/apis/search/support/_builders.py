@@ -8,6 +8,12 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, entities_by_role
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    RoleClassWalks,
+    entity_role_keys,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -52,13 +58,7 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.related_read import RelatedRead
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    RoleClassWalks,
-    entity_role_keys,
-)
 from search.engine.retrieval.retrieve import UnsupportedDraft
-from search.engine.shape import ShapeDraft, entities_by_role
 from search.engine.spec_build import build_spec
 from search.heading.departure_fact import DepartureFact
 from search.scope.state import ScopeState

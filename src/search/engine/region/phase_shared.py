@@ -7,6 +7,17 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.values.bound_values import (
+    apply_declaration_version,
+    apply_slot_expansions,
+    on_ratio_class,
+    read_held_families,
+    shape_population_arcs,
+    shape_ratio_twins,
+    slot_expansions,
+    spans_ratio_twins,
+)
 from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
@@ -78,18 +89,7 @@ from search.engine.region.reading import (
 from search.engine.region.requirements import refusal_terms, settle_answer, settle_flagged
 from search.engine.region.result import RegionResult
 from search.engine.region.state import MintedComposite, ResolveState
-from search.engine.retrieval.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
-    on_ratio_class,
-    read_held_families,
-    shape_population_arcs,
-    shape_ratio_twins,
-    slot_expansions,
-    spans_ratio_twins,
-)
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import identity_shape_for
 from search.engine.spec_build import (
     AnswerIdentity,
     answer_identity,

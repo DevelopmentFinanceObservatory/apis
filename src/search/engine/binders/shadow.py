@@ -53,12 +53,12 @@ from search.engine.binders.jev import JevFailure
 from search.engine.binders.part_log import Call, elapsed_ms, log_binder_part
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
     from search.engine.binders.base import Binder
     from search.engine.binders.jev import JevBinder, JevCall
     from search.engine.quantity_read import QuantityOutput
-    from search.engine.shape import ShapeDraft
 
 logger = logging.getLogger(__name__)
 

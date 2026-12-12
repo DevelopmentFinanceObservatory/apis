@@ -11,6 +11,29 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    PartNotServed,
+    RoleKeys,
+    _collapse_bindings,
+    bind_member_values,
+    bind_shared_values,
+    canonical_pin_bindings,
+    elect_measure_family,
+    identity_member_facts,
+    named_scope,
+    part_source,
+    read_held_families,
+    shape_datasets,
+    shape_for_part,
+    shape_invariants,
+    shape_part_datasets,
+    shape_query,
+    sole_shared_value,
+    without_values,
+)
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     RETRIEVAL_SCORE_WEAK,
@@ -114,28 +137,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.value_labels import held_value_labels
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    PartNotServed,
-    RoleKeys,
-    _collapse_bindings,
-    bind_member_values,
-    bind_shared_values,
-    canonical_pin_bindings,
-    elect_measure_family,
-    identity_member_facts,
-    named_scope,
-    part_source,
-    read_held_families,
-    shape_datasets,
-    shape_for_part,
-    shape_invariants,
-    shape_part_datasets,
-    shape_query,
-    sole_shared_value,
-    without_values,
-)
-from search.engine.retrieval.member_facts import MemberFacts, asserted_constraint_properties
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import (
     BreakdownDecision,
@@ -146,7 +147,6 @@ from search.engine.retrieval.standard import (
     family_totals,
     holds_broader_reading,
 )
-from search.engine.shape import ShapeDraft
 from search.engine.written_phrase import written_phrase
 from search.heading.departure_fact import DepartureFact
 from search.scope.basis import (

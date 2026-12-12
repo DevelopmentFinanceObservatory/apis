@@ -35,6 +35,7 @@ from collections.abc import Mapping, Sequence
 
 from typesafe_sdk import ChoiceModel, JSONContent, NoulCriteria, NoulModel
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from search.engine.bind import SlotBindingDraft, stated_reading
@@ -46,7 +47,6 @@ from search.engine.binders.jev_menu import (
     measure_values,
     prop_id,
 )
-from search.engine.shape import ShapeDraft
 
 type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
 """A request's state and its questions by id."""

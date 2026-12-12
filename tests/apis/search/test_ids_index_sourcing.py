@@ -13,6 +13,21 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.series.facts import FiveTuple as ShapeFiveTuple
+from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
+from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values.bound_values import (
+    ResubmitWalk,
+    RoleClassWalks,
+    collapse_measure_families,
+    elect_five_tuple_family,
+    elect_measure_family,
+    held_codes,
+    identity_query,
+    index_carries_shape,
+    query_phrases_read,
+    shape_query,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -50,22 +65,7 @@ from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.engine.retrieval import bound_values as bound_values_module
-from search.engine.retrieval.bound_values import (
-    ResubmitWalk,
-    RoleClassWalks,
-    collapse_measure_families,
-    elect_five_tuple_family,
-    elect_measure_family,
-    held_codes,
-    identity_query,
-    index_carries_shape,
-    query_phrases_read,
-    shape_query,
-)
 from search.engine.retrieval.derive import derive_shapes, member_group_class
-from search.engine.retrieval.facts import FiveTuple as ShapeFiveTuple
-from search.engine.shape import ShapeDraft, identity_shape_for
 from search.eval.cases import load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._fake_coverage import (

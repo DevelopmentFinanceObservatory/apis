@@ -16,6 +16,37 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
+from dfo_apis.search.families.places.place import (
+    ConsultedPresence,
+    earth_countries,
+    read_default_presence,
+)
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
+from dfo_apis.search.families.series.facts import (
+    read_constraints,
+    read_declared_roles,
+)
+from dfo_apis.search.families.series.reading_coverage import ReadingCoverage, holds_in
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    is_role_bearing,
+)
+from dfo_apis.search.families.values.bound_values import (
+    RoleKeys,
+    WalkedMembers,
+    applies_value,
+    bound_values_from_bindings,
+    canonical_pin_bindings,
+    elected_role_class_shape,
+    entity_role_keys,
+    on_elected_ratio_class,
+    shape_part_datasets,
+    shape_population_arcs,
+    shape_query,
+    sole_shared_value,
+    spans_ratio_twins,
+    without_values,
+)
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
@@ -92,7 +123,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.interpret import PinnedResolved, Recall
-from search.engine.place import ConsultedPresence, earth_countries, read_default_presence
 from search.engine.quantity import (
     NamedDenominator,
     check_denominator,
@@ -100,7 +130,6 @@ from search.engine.quantity import (
     serves_quantity,
     stated_denominator,
 )
-from search.engine.reading_coverage import ReadingCoverage, holds_in
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
@@ -125,7 +154,6 @@ from search.engine.region.decisions import (
     PlaceSetRefusedError,
     PlaceSetTooLargeError,
 )
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.facets import CurrencyHold, cluster_currency
 from search.engine.region.grounding import (
     SuggestionRead,
@@ -220,26 +248,6 @@ from search.engine.region.status_rule import (
 )
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.region.value_labels import held_value_labels, named_values
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    WalkedMembers,
-    applies_value,
-    bound_values_from_bindings,
-    canonical_pin_bindings,
-    elected_role_class_shape,
-    entity_role_keys,
-    on_elected_ratio_class,
-    shape_part_datasets,
-    shape_population_arcs,
-    shape_query,
-    sole_shared_value,
-    spans_ratio_twins,
-    without_values,
-)
-from search.engine.retrieval.facts import (
-    read_constraints,
-    read_declared_roles,
-)
 from search.engine.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
@@ -249,10 +257,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
-from search.engine.shape import (
-    ShapeDraft,
-    is_role_bearing,
-)
 from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year

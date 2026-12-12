@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -27,7 +28,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.facts import read_constraints
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,

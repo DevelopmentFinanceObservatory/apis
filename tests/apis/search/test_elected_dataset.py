@@ -117,11 +117,11 @@ def _population_arcs(constraints: dict[str, str]) -> dict:
 def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], str]]):
     """An index family of `members`, each dcid to its constraints and the provenance of its
     one facet, electing `_P` at Kenya with gender unbound."""
+    from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values import bound_values
     from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
     from search.engine.bind import SlotBindingDraft
-    from search.engine.retrieval import bound_values
     from search.engine.retrieval.standard import standard_resolve
-    from search.engine.shape import ShapeDraft
     from tests.fixtures import FakeGraph
 
     family = DatasetFamily(
@@ -209,10 +209,10 @@ def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
 def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypatch):
     """An alternate whose member the mint refuses is dropped, as one whose identity the
     mint's walk refuses is; the other alternate is materialised and the call returns."""
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
     from search.engine.region import candidates as candidates_module
     from search.engine.retrieval.retrieve import Materialised
-    from search.engine.shape import ShapeDraft
     from tests.apis.search.support._builders import (
         bound_place_context,
         materialise_alternates,

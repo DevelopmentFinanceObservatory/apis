@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.facts import (
+from dfo_apis.search.families.series.facts import (
     FiveTuple,
     read_constraints,
     read_declared_roles,
@@ -15,8 +13,10 @@ from search.engine.retrieval.facts import (
     read_unresolved_constraints,
     standard_shape_id_for,
 )
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.shape import identity_shape_for
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
+from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,

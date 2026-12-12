@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
@@ -29,7 +30,6 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from search.engine.region import promote_shape
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.bound_values import served_members
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,

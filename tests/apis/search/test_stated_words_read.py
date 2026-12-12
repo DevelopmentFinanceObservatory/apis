@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.families.shape import SlotKeyDraft
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
@@ -17,7 +18,6 @@ from search.engine.interpretation import Interpretation
 from search.engine.region import phase_rank_bind
 from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
 from search.engine.region.state import ResolveState
-from search.engine.shape import SlotKeyDraft
 from search.engine.stated_words_read import (
     STATED_WORDS_SYSTEM_PROMPT,
     StatedWord,

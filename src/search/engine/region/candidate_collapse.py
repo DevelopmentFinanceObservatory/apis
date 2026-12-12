@@ -10,6 +10,9 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from dfo_apis.search.families.series.equivalent_series import shared_cluster
+from dfo_apis.search.families.series.reading_coverage import covers
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -41,7 +44,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders.election import mentioned_drafts
 from search.engine.clients.graph import Facet
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.reading_coverage import covers
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.candidate_grounding import (
     _GroundedCandidates,
@@ -75,7 +77,6 @@ from search.engine.region.candidates import (
     _Candidate,
 )
 from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.equivalent_series import shared_cluster
 from search.engine.region.materialise_step import lone_breakdown_absent
 from search.engine.region.observations.dispatch import (
     PreviewRead,
@@ -129,7 +130,6 @@ from search.engine.retrieval.coverage import served_rows
 from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.retrieval.standard import Narrow
-from search.engine.shape import ShapeDraft
 from search.engine.unit.bind import with_unit_lexicon_version
 from search.engine.unit.conversion import served_prices
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue

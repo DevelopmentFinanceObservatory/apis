@@ -26,6 +26,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import bound_values_from_bindings
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
@@ -77,8 +79,6 @@ from search.engine.binders.jev_request import (
 from search.engine.frame import Frame
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
-from search.engine.retrieval.bound_values import bound_values_from_bindings
-from search.engine.shape import ShapeDraft
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."
 

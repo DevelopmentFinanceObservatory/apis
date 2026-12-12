@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -26,7 +27,6 @@ from search.engine.retrieval.retrieve import (
     materialise,
 )
 from search.engine.retrieval.standard import Candidates, Keep, Narrow, breakdown_decision
-from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.engine.time_bind import parse_time_text
 from search.scope.state import ScopeState
@@ -2448,7 +2448,7 @@ class TestFamilyTotalRule:
     def test_a_member_asserting_the_stated_value_is_the_total_ahead_of_a_descendant(self):
         """A hierarchical binding admits the stated value and its descendants. Only the
         member asserting the stated value is the total, and it sorts first."""
-        from search.engine.retrieval.member_facts import ArcsMemberFacts
+        from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from search.engine.retrieval.standard import _elect_family
 
         member_facts = {
@@ -2464,7 +2464,7 @@ class TestFamilyTotalRule:
     def test_a_member_with_an_unresolved_constraint_keeps_its_keys_and_dominates(self):
         """Domination compares property keys, as in the mint, so the member with an
         unresolved gender drops the one asserting gender and residence. It is no total."""
-        from search.engine.retrieval.member_facts import ArcsMemberFacts
+        from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from search.engine.retrieval.standard import _elect_family
 
         member_facts = {
@@ -2480,7 +2480,7 @@ class TestFamilyTotalRule:
         assert family.totals == frozenset()
 
     def test_a_member_with_no_arcs_mapping_is_unknown(self):
-        from search.engine.retrieval.member_facts import ArcsMemberFacts
+        from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from search.engine.retrieval.standard import _elect_family
 
         member_facts = {"sv_none": ArcsMemberFacts(arcs=None)}  # ty: ignore[invalid-argument-type]
@@ -2493,7 +2493,7 @@ class TestFamilyTotalRule:
     def test_a_member_with_unknown_constraints_is_no_total_and_dominates_nothing(self):
         """A member with no facts stays electable after every known member. It never stands
         for the family, and it leaves the constrained member beside it in the kept set."""
-        from search.engine.retrieval.member_facts import ArcsMemberFacts
+        from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from search.engine.retrieval.standard import _elect_family
 
         member_facts = {
@@ -2972,7 +2972,7 @@ def _named_arcs(name: str | None, *, roles: tuple[str, ...] = (), **constraints:
 
 def _named_shape(members: dict[str, dict], prop: str = "netOf") -> ShapeDraft:
     """A recall sample of `members` with one what slot on `prop`."""
-    from search.engine.shape import SlotKeyDraft
+    from dfo_apis.search.families.shape import SlotKeyDraft
 
     return ShapeDraft(
         shape_id="test_named_member_shape",
@@ -3019,7 +3019,7 @@ class TestNamedMemberBinding:
     def test_the_named_member_binds_the_partition_slot_and_is_served_alone(self, roles):
         """dq-ids-047: "net transfers on external debt" is the name of one of two members
         that differ on what they net, and no member totals the two."""
-        from search.engine.retrieval.bound_values import RoleKeys
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from search.engine.retrieval.standard import _served_under, bind_named_member_values
 
         shape = _named_shape(_net_members(roles))
@@ -3059,7 +3059,7 @@ class TestNamedMemberBinding:
         """dq-ids-062: extraction reads "net flows on external debt for Kenya" as "external
         debt net flows", which equals no member's name. The request writes the net flows
         name."""
-        from search.engine.retrieval.bound_values import RoleKeys
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
 
         bound, added = bind_named_member_values(
@@ -3075,7 +3075,7 @@ class TestNamedMemberBinding:
     def test_a_set_every_served_member_satisfies_reads_as_open(self):
         """A set naming both nettings narrows nothing, so the named member's value
         replaces it."""
-        from search.engine.retrieval.bound_values import RoleKeys
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
 
         spanning = _net_of("set", "ServicingPayment", "PrincipalRepayment")
@@ -3147,7 +3147,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_binds_nothing(self, members, bindings, variable):
-        from search.engine.retrieval.bound_values import RoleKeys
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
 
         shape = _named_shape(members)
@@ -3166,7 +3166,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_a_written_stretch_equal_to_no_name_binds_nothing(self, written):
-        from search.engine.retrieval.bound_values import RoleKeys
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
 
         bindings = [_net_of("unbound")]
@@ -3182,9 +3182,9 @@ class TestNamedMemberBinding:
     def test_a_slot_an_operation_opens_stays_open(self):
         """ "top 5 flow types" asks for every flow type, so the slot stays open under a
         phrase that names one member."""
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
         from search.engine.region.phase_rank_bind import _open_operation_slots
-        from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
 
         shape = _named_shape(
@@ -3225,11 +3225,11 @@ class TestNamedMemberBinding:
         satisfies. "top 5 flow types" ranks that slot, so the set is the breakdown asked
         for and stays under a phrase naming one member. An operation over the modality
         slot leaves the flow type to the name."""
+        from dfo_apis.search.families.shape import SlotKeyDraft
+        from dfo_apis.search.families.values.bound_values import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
         from search.engine.region.phase_rank_bind import operation_slot_phrases
-        from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
-        from search.engine.shape import SlotKeyDraft
 
         modality = {"crsCooperationModality": "CRSCooperationModalityC01"}
         shape = _named_shape(

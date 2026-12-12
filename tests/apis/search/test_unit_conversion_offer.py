@@ -12,6 +12,7 @@ from typing import ClassVar
 import pyarrow as pa
 import pytest
 
+from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.models.spec.spec import (
     ConversionCurrency,
     DownloadFacts,
@@ -47,7 +48,6 @@ from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.facts import FiveTuple
 from search.engine.retrieval.rate_years import request_rate_years
 from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, ReadPlan
 from search.engine.unit.base_year import TABLE_PROVENANCES

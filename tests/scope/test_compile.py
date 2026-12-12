@@ -13,6 +13,7 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.search.families.values.bound_values import canonicalise_identity
 from dfo_apis.search.models.spec.scope import (
     EntitiesBinding,
     Entry,
@@ -24,7 +25,6 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
-from search.engine.retrieval.bound_values import canonicalise_identity
 from search.scope.compile import Compiled, Refusal, compile
 from search.scope.edits import ScopeTableError, apply_binding
 from search.scope.tables import AxisTable, CompileFacts

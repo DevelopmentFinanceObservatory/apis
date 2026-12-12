@@ -21,6 +21,7 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
+from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
@@ -88,7 +89,6 @@ from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.member_facts import MemberFacts
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,

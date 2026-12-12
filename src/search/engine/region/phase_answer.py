@@ -18,6 +18,15 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    OpenAxisFact,
+    OptionServedFact,
+    apply_declaration_version,
+    apply_slot_expansions,
+    served_open_axes,
+    slot_expansions,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -179,15 +188,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-    apply_declaration_version,
-    apply_slot_expansions,
-    served_open_axes,
-    slot_expansions,
-)
 from search.engine.retrieval.elected_dataset import elected_datasets
 from search.engine.retrieval.read_plan import ReadPlan, plan_probes
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft

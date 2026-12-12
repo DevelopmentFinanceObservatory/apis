@@ -14,6 +14,29 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from dfo_apis.search.families.series.facts import read_slot_taxonomy
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, MemberFacts
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    SlotKeyDraft,
+    entities_by_role,
+    is_role_bearing,
+)
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    WalkedMembers,
+    apply_declaration_version,
+    apply_slot_expansions,
+    elected_role_class_shape,
+    entity_role_keys,
+    five_tuple_member_facts,
+    identity_query,
+    index_carries_shape,
+    served_open_axes,
+    shape_population_arcs,
+    shape_query,
+    slot_expansions,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -92,35 +115,12 @@ from search.engine.region.refs import (
     _where_slot_refs,
     provenance_labels,
 )
-from search.engine.retrieval.bound_values import (
-    RoleClassWalks,
-    WalkedMembers,
-    apply_declaration_version,
-    apply_slot_expansions,
-    elected_role_class_shape,
-    entity_role_keys,
-    five_tuple_member_facts,
-    identity_query,
-    index_carries_shape,
-    served_open_axes,
-    shape_population_arcs,
-    shape_query,
-    slot_expansions,
-)
 from search.engine.retrieval.coverage import citable_source_ids
 from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.facts import read_slot_taxonomy
-from search.engine.retrieval.member_facts import ArcsMemberFacts, MemberFacts
 from search.engine.retrieval.standard import (
     FacetBatch,
     standard_option_coverage,
     standard_resolve,
-)
-from search.engine.shape import (
-    ShapeDraft,
-    SlotKeyDraft,
-    entities_by_role,
-    is_role_bearing,
 )
 from search.engine.spec_build import (
     NamedGroup,
@@ -138,9 +138,9 @@ from search.observations import provenance_refs
 from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.places.place import ConsultedPresence
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from search.engine.place import ConsultedPresence
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
     from search.engine.region.reading import ElectionFacts, ReadBinding
     from search.engine.retrieval.read_plan import ReadPlan
@@ -1290,7 +1290,7 @@ def _relaxations_presence(
     covered and none it consults unsettled (`ConsultedPresence.lacks`), `ctx.presence` itself. A
     read lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a relaxation whose
     members it lacks yields no suggestion. Any other error propagates."""
-    from search.engine.place import read_default_presence
+    from dfo_apis.search.families.places.place import read_default_presence
     from search.engine.region.state import taker_stat_vars
 
     presence = ctx.presence

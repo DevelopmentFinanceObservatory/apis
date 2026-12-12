@@ -8,12 +8,12 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import NamedMeasure
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _with_named_values
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.test_qualifier_guard import qualifier_state
 
 pytestmark = pytest.mark.usefixtures(

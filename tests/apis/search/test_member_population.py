@@ -9,13 +9,13 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
-from search.engine.shape import ShapeDraft
 from tests.apis.search import test_index_sourced_grounding as _idx
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

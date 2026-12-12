@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.families.values.bound_values import MeasurePartition
 from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )
@@ -38,7 +39,6 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from search.engine.retrieval.bound_values import MeasurePartition
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.words import content_words
 from search.render.candidates import candidates_sentence_plan

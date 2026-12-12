@@ -59,6 +59,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
+from dfo_apis.search.families.identity_edit import population_members
 from dfo_apis.search.models.parts.warning_codes import (
     CURRENCY_UNMAPPED_OMITTED,
     OBSERVATIONS_PROBE_FAILED,
@@ -92,7 +93,6 @@ from dfo_data_tools.materialise.facets.facets import (
     continuation,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
-from search.engine.identity_edit import population_members
 from search.engine.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS, facet_from_coverage
 from search.eval.cases import Case, StatusExpect
 from search.eval.checks.base import (

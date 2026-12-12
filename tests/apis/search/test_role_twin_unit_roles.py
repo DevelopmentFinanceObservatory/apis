@@ -16,6 +16,8 @@ from typing import Any, Literal, cast
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -38,9 +40,7 @@ from search.engine.region.place_context import PlaceContext, place_context
 from search.engine.region.promote_ground import _decide_unit_convertibility
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._builders import flow_place_roles, place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

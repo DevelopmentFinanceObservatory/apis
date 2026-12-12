@@ -20,6 +20,34 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    required_role_names,
+)
+from dfo_apis.search.families.values.bound_values import (
+    MembershipAuthority,
+    MembershipResolution,
+    PartNotServed,
+    RoleClassWalks,
+    RoleKeys,
+    bind_shared_values,
+    collapse_measure_families,
+    elect_five_tuple_family,
+    elected_role_class_shape,
+    entity_role_keys,
+    five_tuple_member_facts,
+    held_codes,
+    index_carries_shape,
+    measure_family_cache_key,
+    measure_family_partitions,
+    query_phrases_read,
+    role_classes_tie,
+    shape_five_tuple,
+    shape_member_facts,
+    shape_population_arcs,
+    shape_query,
+)
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
@@ -95,37 +123,9 @@ from search.engine.region.resubmit import (
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.retrieval.bound_values import (
-    MembershipAuthority,
-    MembershipResolution,
-    PartNotServed,
-    RoleClassWalks,
-    RoleKeys,
-    bind_shared_values,
-    collapse_measure_families,
-    elect_five_tuple_family,
-    elected_role_class_shape,
-    entity_role_keys,
-    five_tuple_member_facts,
-    held_codes,
-    index_carries_shape,
-    measure_family_cache_key,
-    measure_family_partitions,
-    query_phrases_read,
-    role_classes_tie,
-    shape_five_tuple,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
-)
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.role_text import DoorRole
-from search.engine.shape import (
-    ShapeDraft,
-    required_role_names,
-)
 from search.engine.stated_words_read import StatedWordsOutput, restricting
 from search.heading.departure_fact import DepartureFact
 from search.scope.state import ScopeState

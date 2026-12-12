@@ -6,6 +6,28 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.families.places.place import ConsultedPresence, is_worldwide_scope
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.series.member_facts import (
+    IndexMemberFacts,
+    asserted_constraint_properties,
+    member_name,
+)
+from dfo_apis.search.families.series.reading_coverage import observed_years
+from dfo_apis.search.families.shape import is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    RoleKeys,
+    _bound_value_conflicts,
+    _bound_value_filter_facts,
+    _collapse_bindings,
+    _fully_bound_members_facts,
+    bound_values_from_bindings,
+    entity_role_keys,
+    held_family_exact,
+    query_bound_values,
+    shape_member_facts,
+    shape_query,
+)
 from dfo_apis.search.models.spec.options import SlotOption, SlotOptions
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -21,21 +43,6 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 )
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
-from search.engine.place import ConsultedPresence, is_worldwide_scope
-from search.engine.reading_coverage import observed_years
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    _bound_value_conflicts,
-    _bound_value_filter_facts,
-    _collapse_bindings,
-    _fully_bound_members_facts,
-    bound_values_from_bindings,
-    entity_role_keys,
-    held_family_exact,
-    query_bound_values,
-    shape_member_facts,
-    shape_query,
-)
 from search.engine.retrieval.elected_dataset import (
     NO_DATASETS,
     ElectedDatasets,
@@ -47,12 +54,6 @@ from search.engine.retrieval.facet_policy import (
     NO_DECLARED_POLICIES,
     DeclaredPolicies,
     read_declared_policies,
-)
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.member_facts import (
-    IndexMemberFacts,
-    asserted_constraint_properties,
-    member_name,
 )
 from search.engine.retrieval.read_plan import (
     PairPlan,
@@ -67,14 +68,14 @@ from search.engine.retrieval.read_plan import (
     serves_nothing,
     window_gap,
 )
-from search.engine.shape import is_role_bearing
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient, Facet
     from search.engine.extract import DateRequest
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.retrieve import (
         FamilyTotalAbsent,
         Materialised,
@@ -82,7 +83,6 @@ if TYPE_CHECKING:
         MemberPopulation,
         NoDataDraft,
     )
-    from search.engine.shape import ShapeDraft
 
 # SV, its facets, and positive probe entities (None for single-entity probes).
 type _ConfirmedMember = tuple[str, list[Facet], set[str] | None]

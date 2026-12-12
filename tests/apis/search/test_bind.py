@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.runtime.errors import LLMOutputRefused
@@ -48,7 +49,6 @@ from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
 from search.engine.region.value_labels import _worded_values, named_values
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import elected_reply, keep_the_pick
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

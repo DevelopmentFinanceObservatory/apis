@@ -13,6 +13,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.statvar_members.member_groups import (
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.statvar_members.types import (
 )
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population
-from search.engine.retrieval import bound_values
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,

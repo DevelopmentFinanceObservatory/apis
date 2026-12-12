@@ -20,6 +20,8 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.identity_edit import TableRead
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
@@ -38,7 +40,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members
 from search.engine.bind import SlotBindingDraft
-from search.engine.identity_edit import TableRead
 from search.engine.region import (
     phase_answer,
     phase_place_materialise,
@@ -55,7 +56,6 @@ from search.engine.region.scope_decision import (
     ScopeDecision,
     build_part_scope,
 )
-from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import ConversionPeriod
 from search.scope.state import ScopeState
 from search.scope.tables import ScopeFacts

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from dfo_apis.search.families.series.facts import _dcids_for
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
@@ -31,7 +32,6 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
-from search.engine.retrieval.facts import _dcids_for
 from tests.apis.search.support._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json

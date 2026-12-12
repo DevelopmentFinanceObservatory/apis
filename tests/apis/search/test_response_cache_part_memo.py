@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveOptions,
@@ -45,7 +46,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.response_cache_keys import part_memo_key
 from search.engine.response_cache_memo import PartMemo, region_bytes
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot

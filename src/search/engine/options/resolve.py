@@ -92,6 +92,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
+from dfo_apis.search.families.identity_edit import (
+    check_described_arm,
+    composite_table_identity,
+    open_requested_role,
+    open_within,
+    refuse_over_place_bound,
+    validate_edited_identity,
+)
+from dfo_apis.search.families.values.bound_values import (
+    canonicalise_identity,
+    refuse_source_outside_family,
+)
 from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,
 )
@@ -121,22 +133,10 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.identity_edit import (
-    check_described_arm,
-    composite_table_identity,
-    open_requested_role,
-    open_within,
-    refuse_over_place_bound,
-    validate_edited_identity,
-)
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
 from search.engine.region.resubmit_request import _requested_window_from_identity
-from search.engine.retrieval.bound_values import (
-    canonicalise_identity,
-    refuse_source_outside_family,
-)
 
 
 def _typed_anchors(

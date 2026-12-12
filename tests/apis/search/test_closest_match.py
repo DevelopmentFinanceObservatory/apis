@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -32,7 +33,6 @@ from search.engine.measure_verdict import (
 from search.engine.qualifier_match import declared_measures_named
 from search.engine.quantity import DenominatorRead
 from search.engine.region.admissibility import rule_four_verdicts
-from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
 
 pytestmark = pytest.mark.usefixtures(

@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from dfo_apis.search.families.places.place import PlaceExpansion, expand_places
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
@@ -30,12 +32,10 @@ from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Re
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
-from search.engine.place import PlaceExpansion, expand_places
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.shape import ShapeDraft
 from search.engine.source_scope import SourceReference, SourceScope
 from search.render.no_data import no_data_phrase
 from tests.apis.search.support._binders import elected_reply

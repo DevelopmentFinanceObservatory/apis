@@ -28,7 +28,7 @@ from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.member_facts import MemberFacts
+    from dfo_apis.search.families.series.member_facts import MemberFacts
 
 type ElectedDatasets = Mapping[str, ElectedDataset]
 """Each member's elected dataset, by StatVar. A member with none is absent."""

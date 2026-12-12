@@ -15,6 +15,7 @@ from types import MappingProxyType
 import httpx
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -52,7 +53,6 @@ from search.engine.retrieval import read_plan
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
 from search.engine.retrieval.facet_election import RoleBulkCandidate
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, PlanYears, ReadPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan

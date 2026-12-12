@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.region.grounding import _suggest_nearest_real
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.scope.state import ScopeState
 from tests.apis.search.support._builders import bound_place
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

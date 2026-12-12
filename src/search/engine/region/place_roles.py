@@ -30,6 +30,26 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.series_declarations import declared_side
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    entities_by_role,
+    is_role_bearing,
+    required_role_names,
+    role_names_by_axis,
+)
+from dfo_apis.search.families.values.bound_values import (
+    RoleKeys,
+    declared_datasets,
+    phrases_within,
+    ratio_base_axis,
+    shape_datasets,
+    shape_family,
+    shape_five_tuple,
+    shape_part_datasets,
+    shape_vocabulary,
+)
 from dfo_apis.search.models.doors.request import (
     MAX_DIRECTION_READINGS,
 )
@@ -66,7 +86,6 @@ from search.engine.function_words import (
     FUNCTION_WORDS,
 )
 from search.engine.interpret import PinnedResolved
-from search.engine.named_group import NamedGroup
 from search.engine.qualifier_match import CONNECTIVES, read_by_vocabulary
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
@@ -77,17 +96,6 @@ from search.engine.region.whole_totals import (
     named_whole_label,
     requested_years,
 )
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    declared_datasets,
-    phrases_within,
-    ratio_base_axis,
-    shape_datasets,
-    shape_family,
-    shape_five_tuple,
-    shape_part_datasets,
-    shape_vocabulary,
-)
 from search.engine.retrieval.whole_reading import (
     WholeReading,
     total_label,
@@ -95,14 +103,6 @@ from search.engine.retrieval.whole_reading import (
     whole_reading,
 )
 from search.engine.role_text import asks_members, role_contradicted
-from search.engine.series_declarations import declared_side
-from search.engine.shape import (
-    ShapeDraft,
-    entities_by_role,
-    is_role_bearing,
-    required_role_names,
-    role_names_by_axis,
-)
 from search.heading.departure_fact import UndirectedRule
 from search.scope.region import (
     REGION_RULE,

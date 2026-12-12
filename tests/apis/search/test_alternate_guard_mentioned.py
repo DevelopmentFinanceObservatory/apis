@@ -14,6 +14,8 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import RoleKeys
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft
 from search.engine.quantity import quantity_requirement
 from search.engine.quantity_read import QuantityOutput
@@ -26,8 +28,6 @@ from search.engine.region.alternate_guard import (
 from search.engine.region.phase_election import BindingProvenance
 from search.engine.region.phase_place_materialise import _named_properties
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.bound_values import RoleKeys
-from search.engine.shape import ShapeDraft
 from search.engine.source_scope import SourceScope
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

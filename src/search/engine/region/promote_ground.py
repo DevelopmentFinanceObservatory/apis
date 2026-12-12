@@ -5,6 +5,17 @@ from __future__ import annotations
 import functools
 from typing import cast
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    apply_declaration_version,
+    apply_slot_expansions,
+    entity_role_keys,
+    observed_measure_family,
+    served_open_axes,
+    shape_query,
+    slot_expansions,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -119,20 +130,9 @@ from search.engine.region.scope import (
 )
 from search.engine.region.state import _elected_stat_vars
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
-    entity_role_keys,
-    observed_measure_family,
-    served_open_axes,
-    shape_query,
-    slot_expansions,
-)
 from search.engine.retrieval.elected_dataset import elected_datasets, published
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import plan_probes, serves_nothing
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import is_role_bearing
 from search.engine.spec_build import (
     bind_when_slot,
     build_shape_model,

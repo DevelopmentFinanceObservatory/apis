@@ -48,6 +48,8 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.families.places.place import default_place_scope_message
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
@@ -55,7 +57,6 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
-from search.engine.place import default_place_scope_message
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_grounding,
@@ -71,7 +72,6 @@ from search.engine.region.resubmit import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.shape import ShapeDraft
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index

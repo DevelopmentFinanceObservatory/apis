@@ -176,9 +176,9 @@ from search.observations import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from search.engine.retrieval.member_facts import MemberFacts
 
 logger = logging.getLogger(__name__)
 

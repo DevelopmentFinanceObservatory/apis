@@ -13,6 +13,20 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values.bound_values import (
+    RoleKeys,
+    bind_shared_values,
+    bound_source,
+    canonical_pin_bindings,
+    five_tuple_member_facts,
+    shape_invariants,
+    shape_pins,
+    shape_query,
+    source_binding,
+    synthetic_shape_for_identity,
+)
 from dfo_apis.search.models.spec.spec_id import _facets_member, build_spec_identity, mint_identity
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
@@ -48,21 +62,7 @@ from search.engine.region import source_choice as source_choice_module
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
 from search.engine.region.phase_rank_bind import _dataset_candidates, _out_of_scope_records
 from search.engine.region.place_context import empty_place_context
-from search.engine.retrieval import bound_values as bound_values_module
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    bind_shared_values,
-    bound_source,
-    canonical_pin_bindings,
-    five_tuple_member_facts,
-    shape_invariants,
-    shape_pins,
-    shape_query,
-    source_binding,
-    synthetic_shape_for_identity,
-)
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_slot, elected_sources, pair_slot_drafts
 from search.heading import pins as heading_pins_module
 from search.heading.pins import identity_pinned_properties

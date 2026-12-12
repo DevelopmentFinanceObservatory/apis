@@ -149,7 +149,7 @@ _MEASUREMENT_DENOMINATOR = "measurementDenominator"
 
 _PROVISIONAL_NODE_TYPES = ("ProvisionalNode",)
 """The `typeOf` of a denominator target that Search reads as unresolved even though it
-carries a dcid (`search.engine.retrieval.facts._is_provisional_target`). `PerCapita` is one."""
+carries a dcid (`dfo_apis.search.families.series.facts._is_provisional_target`). `PerCapita` is one."""
 
 
 @dataclass(frozen=True)

@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterable
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
@@ -66,7 +67,6 @@ from search.engine.quantity import (
 from search.engine.region import pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from search.heading.departure_fact import DepartureFact

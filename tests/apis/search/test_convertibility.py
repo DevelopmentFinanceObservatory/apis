@@ -1323,14 +1323,14 @@ def test_resubmit_provenance_set_no_member_has_candidate_raises_facet_not_availa
 
 
 def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
+    from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
     from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
     from search.engine.region.place_context import place_context
     from search.engine.region.promote_ground import _phase_ground_build
     from search.engine.region.promote_state import _PromoteState
-    from search.engine.retrieval.member_facts import ArcsMemberFacts
     from search.engine.retrieval.retrieve import Materialised
-    from search.engine.shape import ShapeDraft
     from tests.apis.search.support._builders import subject_place_roles
 
     obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}

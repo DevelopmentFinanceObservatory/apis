@@ -22,6 +22,15 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.families.values.bound_values import (
+    MEASURE_AXIS_SHAPE_FIELDS,
+    MeasurePartition,
+    elect_default_partition,
+    identity_dataset,
+    measure_axis_value,
+    served_members,
+)
 from dfo_apis.search.models.doors.request import (
     MAX_ORIGIN_OFFERS,
     Operation,
@@ -68,7 +77,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.identity_edit import composite_table_identity
 from search.engine.region.facets import facet_admitted
 from search.engine.region.resubmit import composite_mint
 from search.engine.region.resubmit_request import (
@@ -76,14 +84,6 @@ from search.engine.region.resubmit_request import (
     posted_date_request,
     posted_facet_filter,
     served_posted_identity,
-)
-from search.engine.retrieval.bound_values import (
-    MEASURE_AXIS_SHAPE_FIELDS,
-    MeasurePartition,
-    elect_default_partition,
-    identity_dataset,
-    measure_axis_value,
-    served_members,
 )
 from search.engine.retrieval.coverage import ServedRow
 from search.engine.retrieval.whole_reading import total_label

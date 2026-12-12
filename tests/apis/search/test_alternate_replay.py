@@ -15,6 +15,9 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import RoleKeys
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     note_unsettled_scope,
@@ -37,9 +40,6 @@ from search.engine.region import value_labels as value_labels_module
 from search.engine.region.phase_election import SettledShape
 from search.engine.region.phase_place_materialise import Drop
 from search.engine.region.state import CodeRule, ResolveState
-from search.engine.retrieval.bound_values import RoleKeys
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search import test_aid_dataset_bind_e2e as aid
 from tests.apis.search import test_candidate_provenance as provenance
 from tests.apis.search import test_zero_observation_election as zero_observation

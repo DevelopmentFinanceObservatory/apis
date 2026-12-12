@@ -22,6 +22,7 @@ from functools import partial
 from typing import Protocol
 
 import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.families.values.bound_values import held_family_memo
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
@@ -113,7 +114,6 @@ from search.engine.resolve_trace import (
 from search.engine.response_cache_flow import CacheScope, PartMemoScope
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
-from search.engine.retrieval.bound_values import held_family_memo
 from search.engine.sources.wire import with_entry
 from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
 

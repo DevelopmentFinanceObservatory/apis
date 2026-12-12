@@ -8,6 +8,7 @@ import logging
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     SLOT_DEFAULT_NOT_APPLIED,
@@ -26,7 +27,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

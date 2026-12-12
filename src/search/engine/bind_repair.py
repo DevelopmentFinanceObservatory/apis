@@ -18,6 +18,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,
@@ -34,8 +36,6 @@ from search.engine.qualifier_match import (
     QualifierTie,
     names_plain_name,
 )
-from search.engine.retrieval.facts import read_constraints
-from search.engine.shape import ShapeDraft
 from search.render.labels import join_labels
 
 if TYPE_CHECKING:

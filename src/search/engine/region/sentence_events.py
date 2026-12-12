@@ -12,6 +12,13 @@ from __future__ import annotations
 
 import asyncio
 
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    shape_part_datasets,
+    shape_pins,
+    shape_population_arcs,
+    shape_query,
+)
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
@@ -39,13 +46,6 @@ from dfo_data_tools.indexes.code_index.model.types import LevelOption
 from dfo_data_tools.indexes.code_index.views.members import datasets_carry
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
-from search.engine.retrieval.bound_values import (
-    shape_part_datasets,
-    shape_pins,
-    shape_population_arcs,
-    shape_query,
-)
-from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
 from search.render.heading import heading_from_parts
 from search.render.labels import _humanize_ref

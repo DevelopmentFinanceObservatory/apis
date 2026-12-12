@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -38,7 +39,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
-from search.engine.retrieval import bound_values as bound_values_module
 from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.data_tools.indexes.statvar_members.conftest import (
     KENYA_LIFE_EXPECTANCY_ARCS,

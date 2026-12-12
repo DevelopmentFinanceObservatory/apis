@@ -27,6 +27,8 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.models.terms.scope_window as scope_window_module
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
@@ -88,10 +90,8 @@ from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
-from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft
 from search.scope.basis import BASIS_RULE, identity_basis_record
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply

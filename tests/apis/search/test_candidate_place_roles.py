@@ -31,6 +31,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
@@ -96,7 +97,6 @@ from search.engine.region.undirected import settle_undirected_axis
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.read_plan import PairPlan, ReadPlan
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import UndirectedReading
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply

@@ -1,5 +1,5 @@
 """Search marks the donors that are multilateral organisations and states whether a donor
-population can hold one (`search.engine.multilaterals`), so a caller can tell a multilateral's
+population can hold one (`dfo_apis.search.families.places.multilaterals`), so a caller can tell a multilateral's
 own outflows, which spend its funders' core contributions, from a donor's total that counts
 those contributions.
 

@@ -26,8 +26,8 @@ from search.engine.bind import stated_reading
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft
     from search.engine.bind import SlotBindingDraft
-    from search.engine.shape import ShapeDraft
 
 
 class StatedWord(BaseModel):

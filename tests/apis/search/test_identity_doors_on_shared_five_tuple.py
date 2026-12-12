@@ -16,6 +16,11 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values.bound_values import (
+    canonicalise_identity,
+    refuse_source_outside_family,
+)
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound
@@ -34,11 +39,6 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
 from search.engine.options.resolve import resolve_options_target
-from search.engine.retrieval import bound_values as bound_values_module
-from search.engine.retrieval.bound_values import (
-    canonicalise_identity,
-    refuse_source_outside_family,
-)
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

@@ -46,6 +46,16 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    WalkedMembers,
+    bound_values_from_bindings,
+    elected_role_class_shape,
+    shape_query,
+    source_binding,
+    stated_members,
+)
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
@@ -66,15 +76,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _served_members
-from search.engine.retrieval.bound_values import (
-    RoleClassWalks,
-    WalkedMembers,
-    bound_values_from_bindings,
-    elected_role_class_shape,
-    shape_query,
-    source_binding,
-    stated_members,
-)
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.retrieval.role_resolve import (
     _admit_population,
@@ -82,7 +83,6 @@ from search.engine.retrieval.role_resolve import (
     graph_confirm_resolve,
 )
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_role_grid_members import (

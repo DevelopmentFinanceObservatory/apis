@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
@@ -25,7 +26,6 @@ from search.engine.region.phase_election import (
 )
 from search.engine.region.unrealisable import _with_forced_values
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

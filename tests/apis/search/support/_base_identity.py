@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec_id import build_spec_identity, entity_role_key
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -22,7 +23,6 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityFacetBinding,
 )
-from search.engine.shape import identity_shape_for
 
 # `entity_role_key` derives the recipient role; this GraphRef is provenance-only.
 _RECIPIENT_ROLE_DCID = "DevelopmentFinanceRecipient"

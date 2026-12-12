@@ -12,6 +12,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -63,7 +64,6 @@ from search.engine.region.state import (
     ValueRule,
 )
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.source_code import SeriesCodeMembers
 from tests.apis.search import test_candidates_measure_partition_absent as measure_partition_absent
 from tests.apis.search.support._assemble_fixtures import make_spec

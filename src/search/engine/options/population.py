@@ -32,6 +32,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from dfo_apis.search.families.values.bound_values import (
+    declared_role_signature,
+    identity_query,
+    index_decides_membership,
+    shape_member_facts,
+    synthetic_shape_for_identity,
+)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
@@ -68,13 +75,6 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFive
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.retrieval.bound_values import (
-    declared_role_signature,
-    identity_query,
-    index_decides_membership,
-    shape_member_facts,
-    synthetic_shape_for_identity,
-)
 from search.engine.retrieval.elected_dataset import ElectedDatasets, elected_datasets
 
 

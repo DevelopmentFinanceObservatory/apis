@@ -6,6 +6,18 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import (
+    StatedMembers,
+    WalkedMembers,
+    _identity_family,
+    identity_query,
+    index_decides_membership,
+    source_binding,
+    stated_members,
+    walk_key,
+)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -37,18 +49,6 @@ from dfo_data_tools.indexes.code_index.views.members import antichain_minimal_ro
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.statvar_members.digest import member_family_of
 from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.bound_values import (
-    StatedMembers,
-    WalkedMembers,
-    _identity_family,
-    identity_query,
-    index_decides_membership,
-    source_binding,
-    stated_members,
-    walk_key,
-)
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import (
     NO_MEASURE_LABEL,
     MeasureLabel,

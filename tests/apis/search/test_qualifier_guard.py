@@ -15,6 +15,7 @@ from typing import Literal, cast
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.outcomes import NoData
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -94,7 +95,6 @@ from search.engine.retrieval.retrieve import (
     NoDataDraft,
 )
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, keep_the_pick
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

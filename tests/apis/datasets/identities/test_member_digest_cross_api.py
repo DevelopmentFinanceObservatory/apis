@@ -14,10 +14,15 @@ from __future__ import annotations
 import httpx
 import pytest
 
-import search.engine.retrieval.bound_values as bound_values_module
+import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
     to_materialisation_request,
+)
+from dfo_apis.search.families.values.bound_values import (
+    StatedMembers,
+    WalkedMembers,
+    stated_members,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -25,7 +30,6 @@ from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
-from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.doors.minting.test_definition_door import (

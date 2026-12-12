@@ -231,7 +231,7 @@ _DAC_AID_TYPES = ("dac1AidType", "dac2aAidType", "dac2bAidType")
 # members the union of their labels and synonyms as synonyms (`_apply_concept_groups`), less
 # the measure words they include (`_strip_measure_words`). The five-tuple family election compares
 # the query phrases each table's codes read
-# (`search.engine.retrieval.bound_values.elect_five_tuple_family`), so a table whose code misses
+# (`dfo_apis.search.families.values.bound_values.elect_five_tuple_family`), so a table whose code misses
 # a text another table's code of the same concept reads loses every question naming it.
 #
 # DAC2a's and DAC1's aid types break nothing down by sector, so each CRS sector concept states

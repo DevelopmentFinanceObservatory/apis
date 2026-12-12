@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.series.facts import read_declared_roles
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.promote_reread import _family_measurement_qualifier
-from search.engine.retrieval.facts import read_declared_roles
 from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 
 pytestmark = pytest.mark.usefixtures(

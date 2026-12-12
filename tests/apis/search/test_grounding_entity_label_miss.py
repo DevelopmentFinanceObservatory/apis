@@ -8,14 +8,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import grounding as grounding_module
 from search.engine.region.grounding import _build_entity, _ground_answer
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph

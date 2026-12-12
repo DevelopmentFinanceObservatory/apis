@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -47,7 +48,6 @@ from search.engine.region.result import RegionResult, answered_roles
 from search.engine.region.state import EngineOptions, _elected_stat_vars
 from search.engine.region.un_system import member_labels
 from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import plan_window_gap, serves_nothing
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -12,9 +14,7 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
-from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
@@ -653,8 +653,8 @@ def test_the_verdict_reads_the_axis_alias_at_the_mint_doors_rule(declared) -> No
     satisfies the origin key and fails the destination one."""
     shape = _shape({_SV_DECLARING: _arcs(observation_properties=declared)})
 
-    from search.engine.retrieval.bound_values import undeclared_bound_roles
-    from search.engine.retrieval.member_facts import ArcsMemberFacts
+    from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+    from dfo_apis.search.families.values.bound_values import undeclared_bound_roles
 
     facts = {_SV_DECLARING: ArcsMemberFacts(arcs=shape.sv_arc_facts[_SV_DECLARING])}
     undeclared = undeclared_bound_roles(["origin", "destination"], facts)
@@ -667,8 +667,8 @@ def test_the_verdict_resolves_a_bound_role_name_spelled_as_an_axis_alias() -> No
     that name, so the member survives; the destination key resolves to
     `financingRecipient` and fails on the same member only when it is
     absent."""
-    from search.engine.retrieval.bound_values import undeclared_bound_roles
-    from search.engine.retrieval.member_facts import ArcsMemberFacts
+    from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+    from dfo_apis.search.families.values.bound_values import undeclared_bound_roles
 
     origin_only = _arcs(observation_properties=("creditor",))
     facts = {_SV_DECLARING: ArcsMemberFacts(arcs=origin_only)}

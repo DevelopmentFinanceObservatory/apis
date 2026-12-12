@@ -28,6 +28,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.identity_edit import TableRead, composite_table_identity, open_within
+from dfo_apis.search.families.shape import entities_by_role, identity_shape_for
+from dfo_apis.search.families.values.bound_values import bound_source
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -65,7 +68,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.extract import read_window
-from search.engine.identity_edit import TableRead, composite_table_identity, open_within
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.scope_decision import (
     READ_WINDOW_NOT_COVERED,
@@ -79,21 +81,19 @@ from search.engine.region.scope_decision import (
     undecided_choice,
 )
 from search.engine.region.state import MintedComposite
-from search.engine.retrieval.bound_values import bound_source
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import entities_by_role, identity_shape_for
 from search.scope.provider import Withheld, counted_source
 from search.scope.state import ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext
     from search.engine.retrieval.standard import FacetBatch
-    from search.engine.shape import ShapeDraft
     from search.engine.spec_build import AnswerIdentity
 
 logger = logging.getLogger(__name__)

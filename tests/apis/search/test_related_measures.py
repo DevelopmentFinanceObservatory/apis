@@ -23,6 +23,8 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.series.facts import read_five_tuple
+from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -60,8 +62,6 @@ from search.engine.related import (
     read_related,
     related_measures,
 )
-from search.engine.retrieval.facts import read_five_tuple
-from search.engine.shape import identity_shape_for
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP

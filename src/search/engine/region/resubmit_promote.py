@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.search.families.values.bound_values import ResubmitWalk, RoleClassWalks
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.runtime.config import settings
@@ -38,7 +39,6 @@ from search.engine.region.related_read import settle_pending_related
 from search.engine.region.requirements import with_requirement_departures
 from search.engine.region.resubmit_request import emptied_unit_refusal, identity_unit_held_reads
 from search.engine.region.result import RegionResult, with_departure_facts
-from search.engine.retrieval.bound_values import ResubmitWalk, RoleClassWalks
 
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.

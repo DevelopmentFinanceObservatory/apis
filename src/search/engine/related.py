@@ -25,6 +25,15 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from dfo_apis.search.families.series.facts import (
+    FiveTuple,
+    _dcids_for,
+    read_constraints,
+    read_five_tuple,
+    read_name,
+    read_unresolved_constraints,
+)
+from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import (
     RelatedMeasure,
 )
@@ -44,15 +53,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
-from search.engine.retrieval.facts import (
-    FiveTuple,
-    _dcids_for,
-    read_constraints,
-    read_five_tuple,
-    read_name,
-    read_unresolved_constraints,
-)
-from search.engine.shape import identity_shape_for
 
 RELATED_GROUP_MAX_MEMBERS = 40
 RELATED_MEASURES_MAX = 5

@@ -9,6 +9,8 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.bound_values import held_codes
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -34,8 +36,6 @@ from search.engine.region.phase_rank_bind import (
 )
 from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.response_cache_keys import layer2_key, scope_document
-from search.engine.retrieval.bound_values import held_codes
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import as_bound
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._index_slots import crs_vocabulary, own_variable_spans, read_text

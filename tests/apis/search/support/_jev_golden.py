@@ -35,6 +35,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -61,7 +62,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 GOLDEN = Path(__file__).parents[3] / "fixtures" / "jev" / "golden"

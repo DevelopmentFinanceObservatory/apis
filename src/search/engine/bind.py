@@ -18,6 +18,18 @@ from pydantic import BaseModel, BeforeValidator, Field, create_model, model_vali
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, _declared_role_names, is_un_shape
+from dfo_apis.search.families.values.bound_values import (
+    applies_value,
+    five_tuple_member_facts,
+    held_family_exact,
+    holds_family_members,
+    identity_member_facts,
+    pair_datasets,
+    ratio_base_axis,
+    shape_invariants,
+    shape_partly_stated,
+)
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.runtime.clients.llm import (
     SCHEMA_REFUSAL,
@@ -33,26 +45,14 @@ from search.engine.quantity import (
     denominator_meaning,
     schema_denominator_kind,
 )
-from search.engine.retrieval.bound_values import (
-    applies_value,
-    five_tuple_member_facts,
-    held_family_exact,
-    holds_family_members,
-    identity_member_facts,
-    pair_datasets,
-    ratio_base_axis,
-    shape_invariants,
-    shape_partly_stated,
-)
-from search.engine.shape import STANDARD_SHAPE_LABEL, _declared_role_names, is_un_shape
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
     from dfo_data_tools.indexes.code_index.model.types import CodeRow
     from search.engine.frame import Frame, FrameWindow
     from search.engine.interpretation import Interpretation, PinnedPart
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
-    from search.engine.shape import ShapeDraft, SlotKeyDraft
 
 DraftBindingKind = Literal["value", "set", "unbound", "absent"]
 """The LLM's own four-valued binding vocabulary -- an INPUT signal, distinct

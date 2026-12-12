@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
+from dfo_apis.search.families.values.bound_values import MeasurePartition, mint_sibling_identity
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -32,7 +33,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasurePartitionLabel,
     MeasureValueRow,
 )
-from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._conjoin_fixtures import region_result

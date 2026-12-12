@@ -14,6 +14,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.representative import shape_agreement_representative
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    PartNotServed,
+    RoleClassWalks,
+    RoleKeys,
+    WalkedMembers,
+    canonical_pin_bindings,
+    elected_role_class_shape,
+    entity_role_keys,
+    named_scope,
+    part_source,
+    shape_for_part,
+    shape_member_facts,
+    shape_population_arcs,
+    shape_query,
+    sole_shared_value,
+    without_values,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -41,7 +62,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source
@@ -60,25 +80,6 @@ from search.engine.region.state import (
     ResolveState,
     presence_stat_vars,
 )
-from search.engine.retrieval.bound_values import (
-    PartNotServed,
-    RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
-    canonical_pin_bindings,
-    elected_role_class_shape,
-    entity_role_keys,
-    named_scope,
-    part_source,
-    shape_for_part,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
-    sole_shared_value,
-    without_values,
-)
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.representative import shape_agreement_representative
 from search.engine.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
@@ -89,7 +90,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
-from search.engine.shape import ShapeDraft, is_role_bearing
 from search.engine.source_scope import SourceScope
 from search.scope.state import ScopeState
 

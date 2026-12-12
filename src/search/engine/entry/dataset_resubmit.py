@@ -99,6 +99,8 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
+from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.families.values.bound_values import identity_dataset
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
@@ -187,7 +189,6 @@ from search.engine.entry.placeholder_replay import (
 )
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
-from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -214,7 +215,6 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
-from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error

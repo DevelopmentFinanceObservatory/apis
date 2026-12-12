@@ -12,6 +12,7 @@ import string
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResubmitPlaceholderEntry,
@@ -68,7 +69,6 @@ from search.engine.quantity_read import (
     QuantityOutput,
     build_quantity_prompt,
 )
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.apis.search.support._builders import sv_arcs
 from tests.apis.search.support._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item

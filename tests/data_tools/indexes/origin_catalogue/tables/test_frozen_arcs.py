@@ -9,6 +9,7 @@ import pickle
 
 import pytest
 
+from dfo_apis.search.families.series import facts
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.indexes.origin_catalogue.tables import frozen_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import (
@@ -18,7 +19,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import (
     serves_arcs,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, wire_arcs
-from search.engine.retrieval import facts
 
 _ROWS = (
     UnArc(property="constraintProperties", dcid="recipient"),

@@ -17,6 +17,7 @@ from collections.abc import Collection, Sequence
 
 import pytest
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
@@ -25,7 +26,6 @@ from search.engine.binders import GeminiBinder
 from search.engine.conjoin import assemble_region
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.role_text import DoorRole
 from search.engine.stated_words_read import StatedWordsOutput

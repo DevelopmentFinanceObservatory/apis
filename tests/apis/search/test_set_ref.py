@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 import pytest
 
+from dfo_apis.search.families.shape import SlotKeyDraft
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -29,7 +30,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
-from search.engine.shape import SlotKeyDraft
 from search.engine.spec_build import build_slot, build_spec
 from tests.apis.search.support._builders import gref as _gr
 from tests.fixtures import FakeGraph

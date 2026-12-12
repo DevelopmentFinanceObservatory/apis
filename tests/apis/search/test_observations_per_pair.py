@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
@@ -26,7 +27,6 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.app import create_app, search_surface
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_window
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings
 from tests._json_fields import json_fields

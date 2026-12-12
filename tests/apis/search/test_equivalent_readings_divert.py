@@ -39,7 +39,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _KEN_NODE = {"country/KEN": {"label": "Kenya", "type": "Country"}}
 
-# The registry's electricity-access cluster (region/equivalent_series.py):
+# The registry's electricity-access cluster (families/series/equivalent_series.py):
 # exactly two members, used for the plain divert/no-divert scenarios below.
 ELEC_WB = "worldBank/EG_ELC_ACCS_ZS"
 ELEC_SDG = "undata/sdg/EG_ACS_ELEC"

@@ -10,7 +10,7 @@ tables and, apart, from the admitted UN variables, so serving reads one row
 (`FamilyTables.family`) and reads a member's arcs from the arc or UN tables.
 
 A variable's family key is its five-tuple as search reads it from the
-variable's `->*` arcs (`search.engine.retrieval.facts.read_five_tuple`) and
+variable's `->*` arcs (`dfo_apis.search.families.series.facts.read_five_tuple`) and
 whether it declares a role (`derive.member_group_class`): a property's first
 literal, else its first node; a missing population type, measured property or
 stat type reads as the empty string. A `measurementQualifier` whose every

@@ -7,6 +7,20 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.series.member_facts import (
+    IndexMemberFacts,
+    MemberFacts,
+)
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    bound_values_from_bindings,
+    declared_role_signature,
+    held_family_exact,
+    index_open_role_keys,
+    shape_member_facts,
+    shape_query,
+    undeclared_bound_roles,
+)
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleSignatureError
@@ -20,15 +34,6 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.retrieval.bound_values import (
-    bound_values_from_bindings,
-    declared_role_signature,
-    held_family_exact,
-    index_open_role_keys,
-    shape_member_facts,
-    shape_query,
-    undeclared_bound_roles,
-)
 from search.engine.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
@@ -37,10 +42,6 @@ from search.engine.retrieval.coverage import (
 )
 from search.engine.retrieval.elected_dataset import elected_datasets, published
 from search.engine.retrieval.facet_policy import DeclaredPolicies, read_declared_policies
-from search.engine.retrieval.member_facts import (
-    IndexMemberFacts,
-    MemberFacts,
-)
 from search.engine.retrieval.read_plan import (
     NoYearsToRead,
     PlanRoles,
@@ -67,7 +68,6 @@ from search.engine.retrieval.role_scope import (
     scope_too_broad,
 )
 from search.engine.retrieval.standard import _bind_aware_order
-from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery

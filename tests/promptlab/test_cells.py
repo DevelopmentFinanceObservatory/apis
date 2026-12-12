@@ -379,8 +379,8 @@ def test_aggregate_extract_scores_computes_rates():
 
 
 def _bind_call_record(variable: str) -> CallRecord:
+    from dfo_apis.search.families.shape import ShapeDraft
     from search.engine.bind import _build_universal_bind_prompt
-    from search.engine.shape import ShapeDraft
 
     shapes = [
         ShapeDraft(

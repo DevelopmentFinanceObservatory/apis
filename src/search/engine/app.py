@@ -49,6 +49,7 @@ from pydantic import ValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
+from dfo_apis.search.families.values.bound_values import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
     OPTIONS_BODY,
@@ -202,7 +203,6 @@ from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
-from search.engine.retrieval.bound_values import prepare_index_views
 from search.engine.sources.mint import warm_target_rows
 from search.engine.stated_scope import read_stated_scope
 from search.engine.unit.conversion_catalogue import (

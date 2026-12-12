@@ -27,6 +27,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.values.bound_values import identity_dataset, identity_query
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
@@ -86,7 +87,6 @@ from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.observations.dispatch import PreviewReader
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import identity_dataset, identity_query
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

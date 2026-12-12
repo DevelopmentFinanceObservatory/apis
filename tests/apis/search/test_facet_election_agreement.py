@@ -16,6 +16,7 @@ from types import MappingProxyType
 import httpx
 import pytest
 
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SCOPE_PARTIAL
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -42,7 +43,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval import role_resolve
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
-from search.engine.retrieval.member_facts import IndexMemberFacts
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,

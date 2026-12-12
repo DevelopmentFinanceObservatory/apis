@@ -21,6 +21,30 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.representative import _shape_disagreement_props
+from dfo_apis.search.families.series.facts import (
+    read_constraints,
+    read_five_tuple,
+    read_name,
+)
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values.bound_values import (
+    MembershipAuthority,
+    MembershipResolution,
+    RoleClassWalks,
+    RoleKeys,
+    _held_members,
+    elected_role_class_shape,
+    five_tuple_member_facts,
+    held_family_exact,
+    held_family_memo,
+    narrowed_to,
+    read_held_families,
+    shape_member_facts,
+    shape_query,
+)
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -54,7 +78,6 @@ from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.place import ConsultedPresence
 from search.engine.quantity import QuantityRequirement
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise
@@ -94,36 +117,13 @@ from search.engine.region.state import (
     _elected_stat_vars,
     presence_stat_vars,
 )
-from search.engine.retrieval import bound_values
-from search.engine.retrieval.bound_values import (
-    MembershipAuthority,
-    MembershipResolution,
-    RoleClassWalks,
-    RoleKeys,
-    _held_members,
-    elected_role_class_shape,
-    five_tuple_member_facts,
-    held_family_exact,
-    held_family_memo,
-    narrowed_to,
-    read_held_families,
-    shape_member_facts,
-    shape_query,
-)
 from search.engine.retrieval.derive import derive_shapes, member_group_class
-from search.engine.retrieval.facts import (
-    read_constraints,
-    read_five_tuple,
-    read_name,
-)
-from search.engine.retrieval.representative import _shape_disagreement_props
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.retrieval.standard import (
     _admit_standard_members,
     _AdmittedStandardMembers,
     default_scope_members,
 )
-from search.engine.shape import ShapeDraft
 from search.scope.state import ScopeState
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import subject_place_roles

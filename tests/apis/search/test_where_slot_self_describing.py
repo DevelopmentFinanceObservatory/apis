@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import shape_draft_from
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
@@ -28,7 +29,6 @@ from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.shape import shape_draft_from
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,

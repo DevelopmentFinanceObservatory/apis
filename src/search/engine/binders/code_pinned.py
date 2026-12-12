@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
+from dfo_apis.search.families.values.bound_values import member_constraint_values
 from search.engine.bind import (
     SlotBindingDraft,
     _listed_slots,
@@ -27,7 +28,6 @@ from search.engine.bind import (
 from search.engine.binders.assembly import anchored_draft, elected_result
 from search.engine.binders.base import BindRequest, BindResult
 from search.engine.binders.house_policy import PolicyPool
-from search.engine.retrieval.bound_values import member_constraint_values
 
 CODE_PINNED_BINDER = "code"
 """The binder name a code-pinned bind states (`BindResult.binder`)."""

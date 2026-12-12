@@ -19,6 +19,24 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
+from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
+from dfo_apis.search.families.series.facts import read_name
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    RoleClassWalks,
+    RoleKeys,
+    WalkedMembers,
+    held_codes,
+    identity_query,
+    index_decides_membership,
+    query_bound_values,
+    query_members,
+    shape_member_facts,
+    shape_population_arcs,
+    shape_query,
+    shape_vocabulary,
+)
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
@@ -110,7 +128,6 @@ from search.engine.function_words import FUNCTION_WORDS
 from search.engine.interpret import Detected, PinnedResolved, Recall
 from search.engine.interpretation import Interpretation, InterpretationSet
 from search.engine.measure_verdict import Verdict
-from search.engine.place import ConsultedPresence, read_default_presence
 from search.engine.qualifier_match import (
     CodedQualifier,
     NamedMeasure,
@@ -156,22 +173,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
-    held_codes,
-    identity_query,
-    index_decides_membership,
-    query_bound_values,
-    query_members,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
-    shape_vocabulary,
-)
-from search.engine.retrieval.facts import read_name
 from search.engine.retrieval.read_plan import ReadPlan, minimal_constraint_svs
 from search.engine.retrieval.retrieve import (
     FamilyTotalAbsent,
@@ -183,7 +184,6 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.role_resolve import role_members_served
 from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
 from search.engine.source_code import SeriesCodeMembers, not_held
 from search.engine.source_scope import SourceScope
 from search.engine.unit.bind import BoundUnitRequest, RequestBasis

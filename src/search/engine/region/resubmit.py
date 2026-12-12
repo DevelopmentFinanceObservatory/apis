@@ -11,6 +11,11 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.identity_edit import (
+    check_described_arm,
+    check_not_composite,
+    open_within,
+)
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -23,7 +28,6 @@ from dfo_data_tools.materialise.conversion.member_conversion import request_conv
 from dfo_data_tools.materialise.reads import place_scope
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.identity_edit import check_described_arm, check_not_composite, open_within
 from search.engine.region.resubmit_promote import _resolve_standard_promote
 from search.engine.region.resubmit_request import pinned_provenance_scope
 from search.engine.region.result import RegionResult

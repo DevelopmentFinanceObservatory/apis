@@ -25,6 +25,14 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from typesafe_sdk import JSONContent
 
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    held_family_arcs,
+    held_family_exact,
+    index_member_rows,
+    shape_query,
+)
 from dfo_apis.search.runtime.budgets.deadline import call_ceiling
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevQuestion, JevResponse, ask
 from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
@@ -53,14 +61,6 @@ from search.engine.binders.jev_request import (
     restated_request,
     unread_id,
 )
-from search.engine.retrieval.bound_values import (
-    held_family_arcs,
-    held_family_exact,
-    index_member_rows,
-    shape_query,
-)
-from search.engine.retrieval.facts import read_constraints
-from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import implied_values, restricting, serves_beyond_label
 
 if TYPE_CHECKING:

@@ -8,6 +8,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -29,7 +30,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.engine.retrieval import derive
 from search.engine.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -66,7 +67,6 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.role_text import DoorRole
-from search.engine.shape import ShapeDraft
 from search.scope.state import ScopeState
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph

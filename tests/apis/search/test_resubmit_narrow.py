@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -23,7 +24,6 @@ from search.engine.region import related_read
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.related import NO_RELATED
-from search.engine.shape import STANDARD_SHAPE_LABEL
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,

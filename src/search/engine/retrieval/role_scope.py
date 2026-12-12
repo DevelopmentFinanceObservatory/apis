@@ -64,6 +64,7 @@ from search.engine.retrieval.read_plan import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -74,7 +75,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.clients.sdmx import RoleTuple
     from search.engine.extract import DateRequest
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
 
 logger = logging.getLogger(__name__)

@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

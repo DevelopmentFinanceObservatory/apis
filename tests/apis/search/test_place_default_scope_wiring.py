@@ -1,4 +1,4 @@
-"""Search's wiring of the default place scope (`search.engine.place`): its SDMX client reads
+"""Search's wiring of the default place scope (`dfo_apis.search.families.places.place`): its SDMX client reads
 our variables' availability, its graph client the UN deployment's, and each failure class
 reaches the refusal Search answers it with."""
 
@@ -11,6 +11,7 @@ from concurrent.futures import wait
 import pytest
 
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
+from dfo_apis.search.families.places.place import default_place_scope_message, read_default_presence
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_data_tools.datacommons.sdmx.client import (
@@ -31,7 +32,6 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.app import classify_search_exception
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.place import default_place_scope_message, read_default_presence
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -9,6 +9,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
+from dfo_apis.search.families.places.place import expand_places
+from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -36,7 +39,6 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.interpret import Recall, recall
-from search.engine.place import expand_places
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.place_roles import (
     PlaceAssignment,
@@ -66,10 +68,8 @@ from search.engine.region.whole_totals import (
     population_totals,
     side_classes,
 )
-from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.whole_reading import total_label
-from search.engine.shape import ShapeDraft, role_names_by_axis
 from search.render.no_data import UnlistedPopulation
 from search.scope.basis import entry_measure
 from search.scope.provider import CONTRIBUTIONS

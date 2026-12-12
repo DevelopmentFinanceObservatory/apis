@@ -54,6 +54,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    shape_constraint_values,
+    shape_population_arcs,
+)
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import NoDataReason
@@ -71,9 +77,6 @@ from search.engine.quantity import DenominatorRead, serves_every_form
 from search.engine.region.alternate_guard import measure_class, shape_measure_class
 from search.engine.region.place_roles import lacks_query_axis, subject_shapes_refused
 from search.engine.region.state import ResolveState, for_shape, shape_vocabulary
-from search.engine.retrieval.bound_values import shape_constraint_values, shape_population_arcs
-from search.engine.retrieval.facts import read_constraints
-from search.engine.shape import ShapeDraft, is_role_bearing
 
 
 def judge_measure_and_roles(

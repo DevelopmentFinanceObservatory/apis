@@ -17,6 +17,17 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.series.facts import read_five_tuple
+from dfo_apis.search.families.shape import role_class
+from dfo_apis.search.families.values.bound_values import (
+    bind_member_values,
+    on_ratio_class,
+    ratio_twins_of,
+    served_members,
+    shape_five_tuple,
+    shape_population_arcs,
+    shape_ratio_twins,
+)
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -79,19 +90,8 @@ from search.engine.region import phase_place_materialise, phase_rank_bind, pipel
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import (
-    bind_member_values,
-    on_ratio_class,
-    ratio_twins_of,
-    served_members,
-    shape_five_tuple,
-    shape_population_arcs,
-    shape_ratio_twins,
-)
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.facts import read_five_tuple
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import role_class
 from search.engine.source_code import (
     SeriesCodeMembers,
     SourceCodeRefusal,

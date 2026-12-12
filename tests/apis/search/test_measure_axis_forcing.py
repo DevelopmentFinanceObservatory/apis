@@ -13,6 +13,7 @@ import pytest
 
 import search.engine.region.phase_election as phase_election_module
 import search.engine.region.phase_rank_bind as phase_rank_bind_module
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -32,7 +33,6 @@ from search.engine.region.phase_election import _install, settle_shape
 from search.engine.region.phase_rank_bind import _phase_bind
 from search.engine.region.place_roles import placed_roles
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._quantity import NO_QUANTITY

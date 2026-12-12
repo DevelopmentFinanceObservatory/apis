@@ -18,6 +18,17 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    OpenAxisFact,
+    OptionServedFact,
+    ServedSeriesRows,
+    StatedMembers,
+    WalkedMembers,
+    identity_query,
+    union_served,
+    walk_key,
+)
 from dfo_apis.search.models.parts.warning_codes import (
     DEFLATOR_PROJECTED,
     ELECTED_SHAPE_NO_DATA,
@@ -63,17 +74,6 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-    ServedSeriesRows,
-    StatedMembers,
-    WalkedMembers,
-    identity_query,
-    union_served,
-    walk_key,
-)
 from search.engine.retrieval.coverage import answer_coverage, answer_headline
 from search.engine.retrieval.held_back import merged_held_back
 from search.engine.retrieval.merged_plan import merged_read_plan
@@ -88,6 +88,7 @@ from search.engine.spec_build import (
 from search.engine.unit.conversion import with_unit_conversion
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.models.parts.envelope import (
         Warning,
     )
@@ -133,7 +134,6 @@ if TYPE_CHECKING:
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.result import RegionResult
     from search.engine.region.scope_decision import ScopeDecision
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
     from search.scope.composite import CompositeMint
 

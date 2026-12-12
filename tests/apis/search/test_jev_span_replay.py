@@ -24,6 +24,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.vocab import Axis
 from search.engine.bind import SlotBindingDraft, _QualifierMenu
 from search.engine.binders.base import BindRequest
@@ -35,7 +36,6 @@ from search.engine.binders.jev_assemble import (
 )
 from search.engine.binders.jev_menu import JevMenu, Prop
 from search.engine.qualifier_match import QualifierMatch
-from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search.support._binders import keep_the_pick
 
 pytestmark = pytest.mark.usefixtures(

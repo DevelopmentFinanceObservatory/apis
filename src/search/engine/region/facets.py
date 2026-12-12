@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
@@ -45,7 +46,6 @@ from dfo_data_tools.materialise.facets.national_currency import NationalCurrency
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.result import FacetAxisFilter
 from search.engine.retrieval.coverage import (
     answer_coverage,
@@ -67,8 +67,8 @@ from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
 from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.unit.refs import UnitPrices

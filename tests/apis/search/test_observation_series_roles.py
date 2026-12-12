@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pydantic
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -37,7 +38,6 @@ from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

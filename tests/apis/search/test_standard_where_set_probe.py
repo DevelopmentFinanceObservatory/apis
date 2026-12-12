@@ -7,6 +7,7 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import BindingSet
 from search.engine.bind import SlotBindingDraft
@@ -15,7 +16,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
-from search.engine.shape import ShapeDraft
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

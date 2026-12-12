@@ -40,6 +40,12 @@ from concurrent.futures import wait as wait_futures
 from dataclasses import dataclass
 from typing import Any
 
+from dfo_apis.search.families.values.bound_values import (
+    MeasurePartition,
+    entity_role_keys,
+    observed_measure_family,
+    shape_query,
+)
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import RequestedWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
@@ -53,12 +59,6 @@ from search.engine.extract import DateRequest
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.state import MeasureFamily, ResolveState
 from search.engine.related import Related, read_related, related_measures
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    entity_role_keys,
-    observed_measure_family,
-    shape_query,
-)
 from search.engine.retrieval.retrieve import Materialised
 
 logger = logging.getLogger(__name__)
