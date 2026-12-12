@@ -63,6 +63,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.render_and_store import render_and_store
@@ -328,8 +329,10 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
     monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
+    monkeypatch.setattr(analysis_routes, "analysis_bounds", lambda current: None)
     monkeypatch.setattr(analysis_door, "analysis_stores", lambda current, **_: None)
-    monkeypatch.setattr(analysis_door, "verification_charge", lambda current, deps: None)
+    monkeypatch.setattr(analysis_routes, "analysis_stores", lambda current, **_: None)
+    monkeypatch.setattr(analysis_routes, "verification_charge", lambda current, deps: None)
     met: list[BaseException] = []
 
     def resolving(body: object, *, source: LiveRootSource, **_: object) -> object:
@@ -339,10 +342,10 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
             met.append(unsettled)
         raise _Probed
 
-    monkeypatch.setattr(analysis_door, "verify_analysis", resolving)
+    monkeypatch.setattr(analysis_routes, "verify_analysis", resolving)
 
     with pytest.raises(_Probed):
-        analysis_door._verify_job(
+        analysis_routes._verify_job(
             deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
             current=SimpleNamespace(recipe_store=Unwired("recipes")),  # ty: ignore[invalid-argument-type]
             body=Unwired("body"),  # ty: ignore[invalid-argument-type]

@@ -34,6 +34,7 @@ from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.runner import computing
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -168,6 +169,7 @@ class _Rig:
             return prepared
 
         monkeypatch.setattr(analysis_door, "prepare_analysis", keyed)
+        monkeypatch.setattr(analysis_routes, "prepare_analysis", keyed)
         self.renders = 0
         render = current._render_stored_rendering
 
@@ -405,7 +407,7 @@ def test_a_stored_miss_refuses_a_head_revoked_after_keying(
     `snapshot_revoked`, though keying read it live."""
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
-    key_job = analysis_door._key_job
+    key_job = analysis_routes._key_job
 
     def keyed_then_revoked(**kwargs: Any) -> Any:
         keyed = key_job(**kwargs)
@@ -414,7 +416,7 @@ def test_a_stored_miss_refuses_a_head_revoked_after_keying(
         _revoke_head(rig, monkeypatch)
         return keyed
 
-    monkeypatch.setattr(analysis_door, "_key_job", keyed_then_revoked)
+    monkeypatch.setattr(analysis_routes, "_key_job", keyed_then_revoked)
     response = rig.stored(_UNSUMMED)
 
     assert response.status_code == 410, response.text
@@ -701,6 +703,7 @@ def _renewal_threads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return on_hit
 
     monkeypatch.setattr(analysis_door, "renew_on_hit", recording)
+    monkeypatch.setattr(analysis_routes, "renew_on_hit", recording)
     return threads
 
 

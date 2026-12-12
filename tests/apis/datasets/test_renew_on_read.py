@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.stored import files
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -162,6 +163,11 @@ def test_a_verification_read_queues_no_renewal(monkeypatch: pytest.MonkeyPatch) 
     _age(store, _INSIDE_THE_MARGIN)
     monkeypatch.setattr(
         analysis_door,
+        "LiveRootSource",
+        functools.partial(analysis_door.LiveRootSource, render=False),
+    )
+    monkeypatch.setattr(
+        analysis_routes,
         "LiveRootSource",
         functools.partial(analysis_door.LiveRootSource, render=False),
     )

@@ -48,8 +48,10 @@ from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
 from dfo_apis.datasets.doors.computed.analysis import (
     RunningAnalyses,
-    build_analysis_door,
     classify_analysis_exception,
+)
+from dfo_apis.datasets.doors.computed.analysis_routes import (
+    build_analysis_door,
 )
 from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_derived_files_door
 from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door

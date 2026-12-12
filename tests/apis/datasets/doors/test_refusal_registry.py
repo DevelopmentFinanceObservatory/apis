@@ -17,7 +17,8 @@ import pytest
 from dfo_spec_kit.registry import REGISTRY
 
 import dfo_apis.datasets.doors.surface  # noqa: F401 -- imports every door module, so every refusal class loads
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses, build_analysis_door
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.computed.analysis_routes import build_analysis_door
 from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_derived_files_door
 from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door
 from dfo_apis.datasets.doors.computed.publish import build_publish_door

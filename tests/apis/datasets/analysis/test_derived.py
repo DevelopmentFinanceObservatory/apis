@@ -36,6 +36,7 @@ from dfo_apis.datasets.analysis.derived import (
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.derived import (
     DerivedManifestRoot,
     _HeldFileResponse,
@@ -172,6 +173,7 @@ def _stored(stores: Stores, *, aid: Any = None, tree: Any = _CHAIN) -> dict[str,
 
 def _client(stores: Stores, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+    monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: _roots(stores))
     return make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=DatasetsBuildSettings.from_env(),
@@ -461,6 +463,7 @@ def test_a_bundle_of_a_frame_over_a_declared_dataset_cites_it_once_and_no_member
         change="absolute",
     )
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+    monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: _roots(stores))
 
     with bound_index(ledger_index()):
         member = _stored(stores, aid=_aid(declared), tree=growth)
@@ -941,6 +944,7 @@ def test_the_derived_manifest_alone_names_the_totals_a_root_left_out(
 ) -> None:
     stores = Stores()
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+    monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: _roots(stores))
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=DatasetsBuildSettings.from_env(),
