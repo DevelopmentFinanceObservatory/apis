@@ -214,9 +214,8 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     citation_healed_from,
     version_document,
 )
-from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel
-from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.presentation.frames import locate
 from dfo_apis.presentation.frames.admission import (
     _io_failure,
     _refused,
@@ -240,7 +239,6 @@ from dfo_apis.presentation.frames.labels import (
     _named_by_arcs,
     _Words,
 )
-from dfo_apis.presentation.frames.locate import _revoked, drawable_frame
 from dfo_apis.presentation.frames.pins import (
     PRESENTATION_PIN_REFERENCE_KIND,
     PRESENTATION_PRINCIPAL_PREFIX,
@@ -259,7 +257,7 @@ from dfo_apis.presentation.frames.refs import (
     _provenance_cells,
     _step_entities,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -267,12 +265,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactReferenceWriter,
     ManifestFacts,
     ServableVersion,
-    SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
-    read_servable_version,
 )
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
@@ -496,7 +492,7 @@ class LiveFrameStore:
         door_deadline = _door_deadline.get()
         if door_deadline is not None:
             deadline = min(deadline, door_deadline)
-        servable, canonical = self._resolve_canonical_location(frame_ref)
+        servable, canonical = locate.canonical_location(self._deps, frame_ref)
         if frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX):
             return self._cached_or_resolved(
                 frame_ref, stored=servable.version, canonical=canonical, deadline=deadline
@@ -668,7 +664,7 @@ class LiveFrameStore:
             if refusal is not None:
                 raise _refused(canonical, refusal)
             record, inputs, description_final = self._description_records(frame_ref)
-            data = self._fetch_bytes(canonical)
+            data = locate.fetch_bytes(self._deps, canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
             continuation = frame_continuation(manifest=document)
             structural_view = _structural_view(doc, continuation=continuation, location=canonical)
@@ -1234,8 +1230,8 @@ class LiveFrameStore:
 
     def _pin_frame(self, frame_ref: FrameRef, *, component_id: str, caller: Caller | None) -> bool:
         # The read and the write-time recheck honour revocations under the same ids.
-        revoked_under = self._revoked_under(frame_ref.spec_id)
-        _, canonical = self._resolve_canonical_location(frame_ref, revoked_under=revoked_under)
+        revoked_under = locate.revoked_ids(self._deps, frame_ref.spec_id)
+        _, canonical = locate.canonical_location(self._deps, frame_ref, revoked_under=revoked_under)
         if canonical.tier != Tier.pinned.value:
             try:
                 copy_to_pinned(
@@ -1302,7 +1298,7 @@ class LiveFrameStore:
         """Remove this component's reference after resolving the artefact digest. The pinned
         copy stays available for other references or inventory sweeps.
         """
-        _, canonical = self._resolve_canonical_location(frame_ref)
+        _, canonical = locate.canonical_location(self._deps, frame_ref)
         principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
         self._deps.reference_writer.remove_reference(
             principal=principal,
@@ -1312,99 +1308,6 @@ class LiveFrameStore:
             reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
             now=self._deps.now(),
         )
-
-    # -- Resolution -----------------------------------------------------
-
-    def _revoked_under(self, spec_id: str) -> tuple[str, ...]:
-        """The ids whose revocation withdraws a frame ref naming `spec_id`, as for a Datasets
-        request: a ref naming a served id honours revocations under it, and a ref naming a
-        posted id honours revocations under the posted id and every served id the registry
-        binds to it (`dfo_apis.datasets.wire.records.subject_ids.served_subject_ids`). An id no definition
-        registers, such as an `ops_` op-spec, has no served id, nor does any id when the store
-        has no spec reader.
-
-        The check fails closed: a quarantined id, or a quarantined served id bound to it,
-        refuses `quarantined`, and a registry that cannot answer raises
-        `SpecRegistryUnavailable` or `SpecRegistryStoreError`, which the doors answer as
-        retryable 503."""
-        if self._deps.spec_reader is None:
-            return ()
-        try:
-            return served_subject_ids(spec_id, spec_reader=self._deps.spec_reader)
-        except SpecNotFound:
-            return ()
-        except IdentityQuarantined as exc:
-            raise FrameUnavailable(reason="quarantined", detail=str(exc)) from None
-
-    def _resolve_canonical_location(
-        self, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
-    ) -> tuple[ServableVersion, StoredArtifactLocation]:
-        """Resolve a frame ref to its stored version and servable stored frame location in one
-        `read_servable_version` transaction, the check the snapshot door makes. A missing
-        `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
-        Revocation of the requested or base version yields `revoked`, under the ref's id and,
-        for a ref naming a posted id, its served id too (`_revoked_under`, read here unless the
-        caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
-        """
-        now = self._deps.now()
-        try:
-            stored = read_servable_version(
-                self._deps.snapshots,
-                subject_id=frame_ref.spec_id,
-                content_version=frame_ref.content_version,
-                now=now,
-                revoked_under=(
-                    self._revoked_under(frame_ref.spec_id)
-                    if revoked_under is None
-                    else revoked_under
-                ),
-            )
-        except SnapshotNotFound:
-            if frame_ref.spec_id.startswith("ops_"):
-                raise FrameUnavailable(
-                    reason="ops_unsupported",
-                    detail=(
-                        f"spec_id {frame_ref.spec_id!r} content_version "
-                        f"{frame_ref.content_version!r} names an Analysis Toolkit op-spec "
-                        "frame that was minted but not published to the platform"
-                    ),
-                ) from None
-            raise FrameUnavailable(
-                reason="unknown",
-                detail=(
-                    f"no stored version for spec_id {frame_ref.spec_id!r} content_version "
-                    f"{frame_ref.content_version!r}"
-                ),
-            ) from None
-        except SnapshotRevoked as exc:
-            raise _revoked(
-                spec_id=frame_ref.spec_id,
-                content_version=frame_ref.content_version,
-                reason=exc.reason,
-            ) from None
-
-        return stored, drawable_frame(stored, now=now)
-
-    def _fetch_bytes(self, canonical: StoredArtifactLocation) -> bytes:
-        try:
-            return self._deps.artifacts.get(
-                artifact_digest=canonical.artifact_digest, tier=Tier(canonical.tier)
-            )
-        except ArtifactIntegrityError as exc:
-            raise FrameUnavailable(
-                reason="digest_mismatch",
-                detail=f"artifact_digest {canonical.artifact_digest!r} failed integrity verification",
-            ) from exc
-        except ArtifactNotFoundError as exc:
-            raise FrameUnavailable(
-                reason="expired",
-                detail=f"artifact_digest {canonical.artifact_digest!r} is no longer stored",
-            ) from exc
-        except Exception as exc:
-            # Transport/driver failure -- see `_io_failure`.
-            raise _io_failure(
-                action="fetching", digest=canonical.artifact_digest, exc=exc
-            ) from None
 
     def _derived_citation(
         self,
