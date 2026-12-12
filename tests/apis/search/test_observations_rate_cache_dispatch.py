@@ -9,12 +9,12 @@ import pytest
 
 import search.engine.region.observations.dispatch as region_dispatch
 import search.engine.region.pipeline as region_pipeline
-from dfo_apis.search.models.observations import omitted_observations
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region.candidates import resolve_candidates
-from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
@@ -24,8 +24,8 @@ from search.engine.region.observations.dispatch import (
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import NO_LABELS
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import sdmx_double
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import sdmx_double
 from tests.apis.search.test_observations_candidates_fanout import (
     LONE_SURVIVOR_MATCHED_UNIT_OBS,
     UNIT_CAND_QUERY,

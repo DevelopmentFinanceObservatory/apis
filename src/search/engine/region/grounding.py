@@ -14,37 +14,44 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ENTITY_LABEL_UNRESOLVED,
+    MEMBERSHIP_UNVERIFIED,
+    OPTION_COVERAGE_PROBE_FAILED,
+    ROLE_DECLARATION_UNVERIFIED,
+    ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Relaxation,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     ProvenanceRef,
     RequestedWindow,
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.spec import (
-    NearestRealSpec,
-    Relaxation,
-    Spec,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     Confidence,
     EntityRoleKey,
 )
@@ -76,13 +83,6 @@ from search.engine.extract import DateRequest
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
-)
-from search.engine.region.codes import (
-    ENTITY_LABEL_UNRESOLVED,
-    MEMBERSHIP_UNVERIFIED,
-    OPTION_COVERAGE_PROBE_FAILED,
-    ROLE_DECLARATION_UNVERIFIED,
-    ROLE_SCOPE_DEFAULTED,
 )
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.facets import answer_facet_dcids, answer_facets, cited_facets

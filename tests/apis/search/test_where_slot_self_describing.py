@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    RawTextInput,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec_id import compute_spec_id
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     Slot,
@@ -17,29 +23,23 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
 from search.engine.bind import _build_universal_bind_prompt
 from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.shape import shape_draft_from
-from search.engine.spec_id import compute_spec_id
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,
     make_base,
     subject_entity,
 )
-from tests.apis.search._builders import gref as _gref
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve, walk_options
+from tests.apis.search.support._builders import gref as _gref
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve, walk_options
 from tests.fixtures import GDP_INDIA_PROVENANCES, FakeGraph, fake_graph_with_provenances
 
 pytestmark = pytest.mark.usefixtures(

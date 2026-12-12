@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotValue,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan

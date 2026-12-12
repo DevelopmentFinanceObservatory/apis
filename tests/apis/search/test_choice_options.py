@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedPart,
     ResubmitPlaceholderEntry,
@@ -35,12 +35,12 @@ from search.engine.events import DoneEvent
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, with_member_arcs
-from tests.apis.search._quantity import NO_QUANTITY
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs, with_member_arcs
+from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

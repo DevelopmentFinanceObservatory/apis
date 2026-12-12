@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.vocab import Axis
+from dfo_apis.search.models.terms.vocab import Axis
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 from search.engine.bind import (

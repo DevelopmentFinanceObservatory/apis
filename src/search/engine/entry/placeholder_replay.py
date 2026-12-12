@@ -24,7 +24,11 @@ import dataclasses
 import logging
 from collections.abc import Mapping
 
-from dfo_apis.search.models.request import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
+from dfo_apis.search.models.doors.request import (
+    ParsedPart,
+    ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver

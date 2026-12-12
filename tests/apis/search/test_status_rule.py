@@ -18,7 +18,7 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, _UniversalBindOutput
@@ -40,10 +40,10 @@ from search.engine.region.status_rule import (
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
-from tests.apis.search._binders import RatingBinder, nominee_ratings
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import RatingBinder, nominee_ratings
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

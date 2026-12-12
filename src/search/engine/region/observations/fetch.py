@@ -37,25 +37,33 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_NOTHING_TO_PROBE,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.spec.coverage import (
     Headline,
     HeadlineYear,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
+from dfo_apis.search.models.spec.observations import (
+    ServedLatest,
+    SpecObservations,
+    omitted_observations,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
     in_window,
     in_years,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
-    ServedLatest,
-    SpecObservations,
-    omitted_observations,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
@@ -117,14 +125,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import UPSTREAM_READ_ERRORS, GraphInfraError
-from search.engine.region.codes import (
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_NOTHING_TO_PROBE,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,
@@ -907,7 +907,7 @@ def _in_years(
     and a read left with no point dropped. A read over the span of a composite's served years
     (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
-    is kept, as `dfo_apis.search.models.grammar.in_window` keeps it."""
+    is kept, as `dfo_apis.search.models.terms.grammar.in_window` keeps it."""
     kept: dict[_SeriesKey, _SeriesRead] = {}
     for key, read in reads.items():
         points = [point for point in read.points if in_years(point[0], years)]

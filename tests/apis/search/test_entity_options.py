@@ -9,21 +9,21 @@ import json
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SlotValue,
-)
-from dfo_apis.search.models.options import (
-    EntityOptions,
-    SlotOption,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    SlotOption,
+)
+from dfo_apis.search.models.spec.spec import (
     RoleAxisFact,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SlotValue,
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -31,19 +31,19 @@ from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     door_roles_for_test_query,
     materialise_double_from_obs,
     offline_resolve,
 )
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

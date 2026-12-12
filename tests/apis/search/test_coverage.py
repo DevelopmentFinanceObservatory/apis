@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import BreadthDim, CoverageBare, CoverageBreadth, CoverageExact
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.spec.coverage import (
+    BreadthDim,
+    CoverageBare,
+    CoverageBreadth,
+    CoverageExact,
+)
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
@@ -28,9 +33,9 @@ from search.engine.retrieval.read_plan import (
     plan_years,
     role_election,
 )
-from tests.apis.search._fake_coverage import build_coverage_index
-from tests.apis.search._harness import dimensions_of
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._fake_coverage import build_coverage_index
+from tests.apis.search.support._harness import dimensions_of
+from tests.apis.search.support._role_candidates import role_candidate
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

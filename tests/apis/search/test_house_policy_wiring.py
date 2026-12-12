@@ -21,7 +21,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.doors.request import Operation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -91,9 +91,9 @@ from search.engine.retrieval.bound_values import shape_vocabulary
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import UndirectedReading
-from tests.apis.search._binders import FakeAsk
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import FakeAsk
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 
 pytestmark = pytest.mark.usefixtures(

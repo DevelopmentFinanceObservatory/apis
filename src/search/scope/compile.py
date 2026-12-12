@@ -36,23 +36,23 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     DroppedEntry,
     Entry,
     Option,
     OptionAvailability,
     ScopeChoice,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.spec.spec_id import identity_spec_id, mint_identity
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     ChoiceProvenance,
     ScopeAxis,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
-from search.engine.spec_id import identity_spec_id, mint_identity
 from search.scope.edits import apply_binding
 from search.scope.tables import AxisTable, CompileFacts, Conflict
 

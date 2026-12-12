@@ -20,11 +20,11 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     Resolution,
@@ -41,9 +41,14 @@ from search.engine.events import (
 )
 from search.engine.extract import Extraction
 from search.engine.response_cache import ResponseCache
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX, member_walk_reader, parse_sse, resolve_log_lines
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    member_walk_reader,
+    parse_sse,
+    resolve_log_lines,
+)
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

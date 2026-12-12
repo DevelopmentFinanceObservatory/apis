@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResolveOptions, ResolveRequest
+from dfo_apis.search.models.doors.request import ResolveOptions, ResolveRequest
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

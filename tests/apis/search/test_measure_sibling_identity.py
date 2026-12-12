@@ -10,11 +10,11 @@ import hashlib
 import pytest
 import rfc8785
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     GraphRef,
     Slot,
@@ -40,7 +40,7 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.member_facts import IndexMemberFacts
 from search.engine.shape import identity_shape_for
-from tests.apis.search._base_identity import make_base
+from tests.apis.search.support._base_identity import make_base
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

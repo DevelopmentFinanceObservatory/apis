@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingSet,
@@ -16,25 +20,21 @@ from dfo_apis.search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from search.engine.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
     shape_for,
     subject_entity,
     where_slots_for,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

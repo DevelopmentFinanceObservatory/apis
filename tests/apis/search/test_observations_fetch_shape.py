@@ -9,16 +9,16 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-from search.engine.clients.graph import Facet
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NOTHING_TO_PROBE,
     OBSERVATIONS_PROBE_FAILED,
 )
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
+from search.engine.clients.graph import Facet
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     build_observations_planned,

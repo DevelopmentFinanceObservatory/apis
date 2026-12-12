@@ -46,8 +46,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 
-from dfo_apis.search.models.grammar import Binding, BindingSet, BindingValue, GraphRef, SlotValue
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import (
+    Binding,
+    BindingSet,
+    BindingValue,
+    GraphRef,
+    SlotValue,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.measure_verdict import (
     PropertyEvidence,

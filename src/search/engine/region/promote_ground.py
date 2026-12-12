@@ -5,24 +5,29 @@ from __future__ import annotations
 import functools
 from typing import cast
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import bound_facet_axes
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.trace import (
-    ResolvedQualifier,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
     NoDataReason,
@@ -48,10 +53,6 @@ from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs
-from search.engine.region.codes import (
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-)
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     UnitCoverageRefusal,
@@ -138,7 +139,6 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from search.engine.spec_id import bound_facet_axes
 from search.engine.unit.conversion import (
     ConversionPeriod,
     counted_conversion,

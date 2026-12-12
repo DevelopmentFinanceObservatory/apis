@@ -92,21 +92,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsRequest,
+)
+from dfo_apis.search.models.terms.entity import (
     ResolvedEntity,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     RequestedWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityFacetBinding,
     IdentityShapeSchema,
 )
-from dfo_apis.search.models.options_door import (
-    OptionsRequest,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.role_kinds import graph_types
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
@@ -136,7 +137,6 @@ from search.engine.retrieval.bound_values import (
     canonicalise_identity,
     refuse_source_outside_family,
 )
-from search.role_kinds import graph_types
 
 
 def _typed_anchors(

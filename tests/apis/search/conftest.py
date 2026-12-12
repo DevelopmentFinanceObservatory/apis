@@ -20,7 +20,7 @@ from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from search.engine.retrieval import bound_values
 from tests import fixtures
-from tests.apis.search._request_log import checked_requests
+from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE
 
 
@@ -98,7 +98,7 @@ def unlisted_index(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def request_log(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     """Fail the test unless it makes the graph and SDMX requests stored for it
-    (`tests.apis.search._request_log`)."""
+    (`tests.apis.search.support._request_log`)."""
     yield from checked_requests(request, monkeypatch)
 
 

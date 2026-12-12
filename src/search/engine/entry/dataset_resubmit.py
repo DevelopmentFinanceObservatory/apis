@@ -99,22 +99,7 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
-from dfo_apis.search.models.asked import (
-    AskedQuestion,
-    AskedSet,
-    PartAsked,
-)
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
-    QueryEcho,
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
     ResubmitCandidatesEntry,
@@ -124,14 +109,31 @@ from dfo_apis.search.models.request import (
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import (
+    AskedQuestion,
+    AskedSet,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.scope import (
     Entry,
     PartScope,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -187,7 +189,6 @@ from search.engine.errors import EngineInputError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
@@ -215,7 +216,6 @@ from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
-from search.engine.spec_id import identity_spec_id
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error
 from search.scope.compile import Refusal

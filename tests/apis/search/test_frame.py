@@ -15,14 +15,14 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
@@ -30,8 +30,8 @@ from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, se
 from search.engine.extract import DateRequest, ExtractedEntity, Extraction
 from search.engine.frame import Frame, door_frame, with_recall
 from search.engine.quantity import quantity_requirement
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._place_set_world import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._place_set_world import (
     AID,
     WHO,
     Doors,

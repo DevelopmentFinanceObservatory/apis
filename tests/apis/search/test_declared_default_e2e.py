@@ -9,18 +9,18 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.response import NoDataPart
+from dfo_apis.search.models.doors.response import NoDataPart
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import GeminiBinder
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._binders import RatingBinder, elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import RatingBinder, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.test_qualifier_suppression_and_provenance import E2E_SV_DCID, e2e_graph_for
 from tests.fixtures import make_resolver
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.grammar import Slot, SlotValue
-from dfo_apis.search.models.spec import OpenConstraintAxisFact
+from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
+from dfo_apis.search.models.terms.grammar import Slot, SlotValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import (
     HOW_CONNECTIVES,

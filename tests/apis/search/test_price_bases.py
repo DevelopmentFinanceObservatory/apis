@@ -8,18 +8,18 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.identity import (
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     MeasureAxisValue,
     PriceBasisRoute,
     ResolvedFacet,
     Spec,
     SpecAlternativeMeasure,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
 )
 from search.engine.region.facets import _facet_prices
 from search.engine.same_shape import _merged_prices

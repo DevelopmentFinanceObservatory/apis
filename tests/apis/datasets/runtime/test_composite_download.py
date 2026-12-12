@@ -15,8 +15,8 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.statvar import ResolvedStatVars
+from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.statvar import ResolvedStatVars
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     current_catalogue,
@@ -60,7 +60,7 @@ from tests.apis.datasets.doors.minting.test_mint_composite import (
     _members,
     _mint,
 )
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _HEADLINE = COMPOSITES[3].provenance
 _DAC1 = "provenance/OECDDAC1"

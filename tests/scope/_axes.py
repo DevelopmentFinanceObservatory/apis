@@ -8,10 +8,7 @@ CRS 120 alone. The base identity holds the first option of every axis.
 
 from __future__ import annotations
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     EntitiesBinding,
     Entry,
@@ -20,6 +17,9 @@ from dfo_apis.search.models.scope import (
     ShapeBinding,
     SlotBinding,
     TextOrigin,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from search.scope.tables import AxisTable, CompileFacts, Conflict
 from search.scope.vocabulary import option_axis

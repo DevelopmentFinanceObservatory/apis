@@ -14,21 +14,21 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from dfo_apis.search.models.entity import (
-    ResolvedEntity,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ResolvedScope,
     RoleAxisFact,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow

@@ -53,23 +53,24 @@ from typing import Final, Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.warning_codes import UNIT_CONVERSION_UNAVAILABLE
+from dfo_apis.search.models.spec.spec import (
     ConversionCurrency,
     Spec,
     UnitConversion,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
@@ -83,7 +84,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     resolve_deflator_role,
 )
 from search.engine.departures import served_datasets
-from search.engine.region.codes import UNIT_CONVERSION_UNAVAILABLE
 from search.engine.retrieval.member_facts import MemberFacts
 from search.engine.retrieval.read_plan import (
     ReadPlan,

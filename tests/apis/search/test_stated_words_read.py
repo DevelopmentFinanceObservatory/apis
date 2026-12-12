@@ -25,8 +25,8 @@ from search.engine.stated_words_read import (
     build_stated_words_prompt,
     word_ratings,
 )
-from tests.apis.search._binders import FakeAsk, FixedBinder
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._binders import FakeAsk, FixedBinder
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_bind import shape_draft
 from tests.apis.search.test_qualifier_guard import READER_PERSONS, qualifier_state, run, served_read
 from tests.fixtures import FakeLLM

@@ -6,19 +6,19 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
+from dfo_apis.search.models.spec.observations import (
+    omitted_observations,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
-)
-from dfo_apis.search.models.observations import (
-    omitted_observations,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.departures import spec_departure_facts
-from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.observations import fetch
 from search.engine.region.observations.fetch import _no_points_in_years
 from search.engine.region.observations.served_years import (
@@ -42,9 +42,9 @@ from search.scope.composite import (
     served_components,
     table_document,
 )
-from tests.apis.search._assemble_fixtures import make_coverage, make_spec
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     build_observations_planned,
     materialise_double_from_obs,
 )

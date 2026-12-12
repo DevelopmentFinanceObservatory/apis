@@ -45,11 +45,12 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.grammar import (
     Expansion,
     GraphRef,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeDenominatorRef,
     IdentityShapeDenominatorUnresolved,
@@ -187,11 +188,10 @@ from search.engine.shape import (
     is_role_bearing,
     role_class,
 )
-from search.engine.spec_id import mint_identity
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.grammar import Slot, TimeWindow
-    from dfo_apis.search.models.spec import Spec
+    from dfo_apis.search.models.spec.spec import Spec
+    from dfo_apis.search.models.terms.grammar import Slot, TimeWindow
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

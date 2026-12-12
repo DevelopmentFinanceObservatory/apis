@@ -16,35 +16,35 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.observations import (
-    SpecObservations,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
-from search.engine.region.codes import DEFLATOR_PROJECTED
 from tests.apis.search import test_dataset_election_grid as grid
 from tests.apis.search import test_dataset_resubmit as resubmit
-from tests.apis.search._fake_coverage import CoverageRow, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     offline_events,

@@ -7,8 +7,8 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import Operation, ParsedEntity, ParsedPart
-from dfo_apis.search.models.response import DefinitePart
+from dfo_apis.search.models.doors.request import Operation, ParsedEntity, ParsedPart
+from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -30,16 +30,16 @@ from search.engine.extract import (
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.role_text import DoorRole, Party, contradicts
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._entity_roles import linked, part_roles
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._entity_roles import linked, part_roles
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_role_bearing_pipeline_e2e import SV_DCID, declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
 

@@ -36,10 +36,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     WholeRequest,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     CompiledScope,
     DerivedSide,
@@ -48,7 +48,7 @@ from dfo_apis.search.models.scope import (
     PartScope,
     SideBinding,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_data_tools.platform.vocabulary.roles import (

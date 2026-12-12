@@ -27,14 +27,14 @@ from search.observations import (
 # named where it now lives.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
-        "dfo_apis.search.models.base",
-        "dfo_apis.search.models.coverage",
-        "dfo_apis.search.models.departure",
-        "dfo_apis.search.models.entity",
-        "dfo_apis.search.models.grammar",
-        "dfo_apis.search.models.identity",
-        "dfo_apis.search.models.observations",
-        "dfo_apis.search.models.vocab",
+        "dfo_apis.search.models.parts.departure",
+        "dfo_apis.search.models.spec.coverage",
+        "dfo_apis.search.models.spec.observations",
+        "dfo_apis.search.models.terms.base",
+        "dfo_apis.search.models.terms.entity",
+        "dfo_apis.search.models.terms.grammar",
+        "dfo_apis.search.models.terms.identity",
+        "dfo_apis.search.models.terms.vocab",
         "search.observations",
         "search.render.labels",
     }

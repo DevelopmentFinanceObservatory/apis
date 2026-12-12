@@ -15,7 +15,7 @@ from search.engine.degraded_reads import fail_open_reads, recording_degraded_rea
 from search.engine.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import resubmit_named_groups
-from tests.apis.search._virtual_clock import VirtualRequests
+from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -186,10 +186,10 @@ def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) 
 def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     """A resubmit posting a group checks its members against the graph. A second one,
     posting the same group, makes no graph request."""
-    from dfo_apis.search.models.entity import EntityGroup
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.spec_id import build_spec_identity
-    from tests.apis.search._base_identity import PERSON_COUNT_SHAPE, subject_entity
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+    from dfo_apis.search.models.terms.entity import EntityGroup
+    from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     group = EntityGroup(ref="complete/LEAD", label="posted label")
     _spec_id, identity = build_spec_identity(
@@ -274,10 +274,10 @@ _MEMBERS_READ = {"Thing": ["node_subjects_many"], _CONTINENT: []}
 def _group_payload():
     """A resubmit of one entity `a` posting a group on its role, with a label and a type
     the graph does not hold."""
-    from dfo_apis.search.models.entity import EntityGroup
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.spec_id import build_spec_identity
-    from tests.apis.search._base_identity import PERSON_COUNT_SHAPE, subject_entity
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+    from dfo_apis.search.models.terms.entity import EntityGroup
+    from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
@@ -427,10 +427,10 @@ def test_resubmit_groups_read_in_two_serial_steps(
 def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
     """A posted group with no dcid has nothing that ties its label to the role's entities,
     so a resubmit drops it without a read."""
-    from dfo_apis.search.models.entity import EntityGroup
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.spec_id import build_spec_identity
-    from tests.apis.search._base_identity import PERSON_COUNT_SHAPE, subject_entity
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+    from dfo_apis.search.models.terms.entity import EntityGroup
+    from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,

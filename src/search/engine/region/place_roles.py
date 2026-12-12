@@ -30,17 +30,18 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from dfo_apis.search.models.asked import (
+from dfo_apis.search.models.doors.request import (
+    MAX_DIRECTION_READINGS,
+)
+from dfo_apis.search.models.parts.asked import (
     AskedReading,
     AskedReadingKind,
 )
-from dfo_apis.search.models.request import (
-    MAX_DIRECTION_READINGS,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     Entry,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.role_kinds import entity_kind_of, role_takes
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -103,7 +104,6 @@ from search.engine.shape import (
     role_names_by_axis,
 )
 from search.heading.departure_fact import UndirectedRule
-from search.role_kinds import entity_kind_of, role_takes
 from search.scope.region import (
     REGION_RULE,
     counts_oecd_region,

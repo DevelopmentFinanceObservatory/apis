@@ -14,16 +14,16 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -39,12 +39,12 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft, identity_shape_for
 from search.engine.spec_build import _measure_alternatives
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import destination_entity, make_base
-from tests.apis.search._builders import binding_set_slot
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import destination_entity, make_base
+from tests.apis.search.support._builders import binding_set_slot
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_candidates_measure_alternatives import ROLE_NAMES, ROLE_RECIPIENT
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,

@@ -19,18 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 import search.engine.app as app_module
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
-)
-from dfo_apis.search.models.grammar import (
-    BindingValue,
-    GraphRef,
-    Shape,
-    Slot,
-    SlotKey,
-    SlotValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -38,13 +27,28 @@ from dfo_apis.search.models.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.warning_codes import (
+    PLACE_SCOPE_DEFAULTED,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.grammar import (
+    BindingValue,
+    GraphRef,
+    Shape,
+    Slot,
+    SlotKey,
+    SlotValue,
+)
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.datacommons.graph import transport
@@ -67,24 +71,23 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
-from search.engine.region.codes import PLACE_SCOPE_DEFAULTED, QUERY_QUALIFIER_DROPPED
 from search.engine.region.result import RegionResult
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import EngineOptions
 from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_spec
 from search.render.tokens import sentence_from_plan
-from tests.apis.search._base_identity import subject_entity
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._base_identity import subject_entity
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     DEADLINE_TIMEOUT_S,
     EMPTY_SDMX,
     FakeClock,
     frozen_monotonic_clock,
     make_request,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -1344,10 +1347,10 @@ def test_drain_retrieves_a_sibling_tasks_exception_from_the_same_wait_batch():
 
 def test_deadline_synthesizes_observations_timed_out_event_for_a_pending_task():
     """A pending observations task yields a timeout omission and warning."""
-    from dfo_apis.search.models.spec import Spec
+    from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
+    from dfo_apis.search.models.spec.spec import Spec
     from search.engine.enrichment import _stream_slot_options
     from search.engine.events import ObservationsEvent
-    from search.engine.region.codes import OBSERVATIONS_TIMED_OUT
     from tests.conftest import minimal_spec
 
     spec = Spec.model_validate(minimal_spec("s-timeout"))
@@ -1401,7 +1404,7 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
     A read that changes nothing adds no entry."""
     import json
 
-    from dfo_apis.search.models.observations import (
+    from dfo_apis.search.models.spec.observations import (
         ObservationSeries,
         ObservationSeriesConversion,
         SeriesEntityRef,
@@ -1412,7 +1415,7 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
     from search.engine.conjoin import assemble_region
     from search.engine.enrichment import _stream_slot_options
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
-    from tests.apis.search._builders import conjoin_spec, shape_five_tuple
+    from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
     spec = conjoin_spec(shape_five_tuple("Person", "count"), "v", sv_dcid="Test_SV")
     conversion = ObservationSeriesConversion(

@@ -17,10 +17,10 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from tests.apis.search._binders import ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_candidates_member_count_ordering import (
     EXTRA_SV1,
     MEAS_PROP_1,

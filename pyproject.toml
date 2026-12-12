@@ -85,7 +85,7 @@ engine = [
     # search.engine imports both directly (dfo_data_tools.datacommons.sdmx clients, materialise's
     # bridge/entries).
     "dfo-data-tools[surface,resolve,coverage,sdmx]",
-    # engine/spec_id.py's spec1 identity projection and minting -- the
+    # dfo_apis/search/models/spec/spec_id.py's spec1 identity projection and minting -- the
     # shared, spec-conformant implementation of the identity specification.
     "dfo-spec-kit",
 ]
@@ -99,7 +99,7 @@ datasets = [
     # (httpx, pyarrow): datasets_api imports both directly. `graph-release`
     # is the Spanner client of dfo_data_tools.release.jobs.job, which runs from this image.
     # `resolve` is resolvekit, whose stores build the membership policy that
-    # search.role_kinds classes a role-bearing mint's entities by.
+    # dfo_apis.search.models.terms.role_kinds classes a role-bearing mint's entities by.
     "dfo-data-tools[formats,coverage,sdmx,graph-release,resolve]",
     # dataset_store's Postgres persistence layer: Cloud SQL Python Connector (PSC
     # addressing, TLS, IAM/password auth) + pg8000, its pure-Python sync
@@ -432,7 +432,7 @@ markers = [
   # Exempts a test from tests/conftest.py's check that fails a passing test
   # whose run missed a FakeLLM fixture.
   "llm_misses_expected: builds a FakeLLM bank that misses on purpose",
-  # tests/apis/search/_request_log.py: how the request_log fixture compares a test's graph and
+  # tests/apis/search/support/_request_log.py: how the request_log fixture compares a test's graph and
   # SDMX requests with the stored list.
   "unordered_requests: resolves parts concurrently; compare the distinct requests only",
   "unordered_runs(*names): calls of these names run concurrently; compare each run of them in any order",

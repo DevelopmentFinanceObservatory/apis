@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.role_kinds import RoleKindRefused, TypesRead, check_role_kinds
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.datacommons.graph.presence import presence_checked
@@ -31,7 +32,6 @@ from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
 from search.engine.ground import _ref_from_label
-from search.role_kinds import RoleKindRefused, TypesRead, check_role_kinds
 
 
 def _ref_or_miss(dcid: str, labels: dict[str, str]) -> GraphRef:
@@ -119,7 +119,7 @@ def refuse_wrong_kind(
     pointer_prefix: str,
 ) -> None:
     """Refuse an entity in `entities`, by role key, whose kind its flow role does not take
-    (`search.role_kinds.check_role_kinds`, the rule the Datasets mint refuses by) as
+    (`dfo_apis.search.models.terms.role_kinds.check_role_kinds`, the rule the Datasets mint refuses by) as
     `invalid_role_ref` (422) at `{pointer_prefix}/entities/{role}`, naming the role in the
     wording of the observation group's flow `family`."""
     try:

@@ -28,20 +28,20 @@ import search.engine.retrieval.role_resolve as role_resolve
 import search.engine.retrieval.role_scope as role_scope
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -64,14 +64,14 @@ from search.engine.retrieval.read_plan import (
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.time_bind import parse_time_text
 from search.render.plan import render_sentence
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
@@ -79,7 +79,7 @@ from tests.apis.search._harness import (
     csv_row,
     walk_options,
 )
-from tests.apis.search._request_log import UNRECORDED_METHODS
+from tests.apis.search.support._request_log import UNRECORDED_METHODS
 from tests.apis.search.test_cited_sources import (
     ALAND,
     ALT,
@@ -231,7 +231,7 @@ _NAMED_RESUBMIT = [
     "node_arcs_batch",
     "node_labels_batch",
     # The posted places are no party of the fixture index, so the role kind check types them
-    # (`search.role_kinds.check_role_kinds`).
+    # (`dfo_apis.search.models.terms.role_kinds.check_role_kinds`).
     "node_arcs_many",
     "default_facet_policies",
     "node_labels_batch",

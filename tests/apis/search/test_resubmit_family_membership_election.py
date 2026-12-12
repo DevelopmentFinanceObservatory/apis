@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_resubmit_edit_detection import (
     PURPOSE_ROLLUP,
     coverage_for,

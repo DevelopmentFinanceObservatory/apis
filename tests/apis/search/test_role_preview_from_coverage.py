@@ -6,24 +6,24 @@ from __future__ import annotations
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
-from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
-from search.engine.clients.graph import Facet
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_SERIES_TRUNCATED,
 )
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
+from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import minimal_constraint_svs
 from search.observations import observation_settings
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import build_observations_planned
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import build_observations_planned
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.fixtures import FakeGraph
 

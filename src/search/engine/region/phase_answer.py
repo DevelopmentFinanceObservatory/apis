@@ -18,34 +18,39 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.entity import (
-    Entity,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    Slot,
-    TimeWindow,
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    _ObsProbeResult,
 )
-from dfo_apis.search.models.identity import (
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
-from dfo_apis.search.models.options import (
+from dfo_apis.search.models.spec.options import (
     EntityOptions,
     FacetOptions,
     SlotOptions,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Spec,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
     Confidence,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -63,11 +68,6 @@ from search.engine.region.arcs import (
 )
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.candidates import resolve_candidates
-from search.engine.region.codes import (
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    _ObsProbeResult,
-)
 from search.engine.region.composite_answer import ComponentReads, CompositeRelaunch
 from search.engine.region.convertibility import (
     conversion_period_departure,

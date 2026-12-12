@@ -7,22 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.asked import (
-    AskedExclusion,
-    PartAsked,
-)
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.departure import (
-    UNIT_REF,
-    Departure,
-)
-from dfo_apis.search.models.envelope import (
-    Timing,
-    Warning,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     AmbiguousEntityGroup,
     AmbiguousSourceGroup,
     CandidateSet,
@@ -31,12 +16,12 @@ from dfo_apis.search.models.outcomes import (
     NoDataOption,
     UnitAlternative,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedPart,
     PartOrigin,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     EntityRefs,
@@ -44,13 +29,29 @@ from dfo_apis.search.models.response import (
     Unsupported,
     UnsupportedPart,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.departure import (
+    UNIT_REF,
+    Departure,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     _UNRESOLVED_NO_DATA_REASONS,
     DepartureCode,
     EntityRoleKey,
@@ -78,7 +79,6 @@ from search.engine.departures import (
     without_request_words,
 )
 from search.engine.qualifier_match import _normalize
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.skills import match_spec_skills
 from search.heading.departure_fact import DepartureFact, ordered_facts
 from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
@@ -103,12 +103,12 @@ from search.scope.basis import offers_basis_of, with_deflation_basis
 from search.scope.composite import composite_exclusions
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
-        GraphRef,
-    )
-    from dfo_apis.search.models.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
+    from dfo_apis.search.models.spec.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
         NearestRealSpec,
         Spec,
+    )
+    from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
+        GraphRef,
     )
     from search.engine.region.result import RegionResult
     from search.engine.source_code import SourceCodeRefusal

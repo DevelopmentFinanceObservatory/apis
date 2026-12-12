@@ -18,10 +18,10 @@ from search.engine.extract import DateRequest
 from search.engine.region.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from tests.apis.search._binders import FixedBinder
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._binders import FixedBinder
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import QuantityReadOnlyLLM
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

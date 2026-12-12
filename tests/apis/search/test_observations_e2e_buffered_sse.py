@@ -12,15 +12,15 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
@@ -28,16 +28,19 @@ from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.retrieval.standard import standard_option_coverage
-from tests.apis.search._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._axis_doubles import (
+    TOTAL_POPULATION_INDIA_FAMILY,
+    axis_confirming_reader,
+)
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     PINNED_DATE,
     materialise_double_from_obs,
     parse_sse,
     run_pinned,
     with_member_arcs,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

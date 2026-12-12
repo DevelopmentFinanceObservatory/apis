@@ -16,28 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import composite_components
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeSchema,
-    IdentityWindowLatest,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.observations import (
-    ObservationPoint,
-    ObservationSeries,
-    SeriesStatVarRef,
-    SpecObservations,
-    omitted_observations,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -47,12 +26,37 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERS_ABSENT_FROM_GRAPH,
+    _ObsProbeResult,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.spec.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    SeriesStatVarRef,
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeSchema,
+    IdentityWindowLatest,
+    IdentityWindowRange,
 )
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
@@ -82,10 +86,6 @@ from search.engine.region import (
     place_options,
     resubmit,
 )
-from search.engine.region.codes import (
-    MEMBERS_ABSENT_FROM_GRAPH,
-    _ObsProbeResult,
-)
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
@@ -99,10 +99,10 @@ from search.engine.response_cache_memo import PartMemo
 from search.engine.unit.conversion import ConversionPeriod
 from search.scope import composite
 from search.scope.composite import ServedComponent, compose_observations
-from tests.apis.search._assemble_fixtures import make_spec
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_events, offline_resolve
+from tests.apis.search.support._assemble_fixtures import make_spec
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.scope import test_basis as basis
 from tests.scope import test_provider as provider
 from tests.scope.test_basis import _graph, _PickingLLM

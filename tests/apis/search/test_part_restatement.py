@@ -11,16 +11,7 @@ import json
 import httpx
 import pytest
 
-from dfo_apis.search.models.entity import (
-    Entity,
-    EntityRoleDirectional,
-    EntityRoleSubject,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    TimeWindow,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -28,9 +19,18 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     EntityRefs,
     Unsupported,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+    EntityRoleDirectional,
+    EntityRoleSubject,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    TimeWindow,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -48,9 +48,9 @@ from search.engine.fanout import (
 from search.engine.region.result import RegionResult
 from search.engine.role_text import DoorRole, parsed_directions_contradicted
 from search.engine.time_bind import parse_time_text
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._builders import shape_five_tuple as _shape
-from tests.apis.search._harness import (
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._builders import shape_five_tuple as _shape
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     csv_header,

@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from search.engine.bind import SlotBindingDraft
@@ -19,11 +19,11 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.derive import derive_shapes
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

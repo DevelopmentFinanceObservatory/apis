@@ -8,18 +8,18 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.envelope import Warning as ResponseWarning
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     EntityRoleSubject,
 )
-from dfo_apis.search.models.envelope import Warning as ResponseWarning
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     TimeWindow,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index

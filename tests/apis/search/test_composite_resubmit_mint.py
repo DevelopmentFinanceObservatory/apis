@@ -14,18 +14,19 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
@@ -36,9 +37,8 @@ from search.engine.entry import dataset_resubmit
 from search.engine.events import ResponseEvent
 from search.engine.region.composite_answer import CompositeRelaunch
 from search.engine.region.result import RegionResult
-from search.engine.spec_id import identity_spec_id
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_events, offline_resolve, walk_arcs
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_composite_mint import headline_coverage, recorded_builds
 from tests.apis.search.test_dac2a_destination_populations import (

@@ -16,17 +16,17 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.identity import (
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
     SourceMention,
     asked_open_axes,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntryPath,
     NoDataReason,
 )

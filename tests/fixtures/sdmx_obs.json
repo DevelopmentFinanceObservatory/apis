@@ -1,5 +1,5 @@
 {
-  "_comment": "Observation facets FakeSdmxClient replays, keyed 'variable|role=dcid,role=dcid' (role segments sorted by role name). role_facet_index and role_series both derive their own views from these same entries (see tests/apis/search/_fake_sdmx.py) rather than keeping separate stores, so a facet's facetId/scalingFactor fields round-trip here too.",
+  "_comment": "Observation facets FakeSdmxClient replays, keyed 'variable|role=dcid,role=dcid' (role segments sorted by role name). role_facet_index and role_series both derive their own views from these same entries (see tests/apis/search/support/_fake_sdmx.py) rather than keeping separate stores, so a facet's facetId/scalingFactor fields round-trip here too.",
   "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSPurposeCode99810_Nominal|financingProvider=UnitedNationsChildrensFund,financingRecipient=country/ZWE": [
     {
       "earliestDate": "2005",

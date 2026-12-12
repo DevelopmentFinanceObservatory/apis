@@ -9,9 +9,10 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.statvar import StatVar
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.assemble import _surviving_qualifier_warnings, build_definite_part
@@ -21,20 +22,19 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._builders import gref as _gr
-from tests.apis.search._builders import shape_five_tuple as _shape
-from tests.apis.search._builders import value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._builders import gref as _gr
+from tests.apis.search.support._builders import shape_five_tuple as _shape
+from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

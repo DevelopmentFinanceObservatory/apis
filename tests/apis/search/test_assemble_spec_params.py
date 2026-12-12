@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ResolvedFacet,
 )
 from search.engine.spec_build import build_spec
-from tests.apis.search._assemble_fixtures import (
+from tests.apis.search.support._assemble_fixtures import (
     directional_entity,
     make_coverage,
     make_entity,

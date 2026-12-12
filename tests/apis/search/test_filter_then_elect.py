@@ -7,18 +7,18 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.extract import DateRequest
@@ -31,13 +31,13 @@ from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard
 from search.engine.retrieval.retrieve import Materialised
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     materialise_double_from_obs,

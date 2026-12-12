@@ -20,7 +20,7 @@ from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.minting.test_mint_request_unit import _first_value
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _RECIPIENT = "country/KEN"

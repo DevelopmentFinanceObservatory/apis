@@ -14,20 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    Slot,
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -43,16 +30,30 @@ from dfo_apis.search.models.request import (
     ResubmitPlaceholderEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Option,
     OptionAvailability,
     SlotBinding,
 )
-from dfo_apis.search.models.scope import Entry as ScopeEntry
+from dfo_apis.search.models.spec.scope import Entry as ScopeEntry
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -70,15 +71,14 @@ from search.engine.region.facet_probe import facet_probe
 from search.engine.region.observations import dispatch as _observations_dispatch_mod
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.engine.spec_id import build_spec_identity
 from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable
-from tests.apis.search._axis_doubles import (
+from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
 )
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
     destination_entity,
@@ -87,12 +87,12 @@ from tests.apis.search._base_identity import (
     subject_entity,
     where_slots_for,
 )
-from tests.apis.search._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
-from tests.apis.search._builders import sv_arcs as _sv_arcs
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
+from tests.apis.search.support._builders import sv_arcs as _sv_arcs
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     DEADLINE_TIMEOUT_S,
     frozen_monotonic_clock,
     make_request,
@@ -101,8 +101,8 @@ from tests.apis.search._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.apis.search._refusal_detail import assert_names_plainly
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._refusal_detail import assert_names_plainly
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, fixture_provenance_names, make_resolver

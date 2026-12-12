@@ -15,13 +15,13 @@ from search.engine.errors import GraphInfraError
 from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

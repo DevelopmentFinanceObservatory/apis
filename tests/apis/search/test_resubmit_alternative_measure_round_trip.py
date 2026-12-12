@@ -8,17 +8,17 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import IdentityBindingUnbound, IdentitySlot
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.spec_id import mint_identity
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_candidates_measure_alternatives import (
     EXTRA_SV,
     ROLE_RECIPIENT,

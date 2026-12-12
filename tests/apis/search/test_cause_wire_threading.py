@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.response import Unsupported
+from dfo_apis.search.models.doors.response import Unsupported
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms

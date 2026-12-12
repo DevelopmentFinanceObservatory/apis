@@ -14,31 +14,32 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.envelope import (
-    Timing,
-    Warning,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     AmbiguousEntityCandidate,
     AmbiguousEntityGroup,
     AmbiguousSourceCandidate,
     AmbiguousSourceGroup,
     NoDataOption,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     EntityRefs,
     Resolution,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.parts.envelope import (
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -58,7 +59,6 @@ from search.engine.departures import surviving_facts
 from search.engine.entity_checks import part_entities
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
 from search.engine.errors import EngineInputError
-from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
 from search.engine.region.source_choice import scope_records
 from search.engine.role_text import (
@@ -79,10 +79,10 @@ from search.render.labels import join_labels
 from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.envelope import QueryEcho
-    from dfo_apis.search.models.grammar import GraphRef
-    from dfo_apis.search.models.response import Part
-    from dfo_apis.search.models.scope import PartScope
+    from dfo_apis.search.models.doors.response import Part
+    from dfo_apis.search.models.parts.envelope import QueryEcho
+    from dfo_apis.search.models.spec.scope import PartScope
+    from dfo_apis.search.models.terms.grammar import GraphRef
     from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
     from search.engine.region.result import AmbiguousSource, RegionResult

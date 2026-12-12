@@ -12,9 +12,9 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.request import Operation
-from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -66,10 +66,10 @@ from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.source_code import SeriesCodeMembers
 from tests.apis.search import test_candidates_measure_partition_absent as measure_partition_absent
-from tests.apis.search._assemble_fixtures import make_spec
-from tests.apis.search._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._assemble_fixtures import make_spec
+from tests.apis.search.support._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

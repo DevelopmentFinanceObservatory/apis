@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingSet,

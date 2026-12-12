@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
     NoDataGate,
     NoDataReason,

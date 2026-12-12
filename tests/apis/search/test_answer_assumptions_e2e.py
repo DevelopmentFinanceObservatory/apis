@@ -15,15 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     RawTextInput,
@@ -33,17 +25,25 @@ from dfo_apis.search.models.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     ResolveResponse,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    IdentityWindowRange,
 )
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import ExtractedEntity, ExtractedOperation, Extraction
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_operations_e2e import (
     EMPTY_SDMX,
     QUERY,

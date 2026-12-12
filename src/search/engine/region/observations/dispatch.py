@@ -34,23 +34,24 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    in_window,
+from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED, _ObsProbeResult
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
 )
-from dfo_apis.search.models.identity import (
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    in_window,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
@@ -66,7 +67,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import create_owned_task
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.events import ObservationsEvent
-from search.engine.region.codes import DEFLATOR_PROJECTED, _ObsProbeResult
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import (
     _build_observations,

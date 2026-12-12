@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.response import CandidatesPart
+from dfo_apis.search.models.doors.response import CandidatesPart
 from search.engine.assemble import build_candidates_part
-from tests.apis.search._assemble_fixtures import make_spec
+from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

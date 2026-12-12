@@ -17,28 +17,29 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.scope import (
     Entry,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
@@ -59,15 +60,14 @@ from search.engine.region.result import (
 )
 from search.engine.region.scope_decision import _withheld_warning
 from search.engine.region.state import ResolveState
-from search.engine.spec_id import identity_spec_id
 from search.scope.provider import Withheld
-from tests.apis.search._builders import raise_answer_warnings, slow_related_reads
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._builders import raise_answer_warnings, slow_related_reads
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     patch_coverage,
 )
-from tests.apis.search._harness import offline_events, offline_resolve
+from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_dac2a_destination_populations import (
     AGENCY,

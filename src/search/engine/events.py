@@ -13,34 +13,34 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
-from dfo_apis.search.models.coverage import (
-    Headline,
-)
-from dfo_apis.search.models.departure import (
-    Departure,
-    departures_in_precedence_order,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    SentenceToken,
-    Slot,
-    SlotKey,
-)
-from dfo_apis.search.models.observations import (
-    SpecObservations,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     PartSource,
     ResolveResponse,
     StudioRoute,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.parts.departure import (
+    Departure,
+    departures_in_precedence_order,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.coverage import (
+    Headline,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.terms.grammar import (
+    SentenceToken,
+    Slot,
+    SlotKey,
+)
+from dfo_apis.search.models.terms.vocab import (
     PipelineStepName,
 )
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -380,7 +380,7 @@ class PlaceOptionsEvent(BaseModel):
     EntityOptionsEvent/FacetOptionsEvent under the same gate, but keyed on
     the OTHER door entirely: `options` and `truncated` are the /options
     door's own `OptionsSet.items`/`OptionsSet.truncated`
-    (`dfo_apis.search.models.options_door.OptionsResponse.options`), built by
+    (`dfo_apis.search.models.doors.options_door.OptionsResponse.options`), built by
     `region.place_options.build_place_options_events` from exactly the
     identity `region.pipeline`/`region.resubmit_promote` already resolved
     -- `resolve_options_target` and `compute_options`, the same pair a POST
@@ -454,7 +454,7 @@ class ObservationsEvent(BaseModel):
 
     Every definite part that requested observations gets exactly one of these
     events: `observations` always carries a real SpecObservations, whose own
-    `omitted` field (dfo_apis.search.models.observations.ObservationsOmission) names why when there
+    `omitted` field (dfo_apis.search.models.spec.observations.ObservationsOmission) names why when there
     was nothing to show -- a fetch that timed out past the request deadline
     synthesises one too (enrichment.py's deadline handling), so an absent
     event is a protocol violation a client can treat as a bug report, not a

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -21,8 +21,8 @@ from search.engine.facet_refusals import (
     facet_satisfies_bindings,
     role_index_facets,
 )
-from tests.apis.search._refusal_detail import assert_names_plainly
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._refusal_detail import assert_names_plainly
+from tests.apis.search.support._role_candidates import role_candidate
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -15,13 +15,29 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ResolveOptions,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.doors.response import (
+    DefinitePart,
+    Resolution,
+)
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    ProvenanceRef,
+from dfo_apis.search.models.parts.warning_codes import (
+    DEFLATOR_PROJECTED,
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SCOPE_PARTIAL,
+    OBSERVATIONS_TIMED_OUT,
+    UN_SYSTEM_UNAVAILABLE,
+    _ObsProbeResult,
 )
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
     ObservationSeriesConversion,
@@ -30,18 +46,11 @@ from dfo_apis.search.models.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.response import (
-    DefinitePart,
-    Resolution,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
@@ -54,21 +63,12 @@ from search.engine.entry import dataset_resubmit
 from search.engine.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
-from search.engine.region.codes import (
-    DEFLATOR_PROJECTED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SCOPE_PARTIAL,
-    OBSERVATIONS_TIMED_OUT,
-    UN_SYSTEM_UNAVAILABLE,
-    _ObsProbeResult,
-)
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.observations import dispatch
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_events
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_events
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(

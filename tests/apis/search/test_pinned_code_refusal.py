@@ -16,12 +16,12 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.spec import Spec
-from dfo_apis.search.models.statvar import StatVar
-from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
@@ -58,7 +58,7 @@ from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialis
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.unit.conversion import bound_prices, served_prices
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.conftest import minimal_spec
 from tests.fixtures import FakeGraph
 

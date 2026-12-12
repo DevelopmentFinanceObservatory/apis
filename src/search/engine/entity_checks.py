@@ -9,7 +9,7 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import NoReturn
 
-from dfo_apis.search.models.request import ParsedPart
+from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.config import settings
 from search.engine.errors import EngineInputError

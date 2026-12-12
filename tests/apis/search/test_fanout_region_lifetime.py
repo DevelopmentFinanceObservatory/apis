@@ -15,8 +15,8 @@ from search.engine.binders import GeminiBinder
 from search.engine.errors import GraphInfraError
 from search.engine.fanout import _FanOutResult, _RegionDone, _run_variables_streaming
 from search.engine.region.result import RegionResult
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

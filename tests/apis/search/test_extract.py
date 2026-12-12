@@ -11,8 +11,8 @@ from typing import get_args
 import pytest
 
 import search.engine.extract as extract_module
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import MAX_FORECAST_TARGET_YEAR, Operation
+from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Operation
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.config import settings
 from search.engine.errors import EngineInputError

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageExact
-from dfo_apis.search.models.spec import RoleAxisFact
+from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.models.spec.spec import RoleAxisFact
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -14,8 +14,8 @@ from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.role_scope import open_role_axis_members
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import RoleAxisFactInput, _role_axis_facts
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

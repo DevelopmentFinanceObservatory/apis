@@ -13,11 +13,14 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.vocab import SCHEMA_VERSION, Axis, FacetAxis
+from dfo_apis.search.models.doors import schema
+from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models.terms.scope_window import scope_window_settings
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, Axis, FacetAxis
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
-from search.engine import config, schema
+from search.engine import config
 from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG
 from search.engine.config import (
@@ -33,11 +36,9 @@ from search.engine.config import (
     SEARCH_MAX_VARIABLE_TEXT_CHARS,
     settings,
 )
-from search.engine.schema import schema_payload
 from search.observations import observation_settings
-from search.scope_window import scope_window_settings
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

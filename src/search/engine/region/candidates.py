@@ -14,20 +14,21 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -41,7 +42,6 @@ from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.errors import FamilyNotResolvableError, RoleSignatureError
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
-from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source

@@ -39,7 +39,7 @@ from typing import Literal
 import httpx
 import pytest
 
-from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.doors.request import Operation
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
@@ -61,12 +61,12 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
 from search.scope.state import AxisRecord
-from tests.apis.search._binders import MenuRecordingBinder, elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._quantity import NO_QUANTITY
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.release.support import serving_index
 from tests.fixtures import FakeGraph, make_resolver
 

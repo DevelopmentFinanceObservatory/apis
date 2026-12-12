@@ -11,7 +11,7 @@ import pytest
 from search.engine import envelope
 from search.engine.conjoin import NESTED_SHAPE_STEPS
 from search.engine.region import phase_timing, pipeline
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_candidates_unit_election_e2e import run
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph

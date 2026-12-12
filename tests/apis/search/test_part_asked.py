@@ -14,24 +14,24 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.asked import (
-    AskedMeasure,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedMeasure,
 )
 from search.engine.asked import named_measure_values
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.scope.state import ScopeState
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_iati_dataset import (
     DAC2A_NET_ODA,
     IATI_DISBURSEMENTS,

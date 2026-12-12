@@ -18,7 +18,8 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import SourceMention
+from dfo_apis.search.models.doors.request import SourceMention
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -55,7 +56,6 @@ from search.engine.qualifier_match import (
 )
 from search.engine.quantity import DenominatorRead
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
@@ -90,16 +90,16 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
 from search.render.plan import render_sentence
 from tests.apis.search import test_two_ended_menu as two_ended_menu
-from tests.apis.search._binders import as_bound, elected_reply
-from tests.apis.search._builders import place_sets
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import as_bound, elected_reply
+from tests.apis.search.support._builders import place_sets
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._index_slots import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._index_slots import (
     CRS,
     IATI,
     crs_flow_slot_keys,
@@ -110,9 +110,9 @@ from tests.apis.search._index_slots import (
     query_qualifiers,
     read_text,
 )
-from tests.apis.search._quantity import NO_QUANTITY, QuantityReadOnlyLLM
-from tests.apis.search._requirements import depart_requirements
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._requirements import depart_requirements
+from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
 from tests.apis.search.test_two_ended_menu import DAC2A_ODA_SV as _TWO_ENDED_DAC2A_ODA_SV
 from tests.apis.search.test_two_ended_menu import SUBJECT_SV as _TWO_ENDED_SUBJECT_SV

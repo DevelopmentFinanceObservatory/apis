@@ -21,12 +21,12 @@ from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._discover_fixtures import PROP_PURPOSE as _DEMO_PROP_PURPOSE
-from tests.apis.search._discover_fixtures import fake_graph_with_svs, three_constraint_arcs
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._discover_fixtures import PROP_PURPOSE as _DEMO_PROP_PURPOSE
+from tests.apis.search.support._discover_fixtures import fake_graph_with_svs, three_constraint_arcs
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

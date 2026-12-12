@@ -12,19 +12,19 @@ from typing import ClassVar
 import pyarrow as pa
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    IdentityCurrencyRole,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ConversionCurrency,
     DownloadFacts,
     ResolvedFacet,
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityCurrencyRole,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -66,10 +66,10 @@ from search.engine.unit.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from tests.apis.search._builders import conjoin_spec
-from tests.apis.search._conjoin_fixtures import PERSON_SHAPE
-from tests.apis.search._conjoin_fixtures import region_result as conjoin_region
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._builders import conjoin_spec
+from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE
+from tests.apis.search.support._conjoin_fixtures import region_result as conjoin_region
+from tests.apis.search.support._role_candidates import role_candidate
 from tests.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 
 pytestmark = pytest.mark.usefixtures(

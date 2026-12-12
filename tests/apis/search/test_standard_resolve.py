@@ -6,8 +6,8 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
@@ -30,11 +30,11 @@ from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.engine.time_bind import parse_time_text
 from search.scope.state import ScopeState
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -557,7 +557,7 @@ class TestUnrealisableValuesUnbound:
         member holds. The part refuses on it once, in the request's words, on its slot; the
         phrase stays admitted, so the request-wide dropped-qualifier warning does not
         return beside it."""
-        from dfo_apis.search.models.envelope import Warning
+        from dfo_apis.search.models.parts.envelope import Warning
         from search.engine.assemble import _surviving_qualifier_warnings
         from search.engine.qualifier_match import QualifierMatch
         from search.engine.region import phase_rank_bind
@@ -601,7 +601,7 @@ class TestUnrealisableValuesUnbound:
         male-only family holds Female. An alternate states no departure, so it is dropped
         where an election would unbind the value."""
         from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
-        from tests.apis.search._builders import bound_place_context, subject_place_roles
+        from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 
         results, unsupported, _consulted = _materialise_alt_shapes(
             [_Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
@@ -848,10 +848,10 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
-    from tests.apis.search._base_identity import make_identity, subject_entity
-    from tests.apis.search._builders import binding_set_slot, value_slot
+    from tests.apis.search.support._base_identity import make_identity, subject_entity
+    from tests.apis.search.support._builders import binding_set_slot, value_slot
 
     identity = make_identity(
         {
@@ -1908,7 +1908,7 @@ class TestFamilyTotalAbsentWarning:
     The sentence does not repeat it."""
 
     def test_resolve_variable_warns_when_the_answering_member_is_not_the_total(self):
-        from search.engine.region.codes import FAMILY_TOTAL_ABSENT
+        from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
 
         result = resolve_child_mortality_in_chad(
             _un_family_with_total(), with_data=(UN_MALE_U5, _UN_NEONATAL)
@@ -1924,11 +1924,14 @@ class TestFamilyTotalAbsentWarning:
     def test_a_resubmit_warns_exactly_when_it_runs_the_election(self):
         """The warning belongs to the door that elects. The resubmit's walk settles the
         family, so the resubmit elects again among it and warns as the first answer does."""
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
-        from search.engine.region.codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
+        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.models.parts.warning_codes import (
+            FAMILY_TOTAL_ABSENT,
+            MEMBERSHIP_UNVERIFIED,
+        )
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
-        from tests.apis.search._harness import member_walk_reader
+        from tests.apis.search.support._harness import member_walk_reader
 
         members = _un_family_with_total()
         with_data = (UN_MALE_U5, _UN_NEONATAL)
@@ -1976,12 +1979,12 @@ class TestFamilyTotalAbsentWarning:
         names no sex value."""
         import asyncio
 
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
-        from search.engine.region.codes import FAMILY_TOTAL_ABSENT
+        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
         from search.engine.region.pipeline import resolve_variable
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
-        from tests.apis.search._harness import member_walk_reader
+        from tests.apis.search.support._harness import member_walk_reader
 
         female_neonatal = "undata/unicef/CME_MR.AGE--M0__SEX--F"
         members = {
@@ -3179,7 +3182,7 @@ class TestNamedMemberBinding:
     def test_a_slot_an_operation_opens_stays_open(self):
         """ "top 5 flow types" asks for every flow type, so the slot stays open under a
         phrase that names one member."""
-        from dfo_apis.search.models.request import Operation
+        from dfo_apis.search.models.doors.request import Operation
         from search.engine.region.phase_rank_bind import _open_operation_slots
         from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
@@ -3222,7 +3225,7 @@ class TestNamedMemberBinding:
         satisfies. "top 5 flow types" ranks that slot, so the set is the breakdown asked
         for and stays under a phrase naming one member. An operation over the modality
         slot leaves the flow type to the name."""
-        from dfo_apis.search.models.request import Operation
+        from dfo_apis.search.models.doors.request import Operation
         from search.engine.region.phase_rank_bind import operation_slot_phrases
         from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values

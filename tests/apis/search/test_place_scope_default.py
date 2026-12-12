@@ -17,8 +17,14 @@ import pytest
 
 import search.engine.region.candidate_collapse as candidate_collapse
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.coverage import CoverageExact
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERSHIP_UNVERIFIED,
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    PLACE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -28,12 +34,6 @@ from search.engine.departures import spec_departure_facts
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
-    MEMBERSHIP_UNVERIFIED,
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    PLACE_SCOPE_DEFAULTED,
-)
 from search.engine.region.pipeline import (
     resolve_variable,
 )
@@ -45,15 +45,15 @@ from search.engine.stated_words_read import StatedWordsOutput
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     member_walk_reader,
     with_member_arcs,
 )
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.materialise._scope_availability import ScopeAvailability

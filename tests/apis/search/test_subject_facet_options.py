@@ -8,23 +8,23 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.options import (
+    FacetOptions,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
 )
-from dfo_apis.search.models.options import (
-    FacetOptions,
-)
 from search.engine.facet_refusals import facet_refusal
 from search.engine.region.facet_probe import facet_pins
 from search.engine.region.option_coverage import _facet_options
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

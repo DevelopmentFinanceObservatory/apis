@@ -13,28 +13,28 @@ import json
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.options import (
+    FacetOptions,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
-)
-from dfo_apis.search.models.options import (
-    FacetOptions,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.facet_refusals import candidate_facet_refusal, role_index_facets
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     build_observations_planned,
 )
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._role_candidates import role_candidate
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

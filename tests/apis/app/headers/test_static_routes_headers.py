@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.wire.schema
-import search.engine.schema
+import dfo_apis.search.models.doors.schema
 from dfo_apis.app import create_app
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import build_capabilities as build_datasets_capabilities
@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.engine.capabilities import build_capabilities as build_search_capabilities
-from tests.apis.search._search_app import with_fake_search_deps
+from tests.apis.search.support._search_app import with_fake_search_deps
 
 
 def _datasets_capabilities_payload() -> dict[str, object]:
@@ -32,7 +32,7 @@ def _datasets_capabilities_payload() -> dict[str, object]:
 
 
 _ROUTE_PAYLOAD_BUILDERS = {
-    "/api/search/json-schema": search.engine.schema.schema_payload,
+    "/api/search/json-schema": dfo_apis.search.models.doors.schema.schema_payload,
     "/api/search/capabilities": lambda: build_search_capabilities().model_dump(mode="json"),
     "/api/datasets/json-schema": dfo_apis.datasets.wire.schema.build_schema_document,
     "/api/datasets/capabilities": _datasets_capabilities_payload,

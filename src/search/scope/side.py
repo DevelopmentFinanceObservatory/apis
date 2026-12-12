@@ -44,19 +44,19 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date
 
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityWindow,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     Option,
     OptionAvailability,
     SideBinding,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.terms.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ScopeAxis,
 )

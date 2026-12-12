@@ -6,9 +6,9 @@ from typing import get_args
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.trace import ResolvedQualifier
-from dfo_apis.search.models.vocab import NoDataReason
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import SourceReference

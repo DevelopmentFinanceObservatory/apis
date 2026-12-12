@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec import (
+    ResolvedScope,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     Slot,
     TimeWindow,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedScope,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan

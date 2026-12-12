@@ -6,21 +6,21 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    PLACE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageExact,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
-    PLACE_SCOPE_DEFAULTED,
-)
 from search.engine.region.pipeline import (
     resolve_variable,
 )
@@ -34,13 +34,13 @@ from search.engine.region.scope import build_scope
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._base_identity import make_identity
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import shape_five_tuple
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._base_identity import make_identity
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import shape_five_tuple
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs, walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     conversion_arcs,

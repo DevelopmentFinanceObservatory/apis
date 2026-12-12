@@ -8,16 +8,20 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options, with_member_arcs
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    walk_options,
+    with_member_arcs,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -28,23 +28,25 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import _requested_window_member, identity_spec_id
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindow,
 )
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -64,7 +66,6 @@ from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
 from search.engine.extract import read_window
 from search.engine.identity_edit import TableRead, composite_table_identity, open_within
-from search.engine.region.codes import ROLE_SCOPE_DEFAULTED
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.scope_decision import (
     READ_WINDOW_NOT_COVERED,
@@ -81,7 +82,6 @@ from search.engine.region.state import MintedComposite
 from search.engine.retrieval.bound_values import bound_source
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import entities_by_role, identity_shape_for
-from search.engine.spec_id import _requested_window_member, identity_spec_id
 from search.scope.provider import Withheld, counted_source
 from search.scope.state import ScopeState
 from search.scope.tables import PartFacts, ScopeFacts

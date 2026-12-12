@@ -48,7 +48,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationResult,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _BASE_URL = "https://datacommons.one.org/core/api"

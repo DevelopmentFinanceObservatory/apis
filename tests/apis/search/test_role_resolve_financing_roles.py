@@ -8,13 +8,13 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.shape import ShapeDraft, role_names_by_axis
-from tests.apis.search._builders import bound_place_context, flow_place_roles
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._builders import bound_place_context, flow_place_roles
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -194,7 +194,7 @@ def test_materialise_alt_shapes_serves_the_alt_declaring_the_bound_roles(monkeyp
 
     A subject-only alternate never reaches materialisation for this query: its places name
     both flow ends, so `bind_place_roles` refuses it at admission."""
-    from tests.apis.search._builders import materialise_alternates
+    from tests.apis.search.support._builders import materialise_alternates
 
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,

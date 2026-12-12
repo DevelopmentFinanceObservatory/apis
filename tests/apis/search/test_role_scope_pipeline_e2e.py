@@ -8,10 +8,11 @@ import sys
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBreadth
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from dfo_apis.search.models.statvar import DateRange
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.coverage import CoverageBreadth
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.statvar import DateRange
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
@@ -22,27 +23,26 @@ from search.engine.extract import DateRequest, ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import materialise_step as materialise_step_module
 from search.engine.region import observations as _observations_pkg  # noqa: F401
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import every_member_phrases
 from search.engine.region.state import EngineOptions
 from search.render.plan import render_sentence
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     door_roles_for_test_query,
     make_request,
     offline_resolve,
     walk_options,
 )
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

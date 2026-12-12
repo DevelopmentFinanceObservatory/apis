@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.departure import UNIT_REF
-from dfo_apis.search.models.grammar import Shape
-from dfo_apis.search.models.spec import ResolvedFacet
-from dfo_apis.search.models.statvar import StatVar
+from dfo_apis.search.models.parts.departure import UNIT_REF
+from dfo_apis.search.models.spec.spec import ResolvedFacet
+from dfo_apis.search.models.terms.grammar import Shape
+from dfo_apis.search.models.terms.statvar import StatVar
 from search.render.heading import heading_from_parts
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import plan_tokens, sentence_from_plan

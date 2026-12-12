@@ -19,9 +19,10 @@ from typing import Literal, NamedTuple, cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import Operation
-from dfo_apis.search.models.response import DefinitePart, Resolution
+from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -53,7 +54,6 @@ from search.engine.region.alternate_guard import (
     query_pins,
     twin_alternates,
 )
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from search.engine.region.phase_rank_bind import _named_measure_nouns
 from search.engine.region.pipeline import resolve_variable
@@ -71,12 +71,12 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
 from search.engine.series_declarations import declared_measurement_qualifier
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
-from tests.apis.search._builders import place_sets
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve, ref_dcid
-from tests.apis.search._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
+from tests.apis.search.support._builders import place_sets
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve, ref_dcid
+from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
 from tests.apis.search.test_count_units import MORTALITY, REPORTED_CASES
 from tests.fixtures import FakeGraph, make_resolver
 

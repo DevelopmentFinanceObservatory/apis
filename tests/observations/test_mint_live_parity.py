@@ -37,7 +37,7 @@ import pytest
 import search.observations
 from dfo_apis.datasets.doors.stored.observations import observations_body
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -61,11 +61,11 @@ from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetSt
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,

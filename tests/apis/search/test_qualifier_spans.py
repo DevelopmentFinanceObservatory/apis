@@ -8,7 +8,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from search.engine.qualifier_match import QualifierSpan, VocabularyReading, match_qualifiers
-from tests.apis.search._index_slots import crs_vocabulary, read_text
+from tests.apis.search.support._index_slots import crs_vocabulary, read_text
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

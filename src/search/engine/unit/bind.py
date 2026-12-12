@@ -61,14 +61,14 @@ from typing import Literal, cast
 
 from dfo_spec_kit import identity
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityCurrency,
     IdentityCurrencyRole,
 )
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
@@ -533,7 +533,7 @@ def _currency_wire_value(currency: str | IdentityCurrencyRole) -> object:
     """The completed currency member as it belongs on the wire: an ISO code
     string as-is, or ``{"role": ...}`` for a role-bound currency -- the
     shape ``dfo_spec_kit.identity``'s ``_build_currency`` and
-    ``dfo_apis.search.models.identity.IdentityCurrency`` both accept."""
+    ``dfo_apis.search.models.terms.identity.IdentityCurrency`` both accept."""
     if isinstance(currency, IdentityCurrencyRole):
         return {"role": currency.role}
     return currency

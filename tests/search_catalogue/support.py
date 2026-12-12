@@ -7,22 +7,22 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     DefinitePart,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     ObservationsOmissionReason,
 )

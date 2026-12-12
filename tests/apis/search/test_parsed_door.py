@@ -10,9 +10,9 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+import dfo_apis.search.models.doors.schema as schema_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-import search.engine.schema as schema_module
-from dfo_apis.search.models.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
@@ -32,10 +32,10 @@ from search.engine.entity_checks import check_entity_count
 from search.engine.entry import parsed as parsed_entry
 from search.engine.errors import EngineInputError
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE, materialise_double_from_obs
-from tests.apis.search._refusal_detail import assert_names_plainly
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
+from tests.apis.search.support._refusal_detail import assert_names_plainly
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

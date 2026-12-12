@@ -13,12 +13,13 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec_id import _facets_member, build_spec_identity, mint_identity
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     GraphRef,
     ProvenanceRef,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
 )
@@ -63,14 +64,13 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_slot, elected_sources, pair_slot_drafts
-from search.engine.spec_id import _facets_member, build_spec_identity, mint_identity
 from search.heading import pins as heading_pins_module
 from search.heading.pins import identity_pinned_properties
-from tests.apis.search import _source_scopes as source_scopes_module
-from tests.apis.search._builders import materialise_alternates
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support import _source_scopes as source_scopes_module
+from tests.apis.search.support._builders import materialise_alternates
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_PROVENANCE,

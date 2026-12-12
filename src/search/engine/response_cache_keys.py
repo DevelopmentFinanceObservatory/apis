@@ -25,27 +25,23 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import rfc8785
 from pydantic import BaseModel
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
     ResolveOptions,
     ResubmitIdentityPayload,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     NoDataPart,
     Part,
     ResolveResponse,
 )
-from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
-from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     AVAILABILITY_PROBE_FAILED,
     MEMBERS_ABSENT_FROM_GRAPH,
@@ -59,6 +55,10 @@ from search.engine.region.codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
+from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
+from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
+from search.engine.extract import ExtractedDate, ExtractedEntity
+from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
 from search.engine.region.result import RegionResult
 
 # Warnings that mark an answer a dependency could not complete: the skills index not yet

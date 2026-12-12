@@ -21,17 +21,17 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import provenance_pin
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    SourceMention,
+)
+from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
-    SourceMention,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
@@ -61,9 +61,9 @@ from search.engine.retrieval import read_plan
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.source_scope import SourceScope, admitted_refs, compile_sources
-from tests.apis.search import _answer_invariants_world as world_module
-from tests.apis.search._answer_invariants_world import ALAND, BLAND, World
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support import _answer_invariants_world as world_module
+from tests.apis.search.support._answer_invariants_world import ALAND, BLAND, World
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.fixtures import FakeGraph
 

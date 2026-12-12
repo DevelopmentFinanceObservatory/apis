@@ -27,7 +27,7 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import FiveTuple
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     PLAIN,
     TABLES,

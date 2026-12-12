@@ -30,13 +30,13 @@ from search.engine.shape import (
     required_role_names,
     role_names_by_axis,
 )
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

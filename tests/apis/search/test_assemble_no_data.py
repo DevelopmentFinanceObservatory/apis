@@ -5,33 +5,33 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SlotKey,
-    TimeWindow,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     NoDataPart,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedFilter,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SlotKey,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from search.engine.assemble import build_no_data_part
 from search.engine.departures import window_gap_fact
 from search.engine.retrieval.read_plan import WindowGap
 from search.render.plan import render_sentence
-from tests.apis.search._assemble_fixtures import (
+from tests.apis.search.support._assemble_fixtures import (
     directional_entity,
     make_promoting_spec,
     make_spec,

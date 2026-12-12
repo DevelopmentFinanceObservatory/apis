@@ -12,18 +12,7 @@ from __future__ import annotations
 
 import asyncio
 
-from dfo_apis.search.models.grammar import (
-    BindingUnbound,
-    GraphRef,
-    Slot,
-    SlotKey,
-    SlotValue,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -31,8 +20,19 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingUnbound,
+    GraphRef,
+    Slot,
+    SlotKey,
+    SlotValue,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption

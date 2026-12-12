@@ -9,25 +9,25 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     Shape,
     SlotKey,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact, measure_axis_value
 from search.engine.spec_build import build_spec
 from search.render.plan import render_sentence
-from tests.apis.search._builders import conjoin_spec, gref, shape_five_tuple, value_slot
+from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple, value_slot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

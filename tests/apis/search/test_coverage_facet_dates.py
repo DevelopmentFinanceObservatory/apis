@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.series_coverage.coverage_types import FacetCoverage
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -18,8 +18,8 @@ from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_scope import facet_from_coverage
 from search.engine.shape import ShapeDraft
 from search.observations import observation_settings
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

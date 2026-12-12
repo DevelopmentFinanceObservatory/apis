@@ -13,9 +13,9 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.scope.state import ScopeState
-from tests.apis.search._builders import bound_place
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._builders import bound_place
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

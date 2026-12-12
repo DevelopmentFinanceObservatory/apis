@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare, CoverageExact
-from dfo_apis.search.models.grammar import GraphRef, TimeWindow
+from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
+from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -21,15 +21,15 @@ from search.engine.retrieval.retrieve import Materialised, NoDataDraft, material
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.scope.state import ScopeState
-from tests.apis.search._builders import bound_place
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._builders import bound_place
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     CoverageRow,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

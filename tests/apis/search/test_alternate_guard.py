@@ -13,8 +13,8 @@ import sys
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.qualifier_match import CodedQualifier
 from search.engine.quantity import (
@@ -44,10 +44,10 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
 from search.engine.shape import ShapeDraft
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph, make_resolver
 

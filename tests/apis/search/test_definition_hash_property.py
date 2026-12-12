@@ -11,28 +11,28 @@ import rfc8785
 from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     make_request,
     member_walk_reader,
     offline_resolve,
     walk_options,
 )
-from tests.apis.search._options_fixtures import gdp_sv_node
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._options_fixtures import gdp_sv_node
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

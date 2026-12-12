@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 
-from dfo_apis.search.models.identity import IdentityBindingValue
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )

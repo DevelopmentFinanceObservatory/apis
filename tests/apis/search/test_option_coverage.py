@@ -10,26 +10,26 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
-    CoverageExact,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+    CoverageExact,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
@@ -37,14 +37,14 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.retrieval.standard import standard_option_coverage
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     PINNED_DATE,
     materialise_double_from_obs,
     offline_resolve,
     with_member_arcs,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
@@ -830,9 +830,9 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     from datetime import date
     from unittest.mock import patch
 
+    from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
     from search.engine.core import resolve_events
     from search.engine.entry import raw_text
-    from search.engine.region.codes import OPTION_COVERAGE_TIMED_OUT
 
     real_option_coverage = standard_option_coverage
     real_stream_slot_options = raw_text._stream_slot_options
@@ -909,9 +909,9 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
     from datetime import date
     from unittest.mock import patch
 
+    from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
     from search.engine.core import resolve_events
     from search.engine.errors import GraphInfraError
-    from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")

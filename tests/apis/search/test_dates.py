@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from search.engine.extract import DateRequest, ExtractedDate, dates_to_request, read_window
 
 pytestmark = pytest.mark.usefixtures(

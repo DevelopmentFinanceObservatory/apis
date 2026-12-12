@@ -11,26 +11,27 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.doors.response import (
+    Part,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, RETRIEVAL_SCORE_WEAK
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.response import (
-    Part,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
 )
 from search.engine.closest_match import substituted_measure_fact
 from search.engine.conjoin import assemble_region
@@ -40,15 +41,14 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.envelope import now_ms
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, RETRIEVAL_SCORE_WEAK
 from search.engine.region.materialise_step import Departed, family_total_absent_departure
 from search.engine.region.result import RegionResult, with_entity_words
 from search.engine.retrieval.retrieve import FamilyTotalAbsent
 from search.heading.departure_fact import DepartureFact
 from search.render.departures import departure_text
 from search.render.heading import heading_for
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

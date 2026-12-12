@@ -16,10 +16,16 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.observations import omitted_observations
-from dfo_apis.search.models.options import FacetOptions
-from dfo_apis.search.models.response import DefinitePart, Resolution
+from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_TIMED_OUT,
+    OPTION_COVERAGE_TIMED_OUT,
+    _ObsProbeResult,
+    _OptionProbeResult,
+)
+from dfo_apis.search.models.spec.observations import omitted_observations
+from dfo_apis.search.models.spec.options import FacetOptions
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
@@ -33,12 +39,6 @@ from search.engine.events import (
     ObservationsEvent,
     PartSources,
     PlaceOptionsEvent,
-)
-from search.engine.region.codes import (
-    OBSERVATIONS_TIMED_OUT,
-    OPTION_COVERAGE_TIMED_OUT,
-    _ObsProbeResult,
-    _OptionProbeResult,
 )
 from search.engine.region.result import (
     RegionResult,

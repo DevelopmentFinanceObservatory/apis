@@ -83,7 +83,7 @@ class FakeMintGraphReader:
         with self._calls_lock:
             self.calls[method] += 1
 
-    # A `staticmethod`, so the request tapes (`tests/apis/search/_request_log.py` wraps plain
+    # A `staticmethod`, so the request tapes (`tests/apis/search/support/_request_log.py` wraps plain
     # functions) leave reader identity out of the recorded graph requests.
     @staticmethod
     def source_key() -> str:

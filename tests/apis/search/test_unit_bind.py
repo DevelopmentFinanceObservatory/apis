@@ -11,7 +11,7 @@ import random
 import pytest
 from dfo_spec_kit import identity
 
-from dfo_apis.search.models.identity import IdentityCurrencyRole
+from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from search.engine.unit.bind import (
@@ -41,7 +41,7 @@ from search.engine.unit.lexicon import (
     MIN_YEAR,
     PRICE_BASIS_PHRASES,
 )
-from tests.apis.search._assemble_fixtures import make_spec
+from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -829,7 +829,7 @@ class TestTypedRefusals:
     def test_unit_not_resolved_is_a_registered_no_data_reason(self) -> None:
         from typing import get_args
 
-        from dfo_apis.search.models.vocab import NoDataReason
+        from dfo_apis.search.models.terms.vocab import NoDataReason
 
         assert "unit_not_resolved" in get_args(NoDataReason)
 

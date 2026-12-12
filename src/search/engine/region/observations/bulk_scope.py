@@ -18,10 +18,17 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_NO_DISPATCHABLE_FACET,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_SCOPE_PARTIAL,
+)
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     SpecObservations,
     omitted_observations,
@@ -38,13 +45,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import UPSTREAM_READ_ERRORS, GraphInfraError
-from search.engine.region.codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_NO_DISPATCHABLE_FACET,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_SCOPE_PARTIAL,
-)
 from search.engine.region.facets import candidate_facet_refs
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,

@@ -12,30 +12,30 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
     ResolveRequest,
     ResubmitParsedEntry,
 )
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.departures import warning_key
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import DIRECTION_DISCARDED
 from search.engine.region.pipeline import resolve_variable
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.test_role_bearing_pipeline_e2e import declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver

@@ -5,13 +5,11 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.identity import (
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
+from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
     ObservationSeriesConversion,
     SeriesEntityRef,
@@ -19,16 +17,18 @@ from dfo_apis.search.models.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.observations.dispatch import _attach_observations
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     build_observations_planned,

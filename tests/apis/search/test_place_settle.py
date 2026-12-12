@@ -16,19 +16,19 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.asked import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.asked import (
     MAX_ASKED_NAMES,
     AskedReading,
 )
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS

@@ -13,6 +13,7 @@ from dataclasses import replace
 import pytest
 import rfc8785
 
+from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.statvar_members.member_groups import Member, MemberGroup
@@ -24,7 +25,6 @@ from search.engine.retrieval.bound_values import (
     stated_members,
     walk_key,
 )
-from search.engine.spec_id import mint_identity
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 
 pytestmark = pytest.mark.usefixtures(

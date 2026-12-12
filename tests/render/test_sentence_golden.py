@@ -23,22 +23,22 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    Part,
+)
+from dfo_apis.search.models.parts.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
     role_ref,
 )
-from dfo_apis.search.models.grammar import (
-    SentenceToken,
-)
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    Part,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    SentenceToken,
 )
 from scripts.sentence_golden import golden_parts, rerendered_candidates
 from search.heading.words import content_words

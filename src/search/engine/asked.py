@@ -27,7 +27,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
-from dfo_apis.search.models.asked import (
+from dfo_apis.search.models.doors.request import (
+    PartOrigin,
+)
+from dfo_apis.search.models.parts.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
@@ -55,35 +58,34 @@ from dfo_apis.search.models.asked import (
     PartAsked,
     ReadingWarningCode,
 )
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+    PartScope,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.trace import (
+    ResolvedFilter,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
     RequestedWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
 )
-from dfo_apis.search.models.request import (
-    PartOrigin,
-)
-from dfo_apis.search.models.scope import (
-    Entry,
-    PartScope,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.trace import (
-    ResolvedFilter,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     WindowAskedKind,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -98,11 +100,9 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.errors import EngineInputError
-from search.engine.region.codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
-from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.scope.basis import entry_measure
 from search.scope.state import ScopeState

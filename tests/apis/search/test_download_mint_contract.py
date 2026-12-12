@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.grammar import RequestedWindow, TimeWindow
+from dfo_apis.search.models.terms.grammar import RequestedWindow, TimeWindow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
@@ -36,7 +36,7 @@ from search.engine.retrieval.read_plan import PlanSeries, plan_pairs, plan_years
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion import CountedConversion
 from search.engine.unit.conversion_catalogue import RecipeTables
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

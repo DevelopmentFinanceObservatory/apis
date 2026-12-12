@@ -19,50 +19,51 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     ProvenanceRef,
     Shape,
     Slot,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityFacetBinding,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.options import (
-    SlotOptions,
-)
-from dfo_apis.search.models.outcomes import (
-    NoDataDenominator,
-    UnitAlternative,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.spec import (
-    NearestRealSpec,
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.trace import (
-    ResolvedQualifier,
-    TraceDefaultReading,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     EntityRoleKey,
     EntryPath,
@@ -130,7 +131,6 @@ from search.engine.quantity import (
     share_numerator_requirement,
     share_spans_variable,
 )
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis

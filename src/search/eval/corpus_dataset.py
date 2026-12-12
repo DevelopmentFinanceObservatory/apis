@@ -20,8 +20,8 @@ from pydantic import BaseModel, ConfigDict
 from pydantic_evals import Case as EvalCase
 from pydantic_evals import Dataset
 
-from dfo_apis.search.models.request import ParsedPart
-from dfo_apis.search.models.vocab import EntryPath
+from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.terms.vocab import EntryPath
 from search.eval.cases import Case, Resubmit, expectation_hash, ineligibility
 
 SUITE: Final = "apis-search"

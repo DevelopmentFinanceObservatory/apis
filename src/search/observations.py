@@ -27,12 +27,7 @@ from typing import Protocol
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.search.models.grammar import (
-    DataCommonsRef,
-    ProvenanceRef,
-    SourceRef,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
     ObservationSeriesConversion,
@@ -44,7 +39,12 @@ from dfo_apis.search.models.observations import (
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    DataCommonsRef,
+    ProvenanceRef,
+    SourceRef,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     PreviewOrder,
 )

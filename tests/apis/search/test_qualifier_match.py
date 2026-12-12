@@ -42,7 +42,7 @@ from search.engine.qualifier_match import (
     read_by_vocabulary,
 )
 from search.engine.region.phase_rank_bind import _combine_matches
-from tests.apis.search._index_slots import (
+from tests.apis.search.support._index_slots import (
     CRS,
     crs_vocabulary,
     dataset_scopes,

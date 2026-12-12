@@ -12,20 +12,20 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from tests.apis.search._harness import offline_resolve
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_dac2a_destination_populations import (
     AGENCY,

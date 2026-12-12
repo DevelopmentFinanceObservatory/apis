@@ -8,9 +8,10 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.spec import Spec
-from dfo_apis.search.models.vocab import NoDataReason
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft, slot_label
@@ -19,7 +20,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.closest_match import substituted_measure_fact
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
-from search.engine.region.codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
 from search.engine.region.grounding import (
     EntityRoles,
     carrier_flag_warnings,

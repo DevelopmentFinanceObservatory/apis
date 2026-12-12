@@ -15,7 +15,7 @@ import pytest
 
 from search.engine.binders.jev_assemble import JevAnswers, assemble_quantity, bind_result
 from search.engine.binders.jev_menu import jev_menu
-from tests.apis.search._jev_golden import (
+from tests.apis.search.support._jev_golden import (
     GOLDEN,
     asked_ids,
     golden_paths,

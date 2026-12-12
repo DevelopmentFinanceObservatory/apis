@@ -6,25 +6,25 @@ import json
 
 import pytest
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     NoDataPart,
     Scope,
 )
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.response_cache_keys import from_entry, is_storable, to_entry
-from tests.apis.search._harness import make_request, member_walk_reader, offline_resolve
+from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

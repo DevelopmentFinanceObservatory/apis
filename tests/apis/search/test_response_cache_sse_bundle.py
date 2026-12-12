@@ -27,15 +27,15 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -57,8 +57,8 @@ from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     PINNED_DATE,
     build_materialise_double,
     member_walk_reader,

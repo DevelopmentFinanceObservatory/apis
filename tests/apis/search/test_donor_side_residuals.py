@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.entity import EntityGroup, ResolvedEntity
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from search.engine import departures, spec_build
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.spec_build import NamedGroup
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._base_identity import DECLARING_SHAPE, origin_entity
+from tests.apis.search.support._base_identity import DECLARING_SHAPE, origin_entity
 from tests.apis.search.test_departures import served_spec
 from tests.fixtures import FakeGraph
 

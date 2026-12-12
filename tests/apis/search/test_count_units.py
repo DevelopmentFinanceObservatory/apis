@@ -14,7 +14,7 @@ from search.engine.region.alternate_guard import inadmissible_alternates, query_
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft, measures_count
 from search.engine.unit.count import is_count_unit
-from tests.apis.search._discover_fixtures import std_sv_arcs
+from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

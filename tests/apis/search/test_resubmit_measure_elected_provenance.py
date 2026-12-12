@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -16,9 +19,6 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
@@ -26,12 +26,12 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import _expand_values
 from search.engine.shape import identity_shape_for
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import destination_entity, make_base, make_identity
-from tests.apis.search._builders import binding_set_slot
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import destination_entity, make_base, make_identity
+from tests.apis.search.support._builders import binding_set_slot
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_candidates_measure_alternatives import ROLE_RECIPIENT, ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from search.engine.core import resolve_events
 from search.engine.events import (
     ResponseEvent,
@@ -16,7 +16,7 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from tests.apis.search._harness import (
+from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     make_request,
     materialise_double_from_obs,

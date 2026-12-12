@@ -40,10 +40,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.options_door import OptionsRequest
-from dfo_apis.search.models.response import DefinitePart, ResolveResponse
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.doors.options_door import OptionsRequest
+from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity

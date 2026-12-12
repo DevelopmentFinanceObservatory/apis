@@ -25,19 +25,20 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from dfo_apis.search.models.definition import (
+from dfo_apis.search.models.spec.spec import (
+    RelatedMeasure,
+)
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.definition import (
     SpecDefinition,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     RequestedWindow,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
-)
-from dfo_apis.search.models.spec import (
-    RelatedMeasure,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -52,7 +53,6 @@ from search.engine.retrieval.facts import (
     read_unresolved_constraints,
 )
 from search.engine.shape import identity_shape_for
-from search.engine.spec_id import mint_identity
 
 RELATED_GROUP_MAX_MEMBERS = 40
 RELATED_MEASURES_MAX = 5

@@ -20,8 +20,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from dfo_apis.search.models.identity import IdentityFacetValueRequest
-from dfo_apis.search.models.spec import PriceBasisRoute, Spec
+from dfo_apis.search.models.spec.spec import PriceBasisRoute, Spec
+from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest
 from dfo_data_tools.indexes.code_index.views.labels import (
     PRICE_BASIS_AXIS,
     PRICES_BY_QUALIFIER,

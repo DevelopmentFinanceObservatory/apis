@@ -6,11 +6,12 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Shape,
     Slot,
@@ -18,18 +19,17 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
 from search.engine.envelope import now_ms
 from search.engine.region.candidate_options import _elected_sibling_warning
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from tests.apis.search._builders import constraint_value_slot as _value_slot
-from tests.apis.search._builders import gref as _gr
-from tests.apis.search._conjoin_fixtures import PERSON_SHAPE, region_result
+from tests.apis.search.support._builders import constraint_value_slot as _value_slot
+from tests.apis.search.support._builders import gref as _gr
+from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result
 from tests.apis.search.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
 
 pytestmark = pytest.mark.usefixtures(

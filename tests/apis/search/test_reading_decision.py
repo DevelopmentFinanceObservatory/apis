@@ -20,17 +20,17 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
@@ -59,9 +59,9 @@ from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import ConversionPeriod
 from search.scope.state import ScopeState
 from search.scope.tables import ScopeFacts
-from tests.apis.search._builders import slow_related_reads
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._builders import slow_related_reads
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_dac2a_destination_populations import (
     AGENCY,

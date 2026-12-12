@@ -59,7 +59,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
-from dfo_apis.search.models.grammar import HeldKind, TimeWindow, in_window
+from dfo_apis.search.models.parts.warning_codes import (
+    CURRENCY_UNMAPPED_OMITTED,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -87,12 +93,6 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
 from search.engine.identity_edit import population_members
-from search.engine.region.codes import (
-    CURRENCY_UNMAPPED_OMITTED,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS, facet_from_coverage
 from search.eval.cases import Case, StatusExpect
 from search.eval.checks.base import (

@@ -19,9 +19,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.config import settings
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE, materialise_double_from_obs, parse_sse
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs, parse_sse
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

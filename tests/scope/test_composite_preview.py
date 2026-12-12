@@ -6,18 +6,18 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesStatVarRef,
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     DownloadFacts,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
@@ -31,7 +31,7 @@ from search.scope.composite import (
     composite_download,
 )
 from search.scope.tables import ScopeFacts
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 
 _CRS_INCLUSIVE, _, _, _HEADLINE = COMPOSITES

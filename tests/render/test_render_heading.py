@@ -9,33 +9,33 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.response import (
+    DefinitePart,
+)
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
     Slot,
     SlotValue,
 )
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.response import (
-    DefinitePart,
-)
-from dfo_apis.search.models.spec import (
-    OpenConstraintAxisFact,
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from search.engine.retrieval.bound_values import MeasurePartition

@@ -5,12 +5,12 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
-from dfo_apis.search.models.vocab import SCHEMA_VERSION
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from search.eval.cases import validate_case
 from search.eval.runner import CaseRun, fetch_schema, run_cases
-from tests.apis.search._harness import EMPTY_SDMX, run_pinned
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._harness import EMPTY_SDMX, run_pinned
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

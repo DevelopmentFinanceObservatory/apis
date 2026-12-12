@@ -6,7 +6,7 @@ import pytest
 
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import STANDARD_SHAPE_LABEL
-from tests.apis.search._discover_fixtures import (
+from tests.apis.search.support._discover_fixtures import (
     MEAS_DENOM_DCID,
     MEAS_PROP_DCID,
     MEAS_QUAL_DCID,

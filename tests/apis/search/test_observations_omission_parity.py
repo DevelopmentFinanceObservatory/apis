@@ -4,24 +4,24 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from search.engine.clients.graph import Facet
-from search.engine.errors import GraphInfraError
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_NO_DISPATCHABLE_FACET,
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
 )
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from search.engine.clients.graph import Facet
+from search.engine.errors import GraphInfraError
 from search.engine.region.result import FacetAxisFilter
 from search.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     HarnessScope,
     build_observations_planned,
     bulk_scope_series_planned,

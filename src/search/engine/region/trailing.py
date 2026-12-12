@@ -23,11 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from search.engine.departures import shortened_trailing_fact, stale_trailing_fact
 from search.engine.extract import DateRequest
-from search.engine.region.codes import DATE_COVERAGE_PARTIAL
 from search.engine.region.facets import FilteredAnswer, plan_answer
 from search.engine.retrieval.read_plan import (
     current_year,
@@ -38,7 +39,6 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     year_of,
 )
-from search.scope_window import scope_window_settings
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

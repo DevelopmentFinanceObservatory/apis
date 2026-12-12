@@ -42,7 +42,7 @@ from tests.apis.datasets.serving.reads.test_serve_bounds import (
     _graph_for,
     _sdmx_transport,
 )
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _LATEST_BUDGET_DONOR = "country/USA"

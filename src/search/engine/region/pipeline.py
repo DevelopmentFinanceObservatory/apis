@@ -11,21 +11,26 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-from dfo_apis.search.models.asked import (
-    AskedReading,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     SourceMention,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ALTERNATES_UNEVALUATED,
+    STATED_CHOICE_NOT_APPLIED,
+    UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.spec.scope import (
     Entry,
     PartScope,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
 from dfo_data_tools.datacommons.graph import errors
@@ -93,11 +98,6 @@ from search.engine.interpret import Detected
 from search.engine.leg_phase import enter_phase
 from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
-from search.engine.region.codes import (
-    ALTERNATES_UNEVALUATED,
-    STATED_CHOICE_NOT_APPLIED,
-    UN_SYSTEM_UNAVAILABLE,
-)
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.coverage_series import (
     elected_measure_values,

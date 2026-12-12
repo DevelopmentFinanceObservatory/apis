@@ -9,9 +9,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-# dfo_apis.search.models.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
+# dfo_apis.search.models.terms.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
 # to dfo_data_tools.platform.vocabulary.declared_roles.RoleAxis (origin/destination) imported above.
-from dfo_apis.search.models.vocab import Axis
+from dfo_apis.search.models.terms.vocab import Axis
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, DataCommons

@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+)
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

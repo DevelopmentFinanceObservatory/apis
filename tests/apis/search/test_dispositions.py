@@ -17,10 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -28,10 +25,13 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     Resolution,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
 )
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -48,9 +48,9 @@ from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction
 from search.engine.response_cache import ResponseCache
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX, make_request, parse_sse
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import EMPTY_SDMX, make_request, parse_sse
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -16,7 +16,7 @@ from search.engine.clients.llm import (
     _thinking_config_for_model,
     for_stage,
 )
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeLLM
 
 pytestmark = pytest.mark.usefixtures(

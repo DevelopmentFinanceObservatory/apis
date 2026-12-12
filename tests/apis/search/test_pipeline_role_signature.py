@@ -9,9 +9,9 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
 from search.engine.core import resolve_async
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

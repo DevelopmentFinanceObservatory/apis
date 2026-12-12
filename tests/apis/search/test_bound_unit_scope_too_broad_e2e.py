@@ -12,31 +12,31 @@ import asyncio
 import httpx
 import pytest
 
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     csv_header,
     csv_row,
     materialise_double_from_obs,
 )
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

@@ -75,7 +75,7 @@ from dataclasses import dataclass, replace
 from operator import attrgetter
 from typing import Literal, get_args
 
-from dfo_apis.search.models.scope import Entry
+from dfo_apis.search.models.spec.scope import Entry
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase

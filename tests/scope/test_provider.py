@@ -19,17 +19,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     _MAX_EXCLUDED_SOURCES,
     DatasetResubmitInput,
     ParsedEntity,
@@ -40,12 +30,16 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     PartScope,
@@ -54,8 +48,15 @@ from dfo_apis.search.models.scope import (
     SlotBinding,
     TextOrigin,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityWindowRange,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -88,7 +89,6 @@ from search.engine.region.scope_decision import (
     stated_scope_warnings,
 )
 from search.engine.response_cache import ResponseCache
-from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact
 from search.render.departures import departure_text
 from search.scope import provider
@@ -109,14 +109,14 @@ from search.scope.provider import (
 from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_events, offline_resolve
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph
 from tests.scope import test_basis as basis

@@ -8,20 +8,20 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.grammar import (
-    BindingSet,
-    BindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     ResolveResponse,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingSet,
+    BindingValue,
 )
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
@@ -38,11 +38,11 @@ from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
 from search.engine.source_scope import SourceReference, SourceScope
 from search.render.no_data import no_data_phrase
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import bound_place_context, subject_place_roles
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import bound_place_context, subject_place_roles
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver, with_regions
 
 pytestmark = pytest.mark.usefixtures(
@@ -1255,7 +1255,7 @@ class TestAltShapesBatchingGuard:
         )
 
     def test_multi_alt_shape_fan_out_issues_one_post(self):
-        from tests.apis.search._builders import materialise_alternates
+        from tests.apis.search.support._builders import materialise_alternates
 
         n_shapes = 4
         shapes = [self._shape(f"shape_{i}", f"sv_{i}") for i in range(n_shapes)]

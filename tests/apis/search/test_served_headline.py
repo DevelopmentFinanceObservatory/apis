@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     Headline,
     HeadlineYear,
 )
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesEntityRef,
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from search.engine.region.observations.dispatch import _attach_observations

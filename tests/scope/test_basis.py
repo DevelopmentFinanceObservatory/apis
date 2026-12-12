@@ -24,18 +24,7 @@ import httpx
 import pytest
 from dfo_frame_grammar import DeflationBasis
 
-from dfo_apis.search.models.grammar import (
-    ProvenanceRef,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetValueRequest,
-    IdentityShapeSchema,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -45,20 +34,37 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERSHIP_UNVERIFIED,
+    ROLE_DECLARATION_UNVERIFIED,
+    ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     PartScope,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ResolvedFacet,
     Spec,
     UnitConversion,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+    IdentityShapeSchema,
+    IdentityWindowRange,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
@@ -74,15 +80,9 @@ from search.engine.binders.base import Binder
 from search.engine.departures import served_datasets, spec_departure_facts
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
-from search.engine.region.codes import (
-    MEMBERSHIP_UNVERIFIED,
-    ROLE_DECLARATION_UNVERIFIED,
-    ROLE_SCOPE_DEFAULTED,
-)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.facts import FiveTuple
-from search.engine.spec_id import identity_spec_id
 from search.engine.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import (
@@ -101,17 +101,22 @@ from search.scope.basis import (
     with_deflation_basis,
 )
 from search.scope.edits import apply_binding
-from tests.apis.search._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import (
+    FakeAsk,
+    FixedBinder,
+    MenuRecordingBinder,
+    elected_reply,
+)
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     build_materialise_double,
     csv_header,
     offline_resolve,
 )
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

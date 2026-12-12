@@ -12,14 +12,14 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.models.identity import (
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
@@ -37,9 +37,9 @@ from search.engine.interpret import PinnedResolved
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     csv_header,
@@ -48,7 +48,7 @@ from tests.apis.search._harness import (
     materialise_double_from_obs,
     offline_resolve,
 )
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

@@ -19,33 +19,34 @@ from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 
-from dfo_apis.search.models.asked import (
-    MAX_EXCLUSION_ORGANISATIONS,
-    MAX_EXCLUSION_PHRASE_CHARS,
-    MAX_ORGANISATION_PARTIES,
-    AskedExclusion,
-    AskedOrganisation,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     RawTextInput,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     Scope,
     ScopeSource,
     StudioRoute,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.asked import (
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
+    AskedExclusion,
+    AskedOrganisation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -153,7 +154,6 @@ from search.engine.qualifier_match import (
     _ranges_overlap,
     recall_text,
 )
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.phase_rank_bind import holds_words, names_value
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options

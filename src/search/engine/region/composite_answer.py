@@ -45,30 +45,44 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.coverage import (
-    HeldBack,
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_NO_DISPATCHABLE_FACET,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_NOTHING_TO_PROBE,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SCOPE_PARTIAL,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+    UN_SYSTEM_UNAVAILABLE,
+    _ObsProbeResult,
 )
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.coverage import (
+    HeldBack,
+)
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ResolvedSpec,
     Spec,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.datacommons.graph import errors
@@ -96,20 +110,6 @@ from search.engine.degraded_reads import (
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInputError
 from search.engine.events import ObservationsEvent
-from search.engine.region.codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_NO_DISPATCHABLE_FACET,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_NOTHING_TO_PROBE,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SCOPE_PARTIAL,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-    UN_SYSTEM_UNAVAILABLE,
-    _ObsProbeResult,
-)
 from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,

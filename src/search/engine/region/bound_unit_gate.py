@@ -15,7 +15,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
-from dfo_apis.search.models.vocab import NoDataReason
+from dfo_apis.search.models.terms.vocab import NoDataReason
 from search.engine.retrieval.read_plan import BulkPlan, ReadPlan
 
 

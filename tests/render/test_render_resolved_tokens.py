@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    SeriesEntityRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     ProvenanceRef,
@@ -13,14 +20,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.observations import (
-    ObservationPoint,
-    ObservationSeries,
-    SeriesEntityRef,
-    SeriesStatVarRef,
-    SpecObservations,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     StatVar,
 )

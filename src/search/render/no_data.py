@@ -6,24 +6,24 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.departure import (
-    Departure,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SentenceToken,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.departure import (
+    Departure,
+)
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SentenceToken,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
     NoDataReason,

@@ -14,8 +14,9 @@ from typing import cast
 import httpx
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
@@ -30,7 +31,6 @@ from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import availability, candidate_collapse, phase_place_materialise
 from search.engine.region.candidate_grounding import _GroundedCandidates
-from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.retrieval.derive import derive_shapes
@@ -42,12 +42,12 @@ from search.engine.retrieval.standard import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._alternate_replay import assert_stand_in_replays
-from tests.apis.search._binders import ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._alternate_replay import assert_stand_in_replays
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -1251,7 +1251,7 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     it reads its slots as posted, so it serves the same five quintiles under the same
     spec_id. The slot it leaves open counts as named, as the first answer's phrase named
     it, so neither states that the family has no total."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
@@ -1316,7 +1316,7 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
     mortality by sex" states over the same series: no `family_total_absent` warning and no
     `closest_match` departure, though the lone-breakdown first answer, which named none,
     states both."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
 
     if answer == "lone_breakdown":

@@ -16,7 +16,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BOUND_FACETS,
     CSV_HEADER,

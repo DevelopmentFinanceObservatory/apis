@@ -6,7 +6,7 @@ import pytest
 
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.topics import is_topic_candidate
-from tests.apis.search._discover_fixtures import std_sv_arcs
+from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

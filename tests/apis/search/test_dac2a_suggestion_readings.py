@@ -16,19 +16,20 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     NoDataPart,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
     Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
 )
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInputError
@@ -45,8 +46,7 @@ from search.engine.region.result import (
 )
 from search.engine.region.state import ResolveState
 from search.engine.retrieval import role_resolve
-from search.engine.spec_id import identity_spec_id
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_dac2a_destination_populations import (
     AT_TOTAL,
     AT_TOTAL_NET,

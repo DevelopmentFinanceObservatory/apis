@@ -12,8 +12,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from dfo_apis.search.models.departure import METHOD_REF, SOURCE_REF, UNIT_REF
-from dfo_apis.search.models.grammar import SentenceToken
+from dfo_apis.search.models.parts.departure import METHOD_REF, SOURCE_REF, UNIT_REF
+from dfo_apis.search.models.terms.grammar import SentenceToken
 from search.heading.words import content_words
 from search.render.heading import (
     LATEST_YEAR_LABEL,

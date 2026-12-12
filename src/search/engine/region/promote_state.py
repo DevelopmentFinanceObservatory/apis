@@ -8,38 +8,38 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
     Shape,
     Slot,
 )
-from dfo_apis.search.models.observations import (
-    SpecObservations,
-)
-from dfo_apis.search.models.options import (
-    EntityOptions,
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     FacetBasis,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient

@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, get_args
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
@@ -36,7 +36,7 @@ from dfo_apis.search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
 )
 from dfo_data_tools.materialise.facets.candidates import nominal_currency, read_as_datasets

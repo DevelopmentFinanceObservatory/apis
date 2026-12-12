@@ -12,7 +12,8 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.trace import TraceDefaultReading
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.trace import TraceDefaultReading
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -24,7 +25,6 @@ from search.engine.departures import warning_key
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.reading_coverage import ObservedYears
 from search.engine.region.alternate_guard import leaves_price_basis_unread
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank
 from search.engine.region.pipeline import _admitted_phrases
@@ -35,11 +35,11 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.bound_values import _named_free_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._binders import as_bound, elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._index_slots import index_slot_keys
-from tests.apis.search._quantity import QuantityReadOnlyLLM
-from tests.apis.search._requirements import depart_requirements
+from tests.apis.search.support._binders import as_bound, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._index_slots import index_slot_keys
+from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.test_admissibility_table import node, resolve_gdp_of_kenya
 
 pytestmark = pytest.mark.usefixtures(

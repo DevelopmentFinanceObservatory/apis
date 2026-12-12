@@ -18,8 +18,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from unittest.mock import patch
 
-from dfo_apis.search.models.request import ResolveRequest
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose

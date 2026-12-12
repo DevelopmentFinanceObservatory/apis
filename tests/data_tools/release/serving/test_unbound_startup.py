@@ -40,7 +40,7 @@ from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.data_tools.release.support import build_view_release
 from tests.fixtures import FakeGraph, FakeLLM

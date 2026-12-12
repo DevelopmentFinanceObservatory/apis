@@ -3,19 +3,31 @@
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.outcomes import (
+    CandidateSet,
+)
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.observations import SpecObservations
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import build_identity_projection, entity_role_key
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
     ResolvedEntity,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     GraphRef,
     SentenceToken,
@@ -24,23 +36,11 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.observations import SpecObservations
-from dfo_apis.search.models.outcomes import (
-    CandidateSet,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.response import Resolution
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from search.engine.spec_build import _resolved_entities, build_spec
-from search.engine.spec_id import build_identity_projection, entity_role_key
 from tests.conftest import base_response, minimal_spec
 
 
@@ -364,8 +364,8 @@ class TestIdentityVersionRefusal:
     def _client(self):
         from fastapi.testclient import TestClient
 
-        from tests.apis.search._harness import EMPTY_SDMX
-        from tests.apis.search._search_app import search_app
+        from tests.apis.search.support._harness import EMPTY_SDMX
+        from tests.apis.search.support._search_app import search_app
         from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
         graph = FakeGraph()
@@ -418,8 +418,8 @@ class TestSchemaPublishesResolved:
     def test_response_schema_carries_resolved_spec_and_parts(self):
         from fastapi.testclient import TestClient
 
-        from tests.apis.search._harness import EMPTY_SDMX
-        from tests.apis.search._search_app import search_app
+        from tests.apis.search.support._harness import EMPTY_SDMX
+        from tests.apis.search.support._search_app import search_app
         from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
         graph = FakeGraph()

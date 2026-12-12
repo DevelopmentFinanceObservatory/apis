@@ -8,17 +8,17 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.grammar import Slot
-from dfo_apis.search.models.outcomes import NoData
-from dfo_apis.search.models.response import Resolution
-from dfo_apis.search.models.vocab import NoDataReason
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.terms.grammar import Slot
+from dfo_apis.search.models.terms.vocab import NoDataReason
 from search.engine.assemble import build_unsupported_part
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

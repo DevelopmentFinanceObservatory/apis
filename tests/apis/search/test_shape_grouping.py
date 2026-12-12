@@ -15,13 +15,13 @@ from search.engine.retrieval.representative import (
 )
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,
     subject_place_roles,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

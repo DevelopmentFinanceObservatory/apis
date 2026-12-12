@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.app import create_app, deployed_surfaces
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from tests.apis.search._search_app import with_fake_search_deps
+from tests.apis.search.support._search_app import with_fake_search_deps
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _FACTORY_RE = re.compile(r"--factory\s+(\S+)")

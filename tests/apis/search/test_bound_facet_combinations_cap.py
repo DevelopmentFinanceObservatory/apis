@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.identity import IdentityUnitRequest
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.errors import EngineInputError
 from search.engine.region.convertibility import (
@@ -22,8 +22,8 @@ from search.engine.region.convertibility import (
     _combination_count,
     decide_spec_unit,
 )
-from tests.apis.search._fake_coverage import build_coverage_index, empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     HARNESS_FACET,
     build_observations_planned,
     sdmx_double,

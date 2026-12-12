@@ -11,7 +11,7 @@ from search.engine.retrieval.bound_values import (
     shape_query,
 )
 from search.engine.shape import ShapeDraft
-from tests.apis.search._index_slots import crs_flow_slot_keys, index_slot_keys, query_for
+from tests.apis.search.support._index_slots import crs_flow_slot_keys, index_slot_keys, query_for
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

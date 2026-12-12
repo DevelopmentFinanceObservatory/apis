@@ -14,15 +14,15 @@ import pytest
 
 import search.engine.spec_build as spec_build_module
 import tests.apis.search.test_resubmit_promote_elected_unit_narrowing as narrowing
-from dfo_apis.search.models.identity import (
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     PriceBasisRoute,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,

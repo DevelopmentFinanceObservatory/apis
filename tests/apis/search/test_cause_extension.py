@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.outcomes import NoData
-from dfo_apis.search.models.response import Unsupported
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.doors.response import Unsupported
 from dfo_data_tools.platform.wire.problem import Cause, Envelope, ProblemSpec
 from search.engine.app import classify_search_exception
 from search.engine.codes import CODE_CATALOG

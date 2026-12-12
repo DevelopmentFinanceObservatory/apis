@@ -25,7 +25,7 @@ from tests.apis.datasets._identity_builders import pinned_identity
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

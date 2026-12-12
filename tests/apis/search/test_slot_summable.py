@@ -9,18 +9,19 @@ import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import collapse_axes
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     Slot,
     SlotKey,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -34,8 +35,7 @@ from search.engine.retrieval.bound_values import (
     slot_expansions,
 )
 from search.engine.spec_build import build_spec, identity_shape_from_wire
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     binding_set_slot,
     gref,
     shape_five_tuple,

@@ -9,7 +9,7 @@ import pytest
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft
-from tests.apis.search._discover_fixtures import std_sv_arcs
+from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

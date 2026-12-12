@@ -8,18 +8,18 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from search.engine.departures import warning_key
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import DIRECTION_DISCARDED
 from search.engine.region.pipeline import resolve_variable
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

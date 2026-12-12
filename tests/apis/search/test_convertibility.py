@@ -12,13 +12,13 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.materialise.facets.candidates import (
@@ -50,17 +50,21 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.read_plan import plan_window
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from tests.apis.search import _answer_invariants_world as world_module
-from tests.apis.search._base_identity import make_identity, subject_entity
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support import _answer_invariants_world as world_module
+from tests.apis.search.support._base_identity import make_identity, subject_entity
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options, with_member_arcs
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    walk_options,
+    with_member_arcs,
+)
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -514,8 +518,8 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
     The spy wraps the real function to verify the decision runs.
     """
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-    from tests.apis.search._fake_coverage import patch_coverage
-    from tests.apis.search._harness import (
+    from tests.apis.search.support._fake_coverage import patch_coverage
+    from tests.apis.search.support._harness import (
         ObsFacetFixture,
         build_materialise_double,
         door_roles_for_test_query,
@@ -1319,15 +1323,15 @@ def test_resubmit_provenance_set_no_member_has_candidate_raises_facet_not_availa
 
 
 def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
-    from dfo_apis.search.models.coverage import CoverageBare
-    from dfo_apis.search.models.identity import IdentityCurrencyRole
+    from dfo_apis.search.models.spec.coverage import CoverageBare
+    from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
     from search.engine.region.place_context import place_context
     from search.engine.region.promote_ground import _phase_ground_build
     from search.engine.region.promote_state import _PromoteState
     from search.engine.retrieval.member_facts import ArcsMemberFacts
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.shape import ShapeDraft
-    from tests.apis.search._builders import subject_place_roles
+    from tests.apis.search.support._builders import subject_place_roles
 
     obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)

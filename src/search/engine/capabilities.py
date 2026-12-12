@@ -9,7 +9,8 @@ from typing import get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dfo_apis.search.models.vocab import Axis, FacetAxis
+from dfo_apis.search.models.terms.scope_window import scope_window_settings
+from dfo_apis.search.models.terms.vocab import Axis, FacetAxis
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -31,7 +32,6 @@ from search.engine.config import (
     settings,
 )
 from search.observations import observation_settings
-from search.scope_window import scope_window_settings
 
 # Canonical resolve doors, also used in the capability-version hash.
 _RESOLVE_DOORS: tuple[str, ...] = SEARCH_RESOLVE_DOORS
@@ -224,14 +224,14 @@ class SearchCapabilities(BaseModel):
     axes: list[str] = Field(
         description=(
             "valid SlotKey.axis values. Contract-frozen (a schema_version-locked "
-            "enum, dfo_apis.search.models.vocab.Axis), republished here for convenience so a "
+            "enum, dfo_apis.search.models.terms.vocab.Axis), republished here for convenience so a "
             "caller need not parse the full JSON Schema to enumerate them"
         )
     )
     facet_axes: list[str] = Field(
         description=(
             "valid facet-axis names (BaseIdentity.facets / ResubmitIdentityPayload.identity.facets "
-            "keys), distinct from axes above -- dfo_apis.search.models.vocab.FacetAxis, a separate "
+            "keys), distinct from axes above -- dfo_apis.search.models.terms.vocab.FacetAxis, a separate "
             "vocabulary from SlotKey.axis. Schema-locked like axes: this vocabulary "
             "changes only with a schema_version bump, so unlike recipe_classes or the "
             "caps below, it is NOT one of capability_version's hash inputs -- "

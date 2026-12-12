@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 import search.engine.clients.graph_client as graph_client_module
+from dfo_apis.search.models.parts.warning_codes import _ObsProbeResult
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
@@ -26,13 +27,12 @@ from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 from search.engine.concurrency import scoped_concurrency
 from search.engine.config import settings
-from search.engine.region.codes import _ObsProbeResult
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import build_observations_planned
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import build_observations_planned
 from tests.apis.search.test_pool_election import ElectLLM
 from tests.data_tools.materialise.un_deployment import (
     OURS_API,

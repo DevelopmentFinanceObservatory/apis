@@ -16,11 +16,12 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.options import (
+from dfo_apis.search.models.parts.warning_codes import _OptionProbeResult
+from dfo_apis.search.models.spec.options import (
     EntityOptions,
     SlotOptions,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -32,7 +33,6 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import PlaceOptionsEvent
 from search.engine.extract import DateRequest
-from search.engine.region.codes import _OptionProbeResult
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewReader
 from search.engine.region.option_coverage import _launch_slot_options_task

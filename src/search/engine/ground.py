@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import contextlib
 
-from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import GroundingMiss
 

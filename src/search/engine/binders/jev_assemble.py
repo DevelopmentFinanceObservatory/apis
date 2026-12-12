@@ -26,8 +26,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.vocab import QuantityForm
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.bind import (
     DraftBindingEvidence,

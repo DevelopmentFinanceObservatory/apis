@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase

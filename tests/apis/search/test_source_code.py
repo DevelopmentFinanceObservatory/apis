@@ -17,14 +17,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -33,6 +26,13 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
     SourceMention,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
@@ -105,15 +105,15 @@ from search.engine.spec_build import build_shape_model
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._binders import FakeAsk, RatingBinder
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import FakeAsk, RatingBinder
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables

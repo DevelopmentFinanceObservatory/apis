@@ -18,8 +18,8 @@ from search.engine.config import settings
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._quantity import QuantityReadOnlyLLM
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

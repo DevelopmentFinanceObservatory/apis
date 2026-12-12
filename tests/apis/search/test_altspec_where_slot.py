@@ -9,22 +9,22 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    BindingUnbound,
-    BindingValue,
-    Slot,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
 )
+from dfo_apis.search.models.spec.spec_id import compute_spec_id
+from dfo_apis.search.models.terms.grammar import (
+    BindingUnbound,
+    BindingValue,
+    Slot,
+)
 from search.engine.spec_build import entity_from_resolved
-from search.engine.spec_id import compute_spec_id
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

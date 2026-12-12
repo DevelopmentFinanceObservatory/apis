@@ -16,29 +16,29 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from search.engine.core import resolve_async
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
@@ -47,7 +47,7 @@ from tests.apis.search._harness import (
     facet_from_fixture,
     parse_sse,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 

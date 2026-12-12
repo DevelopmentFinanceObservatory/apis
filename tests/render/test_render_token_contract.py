@@ -3,7 +3,7 @@ Empty fallback text exercises lazy separators on otherwise empty plans."""
 
 from __future__ import annotations
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     SentenceToken,
@@ -13,7 +13,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from search.render.heading import heading_from_parts

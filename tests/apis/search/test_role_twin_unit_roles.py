@@ -16,10 +16,10 @@ from typing import Any, Literal, cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
@@ -41,9 +41,9 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
-from tests.apis.search._builders import flow_place_roles, place_sets
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._builders import flow_place_roles, place_sets
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_role_twin_resolution import (
     BY_CREDITOR,
     TOTAL,

@@ -7,13 +7,19 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
-from dfo_apis.search.models.asked import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.asked import (
     AskedSet,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+)
+from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     Binding,
     BindingSet,
     BindingUnbound,
@@ -25,7 +31,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBinding,
     IdentityBindingSet,
@@ -44,13 +50,7 @@ from dfo_apis.search.models.identity import (
     IdentityWindowLatest,
     IdentityWindowRange,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.scope import (
-    Entry,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     FacetBasis,
     ValueKind,

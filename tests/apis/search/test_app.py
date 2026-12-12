@@ -14,8 +14,8 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-import dfo_apis.search.models.vocab
-from dfo_apis.search.models.response import Resolution
+import dfo_apis.search.models.terms.vocab
+from dfo_apis.search.models.doors.response import Resolution
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -29,12 +29,12 @@ from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.region.result import RegionResult
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache import ResponseCache
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._builders import value_slot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, member_walk_reader, resolve_log_lines
-from tests.apis.search._refusal_detail import assert_names_plainly
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, member_walk_reader, resolve_log_lines
+from tests.apis.search.support._refusal_detail import assert_names_plainly
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -942,7 +942,7 @@ class TestFacetAxisVersioning:
     def test_higher_schema_version_facet_axis_is_unsupported_schema_version_422(self, monkeypatch):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(
@@ -967,7 +967,7 @@ class TestFacetAxisVersioning:
     def test_bad_schema_version_and_higher_facet_axis_both_present_lands_one_422(self, monkeypatch):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(
@@ -1017,7 +1017,7 @@ class TestFacetAxisVersioning:
     ):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(

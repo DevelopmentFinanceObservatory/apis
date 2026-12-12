@@ -13,30 +13,30 @@ import pkgutil
 from pydantic import BaseModel
 
 import dfo_apis.search.models
-from dfo_apis.search.models.base import required_nullable_fields
-from dfo_apis.search.models.coverage import (
-    HeldBack,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.identity import (
-    IdentityFacetValueAbsent,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     StudioRoute,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.coverage import (
+    HeldBack,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     LedgerStep,
     ShapeBinding,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ConversionCurrency,
     RoleAxisFact,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.base import required_nullable_fields
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetValueAbsent,
+)
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 

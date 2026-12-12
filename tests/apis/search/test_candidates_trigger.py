@@ -6,16 +6,16 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
 )
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
-from tests.apis.search._binders import FixedBindReplyLLM, RatingBinder, nominee_ratings
-from tests.apis.search._harness import make_request as _req
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._binders import FixedBindReplyLLM, RatingBinder, nominee_ratings
+from tests.apis.search.support._harness import make_request as _req
+from tests.apis.search.support._harness import offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.fixtures import FakeGraph

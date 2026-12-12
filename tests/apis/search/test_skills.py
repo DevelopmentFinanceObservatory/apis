@@ -8,17 +8,27 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Relaxation,
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.envelope import (
-    QueryEcho,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Expansion,
     Shape,
@@ -27,17 +37,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-)
-from dfo_apis.search.models.spec import (
-    NearestRealSpec,
-    Relaxation,
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
     StatVarSlotValue,
 )
@@ -55,16 +55,16 @@ from search.engine.envelope import make_diagnostics, make_response, now_ms
 from search.engine.region.result import RegionResult
 from search.engine.skills import project_spec_dcids
 from search.engine.spec_build import build_spec
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     binding_set_slot,
     gref,
     shape_five_tuple,
     unbound_slot,
     value_slot,
 )
-from tests.apis.search._conjoin_fixtures import region_result
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._conjoin_fixtures import region_result
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

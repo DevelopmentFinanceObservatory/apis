@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingUnbound,

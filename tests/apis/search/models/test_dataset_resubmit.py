@@ -7,10 +7,7 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     _PARSED_MAX_CODE_PARTS,
     _PARSED_MAX_PARTS,
     _RESUBMIT_MAX_CANDIDATES,
@@ -22,7 +19,10 @@ from dfo_apis.search.models.request import (
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
 from search.engine.codes import WARNING_CODES
@@ -284,7 +284,7 @@ class TestResubmitCandidatesEntry:
 
     def test_ordering_does_not_gain_a_value(self):
         """The request accepts exactly the two ordering values."""
-        from dfo_apis.search.models.vocab import Ordering
+        from dfo_apis.search.models.terms.vocab import Ordering
 
         assert set(get_args(Ordering)) == {"broadest_first", "intent_rank"}
 

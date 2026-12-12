@@ -10,22 +10,28 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    GraphRef,
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    ONLY_ALTERNATE_HAS_DATA,
+    _elect_no_data_reason,
+    _ObsProbeResult,
 )
-from dfo_apis.search.models.identity import (
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -67,12 +73,6 @@ from search.engine.region.candidate_options import (
 from search.engine.region.candidates import (
     _UNIT_CHECK_NOT_PROBED,
     _Candidate,
-)
-from search.engine.region.codes import (
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    ONLY_ALTERNATE_HAS_DATA,
-    _elect_no_data_reason,
-    _ObsProbeResult,
 )
 from search.engine.region.composite_answer import CompositeRelaunch
 from search.engine.region.equivalent_series import shared_cluster

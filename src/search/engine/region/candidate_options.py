@@ -6,12 +6,12 @@ import asyncio
 import functools
 from collections.abc import Callable, Mapping
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.options import EntityOptions, SlotOptions
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
+from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
+from dfo_apis.search.models.spec.spec import Spec
 from search.engine.concurrency import create_owned_task
 from search.engine.region.candidate_grounding import _GroundedCandidates
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
 from search.engine.region.convertibility import option_pins
 from search.engine.region.facet_probe import FacetProbe, facet_probe
 from search.engine.region.option_coverage import (

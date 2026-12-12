@@ -5,14 +5,19 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.parts.departure import (
     METHOD_REF,
     UNIT_REF,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+    UnitConversion,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -21,12 +26,7 @@ from dfo_apis.search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
-    UnitConversion,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     StatVar,
 )

@@ -16,22 +16,22 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.options_door import (
+from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -58,8 +58,8 @@ from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import identity_query
 from search.heading import pins
 from search.heading.pins import identity_pinned_properties
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_dac2a_destination_populations import (
     AGENCY,

@@ -24,8 +24,8 @@ from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import TakerStatVars, presence_covering
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

@@ -20,7 +20,7 @@ from pydantic_evals.reporting import EvaluationReport
 
 import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER

@@ -55,7 +55,7 @@ from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_pool_contention import _FACET, _SETTINGS_ENV
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 # 50 providers x 100 recipients x 50 years of one StatVar, exactly the ceiling, which the guard
 # admits.

@@ -10,10 +10,14 @@ import functools
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.entity import EntityGroup
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.vocab import EntityRoleKey
+from dfo_apis.search.models.parts.warning_codes import (
+    ENTITY_LABEL_UNRESOLVED,
+    OPTION_COVERAGE_PROBE_FAILED,
+)
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -31,7 +35,6 @@ from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
 from search.engine.region import grounding as grounding_module
-from search.engine.region.codes import ENTITY_LABEL_UNRESOLVED, OPTION_COVERAGE_PROBE_FAILED
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.place_context import PlaceContext, PlaceMode, UnsettledPlace
 from search.engine.region.place_roles import PlaceAssignment, where_binding
@@ -45,15 +48,15 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
 from search.scope.state import ScopeState
-from tests.apis.search import _answer_invariants_world as fixture_world
-from tests.apis.search._builders import bound_place, subject_place_roles
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support import _answer_invariants_world as fixture_world
+from tests.apis.search.support._builders import bound_place, subject_place_roles
+from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph

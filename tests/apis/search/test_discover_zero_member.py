@@ -10,8 +10,8 @@ import pytest
 from search.engine.errors import RoleSignatureError
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

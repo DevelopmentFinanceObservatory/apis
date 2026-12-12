@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
@@ -22,14 +22,14 @@ from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.errors import EngineInputError
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import materialise_double_from_obs
-from tests.apis.search._options_fixtures import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import materialise_double_from_obs
+from tests.apis.search.support._options_fixtures import (
     GDP_PLACE_CHILDREN,
     GDP_PLACE_NODES,
     gdp_sv_node,
 )
-from tests.apis.search._options_fixtures import standard_place_request as _gdp_place_request
+from tests.apis.search.support._options_fixtures import standard_place_request as _gdp_place_request
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

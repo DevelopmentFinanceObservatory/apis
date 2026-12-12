@@ -22,9 +22,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.entity import EntityGroup
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
@@ -45,7 +46,6 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
 from search.engine.region import promote_reread
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.grounding import carrier_flag_warnings
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_context import PlaceContext
@@ -68,15 +68,15 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,
     subject_place_roles,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, member_walk_reader, offline_resolve
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_place_scope_default import (
     DETECT_QUERY,
     EARTH_CHILDREN,

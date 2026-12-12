@@ -31,33 +31,33 @@ from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 
-from dfo_apis.search.models.asked import (
-    AskedQuestion,
-)
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     Part,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.asked import (
+    AskedQuestion,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.errors import EngineInputError, GraphInfraError
-from tests.apis.search import _place_set_world as world
-from tests.apis.search._place_set_world import (
+from tests.apis.search.support import _place_set_world as world
+from tests.apis.search.support._place_set_world import (
     AFRICA,
     AFRICA_ALIAS,
     AFRICAN_UNION,

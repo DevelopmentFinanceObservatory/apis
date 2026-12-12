@@ -11,30 +11,30 @@ import re
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from search.engine.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import gref as _gref
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._builders import gref as _gref
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph, fixture_provenance_names
 

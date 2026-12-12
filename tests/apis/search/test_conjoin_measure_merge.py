@@ -7,14 +7,14 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     GraphRef,
     ProvenanceRef,
@@ -23,7 +23,7 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -35,7 +35,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from tests.apis.search._conjoin_fixtures import region_result
+from tests.apis.search.support._conjoin_fixtures import region_result
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -22,7 +22,7 @@ from fastapi import Request
 from pydantic import SecretStr
 
 import search.engine.app as app_module
-from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine import config
@@ -70,7 +70,7 @@ from search.engine.parser_replay import (
     parser_replay,
 )
 from search.engine.resolve_trace import TraceOutcome
-from tests.apis.search._harness import resolve_log_lines
+from tests.apis.search.support._harness import resolve_log_lines
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

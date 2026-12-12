@@ -8,18 +8,18 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
-from dfo_apis.search.models.definition import (
+from dfo_apis.search.models.spec.spec import (
+    SpecAlternativeMeasure,
+)
+from dfo_apis.search.models.terms.definition import (
     SpecDefinition,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
-)
-from dfo_apis.search.models.spec import (
-    SpecAlternativeMeasure,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -43,8 +43,8 @@ from search.engine.spec_build import (
     measure_axis_values,
     measure_label_for_partition,
 )
-from tests.apis.search._base_identity import make_base
-from tests.apis.search._builders import conjoin_spec, shape_five_tuple
+from tests.apis.search.support._base_identity import make_base
+from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

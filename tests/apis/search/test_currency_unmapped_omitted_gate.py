@@ -9,8 +9,8 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -27,7 +27,7 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.read_plan import BulkPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.bind import BoundUnitRequest
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
     DONOR,
     KEN,

@@ -16,17 +16,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityWindowAll,
-)
-from dfo_apis.search.models.options_door import (
+from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
     OptionsSet,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindowAll,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -48,16 +48,16 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._options_fixtures import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._options_fixtures import (
     KENYA_DCID,
     LIFE_EXPECTANCY_ARCS,
     LIFE_EXPECTANCY_SHAPE,
     LIFE_EXPECTANCY_SUBJECTS,
     LIFE_EXPECTANCY_SV,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
@@ -362,7 +362,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
         from dataclasses import replace
         from types import MappingProxyType
 
-        from dfo_apis.search.models.identity import (
+        from dfo_apis.search.models.terms.identity import (
             IdentityCurrencyRole,
             IdentityFacetValueNationalCurrency,
         )

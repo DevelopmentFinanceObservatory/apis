@@ -10,30 +10,30 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedPart,
 )
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    NoDataPart,
+)
+from dfo_apis.search.models.parts.envelope import (
     QueryEcho,
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     SlotKey,
     TimeWindow,
 )
-from dfo_apis.search.models.options import (
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
-    ParsedEntity,
-    ParsedPart,
-)
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-    NoDataPart,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -56,10 +56,10 @@ from search.engine.region.result import (
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
 from search.render.no_data import UnlistedPopulation
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._builders import constraint_value_slot as _value_slot
-from tests.apis.search._builders import gref as _gr
-from tests.apis.search._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._builders import constraint_value_slot as _value_slot
+from tests.apis.search.support._builders import gref as _gr
+from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -998,7 +998,8 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     import json
     from typing import Any, cast
 
-    from dfo_apis.search.models.observations import (
+    from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+    from dfo_apis.search.models.spec.observations import (
         ObservationSeries,
         ObservationSeriesConversion,
         SeriesEntityRef,
@@ -1010,7 +1011,6 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     from search.engine.departures import warning_key
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer
-    from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
     from search.engine.region.composite_answer import ComponentReads
     from search.heading.departure_fact import DepartureFact
 

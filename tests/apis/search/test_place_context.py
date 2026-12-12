@@ -15,7 +15,11 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    DIRECTION_DISCARDED,
+    PLACE_SCOPE_DEFAULTED,
+)
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads import place_scope
@@ -34,10 +38,6 @@ from search.engine.place import (
     read_default_presence,
 )
 from search.engine.region import place_context as place_context_module
-from search.engine.region.codes import (
-    DIRECTION_DISCARDED,
-    PLACE_SCOPE_DEFAULTED,
-)
 from search.engine.region.observations.bulk_scope import bulk_scope_for
 from search.engine.region.phase_place_materialise import (
     _await_alternates_presence,
@@ -57,11 +57,11 @@ from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_resubmit_place_scope_default as placeless_resubmit
-from tests.apis.search._builders import flow_place_roles, subject_place_roles
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._presence import raw_presence
+from tests.apis.search.support._builders import flow_place_roles, subject_place_roles
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._presence import raw_presence
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

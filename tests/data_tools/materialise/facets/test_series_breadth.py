@@ -35,7 +35,7 @@ from dfo_data_tools.materialise.facets.group_facets import group_breadth, select
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
 

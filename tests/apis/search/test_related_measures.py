@@ -23,22 +23,23 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec import (
+    RelatedMeasure,
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     RequestedWindow,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
-    RelatedMeasure,
-    Spec,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -61,15 +62,14 @@ from search.engine.related import (
 )
 from search.engine.retrieval.facts import read_five_tuple
 from search.engine.shape import identity_shape_for
-from search.engine.spec_id import mint_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP
-from tests.apis.search._base_identity import make_base, subject_entity
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve, walk_options
-from tests.apis.search._virtual_clock import VirtualRequests
+from tests.apis.search.support._base_identity import make_base, subject_entity
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve, walk_options
+from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.apis.search.test_facet_unit_gate_multi_statvar import NODES as _UNIT_GATE_NODES
 from tests.apis.search.test_facet_unit_gate_multi_statvar import SV_A as _UNIT_GATE_A
 from tests.apis.search.test_facet_unit_gate_multi_statvar import SV_B as _UNIT_GATE_B

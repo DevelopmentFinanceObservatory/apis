@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import ParsedPart, SourceMention
+from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias

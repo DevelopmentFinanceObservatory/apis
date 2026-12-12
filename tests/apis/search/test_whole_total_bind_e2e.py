@@ -26,19 +26,8 @@ from typing import Any, cast
 
 import pytest
 
-import search.scope_window as scope_window_module
-from dfo_apis.search.models.departure import (
-    role_ref,
-)
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.identity import (
-    IdentityBindingValue,
-    IdentityShapeSchema,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+import dfo_apis.search.models.terms.scope_window as scope_window_module
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -49,7 +38,7 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -57,13 +46,25 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
+    IdentityShapeSchema,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -92,12 +93,11 @@ from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.scope.basis import BASIS_RULE, identity_basis_record
-from search.scope_window import ScopeWindowSettings
-from tests.apis.search._alternate_replay import bound_slots
-from tests.apis.search._binders import FixedBinder, ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader, offline_resolve
+from tests.apis.search.support._alternate_replay import bound_slots
+from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader, offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import (
     COMMITMENTS_MEMBER,
     CRS_MEMBER,

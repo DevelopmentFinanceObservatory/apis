@@ -7,7 +7,7 @@ import pytest
 
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.time_bind import TIME_TEXT_NOT_PARSED
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeGraph, FakeLLM
 from tests.fixtures.keys import fixture_key
 

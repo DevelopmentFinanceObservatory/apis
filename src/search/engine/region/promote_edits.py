@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.grammar import BindingSet, BindingValue
+from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms
 from search.engine.region.promote_state import _PromoteState

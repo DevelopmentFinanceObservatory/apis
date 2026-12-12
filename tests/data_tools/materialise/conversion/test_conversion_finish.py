@@ -38,7 +38,7 @@ from dfo_data_tools.materialise.run.served_rows import (
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError, OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import LatestYear, RequestedWindow
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._rate_table_support import RateTableServer
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 

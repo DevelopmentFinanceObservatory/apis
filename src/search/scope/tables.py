@@ -7,10 +7,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from dfo_apis.search.models.entity import EntityGroup
-from dfo_apis.search.models.request import Operation
-from dfo_apis.search.models.scope import Option
-from dfo_apis.search.models.vocab import ScopeAxis
+from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.spec.scope import Option
+from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

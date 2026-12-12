@@ -5,18 +5,18 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
 )
 from search.engine.assemble import build_unsupported_part

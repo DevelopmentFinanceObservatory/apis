@@ -10,34 +10,34 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec_id import compute_spec_id
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     GraphRef,
     Slot,
     SlotKey,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from search.engine.region.arcs import inapplicable_slots_from_arcs
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.spec_id import compute_spec_id
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
     make_base,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_resubmit_standard_widen import (
     ACTIVITY_SOURCE_UNBOUND,
     GDP_ENTITY_DCID,

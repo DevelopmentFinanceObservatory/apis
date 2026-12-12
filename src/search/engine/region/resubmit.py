@@ -11,8 +11,9 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -28,7 +29,6 @@ from search.engine.region.resubmit_request import pinned_provenance_scope
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
-from search.engine.spec_id import identity_spec_id
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
 

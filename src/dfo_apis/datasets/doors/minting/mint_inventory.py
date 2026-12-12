@@ -28,7 +28,9 @@ from dfo_apis.datasets.wire.codes.materialise import (
 )
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.role_kinds import RoleKindRefused
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,
@@ -88,8 +90,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     VariableBreadthUnreadError,
 )
 from dfo_data_tools.platform.wire.problem import Refusal
-from search.role_kinds import RoleKindRefused
-from search.scope_window import WindowTooLong
 
 MINT_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # Every door renders any refusal (`dfo_apis.datasets.wire.refusals.classify`).

@@ -21,7 +21,8 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -66,7 +67,6 @@ from search.engine.region.candidates import (
     _prewarm_places,
     alternate_representative,
 )
-from search.engine.region.codes import REDUNDANT_BINDING_DROPPED
 from search.engine.region.option_coverage import RoleServedFilter, _pick_population
 from search.engine.region.phase_place_materialise import (
     _cover_unbound,
@@ -125,12 +125,12 @@ from search.engine.retrieval.standard import (
 )
 from search.engine.shape import ShapeDraft
 from search.scope.state import ScopeState
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import subject_place_roles
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._presence import raw_presence
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import subject_place_roles
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._presence import raw_presence
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.extract import DateRequest

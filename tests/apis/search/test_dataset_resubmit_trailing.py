@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
@@ -31,8 +31,8 @@ from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent
 from search.engine.region.result import RegionResult
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_entry_rate_cache import gdp_identity, stub_region
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

@@ -14,7 +14,8 @@ import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.identity import BaseIdentity, IdentityShapeSchema
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -45,16 +46,15 @@ from search.engine.retrieval.standard import (
     _elect_family,
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.engine.spec_id import mint_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._index_slots import index_slot_keys, query_for
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._index_slots import index_slot_keys, query_for
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

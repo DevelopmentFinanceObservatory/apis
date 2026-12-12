@@ -5,10 +5,14 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsFor,
+    OptionsRequest,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingUnbound,
     IdentityShapeSchema,
@@ -16,13 +20,9 @@ from dfo_apis.search.models.identity import (
     IdentityWindowAll,
     IdentityWindowRange,
 )
-from dfo_apis.search.models.options_door import (
-    OptionsFor,
-    OptionsRequest,
-)
 from search.engine.errors import EngineInputError
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
-from tests.apis.search._index_slots import unbound_index_slots
+from tests.apis.search.support._index_slots import unbound_index_slots
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph

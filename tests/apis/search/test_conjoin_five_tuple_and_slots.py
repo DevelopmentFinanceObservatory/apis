@@ -6,42 +6,42 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.options import (
-    EntityOptions,
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
-)
-from dfo_apis.search.models.trace import (
-    ResolvedQualifier,
 )
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape, five_tuple_key
 from search.engine.spec_build import build_spec
-from tests.apis.search._builders import binding_set_slot as _set_slot
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._builders import constraint_value_slot as _cv_slot
-from tests.apis.search._builders import gref as _gr
-from tests.apis.search._builders import shape_five_tuple as _shape
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
-from tests.apis.search._harness import ref_dcid
+from tests.apis.search.support._builders import binding_set_slot as _set_slot
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._builders import constraint_value_slot as _cv_slot
+from tests.apis.search.support._builders import gref as _gr
+from tests.apis.search.support._builders import shape_five_tuple as _shape
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
+from tests.apis.search.support._harness import ref_dcid
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

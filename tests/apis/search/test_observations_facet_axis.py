@@ -1,27 +1,27 @@
 """Tests for per-series and resolved facet maps, plus facet-option coverage.
 Multi-axis selection tests use the 18-candidate fixture in
-`tests.apis.search._observations_doubles`.
+`tests.apis.search.support._observations_doubles`.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import (
+    OPTION_COVERAGE_PROBE_FAILED,
+)
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.observations import (
-    SeriesFacetRef,
-)
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError
-from search.engine.region.codes import (
-    OPTION_COVERAGE_PROBE_FAILED,
-)
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.facets import (
     _resolved_facets,
@@ -33,9 +33,9 @@ from search.engine.region.option_coverage import (
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
 from search.observations import series_facet_map
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import build_observations_planned
-from tests.apis.search._observations_doubles import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import build_observations_planned
+from tests.apis.search.support._observations_doubles import (
     FACET_AXIS_NODES,
     FACET_AXIS_OBS,
     MATERIALISE_SINGLE_FACET_OBS,

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
 from search.engine.clients.graph import (
@@ -25,7 +25,7 @@ from search.engine.clients.graph import (
 )
 from search.engine.core import resolve_async
 from search.engine.errors import GraphInfraError
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 # Engine methods plus the evaluation-only methods and the per-resolve recall read GraphCache

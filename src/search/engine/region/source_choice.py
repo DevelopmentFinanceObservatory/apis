@@ -22,30 +22,35 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.asked import (
-    AskedExclusion,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     SourceMention,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ORGANISATION_READ_AS_PARTY,
+    ORGANISATION_READ_AS_SOURCE,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -64,11 +69,6 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.interpret import Detected, detect_measure
-from search.engine.region.codes import (
-    ORGANISATION_READ_AS_PARTY,
-    ORGANISATION_READ_AS_SOURCE,
-    QUERY_QUALIFIER_DROPPED,
-)
 from search.engine.region.flow_governance import governs
 from search.engine.region.result import with_departure_facts
 from search.engine.retrieval.bound_values import shape_datasets, shape_listed_rows

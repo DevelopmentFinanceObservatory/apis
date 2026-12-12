@@ -5,14 +5,14 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.spec import OpenConstraintAxisFact
+from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.retrieval.bound_values import OpenAxisFact, open_constraint_axes
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.spec_build import _open_axis_facts
 from search.render.plan import render_sentence
-from tests.apis.search._builders import conjoin_spec, shape_five_tuple
+from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 from tests.render._helpers import _spec, _what_slot
 
 pytestmark = pytest.mark.usefixtures(

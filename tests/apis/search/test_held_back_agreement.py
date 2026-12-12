@@ -27,8 +27,8 @@ from pydantic import TypeAdapter
 from dfo_apis.datasets.identities.adapter import identity_requested_window
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import BaseIdentity, IdentityWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -68,13 +68,13 @@ from tests.apis.datasets.runtime import test_composite_download as composite_dow
 from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse
 from tests.apis.search import test_facet_election_agreement as agreement
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-from tests.apis.search._assemble_fixtures import make_coverage, make_spec
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,

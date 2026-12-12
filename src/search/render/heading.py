@@ -15,21 +15,28 @@ from typing import Literal, NamedTuple, Protocol
 
 from dfo_frame_grammar import DeflationBasis
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.departure import (
+    UNIT_REF,
+)
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.departure import (
-    UNIT_REF,
+from dfo_apis.search.models.spec.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    RoleAxisFact,
+    Spec,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
     ResolvedEntity,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     GraphRef,
@@ -37,7 +44,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -46,14 +53,7 @@ from dfo_apis.search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.spec import (
-    OpenConstraintAxisFact,
-    ResolvedFacet,
-    ResolvedScope,
-    RoleAxisFact,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     SentenceFacts,
 )

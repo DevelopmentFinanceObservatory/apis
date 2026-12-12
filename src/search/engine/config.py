@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     OBS_CACHE_SIZE,
@@ -38,7 +39,6 @@ from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from search.engine.extraction_store import is_extraction_store_mode
 from search.observations import observation_settings
-from search.scope_window import scope_window_settings
 
 # Accepted values for SEARCH boolean flags. Whitespace is significant.
 _SEARCH_BOOL_TRUTHY = frozenset({"1", "true", "yes"})
@@ -84,7 +84,7 @@ SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
 # Text cap per stated-scope request, duplicated as the Field literal in
-# dfo_apis.search.models.stated_scope_door. Each text may have up to `max_query_chars` characters.
+# dfo_apis.search.models.doors.stated_scope_door. Each text may have up to `max_query_chars` characters.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
 SEARCH_MAX_TIME_TEXT_CHARS: int = 100
@@ -294,7 +294,7 @@ class SearchSettings(BaseSettings):
     obs_preview_max_rows: int = 20_000
 
     # Open-axis discovery filters the release's coverage view without a member-count cap.
-    # Its year floor and window-length cap are `search.scope_window.ScopeWindowSettings`.
+    # Its year floor and window-length cap are `dfo_apis.search.models.terms.scope_window.ScopeWindowSettings`.
     # region_max_members bounds alt-shape observation-facet prewarming.
     # The options candidate probe passes its `StatVar` set to the facet read.
     region_max_members: int = 700
@@ -706,7 +706,7 @@ class SearchSettings(BaseSettings):
     def _capability_version_payload(self) -> dict:
         # Imported here: the schema module reads the models and the code index, which load
         # after this module's settings.
-        from search.engine import schema
+        from dfo_apis.search.models.doors import schema
 
         return {
             # The served schema without its prose: a field's name, type, `enum`, `const` or
@@ -751,7 +751,7 @@ class SearchSettings(BaseSettings):
         """Deterministic `capability_version` token: a short content hash over
         this deployment's stable capability fields (per-door liveness, the
         place-as-constraint default, and the published caps) and the schema
-        `GET /api/search/json-schema` serves (`search.engine.schema.schema_payload`,
+        `GET /api/search/json-schema` serves (`dfo_apis.search.models.doors.schema.schema_payload`,
         without annotations), so a wire change or a config
         change mints a new token while repeated boots of the identical config
         agree on the same one. The running image's commit sha is excluded

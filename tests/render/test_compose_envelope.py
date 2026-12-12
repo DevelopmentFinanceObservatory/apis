@@ -7,22 +7,40 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.assumption import (
+from dfo_apis.search.models.doors.outcomes import (
+    CandidateSet,
+    NoData,
+)
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Unsupported,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.assumption import (
     Assumption,
 )
-from dfo_apis.search.models.coverage import (
-    BreadthDim,
-    CoverageBreadth,
-)
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.parts.departure import (
     METHOD_REF,
     UNIT_REF,
     Departure,
 )
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.coverage import (
+    BreadthDim,
+    CoverageBreadth,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     SentenceToken,
@@ -31,31 +49,13 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from dfo_apis.search.models.outcomes import (
-    CandidateSet,
-    NoData,
-)
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    NoDataPart,
-    Unsupported,
-    UnsupportedPart,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.trace import (
-    ResolvedQualifier,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
 )
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER

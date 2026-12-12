@@ -25,17 +25,17 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.parts.departure import (
     UNIT_REF,
     Departure,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     OperationVerb,
 )

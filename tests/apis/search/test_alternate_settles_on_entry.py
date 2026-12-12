@@ -16,9 +16,9 @@ from search.engine.region.phase_election import SettledShape
 from search.engine.region.place_roles import PlacedRoles
 from search.engine.region.state import ResolveState
 from tests.apis.search import test_region_residuals_e2e as residuals
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import CRS_MEMBER, IMPUTED_MEMBER, ScriptedLLM
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.fixtures import FakeGraph

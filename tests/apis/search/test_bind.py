@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.vocab import QuantityForm
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -49,11 +49,11 @@ from search.engine.region.requirements import judge
 from search.engine.region.value_labels import _worded_values, named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._binders import elected_reply, keep_the_pick
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._index_slots import CRS, IATI, dataset_flow_slot_keys
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply, keep_the_pick
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._index_slots import CRS, IATI, dataset_flow_slot_keys
+from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

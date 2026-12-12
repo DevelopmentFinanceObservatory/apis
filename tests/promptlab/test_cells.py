@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import DatasetResubmitInput, RawTextInput
+from dfo_apis.search.models.doors.request import DatasetResubmitInput, RawTextInput
 from promptlab.bindmenu import MenuEntry
 from promptlab.cells import (
     _aggregate_bind_scores,
@@ -41,7 +41,7 @@ from search.engine.clients.llm import LLM, SupportsLLM
 from search.engine.errors import EngineInputError
 from search.engine.extract import Extraction
 from search.eval.cases import Case, load_cases, validate_case
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 from tests.fixtures.keys import fixture_key
 

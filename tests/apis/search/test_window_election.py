@@ -20,9 +20,9 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityUnitRequest
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -36,11 +36,11 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import facets_served, plan_standard
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     conversion_arcs,

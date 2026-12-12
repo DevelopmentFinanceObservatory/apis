@@ -21,10 +21,10 @@ from search.engine.errors import GraphInfraError
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search import test_measure_election_inapplicable_slots as measure_election
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE, door_roles_for_test_query
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE, door_roles_for_test_query
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.fixtures.record import _RecordingGraph

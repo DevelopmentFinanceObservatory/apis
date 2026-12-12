@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsFor,
+    OptionsRequest,
+)
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingUnbound,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
-)
-from dfo_apis.search.models.options_door import (
-    OptionsFor,
-    OptionsRequest,
 )
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import open_requested_role
@@ -24,7 +24,7 @@ from search.engine.options.resolve import (
     _declared_axis_roles,
     resolve_options_target,
 )
-from tests.apis.search._index_slots import unbound_index_slots
+from tests.apis.search.support._index_slots import unbound_index_slots
 from tests.apis.search.test_options_population import (
     IDS_BY_CREDITOR,
     IDS_MEMBERS,
@@ -398,7 +398,7 @@ class TestRequestedFlowAxisOpensThePopulation:
 
     def test_a_debtor_of_a_kind_no_recipient_takes_refuses_naming_its_kind(self):
         """A flow-role anchor whose kind none of the code index's recipients take refuses
-        once the population declares the role (`search.role_kinds`)."""
+        once the population declares the role (`dfo_apis.search.models.terms.role_kinds`)."""
         req = OptionsRequest(
             identity=ids_identity({"destination": ["Count_Person"]}),
             **{"for": OptionsFor(role="origin")},

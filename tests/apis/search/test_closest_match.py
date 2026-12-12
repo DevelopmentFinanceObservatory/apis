@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.response import CandidatesPart, DefinitePart
-from dfo_apis.search.models.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
+from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
+from dfo_apis.search.models.spec.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from scripts.sentence_golden import golden_parts
 from search.engine import measure_verdict

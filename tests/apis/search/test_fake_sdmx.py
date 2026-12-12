@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from search.engine.clients.graph import Facet
-from tests.apis.search._fake_sdmx import FakeSdmxClient, StubSeriesReadError
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient, StubSeriesReadError
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

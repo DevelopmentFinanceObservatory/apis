@@ -20,15 +20,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-    IdentitySlot,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -38,6 +30,14 @@ from dfo_apis.search.models.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    IdentitySlot,
 )
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -127,17 +127,17 @@ from search.heading.departure_fact import DepartureFact
 from search.scope.state import ScopeState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._binders import RatingBinder, elected_reply
-from tests.apis.search._builders import bound_place_context, flow_place_roles
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import RatingBinder, elected_reply
+from tests.apis.search.support._builders import bound_place_context, flow_place_roles
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.test_bind_slot_reserve import reserve_state as _prune_state
 from tests.apis.search.test_two_ended_menu import index_row_node
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

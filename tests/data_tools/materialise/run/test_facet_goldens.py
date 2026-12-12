@@ -18,7 +18,7 @@ from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"

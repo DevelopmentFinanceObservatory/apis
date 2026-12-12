@@ -12,21 +12,21 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
 from tests.scope.test_basis import _member_node, _PickingLLM
 from tests.scope.test_provider import _ALL_YEARS, _CRS_MEMBERS, _KEN, _USA, _cover, _provider

@@ -11,18 +11,19 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.grammar import (
-    BindingValue,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.grammar import (
+    BindingValue,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -41,20 +42,19 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import identity_query, observed_measure_family
-from search.engine.spec_id import mint_identity
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import GDP_SHAPE, subject_entity, where_slots_for
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import GDP_SHAPE, subject_entity, where_slots_for
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,

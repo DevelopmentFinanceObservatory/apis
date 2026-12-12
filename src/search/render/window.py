@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.statvar import DateRange
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.statvar import DateRange
 
 # Supported facet date precisions, tried from least to most specific.
 _RESOLVED_DATE_FORMATS = ("%Y", "%Y-%m", "%Y-%m-%d")

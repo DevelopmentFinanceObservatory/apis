@@ -6,14 +6,14 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetValueAbsent,
@@ -25,8 +25,8 @@ from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan
-from tests.apis.search._harness import lead_selected
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._harness import lead_selected
+from tests.apis.search.support._role_candidates import role_candidate
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

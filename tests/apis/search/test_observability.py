@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
+from dfo_apis.search.models.doors.request import (
+    RawTextInput,
+    ResolveRequest,
 )
-from dfo_apis.search.models.entity import (
-    Entity,
-    EntityRoleSubject,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Diagnostics,
     QueryEcho,
     Timing,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Relaxation,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+    EntityRoleSubject,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     GraphRef,
@@ -24,15 +32,7 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-)
-from dfo_apis.search.models.spec import (
-    NearestRealSpec,
-    Relaxation,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from search.engine.assemble import build_no_data_part
@@ -51,11 +51,11 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

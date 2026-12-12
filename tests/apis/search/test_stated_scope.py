@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.scope import ChoiceOrigin, Entry, TextOrigin
+from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, TextOrigin
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from search.engine.stated_scope import (
     part_scope_intakes,

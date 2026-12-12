@@ -18,10 +18,20 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.warning_codes import (
+    DEFLATOR_PROJECTED,
+    ELECTED_SHAPE_NO_DATA,
+    STATED_CHOICE_NOT_APPLIED,
+    UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.spec.coverage import (
     YearsWithData,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -29,13 +39,10 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
-from dfo_apis.search.models.options import (
-    EntityOptions,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
@@ -47,12 +54,6 @@ from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.envelope import now_ms
 from search.engine.extract import DateRequest
-from search.engine.region.codes import (
-    DEFLATOR_PROJECTED,
-    ELECTED_SHAPE_NO_DATA,
-    STATED_CHOICE_NOT_APPLIED,
-    UN_SYSTEM_UNAVAILABLE,
-)
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (
@@ -84,41 +85,40 @@ from search.engine.spec_build import (
     entity_from_resolved,
     spec_named_groups,
 )
-from search.engine.spec_id import identity_spec_id
 from search.engine.unit.conversion import with_unit_conversion
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.coverage import (
+    from dfo_apis.search.models.parts.envelope import (
+        Warning,
+    )
+    from dfo_apis.search.models.spec.coverage import (
         Coverage,
         Headline,
     )
-    from dfo_apis.search.models.entity import (
+    from dfo_apis.search.models.spec.observations import (
+        SpecObservations,
+    )
+    from dfo_apis.search.models.spec.options import (
+        FacetOptions,
+        SlotOptions,
+    )
+    from dfo_apis.search.models.spec.spec import (
+        ResolvedFacet,
+        Spec,
+    )
+    from dfo_apis.search.models.spec.trace import (
+        ResolvedQualifier,
+    )
+    from dfo_apis.search.models.terms.entity import (
         Entity,
     )
-    from dfo_apis.search.models.envelope import (
-        Warning,
-    )
-    from dfo_apis.search.models.grammar import (
+    from dfo_apis.search.models.terms.grammar import (
         GraphRef,
         RequestedWindow,
         Slot,
     )
-    from dfo_apis.search.models.identity import (
+    from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
-    )
-    from dfo_apis.search.models.observations import (
-        SpecObservations,
-    )
-    from dfo_apis.search.models.options import (
-        FacetOptions,
-        SlotOptions,
-    )
-    from dfo_apis.search.models.spec import (
-        ResolvedFacet,
-        Spec,
-    )
-    from dfo_apis.search.models.trace import (
-        ResolvedQualifier,
     )
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (
@@ -534,7 +534,7 @@ def _merge_resolved_facets(
     bases (`ResolvedFacet.prices`), unstated where some member states none, and of those
     the bases no member infers (`ResolvedFacet.stated_prices`).
     """
-    from dfo_apis.search.models.spec import ResolvedFacet
+    from dfo_apis.search.models.spec.spec import ResolvedFacet
 
     all_axes: set[str] = set()
     for r in group:
@@ -662,7 +662,7 @@ def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
     ``(role_key, dcid)`` in group order. Rebuilt display fields do not affect the
     hash, which reads only role and dcid.
     """
-    from dfo_apis.search.models.entity import ResolvedEntity
+    from dfo_apis.search.models.terms.entity import ResolvedEntity
 
     seen_role_dcid: set[tuple[str, str]] = set()
     entities: list[Entity] = []
@@ -1334,7 +1334,7 @@ def _merge_coverage(group: list[RegionResult], base_spec: Spec):
     Preserve positive ``has_data`` from any member. This pure merge cannot
     recount observations over the union.
     """
-    from dfo_apis.search.models.coverage import CoverageBare, CoverageBreadth
+    from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageBreadth
 
     base_cov = base_spec.resolved.coverage
     if base_cov.kind != "exact":

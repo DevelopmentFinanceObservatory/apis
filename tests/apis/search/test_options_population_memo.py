@@ -10,17 +10,17 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsFor,
+    OptionsRequest,
+)
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingUnbound,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
-)
-from dfo_apis.search.models.options_door import (
-    OptionsFor,
-    OptionsRequest,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release

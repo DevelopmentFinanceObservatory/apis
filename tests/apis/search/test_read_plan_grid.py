@@ -26,22 +26,22 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
@@ -58,15 +58,15 @@ from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
 from tests._covering_array import Grid, uncovered
-from tests.apis.search import _grid_cells
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support import _grid_cells
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,

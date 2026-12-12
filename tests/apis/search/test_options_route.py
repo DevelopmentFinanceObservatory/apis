@@ -5,18 +5,18 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._options_fixtures import (
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._options_fixtures import (
     KENYA_DCID,
     options_client,
     options_request,
     pin_arm_options_request,
     place_graph,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_options_population import (
     IDS_BY_CREDITOR,
     IDS_MEMBERS,

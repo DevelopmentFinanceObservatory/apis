@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -30,9 +30,9 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_window
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings
 from tests._json_fields import json_fields
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     build_observations_planned,

@@ -13,7 +13,7 @@ from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx_cache import CachingSdmxClient
 from search.engine.errors import GraphInfraError, RoleNotDeclaredError
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

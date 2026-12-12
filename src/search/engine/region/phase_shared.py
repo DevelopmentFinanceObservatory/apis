@@ -7,28 +7,29 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
+from dfo_apis.search.models.doors.response import (
+    Unsupported,
 )
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.response import (
-    Unsupported,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     elect_no_data_reason,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -49,7 +50,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.degraded_reads import carry, recording_degraded_reads
 from search.engine.departures import measure_not_applied, price_basis_not_applied
 from search.engine.qualifier_match import match_qualifiers
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
 from search.engine.region.convertibility import served_units
 from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (

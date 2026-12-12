@@ -7,10 +7,10 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.response import CatalogueAnswer
+from dfo_apis.search.models.doors.response import CatalogueAnswer
 from search.engine.config import settings
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_dispositions import (
     ExtractOnlyLLM,
     StubResolver,

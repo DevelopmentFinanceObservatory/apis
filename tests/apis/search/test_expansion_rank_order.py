@@ -30,11 +30,11 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval import derive
 from search.engine.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._builders import place_sets
-from tests.apis.search._discover_fixtures import std_sv_arcs
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._quantity import QuantityReadOnlyLLM
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._builders import place_sets
+from tests.apis.search.support._discover_fixtures import std_sv_arcs
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,

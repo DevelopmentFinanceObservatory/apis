@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
@@ -19,7 +19,7 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
-from tests.apis.search._discover_fixtures import (
+from tests.apis.search.support._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,
     PROP_PURPOSE,
@@ -28,13 +28,13 @@ from tests.apis.search._discover_fixtures import (
     STAT_TYPE_DCID,
     three_constraint_arcs,
 )
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import dimensions_of
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import dimensions_of
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

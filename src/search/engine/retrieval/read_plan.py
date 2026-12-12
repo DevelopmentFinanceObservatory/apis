@@ -43,8 +43,10 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_apis.search.models.grammar import HeldKind, TimeWindow, in_window
-from dfo_apis.search.models.observations import ServedLatest
+from dfo_apis.search.models.spec.observations import ServedLatest
+from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
+from dfo_apis.search.models.terms.scope_window import read_range as _read_range
+from dfo_apis.search.models.terms.scope_window import role_read_years
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
@@ -87,8 +89,6 @@ from search.engine.retrieval.facet_election import (
     window_of,
 )
 from search.observations import PreviewMode, preview_mode
-from search.scope_window import read_range as _read_range
-from search.scope_window import role_read_years
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
@@ -154,7 +154,7 @@ def read_range(
     window: TimeWindow, *, first_year: int | None = None, last_year: int | None = None
 ) -> TimeWindow | None:
     """The years a range read covers for `window`, on every route, at this module's clock
-    (`search.scope_window.read_range`). A plan's years are therefore the years a mint of the
+    (`dfo_apis.search.models.terms.scope_window.read_range`). A plan's years are therefore the years a mint of the
     answer's Spec elects and reads under."""
     return _read_range(
         window, clock_year=current_year(), first_year=first_year, last_year=last_year
@@ -226,9 +226,9 @@ class RoleYears:
 
 def role_years(date_request: DateRequest | None, horizon: YearHorizon) -> RoleYears:
     """The years a role read confirms on, plans and lists for `date_request`, on every
-    role route: for a range, `search.scope_window.role_read_years`, the rule the Datasets
+    role route: for a range, `dfo_apis.search.models.terms.scope_window.role_read_years`, the rule the Datasets
     mint admits a window by. Raise `NoYearsToRead` when the range has no year, and
-    `search.scope_window.WindowTooLong` when it exceeds `scope_max_window_years`,
+    `dfo_apis.search.models.terms.scope_window.WindowTooLong` when it exceeds `scope_max_window_years`,
     which for a trailing span counts the years it asks for. A trailing span reads every
     span its answer can settle on (`extract.read_window`)."""
     window = read_window(date_request)

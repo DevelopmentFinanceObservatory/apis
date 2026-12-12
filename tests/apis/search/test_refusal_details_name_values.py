@@ -13,7 +13,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
@@ -27,18 +27,23 @@ from dfo_data_tools.indexes.statvar_members.types import (
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population
 from search.engine.retrieval import bound_values
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, origin_entity, subject_entity
-from tests.apis.search._builders import value_slot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._options_fixtures import (
+from tests.apis.search.support._base_identity import (
+    GDP_SHAPE,
+    make_identity,
+    origin_entity,
+    subject_entity,
+)
+from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._options_fixtures import (
     GDP_PLACE_NODES,
     LIFE_EXPECTANCY_ARCS,
     LIFE_EXPECTANCY_SUBJECTS,
     LIFE_EXPECTANCY_SV,
     options_identity,
 )
-from tests.apis.search._refusal_detail import assert_cut, assert_names_plainly
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._refusal_detail import assert_cut, assert_names_plainly
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_app import make_client
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

@@ -10,15 +10,16 @@ import re
 
 import pytest
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -27,26 +28,25 @@ from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import refuse_over_place_bound
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_base,
     origin_entity,
     subject_entity,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import value_slot
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -829,7 +829,7 @@ def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
     monkeypatch, dcid: str, node: dict, kind: str, sv_arcs: dict, noun: str
 ):
     """A graph node bound as the origin refuses when its kind is none the code index's
-    providers take (`search.role_kinds`), naming the node's kind and the role in the
+    providers take (`dfo_apis.search.models.terms.role_kinds`), naming the node's kind and the role in the
     series' flow-family wording: a creditor for debt service, the generic provider for a
     series in no family."""
     resolve = {"France": FRA, "Kenya": KEN}

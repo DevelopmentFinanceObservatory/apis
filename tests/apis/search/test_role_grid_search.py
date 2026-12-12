@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import (
@@ -98,10 +98,10 @@ from tests.apis.datasets.identities.test_role_grid_members import (
     shared_identity,
     shared_served,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.statvar_members.role_grid import (
     ASKED_AGAIN,
     DESTINATION,

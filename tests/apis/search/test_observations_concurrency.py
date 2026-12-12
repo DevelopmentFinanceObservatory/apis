@@ -11,16 +11,16 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationUsageError,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region.codes import (
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-)
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     build_observations_planned,
     harness_reader,
     sdmx_double,

@@ -16,42 +16,42 @@ import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    ProvenanceRef,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    BILATERAL_READING_UNAVAILABLE,
+    STATED_CHOICE_NOT_APPLIED,
+)
+from dfo_apis.search.models.spec.scope import (
     DroppedEntry,
     Option,
     PartScope,
     ProviderBinding,
     ScopeChoice,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     ResolvedFacet,
     Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
 )
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.degraded_reads import LOST_READ_ERRORS, note_degraded_read
 from search.engine.departures import datasets_served
-from search.engine.region.codes import (
-    BILATERAL_READING_UNAVAILABLE,
-    STATED_CHOICE_NOT_APPLIED,
-)
-from search.engine.spec_id import identity_spec_id
 from search.scope import build as scope_build
 from search.scope.basis import basis_dataset, unbound_basis_record
 from search.scope.edits import apply_binding

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.spec.spec import Spec
 from search.engine.region.candidates import _UNIT_CHECK_NOT_PROBED
-from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.observations.dispatch import _attach_observations
 from tests.conftest import minimal_spec
 

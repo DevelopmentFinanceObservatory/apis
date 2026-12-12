@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable
 from typing import get_args
 
-from dfo_apis.search.models.vocab import SCOPE_AXES, ScopeAxis
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis, ProviderScope
 
 REGION_MEMBERS_AND_RESIDUALS = "region:members_and_residuals"

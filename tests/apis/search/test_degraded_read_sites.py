@@ -21,10 +21,11 @@ import pydantic
 import pytest
 
 import search.engine.place as place
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.observations import omitted_observations
-from dfo_apis.search.models.spec import Spec
-from dfo_apis.search.models.vocab import EntityRoleKey
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
+from dfo_apis.search.models.spec.observations import omitted_observations
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -57,7 +58,6 @@ from search.engine.region import convertibility, grounding, related_read
 from search.engine.region import phase_place_materialise as materialise
 from search.engine.region import state as region_state
 from search.engine.region.availability import read_coverage
-from search.engine.region.codes import OBSERVATIONS_TIMED_OUT
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.reading import ElectionFacts
 from search.engine.region.related_read import PendingRelated
@@ -66,8 +66,11 @@ from search.engine.retrieval import bound_values, derive
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.unit import refs
 from search.scope.state import ScopeState
-from tests.apis.search import _fail_open_deadline
-from tests.apis.search._fail_open_deadline import FAIL_OPEN_REQUESTS, assert_fail_open_deadline
+from tests.apis.search.support import _fail_open_deadline
+from tests.apis.search.support._fail_open_deadline import (
+    FAIL_OPEN_REQUESTS,
+    assert_fail_open_deadline,
+)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

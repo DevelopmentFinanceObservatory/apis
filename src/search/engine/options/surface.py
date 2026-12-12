@@ -14,30 +14,31 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.entity import (
-    ResolvedEntity,
+from dfo_apis.search.models.doors.options_door import (
+    OptionsRequest,
+    OptionsResponse,
+    OptionsSet,
 )
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+)
+from dfo_apis.search.models.terms.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     RequestedWindow,
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-)
-from dfo_apis.search.models.options_door import (
-    OptionsRequest,
-    OptionsResponse,
-    OptionsSet,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -84,7 +85,6 @@ from search.engine.facet_refusals import (
     facets_satisfy_bindings,
 )
 from search.engine.place import REGION_MEMBER_TYPE, expand_places
-from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     bound_facet_refs,

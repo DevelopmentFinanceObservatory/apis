@@ -16,14 +16,14 @@ from search.engine.config import settings
 from search.engine.place import ConsultedPresence
 from search.engine.region.place_context import PlaceContext
 from search.engine.shape import ShapeDraft
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,
     subject_place_roles,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._index_slots import index_slot_keys
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._index_slots import index_slot_keys
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

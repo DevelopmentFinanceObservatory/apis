@@ -17,14 +17,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -34,19 +27,26 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     OptionAvailability,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Relaxation,
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -81,9 +81,9 @@ from search.render.plan import render_sentence_plan
 from search.scope import composite as scope_composite
 from search.scope import provider
 from search.scope.tables import ScopeFacts
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     offline_events,

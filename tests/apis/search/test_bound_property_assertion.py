@@ -16,8 +16,8 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

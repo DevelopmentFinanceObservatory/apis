@@ -296,8 +296,8 @@ async def in_process_client() -> AsyncIterator[tuple[httpx.AsyncClient, dict[str
     (`ResolvedSpec.sentence_facts`) are read before the answer is written. An answer the
     response cache restores states none. The miss that stored it recorded them.
     """
-    from dfo_apis.search.models.response import CandidatesPart, DefinitePart
-    from dfo_apis.search.models.spec import MembersNotStated
+    from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
+    from dfo_apis.search.models.spec.spec import MembersNotStated
     from search.engine import app as search_app
 
     facts: dict[str, Any] = {}

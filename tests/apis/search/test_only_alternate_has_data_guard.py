@@ -13,26 +13,29 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.parts.warning_codes import (
+    ELECTED_SHAPE_NO_DATA,
+    ONLY_ALTERNATE_HAS_DATA,
+)
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA, ONLY_ALTERNATE_HAS_DATA
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _elected_stat_vars
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._binders import ReplyBinder, nominee_ratings
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import ReplyBinder, nominee_ratings
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

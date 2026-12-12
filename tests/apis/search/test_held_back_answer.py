@@ -16,10 +16,11 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import HeldBack
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityWindowLatest, IdentityWindowRange
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.coverage import HeldBack
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.spec_id import _requested_window_member
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.departures import DepartureFact, spec_departure_facts
@@ -31,14 +32,13 @@ from search.engine.region.resubmit_request import (
     _requested_window_from_identity,
 )
 from search.engine.region.result import RegionResult
-from search.engine.spec_id import _requested_window_member
 from search.engine.time_bind import parse_time_text
 from search.render.departures import departure_text
 from search.render.plan import render_sentence
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -401,7 +401,7 @@ def _role_answer(
     `metadata`."""
     from dfo_data_tools.indexes.series_coverage.schema import RoleNames
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-    from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
+    from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 
     flow, aland, creditor = role_bearing.SV_DCID, "country/AAA", "country/CRA"
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
@@ -526,12 +526,12 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 ):
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
     from search.engine.region.resubmit import resolve_spec_resubmit
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-    from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-    from tests.apis.search._harness import walk_options
+    from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+    from tests.apis.search.support._harness import walk_options
 
     parsed = _role_answer(
         monkeypatch,

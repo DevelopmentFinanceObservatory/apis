@@ -7,8 +7,8 @@ import re
 
 import pytest
 
-from dfo_apis.search.models.departure import Departure
-from dfo_apis.search.models.vocab import DEPARTURE_ORDER
+from dfo_apis.search.models.parts.departure import Departure
+from dfo_apis.search.models.terms.vocab import DEPARTURE_ORDER
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.role_text import breakdown_axis, every_member_breakdown_axis
 from search.heading.departure_fact import DepartureFact, SummedCode, UnservedMembers

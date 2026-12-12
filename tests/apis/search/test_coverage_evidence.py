@@ -10,22 +10,22 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import CoverageExact
-from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.spec.coverage import CoverageExact
 from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
 from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard, plan_years
-from tests.apis.search._harness import (
+from tests.apis.search.support._harness import (
     PINNED_DATE,
     materialise_double_from_obs,
     parse_sse,
     run_pinned,
     sdmx_double,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, post_mixed_sse
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
@@ -114,7 +114,7 @@ def test_a_narrowed_plans_coverage_keeps_the_evidence() -> None:
 def test_evidence_defaults_to_facet_metadata() -> None:
     """The default is the honest one: a CoverageExact built without naming a
     provenance claims facet metadata, never a delivered series."""
-    from dfo_apis.search.models.coverage import CoverageExact
+    from dfo_apis.search.models.spec.coverage import CoverageExact
 
     cov = CoverageExact(has_data=True, observation_count=5)
     assert cov.evidence == "facet_metadata"
@@ -190,8 +190,8 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
     The omission names the spec with `observations_probe_failed`.
     """
     import search.engine.region.observations.fetch as region_fetch
+    from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
     from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-    from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 
     def _raising_preview(
         request,

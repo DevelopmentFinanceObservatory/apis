@@ -26,7 +26,7 @@ from search.engine.retrieval.facet_election import (
     rank_scope_candidates,
     role_continuation,
 )
-from tests.apis.search._role_candidates import ListedRolePairs, role_candidate
+from tests.apis.search.support._role_candidates import ListedRolePairs, role_candidate
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

@@ -18,18 +18,18 @@ from functools import cached_property
 from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityPayload,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     ResolveResponse,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

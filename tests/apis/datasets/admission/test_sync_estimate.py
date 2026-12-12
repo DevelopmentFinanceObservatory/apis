@@ -34,7 +34,7 @@ from dfo_data_tools.materialise.output.formats import EXCEL_MAX_ROWS
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 
 _CRS_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _CREDITOR_ROLES = RoleNames(donor="creditor", recipient="debtor")

@@ -21,7 +21,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 type CoverageYears = TimeWindow | Literal["latest"] | None

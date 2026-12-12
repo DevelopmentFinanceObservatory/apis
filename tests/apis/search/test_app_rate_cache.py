@@ -12,8 +12,8 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, Request
 from search.engine.app import create_app
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

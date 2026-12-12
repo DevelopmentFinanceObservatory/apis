@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from search.engine.entry.parsed import _role_query_for_part

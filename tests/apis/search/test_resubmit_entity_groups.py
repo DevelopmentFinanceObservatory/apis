@@ -10,19 +10,7 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.asked import (
-    AskedSet,
-)
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.grammar import (
-    RequestedWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
@@ -30,24 +18,36 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
+from dfo_apis.search.models.parts.asked import (
+    AskedSet,
+)
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    RequestedWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     PERSON_COUNT_SHAPE,
     destination_entity,
     origin_entity,
     subject_entity,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve, walk_options
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

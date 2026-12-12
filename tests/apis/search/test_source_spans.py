@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput
+from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.clients.llm import FixedAgreement
 from search.engine.concurrency import scoped_concurrency
@@ -29,7 +29,7 @@ from search.engine.source_spans import (
     unclaimed_stretches,
     unclaimed_words,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
 from tests.apis.search.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

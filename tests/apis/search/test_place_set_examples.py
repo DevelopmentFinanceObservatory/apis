@@ -10,25 +10,25 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
 )
 from dfo_data_tools.indexes.entity_resolution import resolver as entity_resolver
 from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
 from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.extract import ExtractedEntity, ExtractedOperation
-from tests.apis.search import _place_set_world as world
-from tests.apis.search._place_set_world import (
+from tests.apis.search.support import _place_set_world as world
+from tests.apis.search.support._place_set_world import (
     AFRICA,
     AID,
     EU,

@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
@@ -19,7 +19,7 @@ from search.engine import deadline as deadline_mod
 from search.engine import envelope as envelope_mod
 from search.engine.deadline import _await_bounded
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

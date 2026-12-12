@@ -23,21 +23,21 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     EntitiesBinding,
     Option,
     OptionAvailability,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

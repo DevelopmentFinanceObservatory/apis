@@ -6,10 +6,13 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -18,28 +21,29 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import gref as _gref
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options, with_member_arcs
+from tests.apis.search.support._builders import gref as _gref
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    walk_options,
+    with_member_arcs,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

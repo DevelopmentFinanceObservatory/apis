@@ -15,19 +15,33 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     CoverageBare,
 )
-from dfo_apis.search.models.definition import (
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    ResolvedSpec,
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.spec.trace import (
+    ResolutionTrace,
+)
+from dfo_apis.search.models.terms.definition import (
     SpecDefinition,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -40,31 +54,17 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
 )
-from dfo_apis.search.models.observations import (
-    SpecObservations,
-)
-from dfo_apis.search.models.spec import (
-    OpenConstraintAxisFact,
-    ResolvedFacet,
-    ResolvedScope,
-    ResolvedSpec,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.trace import (
-    ResolutionTrace,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
 from scripts.sentence_golden import spec_stating_facts
 from search.engine.spec_build import _resolved_entities, _resolved_stat_vars
-from search.engine.spec_id import build_spec_identity
 from search.render.plan import render_sentence, render_sentence_plan
 
 

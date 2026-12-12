@@ -37,15 +37,15 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible, SpecNotExportable
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -101,9 +101,9 @@ from search.engine.retrieval.bound_values import (
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,

@@ -13,8 +13,17 @@ import pytest
 
 import search.engine.region.observations.bulk_conversion as bulk_conversion
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityUnitRequest
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_NO_DISPATCHABLE_FACET,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SCOPE_PARTIAL,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
@@ -27,15 +36,6 @@ from search.engine.config import settings
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_NO_DISPATCHABLE_FACET,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SCOPE_PARTIAL,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.facets import _resolved_facets
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
@@ -46,10 +46,10 @@ from search.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     HarnessScope,
     build_observations_planned,
@@ -58,7 +58,7 @@ from tests.apis.search._harness import (
     sdmx_double,
     unit_check_planned,
 )
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

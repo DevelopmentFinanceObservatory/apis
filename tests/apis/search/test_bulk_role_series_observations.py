@@ -13,8 +13,19 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityUnitRequest
+from dfo_apis.search.models.parts.warning_codes import (
+    DEFLATOR_MISSING_OMITTED,
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_NO_DISPATCHABLE_FACET,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -27,17 +38,6 @@ from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import official_role_series
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
-    DEFLATOR_MISSING_OMITTED,
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_NO_DISPATCHABLE_FACET,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.facets import facet_admitted
 from search.engine.region.observations import bulk_role_series
 from search.engine.region.observations import fetch as region_fetch
@@ -70,15 +70,15 @@ from search.observations import (
     observation_settings,
 )
 from tests._json_fields import json_fields
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     build_observations_planned,
@@ -91,8 +91,8 @@ from tests.apis.search._harness import (
     sdmx_double,
     unit_check_planned,
 )
-from tests.apis.search._quantity import NO_QUANTITY
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._role_candidates import role_candidate
 from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver

@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.identity import IdentityShapeSchema
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
+from dfo_apis.search.models.terms.identity import IdentityShapeSchema
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -19,7 +20,6 @@ from search.engine.errors import (
     MembershipTooBroadError,
     RoleSignatureError,
 )
-from search.engine.region.codes import MEMBERS_ABSENT_FROM_GRAPH
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.resubmit_request import _identity_slots_to_wire

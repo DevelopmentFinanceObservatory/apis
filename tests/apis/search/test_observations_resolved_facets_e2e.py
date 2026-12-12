@@ -5,29 +5,29 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
 from search.engine.core import resolve_async
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     parse_sse,
     run_pinned,
     with_member_arcs,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

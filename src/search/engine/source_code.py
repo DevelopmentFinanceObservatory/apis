@@ -34,7 +34,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetBinding,
@@ -46,7 +46,7 @@ from search.engine.retrieval.bound_values import elects_within
 from search.engine.source_scope import SourceReference, SourceScope, source_label
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.identity import BaseIdentity
+    from dfo_apis.search.models.terms.identity import BaseIdentity
 
 type SourceCodeRefusalReason = Literal[
     "source_code_not_held", "source_code_ambiguous", "source_code_shares_variable"

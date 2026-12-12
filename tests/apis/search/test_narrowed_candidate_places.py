@@ -21,10 +21,10 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._binders import ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.test_candidate_place_roles import GNI_PPP
 from tests.apis.search.test_candidate_place_roles import NODES as _GNI_NODES
 from tests.apis.search.test_role_class_shapes import (

@@ -58,7 +58,7 @@ from search.engine.config import settings
 from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 from search.engine.retrieval.facts import _dcids_for
-from tests.apis.search._fake_sdmx import scope_availability_of
+from tests.apis.search.support._fake_sdmx import scope_availability_of
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.fixtures.keys import fixture_key
 from tests.fixtures.provenance import facet_provenance

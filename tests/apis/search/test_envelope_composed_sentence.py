@@ -11,29 +11,32 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.envelope import QueryEcho
-from dfo_apis.search.models.grammar import Slot
-from dfo_apis.search.models.request import ResubmitIdentityEntry
+from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+from dfo_apis.search.models.parts.envelope import QueryEcho
+from dfo_apis.search.models.terms.grammar import Slot
 from search.engine.assemble import build_no_data_part
 from search.engine.clients.llm import SupportsLLM
 from search.engine.core import _quick_no_data
 from search.engine.envelope import make_diagnostics, make_response, now_ms
 from search.engine.extract import Extraction, ExtractionResult
-from tests.apis.search._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import (
+    TOTAL_POPULATION_INDIA_FAMILY,
+    axis_confirming_reader,
+)
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     make_request,
     member_walk_reader,
     offline_resolve,
     with_member_arcs,
 )
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_parts_shape import (
     MIDDLE_FAILS_QUERY,
     MIDDLE_FAILS_VARIABLES,

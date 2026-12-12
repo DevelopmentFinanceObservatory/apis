@@ -16,8 +16,9 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SCOPE_PARTIAL
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -37,7 +38,6 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest
-from search.engine.region.codes import OBSERVATIONS_SCOPE_PARTIAL
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval import role_resolve
@@ -59,14 +59,14 @@ from search.heading.departure_fact import DepartureFact
 from tests.apis.search import test_latest_projection_facet as latest_projection
 from tests.apis.search import test_place_scope_default as place_scope
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,

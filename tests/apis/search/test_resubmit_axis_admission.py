@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from search.engine.errors import EngineInfraError
 from search.engine.region.promote_reread import _family_measurement_qualifier
 from search.engine.region.promote_shape import _confirm_axes_against_family
@@ -18,17 +18,20 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facts import read_five_tuple
 from search.engine.shape import identity_shape_for
-from tests.apis.search._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import (
+    AxisConfirmingGraphReader,
+    axis_confirming_reader,
+)
+from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_base,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_resubmit_standard_widen import GENDER_FEMALE
 from tests.fixtures import FakeGraph, _load_json
 

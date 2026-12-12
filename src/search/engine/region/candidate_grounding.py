@@ -12,37 +12,38 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
     Shape,
     Slot,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.options import (
-    SlotOptions,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -68,7 +69,6 @@ from search.engine.region.candidate_unit_election import (
     _CandidateUnitElectionMemo,
 )
 from search.engine.region.candidates import _Candidate
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.convertibility import (
     UnitCoverage,
     convertible_answer,

@@ -17,7 +17,7 @@ from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.interpret import Recall
 from search.engine.region.phase_intake import _phase_resolve_places
 from search.engine.region.state import ResolveState
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

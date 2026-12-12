@@ -4,20 +4,23 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard, served_provenances
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import build_observations_planned, dimensions_of
-from tests.apis.search._observations_doubles import MULTI_AXIS_SV, facet_axis_materialise_double
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import build_observations_planned, dimensions_of
+from tests.apis.search.support._observations_doubles import (
+    MULTI_AXIS_SV,
+    facet_axis_materialise_double,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -9,8 +9,8 @@ from types import MappingProxyType
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.clients.graph import Facet

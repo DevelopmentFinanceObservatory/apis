@@ -10,8 +10,8 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.config import settings
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft
-from tests.apis.search._discover_fixtures import std_sv_arcs
-from tests.apis.search._fail_open_deadline import assert_fail_open_deadline
+from tests.apis.search.support._discover_fixtures import std_sv_arcs
+from tests.apis.search.support._fail_open_deadline import assert_fail_open_deadline
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -244,7 +244,7 @@ class TestDeriveShapesSdgLabelUnchanged:
     """The topic-expanded SDG group has no recall score or recalled label."""
 
     def test_sdg_group_label_and_score_match_representative(self):
-        from tests.apis.search._discover_fixtures import sdg_taxonomy_graph
+        from tests.apis.search.support._discover_fixtures import sdg_taxonomy_graph
 
         graph = sdg_taxonomy_graph()
         shapes = derive_shapes(

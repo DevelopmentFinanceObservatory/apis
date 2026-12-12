@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import IdentityBindingValue
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
@@ -14,9 +14,9 @@ from dfo_data_tools.indexes.statvar_members import enumerate
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     HarnessScope,
     build_observations_planned,
     bulk_scope_series_planned,

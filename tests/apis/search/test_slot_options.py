@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.response import DefinitePart
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.response import DefinitePart
 from search.engine.region.grounding import _ground_answer
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -11,10 +11,10 @@ import pytest
 from pydantic import ValidationError
 
 import dfo_data_tools.indexes.skills_index.build as build_module
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResolveOptions,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -37,8 +37,8 @@ from search.engine.envelope import (
     skills_index_incomplete_warning,
 )
 from search.engine.region.result import RegionResult
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._conjoin_fixtures import PERSON_SHAPE, region_result
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result
 from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node
 
 pytestmark = pytest.mark.usefixtures(

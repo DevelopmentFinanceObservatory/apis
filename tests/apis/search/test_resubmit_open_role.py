@@ -25,11 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -39,16 +35,20 @@ from dfo_apis.search.models.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -60,9 +60,9 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
 from tests.scope import test_basis as basis
 

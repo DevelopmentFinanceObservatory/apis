@@ -9,22 +9,26 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
-    CoverageBare,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     StatusLiteral,
 )
 from search.engine.config import settings
@@ -33,24 +37,23 @@ from search.engine.envelope import now_ms
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED, QUERY_QUALIFIER_DROPPED
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import build_spec
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import (
     conjoin_spec as _spec,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     constraint_value_slot as _value_slot,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     gref as _gr,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     shape_five_tuple as _shape,
 )
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, FakeLLM, _load_json
 from tests.fixtures.keys import fixture_key
 

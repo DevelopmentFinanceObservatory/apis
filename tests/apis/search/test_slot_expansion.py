@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import Expansion
-from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.terms.grammar import Expansion
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
@@ -16,8 +16,8 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

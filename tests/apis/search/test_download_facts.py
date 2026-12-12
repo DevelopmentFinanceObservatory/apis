@@ -11,18 +11,18 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     YearsWithData,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.spec import (
+    DownloadLicence,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.spec import (
-    DownloadLicence,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
@@ -69,7 +69,7 @@ from search.engine.unit.conversion import (
     counted_conversion,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

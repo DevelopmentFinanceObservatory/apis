@@ -11,11 +11,19 @@ import pydantic
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsFor,
+    OptionsRequest,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OPTION_COVERAGE_PROBE_FAILED,
+    UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingUnbound,
@@ -28,10 +36,6 @@ from dfo_apis.search.models.identity import (
     IdentityUnitRequest,
     IdentityWindowAll,
     IdentityWindowRange,
-)
-from dfo_apis.search.models.options_door import (
-    OptionsFor,
-    OptionsRequest,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -48,17 +52,16 @@ from search.engine.errors import EngineInputError, GraphCapExceededError, GraphI
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
-from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED, UN_SYSTEM_UNAVAILABLE
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import sdmx_double
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import sdmx_double
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

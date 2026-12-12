@@ -6,10 +6,10 @@ from collections.abc import Callable
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     GraphRef,
@@ -18,10 +18,10 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
 from search.engine.bind import SlotBindingDraft
@@ -31,7 +31,7 @@ from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.shape import SlotKeyDraft
 from search.engine.spec_build import build_slot, build_spec
-from tests.apis.search._builders import gref as _gr
+from tests.apis.search.support._builders import gref as _gr
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

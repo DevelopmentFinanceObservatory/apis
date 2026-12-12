@@ -7,7 +7,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.coverage import CoverageBare
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import absent_readings
@@ -67,7 +68,6 @@ from search.engine.retrieval.role_scope import (
 )
 from search.engine.retrieval.standard import _bind_aware_order
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery

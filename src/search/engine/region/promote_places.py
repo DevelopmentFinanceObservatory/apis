@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
@@ -19,7 +20,6 @@ from search.engine.region.state import identity_served_stat_vars, presence_stat_
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.retrieval.facts import read_constraints
 from search.engine.shape import ShapeDraft, entities_by_role, is_role_bearing
-from search.role_kinds import graph_types
 
 
 def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:

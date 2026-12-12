@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -43,11 +43,16 @@ from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import layer2_key
 from search.engine.time_bind import TIME_TEXT_NOT_PARSED
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.search._binders import FakeAsk, elected_reply
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX, make_request, member_walk_reader, offline_events
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import FakeAsk, elected_reply
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    make_request,
+    member_walk_reader,
+    offline_events,
+)
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(

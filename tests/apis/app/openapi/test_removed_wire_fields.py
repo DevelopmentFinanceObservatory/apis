@@ -25,8 +25,8 @@ from typing import Any
 import pytest
 
 from dfo_apis.app import all_surfaces
+from dfo_apis.search.models.doors.schema import schema_payload
 from dfo_data_tools.platform.web.app import create_app
-from search.engine.schema import schema_payload
 
 _GRAPH_ENV_VARS = (
     "GRAPH_DCP_BASE_URL",

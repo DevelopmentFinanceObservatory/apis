@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from dfo_apis.search.models.grammar import SentenceToken
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import SentenceToken
 from search.render.heading import heading_for
 from search.render.tokens import plan_tokens, sentence_from_plan
 

@@ -8,6 +8,10 @@ import logging
 
 import pytest
 
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERSHIP_UNVERIFIED,
+    SLOT_DEFAULT_NOT_APPLIED,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import (
@@ -19,17 +23,16 @@ from search.engine.bind import (
 from search.engine.bind_repair import apply_shape_slot_defaults
 from search.engine.errors import GraphInfraError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED, SLOT_DEFAULT_NOT_APPLIED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

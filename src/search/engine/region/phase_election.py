@@ -11,9 +11,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    RETRIEVAL_SCORE_WEAK,
+    SLOT_DEFAULT_NOT_APPLIED,
+    SLOT_DEFAULTED,
+)
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
@@ -48,11 +53,6 @@ from search.engine.qualifier_match import (
     _normalize,
 )
 from search.engine.region.admissibility import draft_evidence
-from search.engine.region.codes import (
-    RETRIEVAL_SCORE_WEAK,
-    SLOT_DEFAULT_NOT_APPLIED,
-    SLOT_DEFAULTED,
-)
 from search.engine.region.coverage_series import holds_series, requested_window, series_reach
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
 from search.engine.region.phase_rank_bind import (

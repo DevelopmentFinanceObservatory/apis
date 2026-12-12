@@ -49,25 +49,32 @@ from pydantic import ValidationError
 
 import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
-from dfo_apis.search.models.options_door import (
+from dfo_apis.search.models.doors.openapi_examples import (
+    CATALOGUE_PLACE,
+    OPTIONS_BODY,
+    RESOLVE_BODY,
+    STATED_SCOPE_BODY,
+)
+from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,
     OptionsResponse,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
-from dfo_apis.search.models.scope import (
-    TextOrigin,
-)
-from dfo_apis.search.models.stated_scope_door import (
+from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models.doors.stated_scope_door import (
     StatedScopeEntry,
     StatedScopeReading,
     StatedScopeRequest,
     StatedScopeResponse,
+)
+from dfo_apis.search.models.spec.scope import (
+    TextOrigin,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -176,12 +183,6 @@ from search.engine.errors import (
 )
 from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
 from search.engine.extraction_store import build_extraction_store
-from search.engine.openapi_examples import (
-    CATALOGUE_PLACE,
-    OPTIONS_BODY,
-    RESOLVE_BODY,
-    STATED_SCOPE_BODY,
-)
 from search.engine.options.options_response_cache import (
     ComputedOptions,
     OptionsResponseCache,
@@ -202,7 +203,6 @@ from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import prepare_index_views
-from search.engine.schema import schema_payload
 from search.engine.sources.mint import warm_target_rows
 from search.engine.stated_scope import read_stated_scope
 from search.engine.unit.conversion_catalogue import (

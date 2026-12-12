@@ -31,19 +31,20 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.observations import (
-    omitted_observations,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
     ResolveResponse,
+)
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
+from dfo_apis.search.models.spec.observations import (
+    omitted_observations,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
@@ -95,7 +96,6 @@ from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
-from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
 from search.engine.response_cache import ResponseCache
@@ -110,13 +110,13 @@ from search.engine.source_scope import (
 )
 from search.render.heading import heading_for
 from search.render.tokens import plan_words
-from tests.apis.search._alternate_replay import assert_stand_in_replays
-from tests.apis.search._binders import ReplyBinder
-from tests.apis.search._builders import conjoin_spec, shape_five_tuple
-from tests.apis.search._fake_coverage import CoverageRow, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_events, offline_resolve
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._alternate_replay import assert_stand_in_replays
+from tests.apis.search.support._binders import ReplyBinder
+from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
+from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
+from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_aid_dataset_bind_e2e import (
     IMPUTED_LABEL,
     IMPUTED_LINES,

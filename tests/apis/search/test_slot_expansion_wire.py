@@ -10,25 +10,25 @@ from fastapi.testclient import TestClient
 
 import search.engine.region.promote_reread as promote_reread_module
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     Slot,
     SlotKey,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingUnbound,
     IdentityBindingValue,
     IdentitySlot,
     IdentityWindowAll,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -47,21 +47,21 @@ from search.engine.retrieval.bound_values import (
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_spec
 from search.scope.state import ScopeState
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     bound_place,
     gref,
     shape_five_tuple,
     unbound_slot,
     value_slot,
 )
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -120,7 +120,7 @@ def test_apply_slot_expansions_leaves_a_property_less_slot_untouched():
 
 
 def test_apply_declaration_version_states_the_index_hash():
-    from tests.apis.search._builders import conjoin_spec, shape_five_tuple
+    from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
     shape = shape_five_tuple("EconomicActivity", "amount")
     spec = conjoin_spec(shape, "x", sv_dcid="test_sv")
@@ -132,7 +132,7 @@ def test_apply_declaration_version_states_the_index_hash():
 
 def test_apply_declaration_version_is_a_no_op_when_nothing_of_this_kind_happened():
     """A resolution with no expansion has no declaration version."""
-    from tests.apis.search._builders import conjoin_spec, shape_five_tuple
+    from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
     shape = shape_five_tuple("EconomicActivity", "amount")
     spec = conjoin_spec(shape, "x", sv_dcid="test_sv")

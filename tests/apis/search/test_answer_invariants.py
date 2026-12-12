@@ -54,8 +54,8 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.search.models.identity import IdentityBindingValue
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
@@ -68,9 +68,9 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.departures import spec_departure_facts
 from search.engine.region.result import RegionResult
 from tests._covering_array import Grid, uncovered
-from tests.apis.search import _answer_invariants_record, _grid_cells
-from tests.apis.search import _answer_invariants_world as fixture_world
-from tests.apis.search._answer_invariants_world import (
+from tests.apis.search.support import _answer_invariants_record, _grid_cells
+from tests.apis.search.support import _answer_invariants_world as fixture_world
+from tests.apis.search.support._answer_invariants_world import (
     ALAND,
     ALT,
     BLAND,
@@ -1365,7 +1365,7 @@ def _batched_type_read(now: dict[str, Any], limit: dict[str, Any]) -> dict[str, 
 
 def _role_kind_read(door: str, now: dict[str, Any], limit: dict[str, Any]) -> dict[str, int]:
     """The read a resubmit makes after its label read to type the flow-role entities the code
-    index lists on no axis they are posted on (`search.role_kinds.check_role_kinds`), one
+    index lists on no axis they are posted on (`dfo_apis.search.models.terms.role_kinds.check_role_kinds`), one
     request and one serial step. The grid's places are no party of the fixture index, so a
     resubmit door makes it, and no other door does. Empty for a door that made no such read
     beyond `limit`."""

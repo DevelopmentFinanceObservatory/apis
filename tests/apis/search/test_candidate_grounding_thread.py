@@ -17,7 +17,7 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region import candidate_collapse
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.state import ResolveState
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

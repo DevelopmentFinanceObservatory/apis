@@ -11,14 +11,18 @@ from unittest.mock import patch
 import pydantic
 import pytest
 
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_PROBE_FAILED,
+)
+from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesEntityRef,
     SeriesStatVarRef,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -29,20 +33,19 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from search.engine.bind import _UniversalBindOutput
 from search.engine.errors import GraphCapExceededError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import OBSERVATIONS_NO_POINTS, OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.shape import ShapeDraft
-from tests.apis.search._base_identity import make_identity
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._base_identity import make_identity
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     build_observations_planned,
@@ -51,7 +54,7 @@ from tests.apis.search._harness import (
     stub_preview_result,
     walk_options,
 )
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from search.eval.cases import load_cases
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._harness import make_request, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

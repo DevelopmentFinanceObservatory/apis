@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, parse_sse
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs, parse_sse
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

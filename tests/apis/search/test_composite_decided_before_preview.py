@@ -12,22 +12,22 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
@@ -50,7 +50,7 @@ from search.engine.region.reading import ReadScope
 from search.engine.region.result import RegionResult
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import ResolveState
-from tests.apis.search._harness import offline_events, offline_resolve
+from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.apis.search.test_composite_answer import (
     BOTH,
     QUESTION,

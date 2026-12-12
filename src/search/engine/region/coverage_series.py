@@ -19,8 +19,8 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.vocab import EntityRoleKey
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.extract import DateRequest

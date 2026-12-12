@@ -55,7 +55,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.vocab import CandidateBasis
+from dfo_apis.search.models.terms.vocab import CandidateBasis
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from search.engine.quantity import denominator_meaning

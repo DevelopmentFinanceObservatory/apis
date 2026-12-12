@@ -16,7 +16,7 @@ from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.leg_phase import enter_phase
 from search.engine.region.result import RegionResult
-from tests.apis.search._harness import EMPTY_SDMX, make_request
+from tests.apis.search.support._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

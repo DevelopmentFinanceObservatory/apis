@@ -15,22 +15,22 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
-from dfo_apis.search.models.asked import (
-    AskedReading,
-    PartAsked,
-)
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
     ResubmitParsedEntry,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index

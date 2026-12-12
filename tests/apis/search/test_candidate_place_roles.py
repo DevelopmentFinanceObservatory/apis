@@ -31,17 +31,17 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.options_door import (
+from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -99,20 +99,20 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import UndirectedReading
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
-from tests.apis.search._binders import MenuRecordingBinder, elected_reply
-from tests.apis.search._builders import place_sets, settled_place_roles
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
+from tests.apis.search.support._builders import place_sets, settled_place_roles
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search._presence import raw_presence
-from tests.apis.search._quantity import NO_QUANTITY
-from tests.apis.search._search_app import search_app
-from tests.apis.search._virtual_clock import VirtualRequests
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
+from tests.apis.search.support._presence import raw_presence
+from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._search_app import search_app
+from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader

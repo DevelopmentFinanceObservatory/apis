@@ -13,8 +13,13 @@ from typing import ClassVar, cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import RawTextInput, ResolveRequest, ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import (
+    RawTextInput,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
@@ -32,24 +37,23 @@ from search.engine.region.availability import (
     read_coverage,
     read_menu_availability,
 )
-from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
-from tests.apis.search._base_identity import make_identity
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fail_open_deadline import (
+from tests.apis.search.support._base_identity import make_identity
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fail_open_deadline import (
     FAIL_OPEN_REQUESTS,
     assert_fail_open_deadline,
     request_deadline,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve, walk_options
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_admission import admitted_place_set, pruning_state
 from tests.fixtures import FakeGraph, make_resolver
 

@@ -14,31 +14,39 @@ from typing import get_args
 import httpx
 import pytest
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    OBSERVATIONS_NO_POINTS,
+    ORIGIN_CATALOGUE_STALE,
+    UN_SYSTEM_UNAVAILABLE,
+    WITHHELD_BY_REGISTRY,
+)
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+    omitted_observations,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     DataCommonsRef,
     GraphRef,
 )
-from dfo_apis.search.models.grammar import SourceRef as WireSourceRef
-from dfo_apis.search.models.observations import (
-    SeriesFacetRef,
-    omitted_observations,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.grammar import SourceRef as WireSourceRef
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -72,14 +80,6 @@ from search.engine.departures import warning_key
 from search.engine.errors import GraphInfraError
 from search.engine.events import ResponseEvent
 from search.engine.region import option_coverage, resubmit, withheld
-from search.engine.region.codes import (
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    OBSERVATIONS_NO_POINTS,
-    ORIGIN_CATALOGUE_STALE,
-    UN_SYSTEM_UNAVAILABLE,
-    WITHHELD_BY_REGISTRY,
-)
 from search.engine.region.facets import _resolved_facets
 from search.engine.region.observations import dispatch
 from search.engine.region.resubmit_request import _rebind_source_slot
@@ -89,16 +89,16 @@ from search.engine.region.withheld import with_withheld_warning
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._base_identity import make_identity, subject_entity
-from tests.apis.search._builders import conjoin_spec, gref, shape_five_tuple
-from tests.apis.search._fail_open_deadline import (
+from tests.apis.search.support._base_identity import make_identity, subject_entity
+from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple
+from tests.apis.search.support._fail_open_deadline import (
     FAIL_OPEN_REQUESTS,
     assert_fail_open_deadline,
     request_deadline,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
@@ -633,7 +633,7 @@ def test_a_stalled_source_label_read_keeps_the_warning_without_its_sources(monke
 
 
 def _response_event() -> ResponseEvent:
-    from tests.apis.search._harness import make_request, offline_resolve
+    from tests.apis.search.support._harness import make_request, offline_resolve
 
     return ResponseEvent(response=offline_resolve(make_request("population of Kenya")))
 
@@ -1096,7 +1096,7 @@ def test_a_streamed_read_states_the_refused_places_on_done(
     (`late_departures`) as a buffered answer's part states them. That is one `entity_unavailable`
     for the role naming every place, and nothing when the list is the one the part
     shipped."""
-    from dfo_apis.search.models.departure import Departure
+    from dfo_apis.search.models.parts.departure import Departure
     from search.engine.conjoin import assemble_region
     from search.engine.enrichment import late_departures, part_sources
     from search.engine.events import ObservationsEvent

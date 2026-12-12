@@ -12,12 +12,12 @@ import string
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResubmitPlaceholderEntry,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
 )
 from search.engine import config, core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
@@ -68,9 +68,9 @@ from search.engine.quantity_read import (
     build_quantity_prompt,
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
-from tests.apis.search._builders import sv_arcs
-from tests.apis.search._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
+from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
+from tests.apis.search.support._builders import sv_arcs
+from tests.apis.search.support._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
 from tests.apis.search.test_stated_words_read import COMPLETION, FEMALE, LIFE_EXPECTANCY
 from tests.data_tools.indexes.statvar_members.role_grid import synthetic_index
 from tests.data_tools.release.support import serving_index

@@ -16,8 +16,8 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.vocab import QuantityForm
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import QuantityForm
 from search.engine.clients.llm import SupportsLLM, for_stage, generate_structured_async
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import LLMInfraError

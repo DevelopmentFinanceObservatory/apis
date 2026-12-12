@@ -42,7 +42,7 @@ from tests.apis.datasets.doors.minting.test_definition_door import (
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     conversion_arcs,

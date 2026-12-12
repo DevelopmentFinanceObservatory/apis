@@ -16,8 +16,9 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.identity import IdentityBindingUnbound
-from dfo_apis.search.models.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.identity import IdentityBindingUnbound
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
@@ -38,7 +39,6 @@ from search.engine.retrieval.bound_values import (
     canonicalise_identity,
     refuse_source_outside_family,
 )
-from search.engine.spec_id import mint_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

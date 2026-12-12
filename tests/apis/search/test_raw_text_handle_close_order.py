@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput
+from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
@@ -16,8 +16,8 @@ from search.engine.entry import raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

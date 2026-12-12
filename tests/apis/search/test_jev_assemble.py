@@ -12,8 +12,8 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.vocab import Axis
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import Axis
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders.base import ApplyPolicies, BindRequest

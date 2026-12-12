@@ -8,7 +8,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedInput,
@@ -16,7 +16,7 @@ from dfo_apis.search.models.request import (
     ResolveOptions,
     SourceMention,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )

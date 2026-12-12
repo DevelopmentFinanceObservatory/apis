@@ -12,7 +12,7 @@ import search.engine.app as app_module
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.errors import LLMInfraError
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

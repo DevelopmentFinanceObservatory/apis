@@ -15,10 +15,7 @@ from typing import NamedTuple
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -26,20 +23,23 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     PartScope,
     TextOrigin,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
@@ -54,11 +54,11 @@ from search.scope.build import build_part_scope
 from search.scope.sector import read_sector, sector_concept, sector_rule
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import ScopeFacts
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.fixtures import FakeGraph
 

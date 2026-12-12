@@ -24,9 +24,9 @@ import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_serv
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
 from search.engine.extract import Extraction, ExtractionResult
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE
-from tests.apis.search._options_fixtures import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE
+from tests.apis.search.support._options_fixtures import (
     KENYA_DCID,
     options_request,
     place_graph,

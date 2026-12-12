@@ -18,26 +18,27 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
-from dfo_apis.search.models.asked import (
-    AskedMeasure,
-    PartAsked,
-)
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedMeasure,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
@@ -48,10 +49,9 @@ from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.retrieval import bound_values
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
-from search.engine.spec_id import identity_spec_id
-from tests.apis.search._fake_coverage import CoverageRow, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import arcs
 from tests.apis.search.test_composite_resubmit_mint import dac2a as _dac2a_resubmits
 from tests.apis.search.test_dac2a_destination_populations import IMPUTED_ONLY

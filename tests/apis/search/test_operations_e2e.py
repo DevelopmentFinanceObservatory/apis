@@ -14,7 +14,7 @@ import asyncio
 import pytest
 from dfo_spec_kit.registry import load_registry
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -26,20 +26,20 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_events
 from search.engine.events import ResponseEvent, SentenceEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity, ExtractedOperation, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_bind import (
     RESOLVE_DETECT_QUERY,
     RESOLVE_NODES,

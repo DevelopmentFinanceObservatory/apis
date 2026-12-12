@@ -6,44 +6,48 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    PLACE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from search.engine.conjoin import _build_part
-from search.engine.region.codes import (
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    PLACE_SCOPE_DEFAULTED,
-)
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
     make_base,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     gref as _gref,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     unbound_slot as _unbound_slot,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options, with_member_arcs
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    walk_options,
+    with_member_arcs,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

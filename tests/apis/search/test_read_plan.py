@@ -10,8 +10,9 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
-from dfo_apis.search.models.coverage import CoverageBreadth, CoverageExact
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -67,10 +68,9 @@ from search.engine.retrieval.role_resolve import _elect_role_class, _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope, pair_series
 from search.engine.unit.refs import unit_prices
 from search.observations import observation_settings
-from search.scope_window import WindowTooLong
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient, plan_observations
-from tests.apis.search._harness import lead_selected
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
+from tests.apis.search.support._harness import lead_selected
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

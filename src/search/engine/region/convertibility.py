@@ -16,14 +16,19 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import (
+    CURRENCY_UNMAPPED_OMITTED,
+    DATE_COVERAGE_PARTIAL,
+    DEFLATOR_MISSING_OMITTED,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
     in_window,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
@@ -81,11 +86,6 @@ from search.engine.departures import (
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
-from search.engine.region.codes import (
-    CURRENCY_UNMAPPED_OMITTED,
-    DATE_COVERAGE_PARTIAL,
-    DEFLATOR_MISSING_OMITTED,
-)
 from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
 from search.engine.retrieval.download import deflator_omissions

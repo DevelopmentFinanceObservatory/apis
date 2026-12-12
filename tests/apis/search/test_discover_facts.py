@@ -17,7 +17,7 @@ from search.engine.retrieval.facts import (
 )
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import identity_shape_for
-from tests.apis.search._discover_fixtures import (
+from tests.apis.search.support._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,
     PROP_PURPOSE,

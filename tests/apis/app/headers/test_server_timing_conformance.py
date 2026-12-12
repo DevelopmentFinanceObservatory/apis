@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import SERVER_TIMING_HEADER
-from tests.apis.search._search_app import with_fake_search_deps
+from tests.apis.search.support._search_app import with_fake_search_deps
 from tests.fixtures import FakeGraph
 
 _ENV_VARS = (

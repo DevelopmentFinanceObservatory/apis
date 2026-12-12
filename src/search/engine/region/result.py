@@ -9,47 +9,53 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.asked import (
-    AskedExclusion,
-    AskedReading,
-    PartAsked,
-)
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.options import (
-    SlotOptions,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedPart,
     PartOrigin,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    AskedReading,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ALTERNATES_UNEVALUATED,
+    QUERY_QUALIFIER_DROPPED,
+    _ObsProbeResult,
+    _OptionProbeResult,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
     NoDataReason,
@@ -70,12 +76,6 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.events import PlaceOptionsEvent
-from search.engine.region.codes import (
-    ALTERNATES_UNEVALUATED,
-    QUERY_QUALIFIER_DROPPED,
-    _ObsProbeResult,
-    _OptionProbeResult,
-)
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
@@ -316,7 +316,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `dfo_apis.search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
+    # `dfo_apis.search.models.doors.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.

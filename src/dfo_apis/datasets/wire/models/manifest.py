@@ -1218,7 +1218,7 @@ class DefinitionModel(BaseModel):
     schema_version: int
     spec_id: str
     identity: Mapping[str, object] = Field(
-        description="the identity-core document, shaped as dfo_apis.search.models.identity.BaseIdentity "
+        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity "
         "and published at GET /api/search/json-schema"
     )
 

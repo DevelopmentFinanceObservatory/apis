@@ -15,9 +15,9 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityBindingValue
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
@@ -25,10 +25,10 @@ from search.engine.extract import DateRequest
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._binders import ReplyBinder
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import ReplyBinder
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     csv_header,
@@ -497,7 +497,7 @@ def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
 
     from search.engine.region.phase_place_materialise import _cluster_hold
     from search.engine.region.place_context import PlaceContext
-    from tests.apis.search._builders import subject_place_roles
+    from tests.apis.search.support._builders import subject_place_roles
 
     deadlines: list[float | None] = []
 

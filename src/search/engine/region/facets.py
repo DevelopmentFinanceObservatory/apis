@@ -12,11 +12,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
@@ -24,13 +30,7 @@ from dfo_apis.search.models.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.observations import (
-    SeriesFacetRef,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     FacetBasis,
 )

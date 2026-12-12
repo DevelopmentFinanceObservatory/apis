@@ -37,9 +37,9 @@ from pathlib import Path
 
 import httpx
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.spec import Spec
-from dfo_apis.search.models.statvar import SentenceFacts
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.release.serving.service import get_release_service
 from search.engine.closest_match import bound_code_names, reading_inputs, spec_closest_match_fact

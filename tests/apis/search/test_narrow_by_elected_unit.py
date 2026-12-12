@@ -16,8 +16,8 @@ from search.engine.region.facets import (
 from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan
-from tests.apis.search._harness import lead_selected
-from tests.apis.search._role_candidates import role_candidate
+from tests.apis.search.support._harness import lead_selected
+from tests.apis.search.support._role_candidates import role_candidate
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

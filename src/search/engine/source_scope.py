@@ -47,8 +47,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from dfo_apis.search.models.request import ParsedPart, SourceMention
-from dfo_apis.search.models.vocab import SourceRefKind
+from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
+from dfo_apis.search.models.terms.vocab import SourceRefKind
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index

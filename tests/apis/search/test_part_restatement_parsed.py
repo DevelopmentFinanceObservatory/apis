@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedInput,
@@ -13,7 +13,7 @@ from dfo_apis.search.models.request import (
     SourceMention,
 )
 from search.engine.entry.parsed import _part_restatement
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

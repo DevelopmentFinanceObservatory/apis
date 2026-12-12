@@ -13,12 +13,13 @@ from typing import Any, cast
 
 import pytest
 
+import dfo_apis.search.models.terms.scope_window
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
-import search.scope_window
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.grammar import HeldKind, TimeWindow
-from dfo_apis.search.models.response import Part
+from dfo_apis.search.models.doors.response import Part
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
+from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.binders import Binder
@@ -42,17 +43,16 @@ from search.engine.retrieval.standard import _newest_year_ahead, _no_data_in_yea
 from search.engine.time_bind import parse_time_text
 from search.engine.unit.conversion import ConversionPeriod
 from search.render.plan import render_sentence
-from search.scope_window import ScopeWindowSettings
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-from tests.apis.search._binders import ReplyBinder, elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -629,7 +629,9 @@ def test_the_year_cap_counts_the_years_a_trailing_span_asks_for(
     """Under a five-year cap, "the last five years" reads eight years before the answer
     settles and answers its five newest."""
     monkeypatch.setattr(
-        search.scope_window, "_SETTINGS", ScopeWindowSettings(scope_max_window_years=5)
+        dfo_apis.search.models.terms.scope_window,
+        "_SETTINGS",
+        ScopeWindowSettings(scope_max_window_years=5),
     )
     result = _trailing_answer(
         monkeypatch, search_settings, route, range(2000, 2025), "the last five years"

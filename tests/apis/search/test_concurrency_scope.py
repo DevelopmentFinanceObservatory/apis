@@ -11,10 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    Slot,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
@@ -22,6 +19,9 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
 )
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
@@ -33,9 +33,9 @@ from search.engine.concurrency import (
 )
 from search.engine.core import resolve_events
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

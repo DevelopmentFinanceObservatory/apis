@@ -18,22 +18,22 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityWindowAll,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     WholeRequest,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     Entry,
     OptionAvailability,
     PartScope,
     ProviderBinding,
     SlotBinding,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindowAll,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
@@ -46,7 +46,7 @@ from search.scope.rules import AXIS_RULES, AxisRule
 from search.scope.side import AGENCIES_COUNTED_TWICE
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.scope import test_provider as provider_fixture
 from tests.scope import test_region as region_fixture
 from tests.scope._axes import explicit, switch

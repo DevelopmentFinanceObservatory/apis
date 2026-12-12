@@ -6,10 +6,10 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.vocab import EntityRoleKey
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from search.engine.errors import RoleEntityUnplaced
-from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.shape import ShapeDraft, entities_by_role, is_role_bearing, role_names_by_axis
 from search.observations import as_entity_role_key
 

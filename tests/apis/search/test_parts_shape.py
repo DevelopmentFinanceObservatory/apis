@@ -9,14 +9,14 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -26,18 +26,25 @@ from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from tests.apis.search._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
-from tests.apis.search._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM, elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._axis_doubles import (
+    TOTAL_POPULATION_INDIA_FAMILY,
+    axis_confirming_reader,
+)
+from tests.apis.search.support._binders import (
+    BIRTH_RATE_CANDIDATES,
+    KeyedBindReplyLLM,
+    elected_reply,
+)
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     PINNED_DATE,
     make_request,
     materialise_double_from_obs,
     offline_resolve,
     parse_sse,
 )
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_availability import TestMemberProbeRunsNearestReal
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.coverage import Headline, HeadlineYear
+from dfo_apis.search.models.spec.coverage import Headline, HeadlineYear
 from search.engine.assemble import build_definite_part
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from tests.apis.search._assemble_fixtures import make_spec
+from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

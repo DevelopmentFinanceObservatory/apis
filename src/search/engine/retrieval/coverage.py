@@ -34,7 +34,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBare,
     CoverageBreadth,
@@ -43,7 +43,7 @@ from dfo_apis.search.models.coverage import (
     HeadlineYear,
     MissingYear,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -82,8 +82,8 @@ from typing import cast
 import rfc8785
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.models.identity import IdentityFacetValueNationalCurrency
-from dfo_apis.search.models.options_door import OptionsRequest
+from dfo_apis.search.models.doors.options_door import OptionsRequest
+from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

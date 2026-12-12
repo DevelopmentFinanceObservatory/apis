@@ -15,12 +15,12 @@ from typing import Literal, cast
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.outcomes import NoData
-from dfo_apis.search.models.response import NoDataPart
-from dfo_apis.search.models.spec import Spec
-from dfo_apis.search.models.trace import ResolvedQualifier
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -95,10 +95,10 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.apis.search._binders import FakeAsk, RatingBinder, keep_the_pick
-from tests.apis.search._builders import place_sets
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._index_slots import crs_flow_slot_keys, own_variable_spans, read_text
+from tests.apis.search.support._binders import FakeAsk, RatingBinder, keep_the_pick
+from tests.apis.search.support._builders import place_sets
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._index_slots import crs_flow_slot_keys, own_variable_spans, read_text
 from tests.conftest import minimal_spec
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

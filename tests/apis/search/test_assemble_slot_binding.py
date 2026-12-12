@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -13,7 +13,7 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     TimeWindow,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     Axis,
     BindingKind,
 )

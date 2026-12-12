@@ -19,8 +19,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -31,16 +31,23 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import served_members
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.search._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader
-from tests.apis.search._base_identity import PERSON_COUNT_SHAPE, make_identity, subject_entity
-from tests.apis.search._builders import unbound_slot
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._axis_doubles import (
+    AxisConfirmingGraphReader,
+    axis_confirming_reader,
+)
+from tests.apis.search.support._base_identity import (
+    PERSON_COUNT_SHAPE,
+    make_identity,
+    subject_entity,
+)
+from tests.apis.search.support._builders import unbound_slot
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_arcs, walk_options
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_arcs, walk_options
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.fixtures import FakeGraph
 

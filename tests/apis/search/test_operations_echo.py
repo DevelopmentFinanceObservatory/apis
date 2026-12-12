@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     _PARSED_MAX_OPERATION_PHRASE_CHARS,
     _PARSED_MAX_PART_OPERATIONS,
     MAX_FORECAST_TARGET_YEAR,
@@ -18,14 +18,14 @@ from dfo_apis.search.models.request import (
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Resolution,
 )
 from search.engine.config import SearchSettings
 from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.extract import MAX_OPERATIONS
 from search.engine.fanout import _placeholder_no_data
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

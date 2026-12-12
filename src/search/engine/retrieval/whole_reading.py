@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.identity import BaseIdentity, IdentityWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
     POPULATION_CLASS,

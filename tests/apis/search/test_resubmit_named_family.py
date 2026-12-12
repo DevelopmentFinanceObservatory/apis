@@ -7,18 +7,23 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_reread
 from search.engine.region.resubmit import resolve_spec_resubmit
-from tests.apis.search._base_identity import GDP_SHAPE, make_base, make_identity, subject_entity
-from tests.apis.search._builders import value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._base_identity import (
+    GDP_SHAPE,
+    make_base,
+    make_identity,
+    subject_entity,
+)
+from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

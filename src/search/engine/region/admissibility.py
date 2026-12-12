@@ -54,9 +54,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.trace import ResolvedQualifier
-from dfo_apis.search.models.vocab import NoDataReason
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.interpretation import Interpretation
 from search.engine.measure_verdict import (

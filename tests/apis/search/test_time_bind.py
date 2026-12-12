@@ -7,7 +7,7 @@ from typing import ClassVar
 
 import pytest
 
-from dfo_apis.search.models.envelope import Warning
+from dfo_apis.search.models.parts.envelope import Warning
 from search.engine.extract import DateRequest, dates_to_request
 from search.engine.time_bind import TIME_TEXT_FORMS, TIME_TEXT_NOT_PARSED, parse_time_text
 

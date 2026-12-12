@@ -13,35 +13,40 @@ from typing import Literal, cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    BindingUnbound,
-    GraphRef,
-    Slot,
-    SlotKey,
-)
-from dfo_apis.search.models.identity import (
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.observations import (
-    SeriesFacetRef,
-)
-from dfo_apis.search.models.options_door import (
+from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.spec_id import (
+    bound_facet_axes,
+    build_identity_projection,
+    build_spec_identity,
+)
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingUnbound,
+    GraphRef,
+    Slot,
+    SlotKey,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -97,18 +102,13 @@ from search.engine.source_scope import (
     compile_sources,
 )
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
-from search.engine.spec_id import (
-    bound_facet_axes,
-    build_identity_projection,
-    build_spec_identity,
-)
 from search.engine.stated_words_read import StatedWordsOutput
 from search.observations import provenance_facet_ref
 from tests.apis.search import test_pool_election as pools
-from tests.apis.search._binders import nominee_ratings
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._binders import nominee_ratings
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.test_admissibility_table import FACETS, GDP_SOLE_OPTION, SoleOptionLLM, node
 from tests.apis.search.test_ids_index_sourcing import crs_arcs, derive_one, ids_shape_draft
 from tests.apis.search.test_parsed_pipeline import fertility_kenya_part
@@ -799,7 +799,7 @@ def test_an_ambiguous_source_answers_no_data_with_an_option_per_candidate(
 def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     """A pinned provenance scopes every read of the options door before DFO precedence, as
     a resubmit reads it, so a base pin answers at a place a DFO table also holds."""
-    from dfo_apis.search.models.identity import IdentityBindingSet
+    from dfo_apis.search.models.terms.identity import IdentityBindingSet
 
     seen: list[frozenset[str] | None] = []
 

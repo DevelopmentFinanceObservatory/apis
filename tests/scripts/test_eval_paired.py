@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service

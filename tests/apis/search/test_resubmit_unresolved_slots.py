@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import BindingUnbound, Slot, SlotKey
+from dfo_apis.search.models.terms.grammar import BindingUnbound, Slot, SlotKey
 from search.engine.region.arcs import (
     inapplicable_slots_from_arcs,
     unresolved_slots_from_arcs,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._builders import value_slot as _value_slot
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._builders import value_slot as _value_slot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

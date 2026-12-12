@@ -7,8 +7,8 @@ import string
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_apis.search.models.grammar import Slot
-from dfo_apis.search.models.spec import ResolvedFacet
+from dfo_apis.search.models.spec.spec import ResolvedFacet
+from dfo_apis.search.models.terms.grammar import Slot
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, is_price_basis

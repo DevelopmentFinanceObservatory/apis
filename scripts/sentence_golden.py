@@ -19,7 +19,7 @@ options, open-axis and role-axis facts, measure label, the trace's sources and s
 with its recorded sentence. The slot filters carry each slot's key, binding kind, values and
 provenance, so a replay reads every declared default the answer stated. Beside `resolved`
 each Spec stores `sentence_facts`, what the renderer reads that the wire does not carry: the
-facts of its served members (`dfo_apis.search.models.statvar.SentenceFacts`),
+facts of its served members (`dfo_apis.search.models.terms.statvar.SentenceFacts`),
 which the in-process panel run records from each answer, and, for a Spec whose measure label
 names code pairs, those pairs (`measure_label_named_values`), which the script derives from
 the Spec's `measure_axis_values` and the measure index of the release `GRAPH_RELEASE_URI` names,
@@ -78,21 +78,21 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.assumption import (
-    Assumption,
-)
-from dfo_apis.search.models.grammar import (
-    SentenceToken,
-)
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     Part,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.grammar import (
+    SentenceToken,
+)
+from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
 from dfo_data_tools.indexes.binding.release import bound_served_release

@@ -13,7 +13,7 @@ from search.engine.reading_coverage import ObservedYears
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import read_slot_taxonomy
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from tests.apis.search._discover_fixtures import (
+from tests.apis.search.support._discover_fixtures import (
     PROP_PURPOSE,
     PROP_RECIPIENT,
     PROP_SCHEME,
@@ -21,7 +21,7 @@ from tests.apis.search._discover_fixtures import (
     fake_graph_with_svs,
     three_constraint_arcs,
 )
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph
 

@@ -13,7 +13,10 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -21,11 +24,8 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -67,14 +67,14 @@ from search.engine.retrieval.derive import derive_shapes, member_group_class
 from search.engine.retrieval.facts import FiveTuple as ShapeFiveTuple
 from search.engine.shape import ShapeDraft, identity_shape_for
 from search.eval.cases import load_cases
-from tests.apis.search._base_identity import destination_entity, make_base
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._base_identity import destination_entity, make_base
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import member_walk_reader
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.release.support import origin_release
 from tests.fixtures import FakeGraph

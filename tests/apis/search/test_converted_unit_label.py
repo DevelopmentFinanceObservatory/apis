@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import IdentityFacetValueRequest, IdentityUnitRequest
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from search.engine.clients.graph import Facet
 from search.engine.region.facets import answer_facet_dcids, answer_facets
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES

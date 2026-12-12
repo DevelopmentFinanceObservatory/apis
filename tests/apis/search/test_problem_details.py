@@ -11,15 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from search.engine.config import settings
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
     subject_entity,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE, member_walk_reader
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE, member_walk_reader
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -811,7 +811,7 @@ class TestIdentityFacetBindingUnion:
     def test_ref_form_resolves_to_identity_binding_value(self):
         from pydantic import TypeAdapter
 
-        from dfo_apis.search.models.identity import IdentityBindingValue, IdentityFacetBinding
+        from dfo_apis.search.models.terms.identity import IdentityBindingValue, IdentityFacetBinding
 
         binding = TypeAdapter(IdentityFacetBinding).validate_python({"state": "value", "ref": "x"})
         assert isinstance(binding, IdentityBindingValue)
@@ -820,7 +820,7 @@ class TestIdentityFacetBindingUnion:
     def test_set_form_resolves_to_identity_binding_set(self):
         from pydantic import TypeAdapter
 
-        from dfo_apis.search.models.identity import IdentityBindingSet, IdentityFacetBinding
+        from dfo_apis.search.models.terms.identity import IdentityBindingSet, IdentityFacetBinding
 
         binding = TypeAdapter(IdentityFacetBinding).validate_python(
             {"state": "set", "refs": ["a", "b"]}
@@ -831,7 +831,10 @@ class TestIdentityFacetBindingUnion:
     def test_request_form_resolves_to_identity_facet_value_request(self):
         from pydantic import TypeAdapter
 
-        from dfo_apis.search.models.identity import IdentityFacetBinding, IdentityFacetValueRequest
+        from dfo_apis.search.models.terms.identity import (
+            IdentityFacetBinding,
+            IdentityFacetValueRequest,
+        )
 
         binding = TypeAdapter(IdentityFacetBinding).validate_python(
             {"state": "value", "request": {"currency": "USD", "prices": "current"}}
@@ -842,7 +845,7 @@ class TestIdentityFacetBindingUnion:
     def test_national_currency_form_resolves_to_identity_facet_value_national_currency(self):
         from pydantic import TypeAdapter
 
-        from dfo_apis.search.models.identity import (
+        from dfo_apis.search.models.terms.identity import (
             IdentityFacetBinding,
             IdentityFacetValueNationalCurrency,
         )
@@ -857,7 +860,7 @@ class TestIdentityFacetBindingUnion:
     def test_national_currency_form_off_the_unit_axis_is_refused(self, axis):
         from pydantic import ValidationError
 
-        from dfo_apis.search.models.identity import BaseIdentity
+        from dfo_apis.search.models.terms.identity import BaseIdentity
 
         with pytest.raises(ValidationError, match="national-currency form is only valid"):
             BaseIdentity.model_validate(
@@ -895,7 +898,7 @@ class TestIdentityFacetBindingUnion:
         tag-not-found shape a completely unrecognised binding gets."""
         from pydantic import TypeAdapter, ValidationError
 
-        from dfo_apis.search.models.identity import IdentityFacetBinding
+        from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 
         with pytest.raises(ValidationError) as exc_info:
             TypeAdapter(IdentityFacetBinding).validate_python({"state": "value", **members})
@@ -914,7 +917,7 @@ class TestIdentityUnitRequestBaseYearStrictness:
     def test_bool_base_year_is_rejected(self):
         from pydantic import ValidationError
 
-        from dfo_apis.search.models.identity import IdentityUnitRequest
+        from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 
         with pytest.raises(ValidationError):
             IdentityUnitRequest(currency="USD", prices="constant", base_year=True)
@@ -922,13 +925,13 @@ class TestIdentityUnitRequestBaseYearStrictness:
     def test_numeric_string_base_year_is_rejected(self):
         from pydantic import ValidationError
 
-        from dfo_apis.search.models.identity import IdentityUnitRequest
+        from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 
         with pytest.raises(ValidationError):
             IdentityUnitRequest(currency="USD", prices="constant", base_year="2023")
 
     def test_int_base_year_is_accepted_unchanged(self):
-        from dfo_apis.search.models.identity import IdentityUnitRequest
+        from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 
         request = IdentityUnitRequest(currency="USD", prices="constant", base_year=2023)
         assert request.base_year == 2023

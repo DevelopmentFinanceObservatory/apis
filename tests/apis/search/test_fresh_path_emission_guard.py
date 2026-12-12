@@ -9,18 +9,18 @@ import asyncio
 
 import pytest
 
-from search.engine.bind import SlotBindingDraft
-from search.engine.quantity_read import QuantityOutput
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
 )
+from search.engine.bind import SlotBindingDraft
+from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import sv_arcs as _sv_arcs
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import sv_arcs as _sv_arcs
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

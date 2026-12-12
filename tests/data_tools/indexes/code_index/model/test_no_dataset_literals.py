@@ -31,6 +31,16 @@ _DECLARATIONS = (
     _ROOTS[-1] / "model" / "declarations.py",
     _ROOTS[-1] / "model" / "declared_words.py",
 )
+# Engine modules that have moved into dfo_apis.search keep their scan at their new homes.
+_MOVED_ENGINE_FILES = tuple(
+    _REPO / "src" / "dfo_apis" / "search" / "models" / path
+    for path in (
+        "doors/openapi_examples.py",
+        "doors/schema.py",
+        "parts/warning_codes.py",
+        "spec/spec_id.py",
+    )
+)
 
 
 def _dataset_names(index: CodeIndex) -> set[str]:
@@ -79,7 +89,8 @@ def test_no_election_module_names_a_declared_dataset_or_its_own_codes():
     index = get_index()
     banned = _dataset_names(index) | _single_dataset_codes(index)
     files = sorted(
-        path for root in _ROOTS for path in root.rglob("*.py") if path not in _DECLARATIONS
+        [path for root in _ROOTS for path in root.rglob("*.py") if path not in _DECLARATIONS]
+        + list(_MOVED_ENGINE_FILES)
     )
 
     hits = [

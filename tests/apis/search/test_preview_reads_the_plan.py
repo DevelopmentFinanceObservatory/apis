@@ -13,21 +13,21 @@ import pytest
 from dfo_frame_grammar import Frame
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.identity import IdentityUnitRequest
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.extract import DateRequest
-from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_standard
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
     sdmx_double,

@@ -20,21 +20,21 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
@@ -46,9 +46,9 @@ from search.engine.entry import dataset_resubmit
 from search.engine.region import phase_election, scope_decision
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.state import ResolveState
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import CRS_MEMBER, DAC2A, ScriptedLLM
 from tests.apis.search.test_whole_total_bind_e2e import (
     FRA,

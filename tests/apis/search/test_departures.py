@@ -7,14 +7,32 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.observations import (
+    ObservationSeries,
+    ObservationSeriesConversion,
+    SeriesEntityRef,
+    SeriesFacetRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedFilter,
+)
+from dfo_apis.search.models.terms.entity import (
     EntityGroup,
     ResolvedEntity,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     GraphRef,
@@ -23,31 +41,13 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowLatest,
     IdentityWindowRange,
 )
-from dfo_apis.search.models.observations import (
-    ObservationSeries,
-    ObservationSeriesConversion,
-    SeriesEntityRef,
-    SeriesFacetRef,
-    SeriesStatVarRef,
-    SpecObservations,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
-)
-from dfo_apis.search.models.trace import (
-    ResolvedFilter,
 )
 from search.engine.assemble import build_no_data_part, part_departure_facts
 from search.engine.clients.graph import Facet
@@ -73,9 +73,12 @@ from search.engine.retrieval.read_plan import WindowGap, data_years, plan_standa
 from search.engine.spec_build import with_members_left_out
 from search.heading.departure_fact import DepartureFact, UnservedMembers, ordered_facts
 from search.heading.words import content_words
-from tests.apis.search._assemble_fixtures import make_spec
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import build_observations_planned, materialise_double_from_obs
+from tests.apis.search.support._assemble_fixtures import make_spec
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
+    build_observations_planned,
+    materialise_double_from_obs,
+)
 from tests.apis.search.test_observations_window_and_label import recorded_and_estimated_obs
 from tests.fixtures import FakeGraph
 

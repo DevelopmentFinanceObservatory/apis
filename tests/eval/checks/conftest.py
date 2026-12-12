@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from scripts.sentence_golden import spec_dicts
 from search.eval.cases import Case, Family, Gl, validate_case
 from search.eval.checks import ScoreContext, WireSchema

@@ -16,21 +16,21 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.observations import omitted_observations
-from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.models.vocab import ObservationsOmissionReason
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.spec.observations import omitted_observations
+from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from search.engine import enrichment
 from search.engine.app import create_app
 from search.engine.codes import WARNING_CODES
 from search.engine.core import resolve_events
 from search.engine.events import ObservationsEvent, serialize_sse
-from search.engine.region.codes import (
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import PINNED_DATE, parse_sse
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import PINNED_DATE, parse_sse
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -42,7 +42,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The closed vocabulary as declared in dfo_apis.search.models.vocab -- hardcoded (not
+# The closed vocabulary as declared in dfo_apis.search.models.terms.vocab -- hardcoded (not
 # re-derived from get_args) so a reason added, removed, or renamed there
 # without a matching update here fails this test rather than passing by
 # construction.

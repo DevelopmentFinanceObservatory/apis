@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.region.resubmit import resolve_spec_resubmit
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.test_resubmit_standard_widen import (
     ACTIVITY_SOURCE_BOUND,
     ACTIVITY_SOURCE_UNBOUND,

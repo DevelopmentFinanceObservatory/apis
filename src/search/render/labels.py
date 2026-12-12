@@ -5,13 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     Binding,
     BindingSet,
     BindingValue,
@@ -20,7 +20,7 @@ from dfo_apis.search.models.grammar import (
     Slot,
     SlotValue,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     SentenceAxis,
 )
 from dfo_data_tools.platform.vocabulary.roles import (

@@ -14,13 +14,13 @@ from typing import cast
 
 from dfo_spec_kit import identity as _identity
 
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityShape,
     IdentityShapePin,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
 from dfo_data_tools.indexes.code_index.model.composites import (

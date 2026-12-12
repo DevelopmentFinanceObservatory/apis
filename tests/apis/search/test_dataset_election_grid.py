@@ -45,44 +45,45 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
-from dfo_apis.search.models.coverage import (
-    CoverageExact,
-)
-from dfo_apis.search.models.entity import (
-    Entity,
-    EntityRoleDirectional,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Spec,
 )
-from dfo_apis.search.models.trace import (
+from dfo_apis.search.models.spec.spec_id import build_spec_identity, mint_identity
+from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+    EntityRoleDirectional,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
 )
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
@@ -228,16 +229,15 @@ from search.engine.shape import (
 )
 from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
-from search.engine.spec_id import build_spec_identity, mint_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._binders import as_bound
-from tests.apis.search._builders import place_sets, settled_place_roles
-from tests.apis.search._fake_coverage import empty_coverage_snapshot, patch_coverage
-from tests.apis.search._harness import offline_resolve
-from tests.apis.search._index_slots import read_text
-from tests.apis.search._quantity import QuantityReadOnlyLLM
-from tests.apis.search._source_scopes import part_scope
+from tests.apis.search.support._binders import as_bound
+from tests.apis.search.support._builders import place_sets, settled_place_roles
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._index_slots import read_text
+from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph

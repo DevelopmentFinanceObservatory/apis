@@ -50,7 +50,7 @@ A dataset declares it (`code_index.types.DatasetDeclaration.account`).
 ROLE_AXES: Mapping[str, RoleAxis] = FLOW_ROLE_AXES
 
 # The flow-axis labels themselves, `ROLE_AXES`'s values. A caller's role
-# key can be spelled as one of these (`search.engine.spec_id.entity_role_key`
+# key can be spelled as one of these (`dfo_apis.search.models.spec.spec_id.entity_role_key`
 # mints `origin`/`destination`), which `axis_for_role` cannot read back, so
 # the resolver checks the labels against declared roles' axes directly.
 AXIS_LABELS: frozenset[RoleAxis] = frozenset(ROLE_AXES.values())

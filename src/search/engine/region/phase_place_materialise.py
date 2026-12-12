@@ -16,28 +16,35 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    IdentityCurrencyRole,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
-    SpecObservations,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    DENOMINATOR_UNVERIFIED,
+    MEMBERSHIP_UNVERIFIED,
+    OBSERVATIONS_TIMED_OUT,
+    SEAM_OFF_INFO_CODE,
+    _elect_no_data_reason,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityCurrencyRole,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     FacetBasis,
 )
@@ -111,13 +118,6 @@ from search.engine.region.candidates import (
     _served_alternate,
     alternate_representative,
     walk_alternate,
-)
-from search.engine.region.codes import (
-    DENOMINATOR_UNVERIFIED,
-    MEMBERSHIP_UNVERIFIED,
-    OBSERVATIONS_TIMED_OUT,
-    SEAM_OFF_INFO_CODE,
-    _elect_no_data_reason,
 )
 from search.engine.region.coverage_series import requested_window
 from search.engine.region.decisions import (

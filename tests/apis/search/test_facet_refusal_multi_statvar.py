@@ -7,21 +7,21 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.identity import IdentityBindingValue
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.facet_refusals import candidate_facet_refusal
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import make_identity, subject_entity
-from tests.apis.search._builders import binding_set_slot as _binding_set_slot
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._conjoin_fixtures import member_departures
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs, walk_options
+from tests.apis.search.support._base_identity import make_identity, subject_entity
+from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._conjoin_fixtures import member_departures
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs, walk_options
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

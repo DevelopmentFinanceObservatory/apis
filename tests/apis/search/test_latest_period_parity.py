@@ -24,8 +24,9 @@ import pytest
 
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
@@ -44,13 +45,12 @@ from dfo_data_tools.materialise.vocabulary.window import (
 )
 from search.engine.concurrency import scoped_concurrency
 from search.engine.events import ObservationsEvent
-from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations import bulk_role_series as bulk_role_series_module
 from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
 from search.engine.region.state import EngineOptions
-from tests.apis.search import _answer_invariants_world as world_module
-from tests.apis.search._answer_invariants_world import (
+from tests.apis.search.support import _answer_invariants_world as world_module
+from tests.apis.search.support._answer_invariants_world import (
     ALAND,
     BLAND,
     CREDITOR,
@@ -62,7 +62,7 @@ from tests.apis.search._answer_invariants_world import (
     Row,
     World,
 )
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.data_tools.materialise._rate_table_support import recipe_table_bodies
 from tests.data_tools.materialise.conversion.test_conversion_finish import (

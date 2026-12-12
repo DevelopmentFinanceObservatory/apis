@@ -18,7 +18,7 @@ from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
-from dfo_apis.search.models.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -34,8 +34,8 @@ from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Ta
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.search._builders import unbound_slot
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._builders import unbound_slot
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.release.support import serving_index
 
 _STAMP = IndexStamp(

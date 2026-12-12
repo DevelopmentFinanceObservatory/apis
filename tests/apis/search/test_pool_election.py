@@ -22,8 +22,8 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.envelope import Warning
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
@@ -43,10 +43,10 @@ from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPoo
 from search.engine.shape import Pool, ShapeDraft
 from search.engine.source_scope import SourceScope
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
-from tests.apis.search._binders import nominee_ratings
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._quantity import NO_RATING
+from tests.apis.search.support._binders import nominee_ratings
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_RATING
 from tests.apis.search.test_ids_index_sourcing import crs_shape
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

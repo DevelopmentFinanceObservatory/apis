@@ -16,7 +16,7 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.shape import ShapeDraft
-from tests.apis.search._index_slots import crs_flow_slot_keys, query_for
+from tests.apis.search.support._index_slots import crs_flow_slot_keys, query_for
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

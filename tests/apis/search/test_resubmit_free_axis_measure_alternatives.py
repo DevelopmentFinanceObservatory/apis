@@ -10,16 +10,16 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
@@ -28,10 +28,10 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.bound_values import MeasurePartition, measure_family_partitions
 from search.engine.shape import ShapeDraft, identity_shape_for
-from tests.apis.search._base_identity import destination_entity, make_identity
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._harness import walk_options
-from tests.apis.search._index_slots import crs_flow_slot_keys, query_for
+from tests.apis.search.support._base_identity import destination_entity, make_identity
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._index_slots import crs_flow_slot_keys, query_for
 from tests.apis.search.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,

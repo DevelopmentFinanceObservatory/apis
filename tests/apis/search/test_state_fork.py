@@ -11,8 +11,8 @@ from pydantic import BaseModel
 from search.engine.region import state as state_module
 from search.engine.region.state import ResolveState
 from tests.apis.search import test_aid_dataset_bind_e2e as aid
-from tests.apis.search._alternate_replay import observed
-from tests.apis.search._binders import ReplyBinder
+from tests.apis.search.support._alternate_replay import observed
+from tests.apis.search.support._binders import ReplyBinder
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)

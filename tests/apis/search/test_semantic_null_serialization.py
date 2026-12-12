@@ -11,20 +11,20 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.grammar import (
-    SlotKey,
-    SlotValue,
-)
-from dfo_apis.search.models.options import (
+from dfo_apis.search.models.spec.options import (
     EntityOptions,
     SlotOption,
+)
+from dfo_apis.search.models.terms.grammar import (
+    SlotKey,
+    SlotValue,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.events import EntityOptionsEvent, SlotOptionsEvent, serialize_sse
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import materialise_double_from_obs
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import materialise_double_from_obs
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

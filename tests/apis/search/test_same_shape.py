@@ -10,20 +10,27 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     HeldBack,
     YearsWithData,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    SlotOption,
+)
+from dfo_apis.search.models.spec.spec import (
+    RoleAxisFact,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
 )
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -34,14 +41,7 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.options import (
-    EntityOptions,
-    SlotOption,
-)
-from dfo_apis.search.models.spec import (
-    RoleAxisFact,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -51,7 +51,7 @@ from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
 from search.heading.departure_fact import DepartureFact
-from tests.apis.search._conjoin_fixtures import region_result
+from tests.apis.search.support._conjoin_fixtures import region_result
 from tests.apis.search.test_conjoin_measure_merge import RECIPIENT_PROP, gr, recipient_only_shape
 
 pytestmark = pytest.mark.usefixtures(

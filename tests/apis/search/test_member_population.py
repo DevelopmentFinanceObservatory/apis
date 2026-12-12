@@ -17,15 +17,15 @@ from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft
 from tests.apis.search import test_index_sourced_grounding as _idx
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._index_slots import index_slot_keys
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._index_slots import index_slot_keys
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_standard_resolve import (
     RECIPIENT,
     SET_SV_A,

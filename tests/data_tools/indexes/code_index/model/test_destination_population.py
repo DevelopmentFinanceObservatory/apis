@@ -40,7 +40,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     destination_side,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import AID_TYPE
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 

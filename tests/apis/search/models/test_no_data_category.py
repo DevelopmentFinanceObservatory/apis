@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.outcomes import NoData
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
     NoDataReason,
     elect_no_data_reason,
@@ -172,7 +172,7 @@ def _minted_reasons() -> list[tuple[str, int, str]]:
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.TypeAlias)
-                and "/search/engine/" in path
+                and ("/search/engine/" in path or "/dfo_apis/search/" in path)
                 and ast.unparse(node.name).endswith("Reason")
                 and isinstance(node.value, ast.Subscript)
                 and ast.unparse(node.value.value) == "Literal"

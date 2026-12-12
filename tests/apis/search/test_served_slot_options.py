@@ -13,10 +13,20 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.models.definition import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.definition import (
     SpecDefinition,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -26,21 +36,11 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-    SlotOptions,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.spec import (
-    Spec,
 )
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -67,23 +67,23 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import (
     destination_entity,
     make_base,
     make_identity,
     origin_entity,
     subject_entity,
 )
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._conjoin_fixtures import region_result
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._conjoin_fixtures import region_result
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     materialise_double_from_obs,
     walk_options,

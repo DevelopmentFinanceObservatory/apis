@@ -17,18 +17,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     CandidateSet,
     NoData,
 )
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
@@ -68,9 +68,14 @@ from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import normalise_query
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX, make_request, parse_sse, resolve_log_lines
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    make_request,
+    parse_sse,
+    resolve_log_lines,
+)
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

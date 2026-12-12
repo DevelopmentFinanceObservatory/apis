@@ -6,33 +6,33 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
-    Coverage,
-)
-from dfo_apis.search.models.departure import (
-    Departure,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    SentenceToken,
-    TimeWindow,
-)
-from dfo_apis.search.models.outcomes import (
+from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.departure import (
+    Departure,
+)
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+)
+from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
     Spec,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    SentenceToken,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     StatVar,
 )
-from dfo_apis.search.models.trace import (
-    ResolvedQualifier,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )

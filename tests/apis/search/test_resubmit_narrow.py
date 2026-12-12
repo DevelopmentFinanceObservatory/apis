@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.region import related_read
@@ -23,28 +24,27 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.related import NO_RELATED
 from search.engine.shape import STANDARD_SHAPE_LABEL
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     subject_entity,
     where_slots_for,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     binding_set_slot as _binding_set_slot,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     prop_node as _prop_node,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     unbound_slot as _unbound_slot,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     value_slot as _value_slot,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

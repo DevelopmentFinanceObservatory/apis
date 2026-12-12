@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
+from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.retrieval.bound_values import OpenAxisFact
 from search.engine.same_shape import collapse_same_shape
-from tests.apis.search._conjoin_fixtures import region_result
+from tests.apis.search.support._conjoin_fixtures import region_result
 from tests.apis.search.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
 
 pytestmark = pytest.mark.usefixtures(

@@ -17,6 +17,7 @@ from typing import Any, cast
 import pytest
 
 import search.engine.clients.llm as llm_module
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.bind import SlotBindingDraft
@@ -40,17 +41,16 @@ from search.engine.extract import EXTRACTION_CALLS, ExtractedEntity, Extraction
 from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_election
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.requirements import excluded_run, judge, met_measure_phrases
 from search.engine.region.state import ResolveState, exclusion_requirements
 from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_scope import intake_key_document, part_scope_intakes
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import make_request, offline_resolve
-from tests.apis.search._index_slots import CRS, IATI, dataset_flow_slot_keys
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._index_slots import CRS, IATI, dataset_flow_slot_keys
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_qualifier_suppression_and_provenance import E2E_QUERY, e2e_graph
 
 pytestmark = [

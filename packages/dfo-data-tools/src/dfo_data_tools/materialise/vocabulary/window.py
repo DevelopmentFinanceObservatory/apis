@@ -1,7 +1,7 @@
 """Filters materialised rows by year and records the applied window.
 
 `dfo_data_tools.datacommons.sdmx` `/data` returns unwindowed rows, so `columnar` filters them
-before frame construction. This module mirrors `dfo_apis.search.models.grammar.in_window`
+before frame construction. This module mirrors `dfo_apis.search.models.terms.grammar.in_window`
 locally to keep `dfo_data_tools.materialise` independent of Search. Unparseable periods
 remain included.
 """

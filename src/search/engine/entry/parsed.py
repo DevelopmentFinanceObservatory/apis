@@ -18,8 +18,8 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.envelope import QueryEcho, Warning
-from dfo_apis.search.models.request import Operation, ParsedInput, ParsedPart
+from dfo_apis.search.models.doors.request import Operation, ParsedInput, ParsedPart
+from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -13,8 +13,8 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.identity import IdentityBindingValue
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
@@ -27,8 +27,15 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import source_scope, spec_build
 from search.engine.region.option_coverage import _maybe_build_facet_options
 from search.engine.retrieval import bound_values
-from tests.apis.search import _answer_invariants_world as world_module
-from tests.apis.search._answer_invariants_world import ALAND, ALT, BLAND, IDS, SOURCE_LABELS, World
+from tests.apis.search.support import _answer_invariants_world as world_module
+from tests.apis.search.support._answer_invariants_world import (
+    ALAND,
+    ALT,
+    BLAND,
+    IDS,
+    SOURCE_LABELS,
+    World,
+)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -282,7 +289,7 @@ def test_a_window_holding_only_unrecorded_points_is_no_disagreement(
     the member in other years, so the mint, whose candidates span every year, serves `Ids`.
     The answer raises no disagreement either, and as `Ids` holds no point in those years it
     answers `no_observations`."""
-    from dfo_apis.search.models.grammar import TimeWindow
+    from dfo_apis.search.models.terms.grammar import TimeWindow
     from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from search.engine.extract import DateRequest
 

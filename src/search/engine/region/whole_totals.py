@@ -29,22 +29,24 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.parts.warning_codes import WHOLE_TOTAL_AVAILABLE
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindow,
 )
-from dfo_apis.search.models.spec import (
-    Spec,
-)
+from dfo_apis.search.models.terms.scope_window import first_read_year
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RolePopulation,
@@ -63,7 +65,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_key_axis,
 )
 from search.engine.extract import DateRequest
-from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
 from search.engine.retrieval.bound_values import (
     identity_dataset,
@@ -85,7 +86,6 @@ from search.render.departures import (
     private_outside,
     whole_residual_text,
 )
-from search.scope_window import first_read_year
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

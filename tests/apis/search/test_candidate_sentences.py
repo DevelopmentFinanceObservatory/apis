@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.models.response import CandidatesPart
-from tests.apis.search._harness import offline_resolve
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.doors.response import CandidatesPart
+from tests.apis.search.support._harness import offline_resolve
 from tests.render._helpers import assert_round_trip
 
 pytestmark = pytest.mark.usefixtures(

@@ -16,8 +16,8 @@ from google.genai import errors as genai_errors
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search.engine.clients.graph_client as graph_module
 import search.engine.clients.llm as llm_module
-from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.response import Resolution
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.response import Resolution
 from dfo_data_tools.indexes.entity_resolution.shared import release_shared
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -30,9 +30,9 @@ from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.errors import LLMInfraError
 from search.engine.spec_build import build_unsupported_definition
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX
-from tests.apis.search._options_fixtures import options_request
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import EMPTY_SDMX
+from tests.apis.search.support._options_fixtures import options_request
 from tests.apis.search.test_llm_transport import install_scripted_models
 from tests.conftest import OfflineContractViolation
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM

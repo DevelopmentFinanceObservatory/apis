@@ -6,8 +6,11 @@ import pytest
 
 from dfo_data_tools.indexes.statvar_members import enumerate
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import build_observations_planned, materialise_double_from_obs
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
+    build_observations_planned,
+    materialise_double_from_obs,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

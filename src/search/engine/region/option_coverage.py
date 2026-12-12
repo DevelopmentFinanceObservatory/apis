@@ -14,31 +14,36 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
-from dfo_apis.search.models.entity import (
-    Entity,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-    Slot,
-    SlotValue,
-    TimeWindow,
+from dfo_apis.search.models.parts.warning_codes import (
+    OPTION_COVERAGE_PROBE_FAILED,
+    _OptionEvent,
+    _OptionProbeResult,
 )
-from dfo_apis.search.models.identity import (
-    NULL_REF_FACET_AXES,
-    BaseIdentity,
-    IdentityFacetValueNationalCurrency,
-    IdentityShapeSchema,
-)
-from dfo_apis.search.models.options import (
+from dfo_apis.search.models.spec.options import (
     EntityOptions,
     FacetOptions,
     SlotOption,
     SlotOptions,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    NULL_REF_FACET_AXES,
+    BaseIdentity,
+    IdentityFacetValueNationalCurrency,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     ValueKind,
 )
@@ -76,11 +81,6 @@ from search.engine.errors import EngineInfraError, GraphInfraError
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.extract import DateRequest
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
-from search.engine.region.codes import (
-    OPTION_COVERAGE_PROBE_FAILED,
-    _OptionEvent,
-    _OptionProbeResult,
-)
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning

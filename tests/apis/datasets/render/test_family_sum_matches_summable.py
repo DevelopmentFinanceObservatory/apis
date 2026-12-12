@@ -28,8 +28,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.search.models.identity import BaseIdentity
-from dfo_apis.search.models.statvar import ResolvedStatVars
+from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.statvar import ResolvedStatVars
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -70,7 +70,7 @@ from tests.apis.datasets.doors.minting.test_mint_composite import (
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.runtime import test_composite_download as download
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.search._builders import unbound_slot, value_slot
+from tests.apis.search.support._builders import unbound_slot, value_slot
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

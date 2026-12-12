@@ -22,24 +22,25 @@ from functools import partial
 from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
-from dfo_apis.search.models.envelope import (
-    QueryEcho,
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     NoDataPart,
     Resolution,
     ResolveResponse,
     UnsupportedPart,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
+from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
@@ -95,7 +96,6 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
-from search.engine.region.codes import ORIGIN_CATALOGUE_STALE
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,

@@ -7,11 +7,11 @@ from typing import get_args
 
 import pytest
 
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     ResolveResponse,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     ObservationsOmissionReason,
 )

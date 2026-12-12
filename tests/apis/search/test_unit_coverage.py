@@ -15,8 +15,8 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare, CoverageExact
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion import member_conversion
@@ -57,8 +57,8 @@ from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, Pl
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from tests.apis.search._fake_coverage import build_coverage_index
-from tests.apis.search._harness import lead_selected
+from tests.apis.search.support._fake_coverage import build_coverage_index
+from tests.apis.search.support._harness import lead_selected
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

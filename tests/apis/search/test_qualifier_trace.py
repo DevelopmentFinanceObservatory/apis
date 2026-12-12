@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.trace import ResolutionTrace, ResolvedQualifier
+from dfo_apis.search.models.spec.trace import ResolutionTrace, ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

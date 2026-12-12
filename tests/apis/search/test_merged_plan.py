@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from search.engine import same_shape
@@ -19,7 +19,7 @@ from search.engine.retrieval.coverage import CoverageForm
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.merged_plan import merged_read_plan
 from search.engine.retrieval.read_plan import PairPlan, plan_standard
-from tests.apis.search._fake_coverage import build_coverage_index, empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(

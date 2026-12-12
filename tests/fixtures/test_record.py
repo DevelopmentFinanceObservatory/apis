@@ -13,7 +13,7 @@ from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.eval.cases import Case, validate_case
 from search.eval.runner import build_request
-from tests.apis.search._fake_sdmx import FakeSdmxClient, facet_from_dict, parse_role_tuple
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient, facet_from_dict, parse_role_tuple
 from tests.fixtures import FakeGraph
 from tests.fixtures.record import (
     _facet_to_dict,

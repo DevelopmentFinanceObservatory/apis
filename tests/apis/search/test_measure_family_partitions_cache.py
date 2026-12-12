@@ -16,7 +16,7 @@ from search.engine.retrieval.bound_values import (
     observed_measure_family,
 )
 from search.engine.shape import ShapeDraft
-from tests.apis.search._index_slots import crs_flow_slot_keys, query_for
+from tests.apis.search.support._index_slots import crs_flow_slot_keys, query_for
 from tests.apis.search.test_measure_observed import members_for
 
 pytestmark = pytest.mark.usefixtures(

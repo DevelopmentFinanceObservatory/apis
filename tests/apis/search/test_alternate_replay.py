@@ -43,15 +43,15 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.apis.search import test_aid_dataset_bind_e2e as aid
 from tests.apis.search import test_candidate_provenance as provenance
 from tests.apis.search import test_zero_observation_election as zero_observation
-from tests.apis.search._alternate_replay import (
+from tests.apis.search.support._alternate_replay import (
     Answer,
     assert_alternates_replay,
     bound_slots,
     observed,
 )
-from tests.apis.search._binders import ReplyBinder, elected_reply
-from tests.apis.search._builders import sv_arcs
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._builders import sv_arcs
+from tests.apis.search.support._quantity import NO_QUANTITY
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)

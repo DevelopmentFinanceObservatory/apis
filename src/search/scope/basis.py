@@ -30,10 +30,17 @@ from typing import Literal
 
 from dfo_frame_grammar import DeflationBasis
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+    Option,
+    OptionAvailability,
+    PartScope,
+    ShapeBinding,
+)
+from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
@@ -43,13 +50,6 @@ from dfo_apis.search.models.identity import (
     IdentityShapeDenominatorRef,
     IdentityShapeSchema,
     IdentityWindowRange,
-)
-from dfo_apis.search.models.scope import (
-    Entry,
-    Option,
-    OptionAvailability,
-    PartScope,
-    ShapeBinding,
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -16,19 +16,19 @@ from collections.abc import Coroutine
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.options_door import (
+    OptionsRequest,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+)
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     SlotValue,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
-)
-from dfo_apis.search.models.options import (
-    SlotOption,
-)
-from dfo_apis.search.models.options_door import (
-    OptionsRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -51,8 +51,8 @@ from search.engine.region.place_options import (
     PlaceOptionsPool,
     build_place_options_events,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph
 

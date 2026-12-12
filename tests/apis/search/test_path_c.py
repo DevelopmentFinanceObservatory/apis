@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     GraphRef,
     Slot,
@@ -12,24 +18,18 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentitySlot,
     IdentityWindowRange,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
 from search.engine.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -37,11 +37,11 @@ from tests.apis.search._base_identity import (
     shape_for,
     subject_entity,
 )
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._builders import value_slot as _value_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve, walk_options, with_member_arcs
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve, walk_options, with_member_arcs
 from tests.fixtures import GDP_INDIA_PROVENANCES, FakeGraph, fake_graph_with_provenances
 
 pytestmark = pytest.mark.usefixtures(

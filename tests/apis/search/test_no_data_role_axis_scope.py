@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.clients.graph import EngineGraphClient
@@ -17,7 +17,7 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

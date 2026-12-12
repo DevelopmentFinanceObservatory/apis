@@ -20,22 +20,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.asked import (
-    MAX_NOTED_WORD_CHARS,
-    MAX_NOTED_WORDS,
-    AskedWarning,
-    PartAsked,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    IdentityBindingValue,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
     ResolveRequest,
@@ -43,10 +28,26 @@ from dfo_apis.search.models.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     Resolution,
+)
+from dfo_apis.search.models.parts.asked import (
+    MAX_NOTED_WORD_CHARS,
+    MAX_NOTED_WORDS,
+    AskedWarning,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
@@ -62,15 +63,14 @@ from search.engine.binders import GeminiBinder
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import pipeline
-from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
 from search.engine.sources.wire import _reading_asked
-from tests.apis.search._binders import MenuRecordingBinder, elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_recall_reading_families import (
     ADAPTATION,
     CLIMATE,

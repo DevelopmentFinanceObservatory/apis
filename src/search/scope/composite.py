@@ -31,37 +31,24 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import cast
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
     Headline,
     HeadlineYear,
 )
-from dfo_apis.search.models.entity import (
-    ResolvedEntity,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    BindingValue,
-    ProvenanceRef,
-    Slot,
-    SlotValue,
-    TimeWindow,
-)
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     Component,
     OptionAvailability,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     DownloadFacts,
     DownloadLicence,
     ResolvedFacet,
@@ -69,11 +56,25 @@ from dfo_apis.search.models.spec import (
     RoleAxisFact,
     Spec,
 )
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingValue,
+    ProvenanceRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     ResolvedStatVars,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     ObservationsOmissionReason,
     PreviewOrder,
@@ -120,7 +121,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
-from search.engine.spec_id import identity_spec_id
 from search.observations import composite_facet_ref, provenance_refs
 from search.render.labels import join_labels
 from search.scope.tables import ScopeFacts
@@ -804,7 +804,7 @@ class CompositeMint:
         noun of the role the components declare on it (`_role_names`). An axis on which `spec`
         has no counted role axis fact keeps its warning, as does every other warning."""
         # Deferred: grounding imports this module while it loads.
-        from search.engine.region.codes import ROLE_SCOPE_DEFAULTED
+        from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
         from search.engine.region.grounding import role_scope_defaulted_message
 
         counted = {

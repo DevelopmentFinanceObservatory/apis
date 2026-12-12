@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import GraphRef, Slot, SlotKey
+from dfo_apis.search.models.terms.grammar import GraphRef, Slot, SlotKey
 from search.engine.region.arcs import (
     inapplicable_slots_from_arcs,
     inapplicable_slots_from_member_facts,
@@ -47,7 +47,7 @@ _MEMBER_FACTS = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in _ARCS_BY_SV.item
 
 
 def _slot(prop_dcid: str, *, axis: str = "how") -> Slot:
-    from dfo_apis.search.models.grammar import BindingUnbound
+    from dfo_apis.search.models.terms.grammar import BindingUnbound
 
     return Slot(
         key=SlotKey(axis=axis, property=GraphRef(ref=prop_dcid, label=prop_dcid), label=prop_dcid),
@@ -99,7 +99,7 @@ def test_the_three_state_partition_is_exactly_as_documented():
 
 def test_build_stat_vars_agrees_between_arcs_and_member_facts_forms():
     """A bound slot yields identical StatVar values from either source."""
-    from dfo_apis.search.models.grammar import BindingValue, SlotValue
+    from dfo_apis.search.models.terms.grammar import BindingValue, SlotValue
 
     bound_slot = Slot(
         key=SlotKey(

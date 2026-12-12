@@ -13,17 +13,26 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.options import (
+    FacetOptions,
+    SlotOption,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    ResolvedScope,
+)
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
     EntityRoleSubject,
     ResolvedEntity,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     Expansion,
@@ -34,20 +43,12 @@ from dfo_apis.search.models.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.models.options import (
-    FacetOptions,
-    SlotOption,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    ResolvedScope,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -64,7 +65,6 @@ from search.engine.envelope import now_ms
 from search.engine.errors import GraphInfraError
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.facet_refusals import facet_refusal
-from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.facet_probe import facet_pins, facet_probe, merge_facet_probes
 from search.engine.region.option_coverage import _facet_options, _maybe_build_facet_options
@@ -74,11 +74,11 @@ from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
-from tests.apis.search._builders import conjoin_spec as _spec
-from tests.apis.search._builders import constraint_value_slot as _value_slot
-from tests.apis.search._builders import gref as _gr
-from tests.apis.search._conjoin_fixtures import PERSON_SHAPE, region_result
-from tests.apis.search._fake_coverage import build_coverage_index, empty_coverage_snapshot
+from tests.apis.search.support._builders import conjoin_spec as _spec
+from tests.apis.search.support._builders import constraint_value_slot as _value_slot
+from tests.apis.search.support._builders import gref as _gr
+from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result
+from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

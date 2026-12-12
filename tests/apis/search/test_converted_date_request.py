@@ -10,9 +10,9 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.coverage import CoverageBare
-from dfo_apis.search.models.grammar import TimeWindow
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from search.engine.extract import DateRequest
 from search.engine.region import candidate_grounding, phase_answer, promote_ground
 from search.engine.region.candidate_grounding import _CandidateConversion
@@ -22,7 +22,7 @@ from search.engine.region.facets import FilteredAnswer
 from search.engine.region.promote_state import _PromoteState
 from search.engine.retrieval.read_plan import ReadPlan
 from search.engine.retrieval.retrieve import Materialised
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_currency_unmapped_omitted_gate import fresh_state
 
 pytestmark = pytest.mark.usefixtures(

@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from typing import cast
 
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.identity import (
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-)
-from dfo_apis.search.models.observations import (
+from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.spec.spec import (
     Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
 )
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
 from search.engine.departures import window_gap_fact

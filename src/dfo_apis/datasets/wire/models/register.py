@@ -42,7 +42,7 @@ class CanonicalDefinition(BaseModel):
     )
     spec_id: str = Field(description="the caller-supplied spec_id this definition must hash to")
     identity: dict[str, Any] = Field(
-        description="the identity-core document, shaped as dfo_apis.search.models.identity.BaseIdentity "
+        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity "
         "and published at GET /api/search/json-schema"
     )
 

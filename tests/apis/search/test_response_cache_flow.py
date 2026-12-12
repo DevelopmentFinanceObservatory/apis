@@ -15,10 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -27,8 +24,11 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     ResolveResponse,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -70,9 +70,9 @@ from search.engine.unit.conversion_catalogue import (
     bound_conversion_catalogue,
 )
 from search.scope.state import ScopeIntake
-from tests.apis.search._binders import KeyedBinder
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._binders import KeyedBinder
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     make_request,
     member_walk_reader,
     observe_answer,

@@ -19,18 +19,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.asked import (
-    MAX_ASKED_NAMES,
-    AskedReading,
-    AskedSet,
-)
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.identity import (
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ResolveOptions,
@@ -39,10 +28,22 @@ from dfo_apis.search.models.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Part,
     Resolution,
+)
+from dfo_apis.search.models.parts.asked import (
+    MAX_ASKED_NAMES,
+    AskedReading,
+    AskedSet,
+)
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityWindowRange,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_memberships
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -50,12 +51,11 @@ from search.engine.asked import QuestionInputs, asked_question
 from search.engine.entry import dataset_entries, dataset_resubmit
 from search.engine.errors import EngineInputError
 from search.engine.region import resubmit_promote
-from search.engine.region.codes import SLOT_DEFAULTED
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_whole_total_bind_e2e as world
-from tests.apis.search._fake_coverage import patch_coverage
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_same_shape import role_bound_region
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing

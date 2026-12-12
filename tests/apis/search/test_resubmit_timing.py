@@ -9,7 +9,7 @@ import itertools
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
@@ -34,11 +34,11 @@ from search.engine.region.resubmit import (
 )
 from search.engine.region.resubmit_promote import _PROMOTE_PHASES
 from search.engine.region.state import EngineOptions
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._builders import unbound_slot as _unbound_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve, walk_options
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._builders import unbound_slot as _unbound_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve, walk_options
 from tests.apis.search.test_resubmit_regressions import (
     SOURCE_BOUND_OUT_OF_WINDOW_OBS,
     WINDOW_REQUESTED,

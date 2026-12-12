@@ -18,28 +18,32 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.entity import (
-    ResolvedEntity,
-)
-from dfo_apis.search.models.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.grammar import (
-    GraphRef,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     Resolution,
     ScopeSource,
 )
-from dfo_apis.search.models.spec import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ORGANISATION_READ_AS_PARTY,
+    ORGANISATION_READ_AS_SOURCE,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.entity import (
+    ResolvedEntity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -83,10 +87,6 @@ from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Detected
 from search.engine.interpretation import Interpretation, InterpretationSet
 from search.engine.region import phase_election, source_choice
-from search.engine.region.codes import (
-    ORGANISATION_READ_AS_PARTY,
-    ORGANISATION_READ_AS_SOURCE,
-)
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_place_materialise import _election_refusal
 from search.engine.region.phase_rank_bind import (
@@ -130,12 +130,12 @@ from search.engine.source_scope import (
     source_dictionary,
 )
 from search.heading.departure_fact import PartyReason
-from tests.apis.search._binders import as_bound, elected_reply
-from tests.apis.search._builders import conjoin_spec, shape_five_tuple
-from tests.apis.search._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import EMPTY_SDMX
+from tests.apis.search.support._binders import as_bound, elected_reply
+from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
+from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.apis.search.test_bind_slot_reserve import reserve_state as _bare_state
 from tests.apis.search.test_bind_slot_reserve import shape as _bare_shape
 from tests.apis.search.test_dispositions import ExtractOnlyLLM, StubResolver

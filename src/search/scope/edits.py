@@ -14,15 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.search.models.identity import (
-    BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeSchema,
-    IdentitySlot,
-    IdentityWindowRange,
-)
-from dfo_apis.search.models.scope import (
+from dfo_apis.search.models.spec.scope import (
     EntitiesBinding,
     OptionBinding,
     ProviderBinding,
@@ -31,7 +23,15 @@ from dfo_apis.search.models.scope import (
     SlotBinding,
     YearSpan,
 )
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeSchema,
+    IdentitySlot,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_data_tools.indexes.code_index.model.composites import (

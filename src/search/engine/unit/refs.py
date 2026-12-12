@@ -20,7 +20,7 @@ from typing import Final, Literal, NamedTuple
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from dfo_apis.search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES

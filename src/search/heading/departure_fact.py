@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     DEPARTURE_ORDER,
     DepartureCode,
     OperationVerb,

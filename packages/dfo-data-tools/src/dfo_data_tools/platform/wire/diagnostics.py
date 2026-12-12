@@ -12,5 +12,5 @@ from typing import Literal
 WarningSeverity = Literal["info", "warn", "degraded"]
 """Every API surface's own Warning-shaped model constrains its `severity`
 field to this literal, so every surface mints only values every other
-surface already recognizes. Shared by `dfo_apis.search.models.envelope.Warning.severity`
+surface already recognizes. Shared by `dfo_apis.search.models.parts.envelope.Warning.severity`
 and `dfo_data_tools.materialise.vocabulary.codes.MaterialisationWarning`'s `severity` key."""

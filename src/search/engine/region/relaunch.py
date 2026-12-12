@@ -8,14 +8,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
-from dfo_apis.search.models.options import EntityOptions, SlotOptions
-from dfo_apis.search.models.spec import Spec
+from dfo_apis.search.models.parts.warning_codes import _OptionProbeResult
+from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.events import PlaceOptionsEvent
 from search.engine.extract import DateRequest
-from search.engine.region.codes import _OptionProbeResult
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.state import ResolveState

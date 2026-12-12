@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from search.engine import fanout
 from search.engine.app import DEGRADED_LEG_HEADER
-from tests.apis.search._harness import EMPTY_SDMX, PINNED_DATE, parse_sse
-from tests.apis.search._search_app import search_app
+from tests.apis.search.support._harness import EMPTY_SDMX, PINNED_DATE, parse_sse
+from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

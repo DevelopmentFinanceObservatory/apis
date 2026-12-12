@@ -33,11 +33,11 @@ from search.engine.clients.graph import DetectedSV, with_reading_families
 from search.engine.interpret import _code_phrases, recall
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from tests.apis.search._binders import MenuRecordingBinder, elected_reply
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import door_roles_for_test_query
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import serving_index
 from tests.fixtures import FakeGraph, make_resolver

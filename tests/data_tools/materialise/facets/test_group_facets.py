@@ -44,7 +44,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BARE_A,
     BARE_B,

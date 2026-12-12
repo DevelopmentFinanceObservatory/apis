@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -20,7 +20,7 @@ from search.engine.envelope import now_ms
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction, ExtractionResult
 from search.engine.fanout import _leg_restatement, _placeholder_no_data
 from search.engine.role_text import _ROLE_TEXT_TO_AXIS, DoorRole, role_axis_for_text
-from tests.apis.search._harness import make_request, offline_resolve
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeLLM, _load_json
 from tests.fixtures.keys import fixture_key
 

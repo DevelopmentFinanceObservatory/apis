@@ -13,7 +13,13 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-from dfo_apis.search.models.identity import IdentityUnitRequest
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -26,26 +32,20 @@ from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
-from search.engine.region.codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._conjoin_fixtures import member_departure_texts, member_departures
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._conjoin_fixtures import member_departure_texts, member_departures
+from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     csv_header,
@@ -54,7 +54,7 @@ from tests.apis.search._harness import (
     materialise_double_from_obs,
     preview_and_plan,
 )
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

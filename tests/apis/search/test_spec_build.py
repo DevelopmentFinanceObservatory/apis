@@ -6,15 +6,21 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.models.coverage import (
+from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
-from dfo_apis.search.models.entity import (
+from dfo_apis.search.models.spec.spec import (
+    MembersNotStated,
+    RoleAxisFact,
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
@@ -22,12 +28,7 @@ from dfo_apis.search.models.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.models.spec import (
-    MembersNotStated,
-    RoleAxisFact,
-    Spec,
-)
-from dfo_apis.search.models.statvar import (
+from dfo_apis.search.models.terms.statvar import (
     DateRange,
     StatVar,
 )
@@ -60,7 +61,6 @@ from search.engine.spec_build import (
     pair_slot_drafts,
     spec_named_groups,
 )
-from search.engine.spec_id import mint_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_MEMBERS_WITHOUT_MODALITY,

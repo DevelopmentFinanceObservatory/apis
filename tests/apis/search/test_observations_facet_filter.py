@@ -10,29 +10,29 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_PROBE_FAILED,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
-from search.engine.region.codes import (
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_PROBE_FAILED,
-)
 from search.engine.region.facets import (
     _facet_source_dcid,
 )
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._harness import (
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._harness import (
     build_observations_planned,
     harness_reader,
     materialise_double_from_obs,
     sdmx_double,
     stub_preview_result,
 )
-from tests.apis.search._observations_doubles import (
+from tests.apis.search.support._observations_doubles import (
     MULTI_AXIS_SV,
     TWO_ENTITY_SV,
     facet_axis_materialise_double,
@@ -189,7 +189,7 @@ def test_build_observations_facet_filter_none_is_byte_identical_to_omitting_it()
 
 # ---------------------------------------------------------------------------
 # _build_observations' facet_filter against the multi-axis fixture group
-# (tests.apis.search._observations_doubles): per-axis single-ref dispatch
+# (tests.apis.search.support._observations_doubles): per-axis single-ref dispatch
 # steering (measurementMethod, unit set, unit request-form).
 # ---------------------------------------------------------------------------
 

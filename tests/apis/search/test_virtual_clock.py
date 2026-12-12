@@ -7,7 +7,7 @@ from contextvars import ContextVar
 import pytest
 
 import dfo_data_tools.indexes.statvar_members.role_elections as role_elections
-from tests.apis.search._virtual_clock import VirtualRequests
+from tests.apis.search.support._virtual_clock import VirtualRequests
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -44,41 +44,41 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.departure import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
     role_ref,
 )
-from dfo_apis.search.models.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.envelope import (
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.spec.observations import (
+    ObservationSeries,
+)
+from dfo_apis.search.models.spec.scope import (
+    ProviderBinding,
+    SlotBinding,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     ProvenanceRef,
     Slot,
 )
-from dfo_apis.search.models.identity import (
+from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
-from dfo_apis.search.models.observations import (
-    ObservationSeries,
-)
-from dfo_apis.search.models.request import (
-    Operation,
-)
-from dfo_apis.search.models.scope import (
-    ProviderBinding,
-    SlotBinding,
-)
-from dfo_apis.search.models.spec import (
-    ResolvedFacet,
-    Spec,
-)
-from dfo_apis.search.models.vocab import (
+from dfo_apis.search.models.terms.vocab import (
     BindingProvenance,
     OperationVerb,
     PartyClass,

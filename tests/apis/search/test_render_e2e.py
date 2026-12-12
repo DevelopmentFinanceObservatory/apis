@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
-    SentenceToken,
-)
-from dfo_apis.search.models.request import (
+from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -17,21 +14,24 @@ from dfo_apis.search.models.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.response import (
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     EntityRefs,
     NoDataPart,
     Part,
 )
+from dfo_apis.search.models.terms.grammar import (
+    SentenceToken,
+)
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
 from search.render.tokens import sentence_from_plan
-from tests.apis.search._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import offline_resolve
-from tests.apis.search._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph
 from tests.render._helpers import assert_round_trip
 

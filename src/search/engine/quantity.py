@@ -33,9 +33,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.grammar import GraphRef
-from dfo_apis.search.models.request import Operation
-from dfo_apis.search.models.vocab import QuantityForm
+from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 from search.engine.function_words import FUNCTION_WORDS, JOINING_WORDS

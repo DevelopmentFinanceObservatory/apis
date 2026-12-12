@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from dfo_apis.search.models.grammar import DataCommonsRef, SourceRef
-from dfo_apis.search.models.observations import SeriesFacetRef
+from dfo_apis.search.models.spec.observations import SeriesFacetRef
+from dfo_apis.search.models.terms.grammar import DataCommonsRef, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.region.facets import _bulk_candidate_facet_map
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

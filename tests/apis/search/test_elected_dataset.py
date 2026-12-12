@@ -209,17 +209,17 @@ def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
 def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypatch):
     """An alternate whose member the mint refuses is dropped, as one whose identity the
     mint's walk refuses is; the other alternate is materialised and the call returns."""
-    from dfo_apis.search.models.coverage import CoverageBare
+    from dfo_apis.search.models.spec.coverage import CoverageBare
     from search.engine.region import candidates as candidates_module
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.shape import ShapeDraft
-    from tests.apis.search._builders import (
+    from tests.apis.search.support._builders import (
         bound_place_context,
         materialise_alternates,
         subject_place_roles,
     )
-    from tests.apis.search._fake_coverage import empty_coverage_snapshot
-    from tests.apis.search._fake_sdmx import FakeSdmxClient
+    from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+    from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph
 
     def alternate(shape_id: str, stat_var: str) -> ShapeDraft:

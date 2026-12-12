@@ -78,7 +78,7 @@ from tests.apis.datasets.wire.codes.test_resolve_definition_members_guards impor
     _member_arcs,
     _two_member_identity,
 )
-from tests.apis.search._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

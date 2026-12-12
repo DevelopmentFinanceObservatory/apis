@@ -8,7 +8,7 @@ import functools
 
 import pytest
 
-from dfo_apis.search.models.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
@@ -22,14 +22,14 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft
-from tests.apis.search._fake_coverage import (
+from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
     build_coverage_index,
     empty_coverage_snapshot,
     patch_coverage,
 )
-from tests.apis.search._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
 from tests.fixtures import FakeGraph
 

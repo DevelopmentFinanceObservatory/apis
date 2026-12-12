@@ -11,15 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.grammar import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
     Slot,
     SlotKey,
     SlotValue,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
 )
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
@@ -27,9 +28,8 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facts import read_constraints
-from search.engine.spec_id import build_spec_identity
-from tests.apis.search._axis_doubles import axis_confirming_reader
-from tests.apis.search._base_identity import (
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
     make_base,
@@ -37,23 +37,23 @@ from tests.apis.search._base_identity import (
     subject_entity,
     where_slots_for,
 )
-from tests.apis.search._binders import elected_reply
-from tests.apis.search._builders import (
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._builders import (
     gref as _gref,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     prop_node as _prop_node,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     unbound_slot as _unbound_slot,
 )
-from tests.apis.search._builders import (
+from tests.apis.search.support._builders import (
     value_slot as _value_slot,
 )
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import walk_options
-from tests.apis.search._quantity import NO_QUANTITY
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

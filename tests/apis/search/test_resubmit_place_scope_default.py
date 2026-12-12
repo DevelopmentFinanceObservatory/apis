@@ -10,17 +10,17 @@ import dataclasses
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.models.coverage import CoverageExact
-from dfo_apis.search.models.identity import BaseIdentity, IdentityShapeSchema
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.reads import default_presence
-from search.engine.region.codes import (
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.reads import default_presence
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
@@ -28,11 +28,11 @@ from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.search._base_identity import make_base, make_identity
-from tests.apis.search._builders import unbound_slot
-from tests.apis.search._fake_coverage import empty_coverage_snapshot
-from tests.apis.search._fake_sdmx import FakeSdmxClient
-from tests.apis.search._harness import (
+from tests.apis.search.support._base_identity import make_base, make_identity
+from tests.apis.search.support._builders import unbound_slot
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     member_walk_reader,
     walk_options,
