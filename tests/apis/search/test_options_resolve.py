@@ -16,7 +16,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowAll,
 )
-from search.engine.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.identity_edit import open_requested_role
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.options.resolve import (

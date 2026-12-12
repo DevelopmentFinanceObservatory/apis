@@ -524,7 +524,7 @@ jobs:
 
       - name: Write the comment
         env:
-          # search.engine.config builds its settings on import and requires a graph
+          # dfo_apis.search.runtime.config builds its settings on import and requires a graph
           # root. The renderer reads no graph, so a placeholder that resolves
           # nowhere is enough.
           SEARCH_GRAPH_BASE: https://eval-report.invalid

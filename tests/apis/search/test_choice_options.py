@@ -22,13 +22,13 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.binders import GeminiBinder
-from search.engine.concurrency import scoped_concurrency
-from search.engine.config import SEARCH_MAX_PARTS
 from search.engine.entry import dataset_resubmit, placeholder_replay
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent

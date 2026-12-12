@@ -20,6 +20,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
@@ -50,7 +51,6 @@ from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.release.serving.service import Release, ReleaseService
-from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_labelled
 from tests.data_tools.indexes.statvar_members.conftest import (

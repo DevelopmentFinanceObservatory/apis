@@ -21,9 +21,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetValueAbsent,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInputError
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit

@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult

@@ -28,6 +28,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
@@ -37,8 +39,6 @@ from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from search.engine import config
-from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.options import surface
 from search.engine.options.options_response_cache import (
     ComputedOptions,

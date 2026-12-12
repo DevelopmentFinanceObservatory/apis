@@ -51,6 +51,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.runtime.errors import (
+    ENGINE_INFRA_ERROR_EVENT,
+    EngineInputError,
+    GraphInfraError,
+)
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import NotFound
@@ -61,7 +66,6 @@ from search.engine.app import _ENVELOPE, classify_search_exception
 from search.engine.bind import _UniversalBindOutput
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async, resolve_events
-from search.engine.errors import ENGINE_INFRA_ERROR_EVENT, EngineInputError, GraphInfraError
 from search.engine.events import (
     DoneEvent,
     InterpretationEvent,
@@ -1275,8 +1279,8 @@ def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
 
 def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(caplog):
     """A trailing `GraphInfraError` is logged while sibling task results still stream."""
+    from dfo_apis.search.runtime.errors import GraphInfraError
     from search.engine.enrichment import _stream_slot_options
-    from search.engine.errors import GraphInfraError
 
     async def _body():
         failing_task = asyncio.create_task(_raise_after(GraphInfraError("boom")))

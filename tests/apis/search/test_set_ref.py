@@ -24,8 +24,8 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.bind import SlotBindingDraft
-from search.engine.errors import GraphInfraError
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape

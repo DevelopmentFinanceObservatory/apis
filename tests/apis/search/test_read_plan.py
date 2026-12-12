@@ -13,6 +13,8 @@ import search.engine.retrieval.read_plan as read_plan
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -29,8 +31,6 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest, TrailingSpan
 from search.engine.region.convertibility import _served_keys
 from search.engine.region.facets import FacetAdmission, answer_facets, filter_answer

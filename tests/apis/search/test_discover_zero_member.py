@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from search.engine.errors import RoleSignatureError
+from dfo_apis.search.runtime.errors import RoleSignatureError
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

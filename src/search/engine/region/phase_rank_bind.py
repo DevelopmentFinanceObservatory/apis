@@ -36,6 +36,16 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    carry,
+    note_degraded_read,
+    note_words_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -123,18 +133,8 @@ from search.engine.clients.graph import (
     family_ref,
     house_family_rows,
 )
-from search.engine.clients.llm import UNCOUNTED_CALLS, sum_usage
-from search.engine.config import settings
-from search.engine.degraded_reads import (
-    DegradedReads,
-    carry,
-    note_degraded_read,
-    note_words_read,
-    recording_degraded_reads,
-)
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
 from search.engine.events import Event, EventSink, FrameEvent
 from search.engine.frame import Frame, SlotDefault, with_recall
 from search.engine.function_words import (

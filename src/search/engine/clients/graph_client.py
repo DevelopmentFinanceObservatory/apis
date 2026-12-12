@@ -27,6 +27,14 @@ from typing import Final, Self
 import cachetools
 import pydantic
 
+from dfo_apis.search.runtime.config import USER_AGENT, SearchSettings
+from dfo_apis.search.runtime.config import settings as search_settings
+from dfo_apis.search.runtime.errors import (
+    GraphCapExceededError,
+    GraphDeadlineFailure,
+    GraphInfraError,
+    GraphReadFailure,
+)
 from dfo_data_tools.datacommons.graph.wire import facets, records
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -70,14 +78,6 @@ from search.engine.clients.graph import (
     recall_hits,
     settled_un,
     stand_candidates,
-)
-from search.engine.config import USER_AGENT, SearchSettings
-from search.engine.config import settings as search_settings
-from search.engine.errors import (
-    GraphCapExceededError,
-    GraphDeadlineFailure,
-    GraphInfraError,
-    GraphReadFailure,
 )
 
 logger = logging.getLogger(__name__)

@@ -49,6 +49,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -62,8 +64,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import EngineInputError
 from search.engine.extract import read_window
 from search.engine.identity_edit import TableRead, composite_table_identity, open_within
 from search.engine.region.grounding import requested_window_from_date_request

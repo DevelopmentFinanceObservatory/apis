@@ -7,8 +7,8 @@ import pytest
 
 from dfo_apis.search.models.doors.outcomes import NoData, UnitAlternative
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from search.engine.errors import GraphInfraError
 from search.engine.unit.base_year import (
     BASE_YEAR_PROPERTY,
     TABLE_PROVENANCES,

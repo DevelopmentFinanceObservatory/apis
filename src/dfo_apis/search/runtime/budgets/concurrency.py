@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 
 
 class MissingConcurrencyScope(RuntimeError):

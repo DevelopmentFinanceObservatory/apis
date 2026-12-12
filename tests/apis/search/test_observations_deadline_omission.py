@@ -236,7 +236,7 @@ def test_bulk_role_series_narrowed_read_timeout_degrades_to_timed_out_omission(m
 
 def test_bulk_role_series_generic_failure_still_uses_bulk_fetch_failed(monkeypatch) -> None:
     """A transport error in `role_series` remains a bulk-fetch failure."""
-    from search.engine.errors import GraphInfraError
+    from dfo_apis.search.runtime.errors import GraphInfraError
 
     coverage = _patch_role_coverage(monkeypatch)
     sdmx = FakeSdmxClient(

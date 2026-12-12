@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.binders.jev_split import (
+from dfo_apis.search.runtime.clients.jev_split import (
     SPLIT_BUDGET,
     RequestTooLarge,
     estimate_tokens,

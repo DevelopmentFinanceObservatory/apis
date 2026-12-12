@@ -16,9 +16,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     ONLY_ALTERNATE_HAS_DATA,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.app import classify_search_exception
 from search.engine.codes import REFUSAL_CODES, SEARCH_CODE_CATALOGUE, WARNING_CODES
-from search.engine.errors import EngineInputError
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -127,7 +127,7 @@ _WARNING_HUBS = frozenset(
 _WARNING_HUB_TARGETS = frozenset(f"{hub}.Warning" for hub in _WARNING_HUBS)
 
 # EngineInputError has one canonical module, no re-export facade.
-_ENGINE_INPUT_ERROR_CLASS_TARGETS = frozenset({"search.engine.errors.EngineInputError"})
+_ENGINE_INPUT_ERROR_CLASS_TARGETS = frozenset({"dfo_apis.search.runtime.errors.EngineInputError"})
 
 
 def _warning_import_bindings(tree: ast.Module) -> dict[str, str] | None:
@@ -174,26 +174,28 @@ def _engine_input_error_import_bindings(tree: ast.Module) -> dict[str, str] | No
     """
     bindings: dict[str, str] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "search.engine.errors":
+        if isinstance(node, ast.ImportFrom) and node.module == "dfo_apis.search.runtime.errors":
             for alias in node.names:
                 if alias.name == "*":
                     return None
                 if alias.name == "EngineInputError":
-                    bindings[alias.asname or alias.name] = "search.engine.errors.EngineInputError"
-        elif isinstance(node, ast.ImportFrom) and node.module == "search.engine":
+                    bindings[alias.asname or alias.name] = (
+                        "dfo_apis.search.runtime.errors.EngineInputError"
+                    )
+        elif isinstance(node, ast.ImportFrom) and node.module == "dfo_apis.search.runtime":
             for alias in node.names:
                 if alias.name == "*":
                     return None
                 if alias.name == "errors":
-                    bindings[alias.asname or alias.name] = "search.engine.errors"
+                    bindings[alias.asname or alias.name] = "dfo_apis.search.runtime.errors"
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "search.engine.errors" and alias.asname is not None:
-                    bindings[alias.asname] = "search.engine.errors"
-                # A bare (unaliased) `import search.engine.errors` binds the
+                if alias.name == "dfo_apis.search.runtime.errors" and alias.asname is not None:
+                    bindings[alias.asname] = "dfo_apis.search.runtime.errors"
+                # A bare (unaliased) `import dfo_apis.search.runtime.errors` binds the
                 # root name to itself; the identity fallback in
                 # _resolve_dotted_target already resolves
-                # `search.engine.errors.EngineInputError(...)` correctly
+                # `dfo_apis.search.runtime.errors.EngineInputError(...)` correctly
                 # without an entry here.
     return bindings
 
@@ -415,8 +417,8 @@ def _sweep_minted_refusal_codes() -> tuple[frozenset[str], tuple[str, ...]]:
         bindings = _engine_input_error_import_bindings(tree)
         if bindings is None:
             failures.append(
-                f"{rel_path}: a wildcard import (`from search.engine.errors "
-                "import *` or `from search.engine import *`) cannot be traced "
+                f"{rel_path}: a wildcard import (`from dfo_apis.search.runtime.errors "
+                "import *` or `from dfo_apis.search.runtime import *`) cannot be traced "
                 "statically -- add a targeted import so this sweep can tell "
                 "whether it binds EngineInputError"
             )
@@ -588,18 +590,18 @@ def test_warning_import_bindings_rejects_hub_form_imports():
 
 def test_engine_input_error_import_bindings_rejects_wildcard_imports():
     """Wildcard imports fail; direct and module imports resolve EngineInputError."""
-    wildcard_tree = ast.parse("from search.engine.errors import *\n")
+    wildcard_tree = ast.parse("from dfo_apis.search.runtime.errors import *\n")
     assert _engine_input_error_import_bindings(wildcard_tree) is None
 
-    direct_tree = ast.parse("from search.engine.errors import EngineInputError\n")
+    direct_tree = ast.parse("from dfo_apis.search.runtime.errors import EngineInputError\n")
     direct_bindings = _engine_input_error_import_bindings(direct_tree)
     assert direct_bindings is not None
-    assert direct_bindings["EngineInputError"] == "search.engine.errors.EngineInputError"
+    assert direct_bindings["EngineInputError"] == "dfo_apis.search.runtime.errors.EngineInputError"
 
-    module_tree = ast.parse("from search.engine import errors\n")
+    module_tree = ast.parse("from dfo_apis.search.runtime import errors\n")
     module_bindings = _engine_input_error_import_bindings(module_tree)
     assert module_bindings is not None
-    assert module_bindings["errors"] == "search.engine.errors"
+    assert module_bindings["errors"] == "dfo_apis.search.runtime.errors"
 
 
 def test_warning_sweep_found_a_plausible_number_of_mint_sites():

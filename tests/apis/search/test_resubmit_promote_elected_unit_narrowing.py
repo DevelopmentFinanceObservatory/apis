@@ -43,10 +43,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.concurrency import scoped_concurrency
 from search.engine.region import promote_ground
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.observations import dispatch as preview_dispatch

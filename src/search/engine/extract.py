@@ -37,15 +37,7 @@ from dfo_apis.search.models.terms.vocab import (
     OperationAxis,
     OperationVerb,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.entity_resolution.pack.pack import (
-    is_organisation_name,
-    is_stored_name,
-    longest_stored_name_tokens,
-)
-from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
-from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from search.engine.clients.llm import (
+from dfo_apis.search.runtime.clients.llm import (
     LLM,
     MEMO_HIT_USAGE,
     AnyAgreement,
@@ -56,10 +48,18 @@ from search.engine.clients.llm import (
     schema_digest,
     two_samples,
 )
-from search.engine.config import settings
-from search.engine.errors import EngineInputError
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.extraction_store import AGREEMENT_SAMPLES, extraction_key
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
+    is_organisation_name,
+    is_stored_name,
+    longest_stored_name_tokens,
+)
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.extracted_date import ExtractedDate
-from search.engine.extraction_store import AGREEMENT_SAMPLES, extraction_key
 from search.engine.function_words import (
     FUNCTION_WORDS,
     JOINING_PREPOSITIONS,

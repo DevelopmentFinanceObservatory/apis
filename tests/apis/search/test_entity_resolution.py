@@ -23,12 +23,12 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.place import PlaceExpansion, expand_places
 from search.engine.quantity_read import QuantityOutput

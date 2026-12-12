@@ -8,8 +8,8 @@ from __future__ import annotations
 import pytest
 from google.genai.types import ThinkingConfig, ThinkingLevel
 
-from search.engine import config
-from search.engine.clients.llm import (
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.llm import (
     _STAGE_THINKING_LEVELS,
     LLM,
     _temperature_for_model,
@@ -262,7 +262,7 @@ class TestForStageWiring:
 class TestConfigSeedAndThinkingLevelEnvBinding:
     """Tests environment parsing directly with `SearchSettings`.
 
-    Reloading `search.engine.config` leaves a second module that fixture patches cannot see."""
+    Reloading `dfo_apis.search.runtime.config` leaves a second module that fixture patches cannot see."""
 
     def test_seed_unset_is_one(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("SEARCH_LLM_SEED", raising=False)

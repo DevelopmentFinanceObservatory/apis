@@ -12,13 +12,13 @@ from typing import Literal
 # dfo_apis.search.models.terms.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
 # to dfo_data_tools.platform.vocabulary.declared_roles.RoleAxis (origin/destination) imported above.
 from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, DataCommons
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.axis import classify_axis
-from search.engine.errors import RoleEntityUnplaced
 from search.engine.reading_coverage import ReadingCoverage
 from search.engine.unit.count import is_count_unit, is_person_count_unit
 

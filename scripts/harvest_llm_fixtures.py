@@ -76,7 +76,7 @@ _ENGINE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ENGINE_ROOT / "src"))
 sys.path.insert(0, str(_ENGINE_ROOT))
 if __name__ == "__main__":
-    # `tests.fixtures` loads `search.engine.config`, which requires SEARCH_GRAPH_BASE at import. The
+    # `tests.fixtures` loads `dfo_apis.search.runtime.config`, which requires SEARCH_GRAPH_BASE at import. The
     # harvest reads no live graph, so an unroutable placeholder keeps a bare environment importable.
     # Only the CLI sets it: a pytest process importing this module would otherwise leave it set and
     # enable the live tests that gate on SEARCH_GRAPH_BASE at their own import.
@@ -93,7 +93,7 @@ from tests.fixtures import HARVEST_MISS_PATH_ENV, MissingFixtureError  # noqa: E
 from tests.fixtures.keys import schema_fingerprint  # noqa: E402
 
 if TYPE_CHECKING:
-    from search.engine.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm import SupportsLLM
 
 _FIXTURES_DIR = _ENGINE_ROOT / "tests" / "fixtures"
 _BANK_PATH = _FIXTURES_DIR / "llm_responses.json"
@@ -291,7 +291,7 @@ async def harvest(
     calls succeed, leaving the prior bank intact on failure. New keys on `max_passes` raise
     `HarvestError` before those keys are sent to the LLM.
     """
-    from search.engine.clients.llm import for_stage
+    from dfo_apis.search.runtime.clients.llm import for_stage
 
     bank = dict(existing)
     added_per_pass: list[int] = []
@@ -790,7 +790,7 @@ def _report(
 def main() -> None:
     import argparse
 
-    from search.engine.clients.llm import LLM
+    from dfo_apis.search.runtime.clients.llm import LLM
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -40,7 +41,6 @@ from search.engine.clients.graph import (
     stand_in,
     with_reading_families,
 )
-from search.engine.config import settings
 from search.engine.qualifier_match import cross_vocabulary_codes, read_by_vocabulary
 from search.engine.retrieval.topics import is_topic_candidate
 from search.engine.surface_resolution import resolve_names

@@ -20,6 +20,10 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import Operation, ParsedInput, ParsedPart
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
+from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -32,18 +36,14 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
 from search.engine.conjoin import assemble_region
-from search.engine.deadline import _gather_cancelling_siblings
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entity_checks import check_entity_count, part_entities, resolver_names
 from search.engine.entity_text import ENTITY_LIKE_PHRASING, detect_entity_like_phrasing
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInputError
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,

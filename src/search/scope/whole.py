@@ -51,12 +51,12 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
-from search.engine.errors import EngineInputError
 from search.scope import rules as scope_rules
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal, RefusalCode

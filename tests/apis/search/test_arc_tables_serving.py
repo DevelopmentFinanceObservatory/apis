@@ -23,6 +23,8 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -51,9 +53,7 @@ from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.errors import FamilyNotResolvableError
 from search.engine.place import ConsultedPresence
 from search.engine.quantity import QuantityRequirement
 from search.engine.quantity_read import QuantityOutput

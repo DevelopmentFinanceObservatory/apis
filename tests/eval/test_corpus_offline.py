@@ -53,9 +53,9 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import assemble
-from search.engine.errors import EngineInputError
 from search.engine.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.quantity import (
     NamedDenominator,

@@ -18,6 +18,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -30,8 +32,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     scope_of_places,
 )
 from search.engine.bind import SlotBindingDraft
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
 from search.engine.region import grounding as grounding_module

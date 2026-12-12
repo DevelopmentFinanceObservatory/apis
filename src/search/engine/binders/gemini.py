@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.runtime.config import settings
 from search.engine.bind import (
     _states_same_reading,
     _UniversalBindOutput,
@@ -22,12 +23,11 @@ from search.engine.binders.base import (
 )
 from search.engine.binders.election import holds_mentioned_values, reelect
 from search.engine.binders.house_policy import PolicyPool
-from search.engine.config import settings
 from search.engine.quantity_read import read_stated_quantity
 from search.engine.stated_words_read import read_stated_words
 
 if TYPE_CHECKING:
-    from search.engine.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.quantity_read import QuantityOutput
     from search.engine.shape import ShapeDraft
 

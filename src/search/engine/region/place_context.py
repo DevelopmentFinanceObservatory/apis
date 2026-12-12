@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Literal, cast
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from search.engine.config import settings
 from search.engine.departures import WarningKey, direction_discarded, warning_key
-from search.engine.errors import DefaultScopeIndexSourcedError
 from search.engine.place import ConsultedPresence
 from search.engine.region.convertibility import survivor_declared_roles
 from search.engine.region.decisions import place_scope_defaulted_warning

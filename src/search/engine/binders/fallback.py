@@ -44,6 +44,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.runtime.clients.llm import note_spent_usage, sum_usage
+from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine.binders.base import (
     ApplyPolicies,
     BindRequest,
@@ -55,14 +57,12 @@ from search.engine.binders.base import (
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.jev import FallbackCause, JevCall, JevFailure
 from search.engine.binders.part_log import Call, elapsed_ms, log_binder_part
-from search.engine.clients.llm import note_spent_usage, sum_usage
-from search.engine.errors import LLMInfraError
 
 if TYPE_CHECKING:
+    from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import SlotBindingDraft
     from search.engine.binders.base import Binder
     from search.engine.binders.jev import JevBinder
-    from search.engine.clients.llm import SupportsLLM
     from search.engine.quantity_read import QuantityOutput
 
 logger = logging.getLogger(__name__)

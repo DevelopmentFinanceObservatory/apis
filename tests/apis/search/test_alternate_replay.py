@@ -15,6 +15,11 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    note_unsettled_scope,
+    recording_degraded_reads,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
@@ -22,11 +27,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.degraded_reads import (
-    DegradedReads,
-    note_unsettled_scope,
-    recording_degraded_reads,
-)
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import alternate_guard, phase_place_materialise

@@ -36,7 +36,7 @@ from typing import Final
 import rfc8785
 from pydantic import JsonValue
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
 from dfo_data_tools.indexes.binding.release import served_content_key

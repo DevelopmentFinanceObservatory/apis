@@ -53,12 +53,12 @@ from typesafe_sdk import (
     TypeSafeError,
 )
 
-from search.engine.binders.jev_split import split_questions
-from search.engine.clients.loop_local import LoopLocal
-from search.engine.config import JEV_POOL_CONNECTIONS
+from dfo_apis.search.runtime.clients.jev_split import split_questions
+from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.config import JEV_POOL_CONNECTIONS
 
 if TYPE_CHECKING:
-    from search.engine.config import SearchSettings
+    from dfo_apis.search.runtime.config import SearchSettings
 
 type JevQuestion = NoulModel | ChoiceModel
 

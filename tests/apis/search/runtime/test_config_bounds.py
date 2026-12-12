@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine import config
+from dfo_apis.search.runtime import config
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

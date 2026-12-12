@@ -202,7 +202,7 @@ async def _attempt(
     except Exception as exc:
         # The engine's imports are heavy and the job loads them only for a
         # live run, which has loaded them by the time a resolve raises.
-        from search.engine.errors import EngineInputError
+        from dfo_apis.search.runtime.errors import EngineInputError
 
         if isinstance(exc, EngineInputError):
             return FailedRun(

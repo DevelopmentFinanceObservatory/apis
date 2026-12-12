@@ -27,6 +27,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -37,7 +38,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
 from search.engine.bind import _build_universal_bind_prompt
-from search.engine.errors import EngineInputError
 from search.engine.options import population as options_population_module
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.region import promote_reread as promote_reread_module

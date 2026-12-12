@@ -15,6 +15,7 @@ from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     ObservationsOmissionReason,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.catalogue.check import (
     DATA_DESCRIBING_DEPARTURES,
     EMPTY_PREVIEW_REASONS,
@@ -28,7 +29,6 @@ from search.catalogue.check import (
     judge,
 )
 from search.catalogue.examples import Example
-from search.engine.errors import EngineInputError
 from tests.conftest import base_response
 from tests.search_catalogue.support import (
     Elected,

@@ -18,7 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
@@ -33,7 +34,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.clients.materialise_sdmx_cache import CachingMaterialiseSdmxClient
 from search.engine.clients.sdmx import SDMX_TOTAL_SEMAPHORE
-from search.engine.errors import GraphInfraError
 
 logger = logging.getLogger(__name__)
 

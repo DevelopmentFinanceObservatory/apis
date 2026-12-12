@@ -110,6 +110,7 @@ from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
@@ -120,7 +121,6 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.errors import EngineInputError
 from search.engine.identity_edit import (
     check_described_arm,
     composite_table_identity,

@@ -49,6 +49,9 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -73,11 +76,8 @@ from search.engine.clients.sdmx import (
     assert_dfo_role_variables,
 )
 from search.engine.clients.sdmx_cache import CachingSdmxClient
-from search.engine.concurrency import scoped_concurrency
 from search.engine.core import _with_stale_catalogue_warning
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.departures import warning_key
-from search.engine.errors import GraphInfraError
 from search.engine.events import ResponseEvent
 from search.engine.region import option_coverage, resubmit, withheld
 from search.engine.region.facets import _resolved_facets

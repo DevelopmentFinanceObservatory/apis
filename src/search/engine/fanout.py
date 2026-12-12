@@ -30,6 +30,11 @@ from dfo_apis.search.models.terms.vocab import (
     EntryPath,
     NoDataReason,
 )
+from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
+from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.errors import RATE_TABLE_REFUSALS, EngineInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -43,15 +48,10 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import bounded_semaphore
-from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
-from search.engine.errors import RATE_TABLE_REFUSALS, EngineInfraError
 from search.engine.events import Event, HeldEvents
 from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
-from search.engine.leg_phase import LegPhase, enter_phase, track_leg_phase
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.qualifier_match import CodedQualifier, recall_text
 from search.engine.region.pipeline import resolve_variable
@@ -535,7 +535,7 @@ async def _stream_one_variable(
     (`with_dropped_open_roles`). `separate` marks a leg compared with the
     others (`RegionResult.separate`). The final region is appended to `landed` before
     its terminal marker is queued. `phase` records the step the leg is in
-    (`search.engine.leg_phase`). `door` is the door the leg was posted on
+    (`dfo_apis.search.runtime.budgets.leg_phase`). `door` is the door the leg was posted on
     (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
     intent (`resolve_variable`). `party_reading` is the leg's reading with contested
     organisations as parties where its reads them as its source: before any pass the leg
@@ -1282,7 +1282,7 @@ async def _run_variables_streaming(
 
     queue: asyncio.Queue = asyncio.Queue()
     landed: list[RegionResult] = []
-    # The request's single shared semaphore (search.engine.concurrency),
+    # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
     # not one built here: dataset_resubmit.handle's identity/candidate
     # promotes draw from the SAME instance, so a mixed request's two tracks
     # share one ceiling instead of each reaching SEARCH_MAX_VARIABLE_CONCURRENCY

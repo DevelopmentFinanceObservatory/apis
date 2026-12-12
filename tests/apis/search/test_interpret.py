@@ -7,10 +7,10 @@ from concurrent.futures import Future
 
 import pytest
 
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
-from search.engine.errors import GraphInfraError
 from search.engine.interpret import (
     Recall,
     _detect,
@@ -123,7 +123,7 @@ class TestRecall:
         assert result.resolutions == {}
 
     def test_graph_error_propagates(self):
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
 
         graph = FakeGraph(raise_on_call=True)
         with pytest.raises(GraphInfraError):
@@ -135,7 +135,7 @@ class TestRecall:
 
     def test_graph_error_propagates_two_entities(self):
         """Plain gather must still raise loud with two entities (detect + 2 resolves)."""
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
 
         graph = FakeGraph(raise_on_call=True)
         with pytest.raises(GraphInfraError):

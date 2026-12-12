@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     FacetBasis,
 )
+from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -43,7 +44,6 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.result import FacetAxisFilter

@@ -37,9 +37,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityWindowRange,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.departures import served_datasets
-from search.engine.errors import EngineInputError
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

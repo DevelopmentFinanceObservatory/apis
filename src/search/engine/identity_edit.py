@@ -23,6 +23,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -43,8 +45,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
-from search.engine.config import settings
-from search.engine.errors import EngineInputError
 
 _MULTILATERAL_DESTINATION: ScopeReasonCode = "multilateral_destination"
 """The cause a composite posted with a destination off its population's side refuses

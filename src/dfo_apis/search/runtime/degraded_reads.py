@@ -63,12 +63,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
 )
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-from search.engine.errors import UPSTREAM_READ_ERRORS, EngineInfraError
 
 logger = logging.getLogger(__name__)
 

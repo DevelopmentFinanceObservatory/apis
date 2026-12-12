@@ -55,6 +55,13 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     EntityRoleKey,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    GroundingMiss,
+    RoleEntityUnplaced,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
 from dfo_data_tools.indexes.code_index.views.members import offers_slot
@@ -72,13 +79,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
-from search.engine.errors import (
-    EngineInputError,
-    GroundingMiss,
-    RoleEntityUnplaced,
-)
 from search.engine.extract import DateRequest
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,

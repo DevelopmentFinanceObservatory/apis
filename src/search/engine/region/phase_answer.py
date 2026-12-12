@@ -53,6 +53,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     Confidence,
 )
+from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -61,7 +62,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import EngineInfraError
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,

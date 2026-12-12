@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 import search.engine.clients.materialise_bridge as materialise_bridge
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -20,7 +21,6 @@ from search.engine.clients.materialise_bridge import (
     build_materialise_sdmx_client,
     observation_facets_via_materialise,
 )
-from search.engine.errors import GraphInfraError
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(

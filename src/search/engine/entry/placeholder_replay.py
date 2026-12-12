@@ -29,6 +29,9 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
+from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -42,13 +45,10 @@ from search.engine.binders.base import (
     StatedWordsRequest,
 )
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import SEARCH_MAX_PARTS, settings
 from search.engine.entity_checks import entity_count
 from search.engine.entry.dataset_entries import resolve_parsed_entries
 from search.engine.entry.parsed import interpret_parts
-from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_place_materialise import unit_alternatives

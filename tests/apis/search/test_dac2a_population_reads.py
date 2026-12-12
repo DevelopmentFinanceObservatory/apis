@@ -33,6 +33,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -47,7 +48,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
-from search.engine.errors import EngineInputError
 from search.engine.options.options_response_cache import options_response_cache_key
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options

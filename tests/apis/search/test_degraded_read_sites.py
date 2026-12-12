@@ -26,6 +26,22 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.runtime import degraded_reads
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    ReadBudget,
+    carry,
+    fail_open_reads,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import (
+    EngineInfraError,
+    GraphDeadlineFailure,
+    GraphInfraError,
+    LLMInfraError,
+    RoleSignatureError,
+)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -36,24 +52,8 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine import degraded_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.config import settings
-from search.engine.degraded_reads import (
-    DegradedReads,
-    ReadBudget,
-    carry,
-    fail_open_reads,
-    recording_degraded_reads,
-)
-from search.engine.errors import (
-    EngineInfraError,
-    GraphDeadlineFailure,
-    GraphInfraError,
-    LLMInfraError,
-    RoleSignatureError,
-)
 from search.engine.region import convertibility, grounding, related_read
 from search.engine.region import phase_place_materialise as materialise
 from search.engine.region import state as region_state
@@ -283,9 +283,9 @@ def test_a_lost_read_is_logged_with_what_it_covered(
     """The warning's arguments hold the identifiers the read was to cover, so a degraded
     region can be traced to the variables, places or values it lost."""
     swallow, read = _SCOPED_SITES[site]
-    with caplog.at_level(logging.WARNING, logger="search.engine.degraded_reads"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.search.runtime.degraded_reads"):
         swallow(monkeypatch, _LOST_READS["graph"])
-    (record,) = [r for r in caplog.records if r.name == "search.engine.degraded_reads"]
+    (record,) = [r for r in caplog.records if r.name == "dfo_apis.search.runtime.degraded_reads"]
     assert record.args is not None
     assert read in record.args
     assert about in record.args
@@ -296,7 +296,7 @@ def test_a_lost_read_keeps_its_traceback_unless_it_ran_past_a_deadline(
     error: Exception, caplog
 ) -> None:
     with (
-        caplog.at_level(logging.WARNING, logger="search.engine.degraded_reads"),
+        caplog.at_level(logging.WARNING, logger="dfo_apis.search.runtime.degraded_reads"),
         fail_open_reads("the read", budget_s=2.0),
     ):
         raise error

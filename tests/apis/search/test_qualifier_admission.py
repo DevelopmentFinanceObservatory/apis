@@ -20,6 +20,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -39,7 +40,6 @@ from search.engine.bind import (
 )
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key
 from search.engine.fanout import _FanOutResult, _run_variables_streaming

@@ -20,7 +20,7 @@ from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 from search.engine.exclusion_read import LeftOut
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text

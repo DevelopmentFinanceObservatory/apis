@@ -204,7 +204,7 @@ def test_graph_infra_error_from_the_shared_search_client_degrades_pair_and_warns
     """`GraphReadFailure` subclasses `GraphReadError`, so the per-pair handler must isolate it.
 
     This pins the shared Search graph client's transport-error translation."""
-    from search.engine.errors import GraphReadFailure
+    from dfo_apis.search.runtime.errors import GraphReadFailure
 
     observations, warn = _one_failing_policy_read(
         GraphReadFailure("simulated transport error", upstream_status=503)

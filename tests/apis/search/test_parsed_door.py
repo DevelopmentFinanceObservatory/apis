@@ -13,6 +13,13 @@ from fastapi.testclient import TestClient
 import dfo_apis.search.models.doors.schema as schema_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.runtime.config import (
+    SEARCH_MAX_CODE_PARTS,
+    SEARCH_MAX_PART_ENTITIES,
+    SEARCH_MAX_PARTS,
+    settings,
+)
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
@@ -22,15 +29,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Provenance
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.config import (
-    SEARCH_MAX_CODE_PARTS,
-    SEARCH_MAX_PART_ENTITIES,
-    SEARCH_MAX_PARTS,
-    settings,
-)
 from search.engine.entity_checks import check_entity_count
 from search.engine.entry import parsed as parsed_entry
-from search.engine.errors import EngineInputError
 from search.engine.unit.base_year import TABLE_PROVENANCES
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs

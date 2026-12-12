@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.errors import RoleEntityUnplaced
+from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 from search.engine.shape import ShapeDraft, entities_by_role
 
 pytestmark = pytest.mark.usefixtures(

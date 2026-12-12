@@ -20,12 +20,17 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel, create_model
 
-import search.engine.clients.llm as llm_module
+import dfo_apis.search.runtime.clients.llm as llm_module
 import search.engine.extract as extract_module
+from dfo_apis.search.runtime.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.extraction_store import (
+    FileExtractionStore,
+    MemoryExtractionStore,
+    extraction_key,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
-from search.engine.errors import LLMInfraError, LLMOutputRefused
 from search.engine.exclusion_read import (
     EXCLUSION_READ_VERSION,
     ExcludedItem,
@@ -41,11 +46,6 @@ from search.engine.extract import (
     _extract_version,
     _extraction_system,
     extract,
-)
-from search.engine.extraction_store import (
-    FileExtractionStore,
-    MemoryExtractionStore,
-    extraction_key,
 )
 from search.engine.source_scope import source_dictionary
 
@@ -87,7 +87,7 @@ class _CountingModels:
         return SimpleNamespace(text=answer.model_dump_json(), usage_metadata=_UsageMeta())
 
 
-_EVAL_CATALOGUE = Path(__file__).resolve().parents[2] / "fixtures" / "origin_catalogue_eval"
+_EVAL_CATALOGUE = Path(__file__).resolve().parents[3] / "fixtures" / "origin_catalogue_eval"
 
 
 def _llm(
@@ -559,7 +559,7 @@ def test_a_file_store_written_by_one_process_is_read_by_a_second(monkeypatch, tm
     )
     reader = (
         "import sys; from pathlib import Path;"
-        "from search.engine.extraction_store import FileExtractionStore;"
+        "from dfo_apis.search.runtime.extraction_store import FileExtractionStore;"
         "print(FileExtractionStore(Path(sys.argv[1])).get(sys.argv[2]))"
     )
     read = subprocess.run(
@@ -581,7 +581,7 @@ def test_a_file_store_skips_a_malformed_line_and_reads_the_lines_after_it(tmp_pa
     store.get("k3")
 
     assert [store.get(key) for key in ("k1", "k2")] == ["v1", "v2"]
-    assert [r.name for r in caplog.records] == ["search.engine.extraction_store"]
+    assert [r.name for r in caplog.records] == ["dfo_apis.search.runtime.extraction_store"]
 
 
 def test_the_memory_store_evicts_the_least_recently_read_entry_past_its_byte_budget():

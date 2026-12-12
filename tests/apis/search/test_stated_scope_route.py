@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.stated_scope_door import STATED_SCOPE_MAX_TEXTS
+from dfo_apis.search.runtime.config import SEARCH_MAX_STATED_SCOPE_TEXTS, settings
 from search.engine.app import create_app, read_stated_scopes
-from search.engine.config import SEARCH_MAX_STATED_SCOPE_TEXTS, settings
 from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.fixtures import FakeGraph, FakeLLM
 

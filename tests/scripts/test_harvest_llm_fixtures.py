@@ -1051,7 +1051,7 @@ def test_importing_the_script_leaves_the_graph_base_absent():
     code = (
         "import os, sys\n"
         "os.environ['SEARCH_GRAPH_BASE'] = 'https://graph.offline.invalid'\n"
-        "import search.engine.config\n"
+        "import dfo_apis.search.runtime.config\n"
         "del os.environ['SEARCH_GRAPH_BASE']\n"
         "sys.path.insert(0, os.getcwd())\n"
         "import scripts.harvest_llm_fixtures\n"
@@ -1290,7 +1290,7 @@ def test_main_skips_pruning_when_pytest_args_narrows_collection(tmp_path, monkey
         def __init__(self) -> None:
             pass
 
-    monkeypatch.setattr("search.engine.clients.llm.LLM", _FakeLLM)
+    monkeypatch.setattr("dfo_apis.search.runtime.clients.llm.LLM", _FakeLLM)
 
     result = m.HarvestResult(
         bank=bank,

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dfo_apis.search.models.terms.role_kinds import graph_types
+from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInputError, RoleEntityUnplaced
 from search.engine.place import read_default_presence
 from search.engine.region.place_context import place_context
 from search.engine.region.place_roles import PlaceRoles

@@ -21,12 +21,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from search.engine.concurrency import scoped_concurrency
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import NO_LABELS

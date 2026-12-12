@@ -25,6 +25,11 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from typesafe_sdk import JSONContent
 
+from dfo_apis.search.runtime.budgets.deadline import call_ceiling
+from dfo_apis.search.runtime.clients.jev_client import JevError, JevQuestion, JevResponse, ask
+from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.binders.base import (
     BindRequest,
@@ -41,7 +46,6 @@ from search.engine.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from search.engine.binders.jev_client import JevError, JevQuestion, JevResponse, ask
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import (
     bind_request,
@@ -49,10 +53,6 @@ from search.engine.binders.jev_request import (
     restated_request,
     unread_id,
 )
-from search.engine.binders.jev_split import RequestTooLarge
-from search.engine.config import settings
-from search.engine.deadline import call_ceiling
-from search.engine.errors import LLMInfraError
 from search.engine.retrieval.bound_values import (
     held_family_arcs,
     held_family_exact,
@@ -64,8 +64,8 @@ from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import implied_values, restricting, serves_beyond_label
 
 if TYPE_CHECKING:
-    from search.engine.clients.llm import SupportsLLM
-    from search.engine.config import SearchSettings
+    from dfo_apis.search.runtime.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.config import SearchSettings
     from search.engine.quantity_read import QuantityOutput
 
 type FallbackCause = Literal[

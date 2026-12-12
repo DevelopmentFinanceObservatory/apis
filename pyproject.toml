@@ -61,11 +61,11 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
-    # `httpx`: search.engine.clients.llm hands google-genai its own httpx.AsyncClient, and
+    # `httpx`: dfo_apis.search.runtime.clients.llm hands google-genai its own httpx.AsyncClient, and
     # google-genai 3 installs only httpx2 unless this extra is named.
     "google-genai[httpx]>=3.6.1",
     "httpx>=0.29.0",
-    # binders/jev_client.py's System One client. Pinned exactly: the SDK's 0.6.0 and 0.7.0
+    # runtime/clients/jev_client.py's System One client. Pinned exactly: the SDK's 0.6.0 and 0.7.0
     # releases broke its API. `zstd` brings backports-zstd, without which the SDK sends
     # request bodies uncompressed below Python 3.14.
     "typesafe-sdk[zstd]==0.7.6",
@@ -506,8 +506,8 @@ ban-relative-imports = "all"
 "!src/{search,dfo_apis/search}/**" = ["SLF001"]
 # These reach a partner object's private state by design: the LLM client's memo and model,
 # the response cache's waiters, and the models' private attributes set at construction.
-"src/search/engine/clients/llm.py" = ["SLF001"]
-"src/search/engine/response_cache.py" = ["SLF001"]
+"src/dfo_apis/search/runtime/clients/llm.py" = ["SLF001"]
+"src/dfo_apis/search/runtime/response_cache.py" = ["SLF001"]
 "src/dfo_apis/search/models/**" = ["SLF001"]
 # These modules recognize and normalize non-ASCII lookalike characters (unicode
 # dash variants, curly quotes, fullwidth digits, Cyrillic homoglyphs, the real

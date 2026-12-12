@@ -9,7 +9,7 @@ from dfo_apis.search.models.terms.base import StrictModel
 # (POST /api/search/stated-scope)
 
 # The count cap is a local literal, as for the parsed door, so importing dfo_apis.search.models does not need any
-# engine. A test checks it against `search.engine.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The
+# engine. A test checks it against `dfo_apis.search.runtime.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The
 # route checks each text's length against the raw-text door's `max_query_chars`.
 STATED_SCOPE_MAX_TEXTS = 64
 

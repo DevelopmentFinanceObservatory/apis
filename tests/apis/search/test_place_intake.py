@@ -8,12 +8,12 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, Resolved
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.interpret import Recall
 from search.engine.region.phase_intake import _phase_resolve_places
 from search.engine.region.state import ResolveState

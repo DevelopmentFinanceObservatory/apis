@@ -51,8 +51,8 @@ from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.runtime.config import SearchSettings
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
-    from search.engine.config import SearchSettings
 
 # Set defaults at import time because tests build surfaces during collection.
 # Every surface serves the release `pytest_configure` publishes here, through the process's
@@ -187,7 +187,7 @@ def _unimportable_guarded_modules() -> tuple[str, ...]:
     return tuple(absent)
 
 
-# `search.engine.config` builds its settings at import and requires SEARCH_GRAPH_BASE, so the
+# `dfo_apis.search.runtime.config` builds its settings at import and requires SEARCH_GRAPH_BASE, so the
 # guarded modules import against an unroutable placeholder when the caller sets none. The
 # placeholder is removed again so the live tests' SEARCH_GRAPH_BASE gate, read at their import,
 # sees only the caller's environment. `_offline_graph_base` sets it again for each offline test.
@@ -343,7 +343,7 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
     if raw_text is None or request.node.get_closest_marker("reads_exclusions"):
         yield
         return
-    from search.engine.clients.llm import AnyAgreement, FixedAgreement
+    from dfo_apis.search.runtime.clients.llm import AnyAgreement, FixedAgreement
     from search.engine.exclusion_read import ExclusionRead
     from tests.fixtures import FakeLLM
 
@@ -503,9 +503,9 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
     def _install(**overrides: object) -> "SearchSettings":
         from dfo_apis.search.models.terms import scope_window
         from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+        from dfo_apis.search.runtime import config
+        from dfo_apis.search.runtime.config import SearchSettings
         from search import observations
-        from search.engine import config
-        from search.engine.config import SearchSettings
         from search.observations import ObservationSettings
 
         shared_overrides: set[str] = set()

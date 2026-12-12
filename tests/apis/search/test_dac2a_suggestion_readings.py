@@ -31,8 +31,8 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import EngineInputError
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.interpretation import Interpretation
 from search.engine.region import (
     grounding,

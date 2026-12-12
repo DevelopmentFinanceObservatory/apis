@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     Resolution,
 )
-from search.engine.config import SearchSettings
+from dfo_apis.search.runtime.config import SearchSettings
 from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.extract import MAX_OPERATIONS
 from search.engine.fanout import _placeholder_no_data

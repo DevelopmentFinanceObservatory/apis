@@ -48,6 +48,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -60,7 +61,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInputError
 from search.engine.events import ObservationsEvent
 from search.engine.quantity import NamedDenominator
 from search.engine.region import (

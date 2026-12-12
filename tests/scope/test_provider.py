@@ -58,6 +58,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -88,7 +89,6 @@ from search.engine.region.scope_decision import (
     decide_scope,
     stated_scope_warnings,
 )
-from search.engine.response_cache import ResponseCache
 from search.heading.departure_fact import DepartureFact
 from search.render.departures import departure_text
 from search.scope import provider

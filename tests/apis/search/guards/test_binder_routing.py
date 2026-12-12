@@ -10,7 +10,8 @@ import pytest
 from pydantic import SecretStr
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
-from search.engine import app, binders, config, core
+from dfo_apis.search.runtime import config
+from search.engine import app, binders, core
 from search.engine.binders import GeminiBinder
 from tests.apis.search.support._harness import make_request, offline_resolve
 

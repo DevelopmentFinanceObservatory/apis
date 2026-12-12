@@ -18,6 +18,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowAll,
 )
+from dfo_apis.search.runtime.errors import EngineInputError, classify_refusal
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -35,7 +36,6 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.errors import EngineInputError, classify_refusal
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
 from search.engine.retrieval import bound_values as bound_values_module

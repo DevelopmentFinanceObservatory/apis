@@ -30,6 +30,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
+from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -37,7 +38,6 @@ from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInfraError
 from search.engine.events import Event, PlaceOptionsEvent, serialize_sse
 from search.engine.options.options_response_cache import (
     ComputedOptions,

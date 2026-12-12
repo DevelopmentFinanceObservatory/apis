@@ -22,11 +22,11 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.binders import GeminiBinder
-from search.engine.concurrency import scoped_concurrency
-from search.engine.config import settings
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.extract import Extraction, ExtractionResult

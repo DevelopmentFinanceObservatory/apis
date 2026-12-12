@@ -15,6 +15,9 @@ import pytest
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.runtime.clients.jev_client import JevError
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -35,11 +38,8 @@ from search.engine.binders import (
     ShadowBinder,
 )
 from search.engine.binders.house_policy import PolicyPool
-from search.engine.binders.jev_client import JevError
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.errors import GraphInfraError
 from search.engine.interpret import Recall
 from search.engine.interpretation import Interpretation
 from search.engine.qualifier_match import CodedQualifier, declared_measures_named

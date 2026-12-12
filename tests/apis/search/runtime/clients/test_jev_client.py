@@ -16,9 +16,9 @@ import pytest
 from backports import zstd
 from pydantic import SecretStr
 
-from search.engine import config
-from search.engine.binders import jev_client
-from search.engine.binders.jev_client import (
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients import jev_client
+from dfo_apis.search.runtime.clients.jev_client import (
     BREAKER_FAILURES,
     BREAKER_OPEN_S,
     BREAKER_WINDOW_S,
@@ -29,8 +29,8 @@ from search.engine.binders.jev_client import (
     ask,
     build_client,
 )
-from search.engine.binders.jev_split import split_questions
-from search.engine.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.clients.jev_split import split_questions
+from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -44,7 +44,7 @@ pytestmark = pytest.mark.usefixtures(
 type Handler = Callable[[httpx2.Request], Awaitable[httpx2.Response]]
 
 _FIXTURE = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "jev" / "system_one_response.json").read_text()
+    (Path(__file__).parents[4] / "fixtures" / "jev" / "system_one_response.json").read_text()
 )
 _STATE = {"query": "life expectancy at birth in Kenya"}
 _QUESTIONS = {"control": {"type": "noul", "instructions": "Does the query name a country?"}}

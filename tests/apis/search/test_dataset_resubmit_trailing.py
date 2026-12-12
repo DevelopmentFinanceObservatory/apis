@@ -22,10 +22,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
-from search.engine.concurrency import scoped_concurrency
-from search.engine.config import settings
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.entry.params import EntryParams

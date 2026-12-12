@@ -9,8 +9,8 @@ from __future__ import annotations
 import contextlib
 
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.runtime.errors import GroundingMiss
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.errors import GroundingMiss
 
 
 def _ref_from_label(dcid: str, label: str | None) -> GraphRef:

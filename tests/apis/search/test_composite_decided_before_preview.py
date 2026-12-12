@@ -30,11 +30,11 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import spec_build
-from search.engine.concurrency import scoped_concurrency
-from search.engine.errors import GraphInfraError
 from search.engine.events import DoneEvent, ResponseEvent, SlotOptionsEvent
 from search.engine.region import (
     candidate_collapse,

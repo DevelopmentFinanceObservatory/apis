@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Protocol
 
-import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
@@ -43,6 +43,16 @@ from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+    Agreement,
+    SupportsLLM,
+    agreement_verdict,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -80,10 +90,7 @@ from search.engine.assemble import (
 from search.engine.binders import Binder, Fallbacks, configured_binder, recording_fallbacks
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.llm import LLM, Agreement, SupportsLLM, agreement_verdict, sum_usage
 from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
-from search.engine.concurrency import scoped_concurrency
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
@@ -103,7 +110,6 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope, PartMemoScope
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo

@@ -25,13 +25,13 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import place_scope
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import spec_departure_facts
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import (

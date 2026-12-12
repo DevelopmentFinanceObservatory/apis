@@ -20,6 +20,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     DIRECTION_DISCARDED,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, GraphReadFailure
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads import place_scope
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.departures import warning_key
-from search.engine.errors import DefaultScopeIndexSourcedError, GraphReadFailure
 from search.engine.place import (
     ConsultedPresence,
     default_place_scope_message,

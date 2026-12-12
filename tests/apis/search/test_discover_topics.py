@@ -123,7 +123,7 @@ class TestDeriveShapesTopicDecision:
 
     def test_container_with_giant_fanout_is_not_expanded(self):
         """A topic above the member cap stays unexpanded through ``derive_shapes``."""
-        from search.engine.config import settings
+        from dfo_apis.search.runtime.config import settings
 
         graph = self._graph(member_count=settings().topic_expand_max_members + 1)
         shapes = derive_shapes(

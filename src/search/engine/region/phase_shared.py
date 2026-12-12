@@ -32,6 +32,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     elect_no_data_reason,
 )
+from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
@@ -47,7 +48,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.bind import SlotBindingDraft
-from search.engine.degraded_reads import carry, recording_degraded_reads
 from search.engine.departures import measure_not_applied, price_basis_not_applied
 from search.engine.qualifier_match import match_qualifiers
 from search.engine.region.convertibility import served_units

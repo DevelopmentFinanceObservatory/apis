@@ -46,6 +46,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.llm import FixedAgreement
+from dfo_apis.search.runtime.errors import FamilyNotResolvableError
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -55,16 +60,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine import config, source_scan, studio_router
+from search.engine import source_scan, studio_router
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
-from search.engine.clients.llm import FixedAgreement
-from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import combine_regions
 from search.engine.core import resolve_events
 from search.engine.entry import raw_text
 from search.engine.envelope import now_ms
-from search.engine.errors import FamilyNotResolvableError
 from search.engine.events import (
     DoneEvent,
     Event,
@@ -111,7 +113,6 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import ResolveState
-from search.engine.response_cache import ResponseCache
 from search.engine.shape import ShapeDraft
 from search.engine.source_code import SeriesCodeMembers, SourceCodeRefusal
 from search.engine.source_scan import (

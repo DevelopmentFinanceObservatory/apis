@@ -42,6 +42,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentitySlot,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
@@ -66,8 +68,6 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFive
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.config import settings
-from search.engine.errors import EngineInputError, RoleSignatureError
 from search.engine.retrieval.bound_values import (
     declared_role_signature,
     identity_query,

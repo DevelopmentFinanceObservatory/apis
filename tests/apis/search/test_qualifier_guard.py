@@ -21,6 +21,9 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -32,12 +35,9 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
 from search.engine.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import BindRequest, GeminiBinder, JevBinder
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _build_part
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.departures import measure_not_applied, warning_key
-from search.engine.errors import LLMInfraError
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.interpret import Recall
 from search.engine.qualifier_match import QualifierMatch, QualifierSpan

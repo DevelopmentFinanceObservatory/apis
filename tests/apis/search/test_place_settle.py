@@ -30,6 +30,7 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -39,7 +40,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved
 from search.engine.region import place_roles

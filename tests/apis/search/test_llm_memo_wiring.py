@@ -108,7 +108,8 @@ class _CountingGraph(FakeGraph):
 
 
 class _LogCapture(logging.Handler):
-    """Captures `search` records because they do not propagate to `caplog`'s root handler."""
+    """Captures the records of the modules the tests read, because they do not propagate to
+    `caplog`'s root handler."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -148,15 +149,22 @@ def wired(monkeypatch):
     """Wire the real app fallback to a replay client, avoiding credentials and network access.
 
     Patching `warm` and `_get_client` preserves the shared `LLM(memo=...)` path."""
+    import dfo_apis.search.runtime.clients.llm as llm_module
     import search.engine.app as app_module
-    import search.engine.clients.llm as llm_module
+    import search.engine.extract as extract_module
 
     capture = _LogCapture()
-    search_logger = logging.getLogger("search")
-    # An existing handler skips the app's setLevel call, so set INFO for capture.
-    previous_level = search_logger.level
-    search_logger.setLevel(logging.INFO)
-    search_logger.addHandler(capture)
+    # The loggers of the modules whose records the tests assert on: the app ("LLM memo built"),
+    # extraction ("Extraction store hit") and the LLM client ("LLM memo hit"), each named by its
+    # module so it follows the module. An existing handler skips the app's setLevel call, so set
+    # INFO for capture.
+    search_loggers = [
+        logging.getLogger(module.__name__) for module in (app_module, extract_module, llm_module)
+    ]
+    previous_levels = [search_logger.level for search_logger in search_loggers]
+    for search_logger in search_loggers:
+        search_logger.setLevel(logging.INFO)
+        search_logger.addHandler(capture)
     app, replay_client, graph, materialise_graph, sdmx = _build()
     monkeypatch.setattr(llm_module, "_get_client", lambda: replay_client)
     monkeypatch.setattr(llm_module, "warm", AsyncMock())
@@ -169,8 +177,9 @@ def wired(monkeypatch):
             with TestClient(app, raise_server_exceptions=False) as test_client:
                 yield test_client, replay_client, graph, materialise_graph, sdmx, capture
     finally:
-        search_logger.removeHandler(capture)
-        search_logger.setLevel(previous_level)
+        for search_logger, previous_level in zip(search_loggers, previous_levels, strict=True):
+            search_logger.removeHandler(capture)
+            search_logger.setLevel(previous_level)
 
 
 def _body(response) -> dict:
@@ -284,7 +293,7 @@ def test_sse_transport_shares_the_same_memo(wired):
 
 def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch):
     """An injected memo-less LLM calls Gemini on each request, unlike the app's shared memo."""
-    from search.engine.clients.llm import LLM
+    from dfo_apis.search.runtime.clients.llm import LLM
 
     _client, replay_client, graph, _materialise_graph, sdmx, _capture = wired
 
@@ -313,7 +322,9 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             # The lifespan skips warm() for an injected LLM, which is the only
             # call that resolves _get_client at startup; every later call
             # resolves it through the patched module attribute.
-            monkeypatch.setattr("search.engine.clients.llm._get_client", lambda: replay_client)
+            monkeypatch.setattr(
+                "dfo_apis.search.runtime.clients.llm._get_client", lambda: replay_client
+            )
             _body(_resolve(plain_client, sse=False))
             _body(_resolve(plain_client, sse=False))
 

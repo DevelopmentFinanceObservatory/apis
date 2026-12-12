@@ -31,17 +31,17 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 
 from pydantic import ValidationError
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveInput
 from dfo_apis.search.models.doors.response import StudioRoute
-from search.engine.binders import jev_client
-from search.engine.binders.jev_client import JevError, JevLane, JevQuestion, JevResponse
+from dfo_apis.search.runtime.clients import jev_client
+from dfo_apis.search.runtime.clients.jev_client import JevError, JevLane, JevQuestion, JevResponse
 from search.engine.response_cache_keys import normalise_query
 
 if TYPE_CHECKING:
     from typesafe_sdk import JSONContent
 
-    from search.engine.config import SearchSettings
+    from dfo_apis.search.runtime.config import SearchSettings
 
 logger = logging.getLogger(__name__)
 

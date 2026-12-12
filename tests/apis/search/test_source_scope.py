@@ -10,12 +10,12 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine import source_scope
-from search.engine.errors import EngineInputError
 from search.engine.source_scope import (
     SourceCollection,
     SourceReference,

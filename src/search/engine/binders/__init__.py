@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 
+from dfo_apis.search.runtime.config import settings
 from search.engine.binders.base import (
     ApplyPolicies,
     Binder,
@@ -18,7 +19,6 @@ from search.engine.binders.gemini import GeminiBinder
 from search.engine.binders.jev import JevBinder
 from search.engine.binders.part_log import DirectBinder
 from search.engine.binders.shadow import ShadowBinder
-from search.engine.config import settings
 from search.engine.response_cache_keys import normalise_query
 
 

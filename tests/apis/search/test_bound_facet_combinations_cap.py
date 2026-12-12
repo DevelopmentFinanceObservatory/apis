@@ -12,8 +12,8 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from search.engine.errors import EngineInputError
 from search.engine.region.convertibility import (
     _BOUND_FACET_COMBINATIONS_MAX,
     _REQUEST_PROBE_BUDGET_MAX,

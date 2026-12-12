@@ -13,11 +13,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
 
+import dfo_apis.search as dfo_apis_search_package
+import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
+import search as search_package
 import search.engine.clients.graph_client as graph_module
-import search.engine.clients.llm as llm_module
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.entity_resolution.shared import release_shared
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -25,10 +29,8 @@ from search.engine.app import create_app, search_surface
 from search.engine.assemble import build_unsupported_part
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import LiveSdmxClient
-from search.engine.config import settings
 from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
-from search.engine.errors import LLMInfraError
 from search.engine.spec_build import build_unsupported_definition
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
@@ -299,13 +301,19 @@ def _stand_in_resolution() -> Resolution:
     return Resolution(query_echo=echo, diagnostics=diag, parts=[part])
 
 
-def test_lifespan_leaves_the_search_logger_to_propagate_to_root():
-    """`search.*` records reach the root JSON handler that `log-config.json` installs."""
+@pytest.mark.parametrize(
+    "root_logger",
+    [search_package.__name__, dfo_apis_search_package.__name__],
+    ids=lambda name: name,
+)
+def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str):
+    """Records from both Search trees (`search.*` and `dfo_apis.search.*`) reach the root
+    JSON handler that `log-config.json` installs; the config sets a level on both roots."""
     app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
     with TestClient(app):
         pass
 
-    search_log = logging.getLogger("search")
+    search_log = logging.getLogger(root_logger)
     assert not search_log.handlers
     assert search_log.propagate is True
 
@@ -319,7 +327,7 @@ class TestLifespanWarm:
         # warm(); this test asserts on warm, so the constructor is stubbed
         # as well.
         with (
-            patch("search.engine.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
+            patch("dfo_apis.search.runtime.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
             patch("search.engine.app.LLM") as mock_llm,
             TestClient(app),
         ):
@@ -329,7 +337,7 @@ class TestLifespanWarm:
     def test_warm_not_called_when_llm_injected(self):
         app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
         with (
-            patch("search.engine.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
+            patch("dfo_apis.search.runtime.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
             TestClient(app),
         ):
             mock_warm.assert_not_called()
@@ -338,7 +346,7 @@ class TestLifespanWarm:
         app = create_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
         with (
             patch(
-                "search.engine.clients.llm.warm",
+                "dfo_apis.search.runtime.clients.llm.warm",
                 new_callable=AsyncMock,
                 side_effect=LLMInfraError("GEMINI_API_KEY is required"),
             ),
@@ -548,7 +556,7 @@ class TestSkillsIndexLifespanOwnership:
         with (
             patch.object(app_module, "acquire_shared_index", _spy_acquire_shared_index),
             patch(
-                "search.engine.clients.llm.warm",
+                "dfo_apis.search.runtime.clients.llm.warm",
                 new_callable=AsyncMock,
                 side_effect=LLMInfraError("GEMINI_API_KEY is required"),
             ),

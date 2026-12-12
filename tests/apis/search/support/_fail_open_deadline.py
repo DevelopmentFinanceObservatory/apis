@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 
 FAIL_OPEN_REQUESTS = pytest.mark.parametrize(
     "request_in_s", [None, 60.0, 0.5], ids=["unbound", "far", "near"]

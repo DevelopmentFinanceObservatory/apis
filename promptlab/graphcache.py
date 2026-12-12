@@ -26,6 +26,7 @@ from typing import Any, Protocol
 
 from pydantic import TypeAdapter
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arc_targets
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
@@ -43,7 +44,6 @@ from search.engine.clients.graph import (
     _force_full_facets,
     admit_legs,
 )
-from search.engine.config import settings
 
 _DETECTED_SVS_ADAPTER: TypeAdapter[list[DetectedSV]] = TypeAdapter(list[DetectedSV])
 

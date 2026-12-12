@@ -2,7 +2,7 @@
 
 import pytest
 
-from search.engine.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -23,14 +23,14 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.grammar import (
     Slot,
 )
-from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.binders import GeminiBinder
-from search.engine.concurrency import (
+from dfo_apis.search.runtime.budgets.concurrency import (
     MissingConcurrencyScope,
     bounded_semaphore,
     create_owned_task,
     scoped_concurrency,
 )
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from search.engine.binders import GeminiBinder
 from search.engine.core import resolve_events
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity

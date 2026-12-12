@@ -91,6 +91,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     QuantityForm,
 )
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.description.text.blocks import ranked_values
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -108,7 +109,6 @@ from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_lab
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine import multilaterals
 from search.engine.bind import SlotBindingDraft, slot_label
-from search.engine.config import settings
 from search.engine.departures import members_left_out
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup

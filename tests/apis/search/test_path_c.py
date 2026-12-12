@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowRange,
 )
-from search.engine.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader

@@ -22,6 +22,25 @@ import pytest
 from pydantic import SecretStr
 
 from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.runtime.clients import (
+    jev_client,
+)
+from dfo_apis.search.runtime.clients.jev_client import (
+    CircuitBreaker,
+    JevError,
+    JevResponse,
+    JevUsage,
+    build_client,
+)
+from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, SupportsLLM
+from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    note_degraded_read,
+    note_unsettled_scope,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -44,7 +63,6 @@ from search.engine.binders import (
     GeminiBinder,
     JevBinder,
     gemini_decision,
-    jev_client,
 )
 from search.engine.binders import jev as jev_module
 from search.engine.binders.base import PolicyContractError
@@ -59,24 +77,8 @@ from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.house_policy import context_of as policy_context_of
 from search.engine.binders.house_policy import shape_facts as policy_shape_facts
-from search.engine.binders.jev_client import (
-    CircuitBreaker,
-    JevError,
-    JevResponse,
-    JevUsage,
-    build_client,
-)
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import UNCOUNTED_CALLS, SupportsLLM
-from search.engine.clients.loop_local import LoopLocal
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.degraded_reads import (
-    DegradedReads,
-    note_degraded_read,
-    note_unsettled_scope,
-    recording_degraded_reads,
-)
-from search.engine.errors import LLMOutputRefused
 from search.engine.frame import Frame, door_frame
 from search.engine.interpret import Recall
 from search.engine.qualifier_match import QualifierMatch, declared_measures_named

@@ -1293,7 +1293,7 @@ def test_materialisation_exact_scores_the_members_door_failure(
 
 
 def test_materialisation_graph_infra_error_names_the_http_status():
-    from search.engine.errors import GraphInfraError
+    from dfo_apis.search.runtime.errors import GraphInfraError
 
     class _Raising(StubGraphClient):
         def observation_facets_batch(self, stat_vars, entities, needs_dates=False):

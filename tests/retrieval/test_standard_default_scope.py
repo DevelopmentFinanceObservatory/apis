@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,
@@ -23,7 +24,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
 )
 from search.engine import place
 from search.engine.bind import SlotBindingDraft
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
 from search.engine.retrieval import standard

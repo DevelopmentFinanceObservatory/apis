@@ -33,11 +33,11 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
 from search.engine.reading_coverage import ReadingCoverage, holds_in, observed_years

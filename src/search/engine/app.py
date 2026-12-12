@@ -47,8 +47,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
+import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
-import search.engine.clients.llm as _llm_mod
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
     OPTIONS_BODY,
@@ -76,6 +76,20 @@ from dfo_apis.search.models.doors.stated_scope_door import (
 from dfo_apis.search.models.spec.scope import (
     TextOrigin,
 )
+from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, build_memo
+from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import (
+    EngineInfraError,
+    EngineInputError,
+    GraphInfraError,
+    LLMInfraError,
+    classify_refusal,
+    served_problem,
+)
+from dfo_apis.search.runtime.extraction_store import build_extraction_store
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
@@ -150,12 +164,10 @@ from search.catalogue.service import search_catalogue_service
 from search.engine.capabilities import SearchCapabilities, build_capabilities
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.llm import LLM, SupportsLLM, build_memo
 from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
 from search.engine.clients.sdmx_cache import CachingSdmxClient
 from search.engine.codes import CODE_CATALOG, SEARCH_CODE_CATALOGUE
-from search.engine.config import SEARCH_UNIMPLEMENTED_DOORS, settings
 from search.engine.core import (
     ResolveRecord,
     request_budget,
@@ -163,8 +175,6 @@ from search.engine.core import (
     resolve_events,
     resolve_line,
 )
-from search.engine.deadline import _await_bounded
-from search.engine.degraded_reads import note_degraded_read
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
@@ -173,16 +183,7 @@ from search.engine.deps import (
     search_deps,
 )
 from search.engine.envelope import make_diagnostics, now_ms
-from search.engine.errors import (
-    EngineInfraError,
-    EngineInputError,
-    GraphInfraError,
-    LLMInfraError,
-    classify_refusal,
-    served_problem,
-)
 from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
-from search.engine.extraction_store import build_extraction_store
 from search.engine.options.options_response_cache import (
     ComputedOptions,
     OptionsResponseCache,
@@ -199,7 +200,6 @@ from search.engine.parser_replay import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.resolve_trace import drain_resolve_traces
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import prepare_index_views

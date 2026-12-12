@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from search.engine.errors import RoleSignatureError
+from dfo_apis.search.runtime.errors import RoleSignatureError
 from search.engine.retrieval.derive import derive_shapes
 from tests.fixtures import FakeGraph
 

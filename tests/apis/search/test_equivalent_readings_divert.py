@@ -12,11 +12,11 @@ from collections.abc import Callable
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.runtime.config import SearchSettings
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.materialise.reads import default_presence
 from search.engine.binders import Binder
-from search.engine.config import SearchSettings
 from search.engine.conjoin import assemble_region
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.envelope import now_ms
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable

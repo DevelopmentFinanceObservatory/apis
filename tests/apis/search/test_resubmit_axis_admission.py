@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from search.engine.errors import EngineInfraError
+from dfo_apis.search.runtime.errors import EngineInfraError
 from search.engine.region.promote_reread import _family_measurement_qualifier
 from search.engine.region.promote_shape import _confirm_axes_against_family
 from search.engine.region.resubmit import resolve_spec_resubmit

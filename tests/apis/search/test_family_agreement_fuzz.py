@@ -47,6 +47,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
 )
+from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -78,7 +79,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
 )
 from search.engine.bind import SlotBindingDraft
-from search.engine.errors import EngineInputError, RoleSignatureError
 from search.engine.options.population import options_population
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

@@ -8,11 +8,11 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx_cache import CachingSdmxClient
-from search.engine.errors import GraphInfraError, RoleNotDeclaredError
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 
 pytestmark = pytest.mark.usefixtures(

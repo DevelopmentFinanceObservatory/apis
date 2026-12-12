@@ -24,6 +24,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
@@ -39,7 +40,6 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
-from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import DateRequest
 from search.engine.region.convertibility import _reads_tables, facet_selections
 from search.engine.retrieval import read_plan

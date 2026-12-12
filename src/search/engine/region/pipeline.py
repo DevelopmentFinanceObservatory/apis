@@ -33,6 +33,28 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
+from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
+from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
+from dfo_apis.search.runtime.clients.llm import (
+    SupportsLLM,
+    note_spent_usage,
+    recording_llm_usage,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    carry,
+    note_degraded_read,
+    note_lost_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import (
+    RATE_TABLE_REFUSALS,
+    DefaultScopeIndexSourcedError,
+    EngineInfraError,
+    EngineInputError,
+)
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -63,22 +85,7 @@ from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.llm import (
-    SupportsLLM,
-    note_spent_usage,
-    recording_llm_usage,
-    sum_usage,
-)
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import continuation_semaphore
-from search.engine.deadline import _cancel_trailing_tasks
-from search.engine.degraded_reads import (
-    DegradedReads,
-    carry,
-    note_degraded_read,
-    note_lost_read,
-    recording_degraded_reads,
-)
 from search.engine.departures import (
     dataset_defaulted,
     measure_shown_instead,
@@ -86,16 +93,9 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.envelope import now_ms
-from search.engine.errors import (
-    RATE_TABLE_REFUSALS,
-    DefaultScopeIndexSourcedError,
-    EngineInfraError,
-    EngineInputError,
-)
 from search.engine.events import Event, EventSink
 from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
-from search.engine.leg_phase import enter_phase
 from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite

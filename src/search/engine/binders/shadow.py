@@ -39,6 +39,10 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from dfo_apis.search.runtime.clients.llm import detached, unrecorded_llm_usage
+from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from search.engine.binders.base import (
     BindRequest,
     BindResult,
@@ -47,16 +51,12 @@ from search.engine.binders.base import (
 )
 from search.engine.binders.jev import JevFailure
 from search.engine.binders.part_log import Call, elapsed_ms, log_binder_part
-from search.engine.clients.llm import detached, unrecorded_llm_usage
-from search.engine.clients.loop_local import LoopLocal
-from search.engine.config import settings
-from search.engine.degraded_reads import recording_degraded_reads
 
 if TYPE_CHECKING:
+    from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
     from search.engine.binders.base import Binder
     from search.engine.binders.jev import JevBinder, JevCall
-    from search.engine.clients.llm import SupportsLLM
     from search.engine.quantity_read import QuantityOutput
     from search.engine.shape import ShapeDraft
 

@@ -8,11 +8,11 @@ import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
 from search.engine.conjoin import assemble_region
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest, dates_to_request
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.facets import FilteredAnswer

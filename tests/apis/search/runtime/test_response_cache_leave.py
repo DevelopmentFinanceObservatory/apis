@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from search.engine.response_cache import Lease, ResponseCache
+from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

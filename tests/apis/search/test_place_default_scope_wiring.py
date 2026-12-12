@@ -11,6 +11,8 @@ from concurrent.futures import wait
 import pytest
 
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -29,8 +31,6 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.app import classify_search_exception
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.place import default_place_scope_message, read_default_presence
 
 pytestmark = pytest.mark.usefixtures(

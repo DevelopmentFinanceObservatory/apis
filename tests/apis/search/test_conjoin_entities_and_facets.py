@@ -51,18 +51,18 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.binders import GeminiBinder
-from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
 from search.engine.enrichment import _reconcile_after_collapse
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
-from search.engine.errors import GraphInfraError
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.facet_refusals import facet_refusal
 from search.engine.region.composite_answer import ComponentReads

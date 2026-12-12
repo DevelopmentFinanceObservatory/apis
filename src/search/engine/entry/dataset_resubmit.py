@@ -136,6 +136,11 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
+from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
+from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -158,13 +163,9 @@ from search.engine.asked import (
     restored_question,
 )
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.codes import CODE_CATALOG
-from search.engine.concurrency import bounded_semaphore
-from search.engine.config import settings
 from search.engine.conjoin import assemble_region
-from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
 from search.engine.departures import warning_key
 from search.engine.enrichment import _launch_trailing_tasks, _stream_slot_options
 from search.engine.entity_checks import check_entity_count
@@ -185,7 +186,6 @@ from search.engine.entry.placeholder_replay import (
     within_budget,
 )
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.errors import EngineInputError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo

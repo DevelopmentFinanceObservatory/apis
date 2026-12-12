@@ -49,12 +49,12 @@ from typing import Literal
 
 from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_apis.search.models.terms.vocab import SourceRefKind
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, ProvenanceRow
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias, load_registry
-from search.engine.errors import EngineInputError
 
 logger = logging.getLogger(__name__)
 

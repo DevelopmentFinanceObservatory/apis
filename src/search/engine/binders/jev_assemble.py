@@ -28,6 +28,7 @@ from typing import get_args
 
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
+from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.bind import (
     DraftBindingEvidence,
@@ -56,7 +57,6 @@ from search.engine.binders.house_policy import (
     PolicyName,
     PolicyPool,
 )
-from search.engine.binders.jev_client import JevQuestion
 from search.engine.binders.jev_menu import (
     AXIS_FIELDS,
     JevMenu,

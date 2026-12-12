@@ -21,10 +21,10 @@ from pydantic_evals.reporting import EvaluationReport
 import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
-from search.engine.errors import GraphReadFailure
 from search.eval.cases import load_case_files
 from search.eval.checks import ScoreContext, WireSchema
 from search.eval.corpus_dataset import SUITE, case_inputs

@@ -37,6 +37,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowRange,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -47,8 +49,6 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
-from search.engine.config import settings
-from search.engine.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response

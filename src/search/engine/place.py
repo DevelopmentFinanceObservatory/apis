@@ -16,6 +16,8 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.runtime.degraded_reads import note_unsettled_scope
+from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, NotRecorded
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import (
@@ -26,8 +28,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     is_worldwide,
     union_of_scopes,
 )
-from search.engine.degraded_reads import note_unsettled_scope
-from search.engine.errors import GraphReadFailure
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient

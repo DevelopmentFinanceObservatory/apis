@@ -10,6 +10,13 @@ from dataclasses import replace
 from typing import Final, cast
 
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    carry,
+    note_degraded_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -27,10 +34,7 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
-from search.engine.config import settings
-from search.engine.degraded_reads import carry, note_degraded_read, recording_degraded_reads
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import EngineInfraError, RoleSignatureError
 from search.engine.interpret import Recall, recall
 from search.engine.place import expand_places
 from search.engine.region.party_aliases import bound_party_spans

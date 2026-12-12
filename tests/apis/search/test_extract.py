@@ -13,9 +13,9 @@ import pytest
 import search.engine.extract as extract_module
 from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.config import settings
-from search.engine.errors import EngineInputError
 from search.engine.extract import (
     _EXTRACTION_SYSTEM_PROMPT,
     MAX_OPERATIONS,
@@ -997,8 +997,8 @@ def test_extract_reattaches_on_a_memo_hit_too(monkeypatch):
     `generate_structured_async`'s memo lookup -- so a repeat identical query
     that the memo serves without a second model call still comes back with
     the coded qualifier resolved into its typed sidecar, not left dropped."""
-    import search.engine.clients.llm as llm_module
-    from search.engine.clients.llm import LLM, LLMMemo
+    import dfo_apis.search.runtime.clients.llm as llm_module
+    from dfo_apis.search.runtime.clients.llm import LLM, LLMMemo
 
     query = "Gross disbursements type of finance 110 type of flow 10 to Kenya"
     answer = _MemoFakeResponse(
@@ -1053,8 +1053,8 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
     first, so a qualifier targeting a discarded variable stays unapplied. The judge
     post-processes the second sample only when its raw extraction differs from the first's.
     """
-    import search.engine.clients.llm as llm_module
-    from search.engine.clients.llm import LLM
+    import dfo_apis.search.runtime.clients.llm as llm_module
+    from dfo_apis.search.runtime.clients.llm import LLM
 
     seen_lengths: list[int] = []
     original = extract_module._variable_preceding

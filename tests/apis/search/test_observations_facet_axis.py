@@ -20,8 +20,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.clients.graph import Facet
-from search.engine.errors import GraphInfraError
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.facets import (
     _resolved_facets,

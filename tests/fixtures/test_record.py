@@ -1646,8 +1646,8 @@ def test_a_case_whose_every_attempt_fails_stops_the_run_before_any_fixture_is_wr
 ):
     """A recording that cannot resolve a case exits non-zero, names the case and its last
     error, and writes no fixture file, so a broken recorder cannot pass for a clean one."""
+    import dfo_apis.search.runtime.clients.llm as llm
     import search.engine.clients.graph_client as graph_client
-    import search.engine.clients.llm as llm
     import search.engine.clients.sdmx as sdmx
     import search.engine.core as core
     import search.eval.live_clients as live_clients

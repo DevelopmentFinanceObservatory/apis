@@ -26,6 +26,8 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
@@ -43,8 +45,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
-from search.engine.errors import GraphInfraError
 from search.engine.region import promote_reread
 from search.engine.region.grounding import carrier_flag_warnings
 from search.engine.region.pipeline import resolve_variable

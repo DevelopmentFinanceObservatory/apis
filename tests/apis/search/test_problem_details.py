@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
@@ -984,7 +984,7 @@ class TestInfraRefusals:
                 super().__init__()
 
             def detect_svs(self, query):
-                from search.engine.errors import GraphInfraError
+                from dfo_apis.search.runtime.errors import GraphInfraError
 
                 raise GraphInfraError("not found", upstream_status=404)
 
@@ -1013,7 +1013,7 @@ class TestInfraRefusals:
                 super().__init__()
 
             def detect_svs(self, query):
-                from search.engine.errors import GraphInfraError
+                from dfo_apis.search.runtime.errors import GraphInfraError
 
                 raise GraphInfraError("boom")
 
@@ -1258,7 +1258,7 @@ class TestSSEErrorEvent:
 
     def test_error_event_carries_full_problem_details_shape(self, monkeypatch):
         async def _raising_stream(request, *, graph=None, llm=None, **_kwargs):
-            from search.engine.errors import GraphInfraError
+            from dfo_apis.search.runtime.errors import GraphInfraError
 
             raise GraphInfraError("not found", upstream_status=404)
             yield  # pragma: no cover — makes this a generator function

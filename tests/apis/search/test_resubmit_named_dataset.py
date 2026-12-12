@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.errors import EngineInputError
 from search.engine.region import promote_ground
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult

@@ -17,6 +17,12 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
+from dfo_apis.search.runtime.clients import jev_client
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
+from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
+from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.generation.fake import (
     FakeGeneration,
@@ -29,17 +35,12 @@ from dfo_data_tools.platform.generation.provider import (
 )
 from search.engine import binders, response_cache_flow
 from search.engine.bind import _UniversalBindOutput
-from search.engine.binders import JevBinder, jev_client
-from search.engine.clients.llm import LLM
+from search.engine.binders import JevBinder
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.degraded_reads import fail_open_reads, note_degraded_read
-from search.engine.errors import GraphInfraError, LLMInfraError
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
-from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.quantity_read import QuantityOutput
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import layer2_key
 from search.engine.time_bind import TIME_TEXT_NOT_PARSED
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -492,7 +493,7 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     identical requests still cost four LLM calls."""
     # Patched on the module object response_cache_flow.CacheScope actually
     # reads from, rather than by dotted string path: this suite's full run
-    # has more than one "search.engine.config" module object in play (a
+    # has more than one "dfo_apis.search.runtime.config" module object in play (a
     # pre-existing property of this monorepo/worktree's import setup, not
     # something this test can fix), and a string-path monkeypatch resolves
     # via its own fresh import, which is not guaranteed to land on the same

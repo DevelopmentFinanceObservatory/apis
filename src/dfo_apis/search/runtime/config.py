@@ -19,6 +19,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
+from dfo_apis.search.runtime.extraction_store import is_extraction_store_mode
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     OBS_CACHE_SIZE,
@@ -37,7 +38,6 @@ from dfo_data_tools.materialise.rates.recipe_bodies import (
 )
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
-from search.engine.extraction_store import is_extraction_store_mode
 from search.observations import observation_settings
 
 # Accepted values for SEARCH boolean flags. Whitespace is significant.
@@ -49,7 +49,7 @@ def _load_dotenv() -> None:
 
     Existing environment values take precedence. Blank and comment lines are skipped.
     """
-    env_file = Path(__file__).resolve().parents[3] / ".env"
+    env_file = Path(__file__).resolve().parents[4] / ".env"
     if not env_file.is_file():
         return
     for line in env_file.read_text().splitlines():
@@ -1126,6 +1126,6 @@ def settings() -> SearchSettings:
 
     Constructed once at import (`_SETTINGS` above). A test fixture installs a
     different constructed instance for its duration via
-    `monkeypatch.setattr(search.engine.config, "_SETTINGS", SearchSettings(...))`.
+    `monkeypatch.setattr(dfo_apis.search.runtime.config, "_SETTINGS", SearchSettings(...))`.
     """
     return _SETTINGS

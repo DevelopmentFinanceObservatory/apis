@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.topics import expand_topics
 from tests.apis.search.support._discover_fixtures import sdg_taxonomy_graph

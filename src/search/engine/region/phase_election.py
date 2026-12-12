@@ -19,6 +19,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.runtime.clients.llm import sum_usage
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
@@ -38,12 +42,8 @@ from search.engine.bind_repair import (
 )
 from search.engine.binders import StatedWordsRequest
 from search.engine.binders.house_policy import slot_values
-from search.engine.clients.llm import sum_usage
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
 from search.engine.departures import whole_total_ended_fact
-from search.engine.errors import LLMInfraError
 from search.engine.exclusion_read import LeftOut
 from search.engine.extract import slot_default_answers
 from search.engine.qualifier_match import (

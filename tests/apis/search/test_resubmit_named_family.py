@@ -9,9 +9,9 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.errors import EngineInputError
 from search.engine.region import promote_reread
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (

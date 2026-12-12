@@ -17,6 +17,8 @@ import pytest
 from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
     parse_arcs,
@@ -54,8 +56,6 @@ from search.engine.clients.graph import (
     SubjectsPage,
     admit_legs,
 )
-from search.engine.config import settings
-from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 from search.engine.retrieval.facts import _dcids_for
 from tests.apis.search.support._fake_sdmx import scope_availability_of

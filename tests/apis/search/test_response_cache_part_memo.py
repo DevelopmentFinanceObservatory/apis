@@ -29,14 +29,14 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, fail_open_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.binders import GeminiBinder
 from search.engine.core import ResolveRecord, resolve_events
-from search.engine.degraded_reads import DegradedReads, fail_open_reads
-from search.engine.errors import GraphInfraError
 from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.region import resubmit as resubmit_module
 from search.engine.region.resubmit import resolve_spec_resubmit

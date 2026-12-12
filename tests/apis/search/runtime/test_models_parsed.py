@@ -13,7 +13,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
 )
-from search.engine.config import (
+from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
     SEARCH_MAX_PART_ENTITIES,
@@ -42,7 +42,7 @@ def _min_part(**overrides) -> dict:
 
 
 class TestCapParity:
-    """dfo_apis.search.models can't import search.engine.config (search.engine's package
+    """dfo_apis.search.models can't import dfo_apis.search.runtime.config (search.engine's package
     init pulls in the engine core, which would make base model usage require
     the engine extra), so ParsedPart/ParsedEntity/ParsedInput bake their own
     literal caps. These assertions are the canary against the two sets drifting.

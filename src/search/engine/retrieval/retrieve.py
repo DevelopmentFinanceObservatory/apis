@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.coverage import Coverage, Headline
 from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.errors import RoleEntityUnplaced
 from search.engine.retrieval.read_plan import preview_years
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import FacetBatch, standard_resolve

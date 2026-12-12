@@ -43,6 +43,7 @@ from typing import Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -56,7 +57,6 @@ from dfo_data_tools.datacommons.sdmx.query import (
     EntityFilter,
 )
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN, observation_schema
-from search.engine.config import settings
 
 logger = logging.getLogger(__name__)
 

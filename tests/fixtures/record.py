@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
     display_name,
@@ -30,7 +31,6 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
-from search.engine.config import settings
 from search.engine.retrieval.facts import _dcids_for
 from tests.apis.search.support._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -848,8 +848,8 @@ def main() -> None:
     import argparse
 
     from dfo_apis.search.models.doors.request import ResolveRequest
+    from dfo_apis.search.runtime.clients.llm import LLM
     from search.engine.clients.graph_client import LiveGraphClient
-    from search.engine.clients.llm import LLM
     from search.eval.cases import load_case_files
     from search.eval.live_clients import bind_run_catalogue
     from search.eval.runner import build_request

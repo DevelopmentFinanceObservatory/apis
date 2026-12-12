@@ -8,13 +8,13 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
 from search.engine.events import Event, FrameEvent
 from search.engine.interpret import Recall
 from search.engine.interpretation import Interpretation

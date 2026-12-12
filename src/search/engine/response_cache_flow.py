@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from typing import Literal
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
@@ -31,6 +31,16 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+    AnyAgreement,
+    SecondSamples,
+    SupportsLLM,
+    settle,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -44,9 +54,6 @@ from search.engine.bind_repair import (
     declared_default_words_named,
 )
 from search.engine.binders import Binder, Fallbacks
-from search.engine.clients.llm import LLM, AnyAgreement, SecondSamples, SupportsLLM, settle
-from search.engine.deadline import _await_bounded
-from search.engine.degraded_reads import DegradedReads
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
@@ -62,7 +69,6 @@ from search.engine.qualifier_match import (
 from search.engine.region.promote_relaunch import without_relaunches
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.response_cache import Lease, ResponseCache
 from search.engine.response_cache_keys import (
     KeyedExclusion,
     StoredBundle,

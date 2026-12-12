@@ -11,8 +11,8 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.clients.graph import Facet
-from search.engine.errors import GraphInfraError
 from search.engine.region.result import FacetAxisFilter
 from search.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,

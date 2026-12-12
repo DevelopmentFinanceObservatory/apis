@@ -46,6 +46,9 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
@@ -82,14 +85,12 @@ from search.engine.bind import ShapeRating, SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
 from search.engine.departures import (
     dataset_defaulted,
     measure_not_applied,
     spec_departure_facts,
 )
 from search.engine.enrichment import late_departures, part_sources
-from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.exclusion_read import ExcludedItem, SourceRequest
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
@@ -98,7 +99,6 @@ from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
-from search.engine.response_cache import ResponseCache
 from search.engine.retrieval.bound_values import _expand_values
 from search.engine.source_scan import find_source_hits
 from search.engine.source_scope import (

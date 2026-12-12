@@ -45,6 +45,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -67,7 +68,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity
 from search.engine.region.facets import facet_admitted
 from search.engine.region.resubmit import composite_mint

@@ -65,6 +65,9 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
@@ -122,9 +125,6 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import UPSTREAM_READ_ERRORS, GraphInfraError
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,

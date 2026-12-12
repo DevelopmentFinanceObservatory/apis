@@ -13,6 +13,7 @@ import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.runtime import config
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import merge_facets
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -23,7 +24,6 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine import config
 from search.engine.app import create_app, search_surface
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.member_facts import ArcsMemberFacts

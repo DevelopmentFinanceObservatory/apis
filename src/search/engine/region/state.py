@@ -71,6 +71,9 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
@@ -93,16 +96,13 @@ from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, BindResult, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.degraded_reads import DegradedReads
 from search.engine.departures import (
     WarningKey,
     measure_not_applied,
     warning_key,
     window_gap_fact,
 )
-from search.engine.errors import GraphInfraError
 from search.engine.events import EventSink
 from search.engine.extract import DateRequest
 from search.engine.frame import Frame, door_frame

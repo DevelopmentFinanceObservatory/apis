@@ -20,8 +20,8 @@ from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.entry.dataset_entries import resolve_candidates_entry
-from search.engine.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -32,12 +32,12 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members
 from search.engine.bind import SlotBindingDraft
-from search.engine.errors import EngineInputError
 from search.engine.identity_edit import TableRead
 from search.engine.region import (
     phase_answer,

@@ -46,6 +46,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -58,7 +59,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInfraError
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,

@@ -17,6 +17,8 @@ import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion import member_conversion
@@ -41,8 +43,6 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.region import convertibility
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence

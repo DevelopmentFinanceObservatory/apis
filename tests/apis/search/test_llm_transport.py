@@ -22,16 +22,16 @@ from google.genai import errors as genai_errors
 from google.genai.types import HttpOptions
 from pydantic import BaseModel
 
-import search.engine.clients.llm as llm_module
-import search.engine.config as config
-from search.engine.bind import _UniversalBindOutput
-from search.engine.clients.llm import (
+import dfo_apis.search.runtime.clients.llm as llm_module
+import dfo_apis.search.runtime.config as config
+from dfo_apis.search.runtime.clients.llm import (
     LLM,
     LLMMemo,
     detached,
     generate_structured_async,
 )
-from search.engine.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from search.engine.bind import _UniversalBindOutput
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

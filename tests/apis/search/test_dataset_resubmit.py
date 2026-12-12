@@ -54,16 +54,16 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
-from search.engine.concurrency import create_owned_task
 from search.engine.core import resolve_events
 from search.engine.enrichment import _launch_trailing_tasks
 from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
 from search.engine.entry.dataset_entries import _build_candidates_region
-from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.events import StepEvent
 from search.engine.region import pipeline as _pipeline_mod
 from search.engine.region import relaunch as _relaunch_mod
@@ -1284,7 +1284,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
     streaming launch) -- `handle`'s own cleanup on a failing exit must
     cancel and await both rather than leaving them to outlive the request.
 
-    The deadline is driven through `search.engine.deadline._await_bounded`,
+    The deadline is driven through `dfo_apis.search.runtime.budgets.deadline._await_bounded`,
     the one seam that bounds the promote gather: the door's own imported
     name for it raises `asyncio.TimeoutError` without the promote ever
     running out a real budget. That name is called exactly once per request
@@ -1681,7 +1681,7 @@ def test_dynamic_refusal_picks_lowest_index_even_when_it_finishes_last(monkeypat
 def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkeypatch):
     """`_placeholder_region` is faulted directly here, standing in for any
     future exception the region-assembly loop could raise, to prove the
-    request's own concurrency scope (`search.engine.concurrency`, opened by
+    request's own concurrency scope (`dfo_apis.search.runtime.budgets.concurrency`, opened by
     `core.resolve_events`) -- not a patch keyed to one specific raise site --
     cancels a parsed entry's already-live trailing tasks on any failure in
     that loop, regardless of which local variable in `handle`'s own body was
@@ -1947,7 +1947,7 @@ def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_t
 def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first_await(
     monkeypatch,
 ):
-    """The request's own concurrency scope (`search.engine.concurrency`,
+    """The request's own concurrency scope (`dfo_apis.search.runtime.budgets.concurrency`,
     opened by `core.resolve_events`) cancels every registered task in one
     synchronous pass, then awaits them in a second, not interleaved (see
     `scoped_concurrency`'s own docstring). An interleaved cancel-then-await

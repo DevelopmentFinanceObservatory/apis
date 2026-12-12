@@ -10,10 +10,10 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
 from search.engine.qualifier_match import QualifierMatch, token_occurrences
 from search.engine.region.place_spans import Spans, inside_places, place_spans, provider_texts
 from search.engine.retrieval.bound_values import applies_value

@@ -26,12 +26,12 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
-from search.engine.config import settings
 from search.engine.core import resolve_async
 from search.engine.departures import spec_departure_facts
 from search.engine.quantity_read import QuantityOutput

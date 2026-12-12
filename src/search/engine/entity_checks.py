@@ -10,9 +10,9 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import NoReturn
 
 from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.config import settings
-from search.engine.errors import EngineInputError
 from search.engine.qualifier_match import _normalize
 from search.engine.role_text import role_axis_for_text
 from search.engine.surface_resolution import is_surface

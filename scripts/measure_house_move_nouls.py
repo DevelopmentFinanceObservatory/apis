@@ -242,7 +242,7 @@ def run(args: argparse.Namespace) -> None:
     from fastapi.testclient import TestClient
 
     from dfo_apis.app import create_app
-    from search.engine import config
+    from dfo_apis.search.runtime import config
     from search.eval.cases import load_cases
 
     if args.arm.startswith("g"):

@@ -39,6 +39,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentitySlot,
 )
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    FamilyNotResolvableError,
+    RoleSignatureError,
+)
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -63,7 +68,6 @@ from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.departures import warning_key
 from search.engine.entry.parsed import _open_axes_for_part
-from search.engine.errors import EngineInputError, FamilyNotResolvableError, RoleSignatureError
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
 from search.engine.options.population_memo import _population_key
 from search.engine.qualifier_match import QualifierMatch, read_by_vocabulary

@@ -16,19 +16,19 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
-from search.engine.clients.llm import LLM
-from search.engine.config import settings
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
 from search.engine.extract import Extraction, ExtractionResult
-from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.region.result import RegionResult
 from search.engine.resolve_trace import TraceOutcome
-from search.engine.response_cache import ResponseCache
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -184,7 +184,7 @@ class TestResolveEndpoint:
 
     def test_503_on_graph_infra_error(self):
         # A graph that raises GraphInfraError at detect_svs routes to 503
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
 
         class ErrorGraph(FakeGraph):
             # Keep FakeGraph's base state for resolver batch confirmation; the intended
@@ -237,7 +237,7 @@ class TestResolveEndpoint:
     def test_503_on_llm_infra_error(self, failing):
         # An LLM that raises LLMInfraError at extract, or at the exclusion read while
         # extraction succeeds, routes to 503
-        from search.engine.errors import LLMInfraError
+        from dfo_apis.search.runtime.errors import LLMInfraError
         from search.engine.exclusion_read import ExclusionRead
 
         class _ErrorLLM:
@@ -337,7 +337,7 @@ class TestResolveEndpoint:
 
     def test_502_on_upstream_4xx(self):
         # GraphInfraError with a 4xx upstream_status maps to 502 Bad Gateway
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
 
         class _UpstreamErrorGraph(FakeGraph):
             # Keep FakeGraph's base state for resolver batch confirmation; the intended
@@ -387,7 +387,7 @@ class TestResolveEndpoint:
 
     def test_503_on_graph_5xx_upstream(self):
         # GraphInfraError with a 5xx upstream_status maps to 503.
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
 
         class _ServerErrorGraph(FakeGraph):
             # Keep FakeGraph's base state for resolver batch confirmation; the intended
@@ -762,7 +762,7 @@ class TestSSETransport:
 class TestEngineInputError:
     def test_engine_input_error_returns_400(self, monkeypatch):
         # EngineInputError without a status maps to 400.
-        from search.engine.errors import EngineInputError
+        from dfo_apis.search.runtime.errors import EngineInputError
 
         async def _raise_input_error(*args, **kwargs):
             raise EngineInputError("unknown shape_id")
@@ -777,7 +777,7 @@ class TestEngineInputError:
 
     def test_engine_input_error_with_code_includes_code(self, monkeypatch):
         # Preserve an explicit error code and status in the response.
-        from search.engine.errors import EngineInputError
+        from dfo_apis.search.runtime.errors import EngineInputError
 
         async def _raise_with_code(*args, **kwargs):
             raise EngineInputError(
@@ -796,7 +796,7 @@ class TestEngineInputError:
 
     def test_engine_input_error_routing_failure_falls_back_to_request_invalid(self, monkeypatch):
         # Routing errors use a generic detail without exposing available shape ids.
-        from search.engine.errors import EngineInputError
+        from dfo_apis.search.runtime.errors import EngineInputError
 
         async def _raise_routing(*args, **kwargs):
             raise EngineInputError("shape_id mismatch")  # no code kwarg

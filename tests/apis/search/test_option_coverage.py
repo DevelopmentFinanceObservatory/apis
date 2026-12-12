@@ -910,8 +910,8 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
     from unittest.mock import patch
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
+    from dfo_apis.search.runtime.errors import GraphInfraError
     from search.engine.core import resolve_events
-    from search.engine.errors import GraphInfraError
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")

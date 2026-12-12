@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.terms.grammar import GraphRef
-from search.engine.errors import EngineInfraError, GroundingMiss
+from dfo_apis.search.runtime.errors import EngineInfraError, GroundingMiss
 from search.engine.ground import graphref, graphrefs
 from tests.fixtures import FakeGraph
 

@@ -15,10 +15,10 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.config import settings
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs, parse_sse
 from tests.apis.search.support._search_app import search_app

@@ -483,7 +483,7 @@ class TestNearestRealProbeFailureIsContained:
     def test_probe_graph_error_still_yields_200_no_data(self, monkeypatch):
         import asyncio
 
-        from search.engine.errors import GraphInfraError
+        from dfo_apis.search.runtime.errors import GraphInfraError
         from search.engine.region.pipeline import resolve_variable
         from search.engine.retrieval.retrieve import NoDataDraft
         from tests.fixtures import FakeGraph, make_resolver

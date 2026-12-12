@@ -53,9 +53,9 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
-from search.engine.errors import EngineInputError, GraphInfraError
 from tests.apis.search.support import _place_set_world as world
 from tests.apis.search.support._place_set_world import (
     AFRICA,

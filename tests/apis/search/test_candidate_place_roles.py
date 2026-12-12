@@ -44,6 +44,9 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -56,8 +59,6 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_async
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import Extraction
 from search.engine.interpret import Recall
 from search.engine.quantity_read import QuantityOutput
@@ -92,7 +93,6 @@ from search.engine.region.place_roles import (
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.state import ResolveState
 from search.engine.region.undirected import settle_undirected_axis
-from search.engine.response_cache import ResponseCache
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.read_plan import PairPlan, ReadPlan
 from search.engine.role_text import DoorRole

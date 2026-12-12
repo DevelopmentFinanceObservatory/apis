@@ -23,12 +23,8 @@ from pydantic import SecretStr
 
 import search.engine.app as app_module
 from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
-from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
-from search.engine import config
-from search.engine.app import _event_source, _served_code, resolve
-from search.engine.binders import Fallbacks
-from search.engine.clients.llm import (
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.llm import (
     LLM,
     Agreement,
     MistralClients,
@@ -41,6 +37,12 @@ from search.engine.clients.llm import (
     held_by,
     reseeded,
 )
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, LLMInfraError
+from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
+from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
+from search.engine.app import _event_source, _served_code, resolve
+from search.engine.binders import Fallbacks
 from search.engine.core import (
     ResolveRecord,
     _log_resolve,
@@ -48,9 +50,7 @@ from search.engine.core import (
     _settle_replay_agreement,
     resolve_line,
 )
-from search.engine.degraded_reads import DegradedReads
 from search.engine.entry import raw_text
-from search.engine.errors import EngineInfraError, EngineInputError, LLMInfraError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, StepEvent
 from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import Extraction

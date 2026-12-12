@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.response import CatalogueAnswer
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_dispositions import (

@@ -20,6 +20,8 @@ from unittest.mock import patch
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose
@@ -27,9 +29,7 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import seed_flip_rate
 from promptlab.store import CaptureStore, CellStore
-from search.engine import config
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import LLM, SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.core import resolve_async
 from search.eval.cases import CHECK_NAMES, Case

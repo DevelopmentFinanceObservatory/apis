@@ -69,7 +69,7 @@ class RawTextInput(StrictModel):
         return query
 
 
-# Parsed model caps mirror search.engine.config but remain local literals so
+# Parsed model caps mirror dfo_apis.search.runtime.config but remain local literals so
 # importing dfo_apis.search.models does not require the optional engine package. A parity
 # test checks these static values against config.py.
 _PARSED_MAX_PARTS = 6

@@ -48,6 +48,24 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     FacetBasis,
 )
+from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
+from dfo_apis.search.runtime.degraded_reads import (
+    LOST_READ_ERRORS,
+    DegradedReads,
+    attach,
+    carry,
+    fail_open_reads,
+    note_lost_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import (
+    RATE_TABLE_REFUSALS,
+    DefaultScopeIndexSourcedError,
+    EngineInfraError,
+    FamilyNotResolvableError,
+    GraphInfraError,
+    RoleSignatureError,
+)
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -71,26 +89,8 @@ from search.engine.clients.graph import (
     force_full_facets,
 )
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
-from search.engine.degraded_reads import (
-    LOST_READ_ERRORS,
-    DegradedReads,
-    attach,
-    carry,
-    fail_open_reads,
-    note_lost_read,
-    recording_degraded_reads,
-)
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import (
-    RATE_TABLE_REFUSALS,
-    DefaultScopeIndexSourcedError,
-    EngineInfraError,
-    FamilyNotResolvableError,
-    GraphInfraError,
-    RoleSignatureError,
-)
 from search.engine.interpret import PinnedResolved, Recall
 from search.engine.place import ConsultedPresence, earth_countries, read_default_presence
 from search.engine.quantity import (

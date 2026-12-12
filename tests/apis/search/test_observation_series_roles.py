@@ -24,6 +24,7 @@ from dfo_apis.search.models.spec.observations import (
     SeriesEntityRef,
     SeriesStatVarRef,
 )
+from dfo_apis.search.runtime.errors import GraphCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamResponseError,
 )
 from search.engine.bind import _UniversalBindOutput
-from search.engine.errors import GraphCapExceededError
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities

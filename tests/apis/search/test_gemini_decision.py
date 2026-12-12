@@ -10,7 +10,7 @@ import time
 import httpx
 import pytest
 
-from search.engine import deadline as deadline_module
+from dfo_apis.search.runtime.budgets import deadline as deadline_module
 from search.engine.binders import gemini_decision
 from search.engine.binders.gemini_decision import DecisionFailure, decide
 from search.engine.binders.jev_request import move_questions

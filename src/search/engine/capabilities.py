@@ -11,11 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import Axis, FacetAxis
-from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.runtime.build import build_commit
-from search.engine.config import (
+from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
     SEARCH_MAX_PART_ENTITIES,
@@ -31,6 +27,10 @@ from search.engine.config import (
     SEARCH_UNIMPLEMENTED_DOORS,
     settings,
 )
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.observations import observation_settings
 
 # Canonical resolve doors, also used in the capability-version hash.
@@ -164,7 +164,7 @@ class SearchCodeIndexStamp(BaseModel):
     """Provenance for the packaged code index this deployment's constraint
     resolution reads: which export, and how many codes it carries per code
     system. Not one of `capability_version`'s hash inputs (see
-    `search.engine.config.settings().capability_version`, computed from static
+    `dfo_apis.search.runtime.config.settings().capability_version`, computed from static
     config constants alone) -- published here as its own field so a caller
     can compare `content_hash` across two responses (e.g. a preview and a
     later download) and tell whether they resolved against the same index.

@@ -19,14 +19,14 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from dfo_apis.search.models.terms.vocab import Axis
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis
-from search.engine.clients.llm import (
+from dfo_apis.search.runtime.clients.llm import (
     SCHEMA_REFUSAL,
     SupportsLLM,
     for_stage,
     generate_structured_async,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis
 from search.engine.qualifier_match import _normalize, bindable_codes, names_plain_name
 from search.engine.quantity import (
     DenominatorKind,

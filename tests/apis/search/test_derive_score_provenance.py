@@ -242,7 +242,7 @@ def test_not_retrieved_shape_without_data_still_grades_medium():
 
 def test_a_scored_shape_is_unaffected_by_the_provenance_bit():
     """Measured scores set the band regardless of retrieval provenance."""
-    from search.engine.config import settings
+    from dfo_apis.search.runtime.config import settings
     from search.engine.region.grounding import _grade_confidence
 
     strong = settings().weak_score_threshold + 0.1

@@ -22,7 +22,8 @@ from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -35,7 +36,6 @@ from search.engine.clients.sdmx import (
     RoleTuple,
     _validate_role_series_params,
 )
-from search.engine.errors import GraphInfraError
 
 # Matches the deadline wording in dfo_data_tools.datacommons.sdmx.client. A waiter whose deadline
 # expires before the fetch raises the same TimeoutError as an uncached read.

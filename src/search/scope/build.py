@@ -28,7 +28,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
     ScopeAxis,
 )
-from search.engine.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.scope import rules as scope_rules
 from search.scope.basis import SERVED_DIFFERS_RULE
 from search.scope.compile import Compiled, Refusal, compile

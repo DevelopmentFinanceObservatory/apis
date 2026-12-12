@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 import dfo_data_tools.release.serving.service as release_service
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
@@ -44,7 +45,6 @@ from search.catalogue.job import (
     nothing_to_build,
     run,
 )
-from search.engine.errors import EngineInputError
 from tests.data_tools.indexes.origin_catalogue.support import (
     CENSUS_POVERTY,
     CRS_VARIABLE,

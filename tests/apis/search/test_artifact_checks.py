@@ -12,6 +12,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
@@ -25,7 +26,6 @@ from search.engine.artifact_checks import (
     pair_stale_warning,
 )
 from search.engine.events import ResponseEvent
-from search.engine.response_cache import ResponseCache
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     make_request,

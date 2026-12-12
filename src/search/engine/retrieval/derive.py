@@ -33,6 +33,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
+from dfo_apis.search.runtime.errors import GraphCapExceededError, RoleSignatureError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
@@ -57,9 +60,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_roles,
 )
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads, note_lost_read
-from search.engine.errors import GraphCapExceededError, RoleSignatureError
 from search.engine.reading_coverage import ReadingCoverage, observed_years
 from search.engine.retrieval.bound_values import (
     _held_members,

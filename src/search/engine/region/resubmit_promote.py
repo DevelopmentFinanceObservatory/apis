@@ -15,11 +15,11 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
 from search.engine.envelope import now_ms
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
 from search.engine.region.place_roles import place_order

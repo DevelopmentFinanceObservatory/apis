@@ -33,12 +33,25 @@ _DECLARATIONS = (
 )
 # Engine modules that have moved into dfo_apis.search keep their scan at their new homes.
 _MOVED_ENGINE_FILES = tuple(
-    _REPO / "src" / "dfo_apis" / "search" / "models" / path
+    _REPO / "src" / "dfo_apis" / "search" / path
     for path in (
-        "doors/openapi_examples.py",
-        "doors/schema.py",
-        "parts/warning_codes.py",
-        "spec/spec_id.py",
+        "models/doors/openapi_examples.py",
+        "models/doors/schema.py",
+        "models/parts/warning_codes.py",
+        "models/spec/spec_id.py",
+        "runtime/budgets/concurrency.py",
+        "runtime/budgets/deadline.py",
+        "runtime/budgets/heap_weight.py",
+        "runtime/budgets/leg_phase.py",
+        "runtime/clients/jev_client.py",
+        "runtime/clients/jev_split.py",
+        "runtime/clients/llm.py",
+        "runtime/clients/loop_local.py",
+        "runtime/config.py",
+        "runtime/degraded_reads.py",
+        "runtime/errors.py",
+        "runtime/extraction_store.py",
+        "runtime/response_cache.py",
     )
 )
 

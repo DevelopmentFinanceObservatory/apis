@@ -18,9 +18,9 @@ from pydantic import BaseModel, Field
 
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
-from search.engine.clients.llm import SupportsLLM, for_stage, generate_structured_async
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import LLMInfraError
+from dfo_apis.search.runtime.clients.llm import SupportsLLM, for_stage, generate_structured_async
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import LLMInfraError
 
 logger = logging.getLogger(__name__)
 

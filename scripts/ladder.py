@@ -41,6 +41,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 sys.path.insert(0, str(_REPO_ROOT))
 
+from dfo_apis.search.runtime import config  # noqa: E402
+from dfo_apis.search.runtime.clients.llm import LLM  # noqa: E402
+from dfo_apis.search.runtime.config import settings  # noqa: E402
 from promptlab import report, rungs_gen  # noqa: E402
 from promptlab.bindmenu import BindMenuError, truncate_menu  # noqa: E402
 from promptlab.cells import run_bind_cell, run_capture, run_extract_cell  # noqa: E402
@@ -55,10 +58,7 @@ from promptlab.store import (  # noqa: E402
     CellStore,
     StoreError,
 )
-from search.engine import config  # noqa: E402
 from search.engine.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
-from search.engine.clients.llm import LLM  # noqa: E402
-from search.engine.config import settings  # noqa: E402
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT  # noqa: E402
 from search.eval.cases import Case, expectation_hash, load_case_files  # noqa: E402
 from search.eval.live_clients import live_engine_clients  # noqa: E402

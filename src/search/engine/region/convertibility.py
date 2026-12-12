@@ -36,6 +36,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -77,13 +79,11 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from search.engine.clients.graph import Facet
-from search.engine.degraded_reads import note_lost_read, note_unsettled_scope
 from search.engine.departures import (
     conversion_period_fact,
     deflator_omission_fact,
     deflator_omission_undecided_fact,
 )
-from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.facet_probe import FacetPins, facet_pins

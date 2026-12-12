@@ -21,10 +21,10 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import _requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.departures import DepartureFact, spec_departure_facts
-from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest, dates_to_request
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit_request import (

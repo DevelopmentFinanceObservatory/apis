@@ -19,7 +19,14 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from search.engine import config, core
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients import llm as llm_client
+from dfo_apis.search.runtime.clients.jev_client import JevError
+from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
+from dfo_apis.search.runtime.clients.llm import sum_usage
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
+from dfo_apis.search.runtime.errors import LLMInfraError
+from search.engine import core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import (
     BindRequest,
@@ -49,7 +56,6 @@ from search.engine.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from search.engine.binders.jev_client import JevError
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import (
     bind_request,
@@ -57,11 +63,6 @@ from search.engine.binders.jev_request import (
     quantity_request,
     restated_request,
 )
-from search.engine.binders.jev_split import RequestTooLarge
-from search.engine.clients import llm as llm_client
-from search.engine.clients.llm import sum_usage
-from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
-from search.engine.errors import LLMInfraError
 from search.engine.quantity_read import (
     _QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,

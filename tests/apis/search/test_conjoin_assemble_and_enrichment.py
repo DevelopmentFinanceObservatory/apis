@@ -36,13 +36,13 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.budgets.deadline import _cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import conjoin
-from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
-from search.engine.deadline import _cancel_and_await
 from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.envelope import now_ms
 from search.engine.events import SlotOptionsEvent

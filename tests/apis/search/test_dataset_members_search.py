@@ -33,6 +33,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
@@ -53,7 +54,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine import spec_build
 from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
 from search.engine.facet_refusals import candidate_facet_refusal
 from search.engine.region.resubmit_request import pinned_provenance_scope

@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from search.engine.binders import GeminiBinder
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
-from search.engine.errors import GraphInfraError
 from search.engine.events import FrameEvent, StepEvent
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.place import ConsultedPresence, read_default_presence

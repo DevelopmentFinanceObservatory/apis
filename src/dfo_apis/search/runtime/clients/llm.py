@@ -30,17 +30,17 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, o
 import httpx
 from pydantic import BaseModel, ValidationError
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.engine.clients.loop_local import LoopLocal
-from search.engine.errors import LLMInfraError, LLMOutputRefused
-from search.engine.response_cache import Lease, ResponseCache
 
 if TYPE_CHECKING:
     from google import genai
     from google.genai.types import GenerateContentConfig, ThinkingConfig
 
-    from search.engine.extraction_store import ExtractionStore
+    from dfo_apis.search.runtime.extraction_store import ExtractionStore
     from search.engine.parser_replay import ReplayRecord
 
 _SchemaT = TypeVar("_SchemaT", bound=BaseModel)

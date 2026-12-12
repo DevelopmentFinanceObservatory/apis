@@ -24,12 +24,12 @@ import cachetools
 import httpx
 import pyarrow as pa
 
+from dfo_apis.search.runtime.budgets.heap_weight import heap_bytes
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
-from search.engine.heap_weight import heap_bytes
 
 type _EntitiesKey = tuple[tuple[str, tuple[str, ...] | ContainedIn], ...]
 

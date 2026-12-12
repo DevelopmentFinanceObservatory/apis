@@ -30,8 +30,9 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     StudioRoute,
 )
+from dfo_apis.search.runtime.clients.jev_client import JevError, JevLane, JevResponse, JevUsage
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine import studio_router
-from search.engine.binders.jev_client import JevError, JevLane, JevResponse, JevUsage
 from search.engine.core import ResolveRecord, resolve_events
 from search.engine.events import (
     Event,
@@ -40,7 +41,6 @@ from search.engine.events import (
     serialize_sse,
 )
 from search.engine.extract import Extraction
-from search.engine.response_cache import ResponseCache
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,

@@ -9,13 +9,13 @@ import httpx
 import pytest
 
 import search.engine.clients.sdmx as sdmx_module
+from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     _facets_from_sdmx_rows,
 )
-from search.engine.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

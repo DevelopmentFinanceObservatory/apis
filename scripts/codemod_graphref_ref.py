@@ -334,7 +334,7 @@ def _search_fields() -> list[tuple[str, Any]]:
     """Each field of the Search wire models and of the engine's results
     (`search.engine.region.result`, which `RegionResult.elected_stat_vars` and the Specs it
     carries pass through), with its annotation."""
-    # `search.engine.config` builds its settings at import and requires a graph base; the
+    # `dfo_apis.search.runtime.config` builds its settings at import and requires a graph base; the
     # script reads only class annotations and makes no request.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import dfo_apis.search.models as models

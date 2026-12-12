@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
+from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -36,7 +37,6 @@ from search.engine.bind import (
     split_stray_bindings,
 )
 from search.engine.binders import BindRequest, GeminiBinder
-from search.engine.errors import LLMOutputRefused
 from search.engine.extract import DateRequest
 from search.engine.frame import door_frame, with_recall
 from search.engine.interpretation import Interpretation

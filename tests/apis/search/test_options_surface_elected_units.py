@@ -18,8 +18,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityUnitRequest,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
-from search.engine.errors import EngineInputError
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

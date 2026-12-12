@@ -6,9 +6,9 @@ import time
 
 import pytest
 
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import transport
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.errors import GraphInfraError
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
 )
+from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -66,7 +67,6 @@ from search.engine.binders import (
 from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
 from search.engine.binders.house_policy import PolicyPool
 from search.engine.clients.graph import Facet
-from search.engine.config import SEARCH_MAX_CODE_PARTS, settings
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text as raw_text_entry
@@ -2853,7 +2853,7 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
     """Unit text stating only a price basis leaves its currency to the deployment default,
     which states nothing against the pin: "NGDPD at current prices" answers in US dollars
     on a deployment whose default currency is the euro."""
-    import search.engine.config as config
+    import dfo_apis.search.runtime.config as config
 
     monkeypatch.setattr(
         config, "_SETTINGS", config.settings().model_copy(update={"unit_default_currency": "EUR"})

@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.terms.grammar import Binding, BindingSet, BindingUnbound, BindingValue
+from dfo_apis.search.runtime.config import settings
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
-from search.engine.config import settings
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult

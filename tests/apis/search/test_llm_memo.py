@@ -15,9 +15,8 @@ import pytest
 from google.genai.types import GenerateContentConfig, ThinkingConfig, ThinkingLevel
 from pydantic import BaseModel, create_model
 
-import search.engine.clients.llm as llm_module
-from search.engine.bind import _UniversalBindOutput
-from search.engine.clients.llm import (
+import dfo_apis.search.runtime.clients.llm as llm_module
+from dfo_apis.search.runtime.clients.llm import (
     LLM,
     LLMMemo,
     _memo_key,
@@ -27,7 +26,8 @@ from search.engine.clients.llm import (
     recording_llm_usage,
     reseeded,
 )
-from search.engine.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from search.engine.bind import _UniversalBindOutput
 from search.engine.extract import Extraction
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
@@ -255,7 +255,7 @@ def test_generate_structured_never_consults_a_memo(monkeypatch):
 def test_hit_logs_its_own_line_and_skips_the_live_call(monkeypatch, caplog):
     llm, client = _llm(monkeypatch, _response(), memo=_memo())
 
-    with caplog.at_level("INFO", logger="search.engine.clients.llm"):
+    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm"):
         asyncio.run(_call(llm))
         assert "LLM memo hit" not in caplog.text
         asyncio.run(_call(llm))
@@ -272,7 +272,7 @@ def test_live_call_without_usage_metadata_reports_none_and_no_memo_hit(monkeypat
         memo=_memo(),
     )
 
-    with caplog.at_level("INFO", logger="search.engine.clients.llm"):
+    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm"):
         first, first_usage = asyncio.run(_call(llm))
         assert "LLM memo hit" not in caplog.text
         second, second_usage = asyncio.run(_call(llm))

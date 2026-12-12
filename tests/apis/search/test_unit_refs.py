@@ -8,9 +8,9 @@ import logging
 import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.transport import GraphTransport
-from search.engine.errors import GraphDeadlineFailure
 from search.engine.unit.refs import (
     PRICES_UNREAD,
     UnitPrices,

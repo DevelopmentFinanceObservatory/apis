@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import search.engine.clients.llm as llm_module
+import dfo_apis.search.runtime.clients.llm as llm_module
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
@@ -30,6 +30,22 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+    UNCOUNTED_CALLS,
+    Agreement,
+    Ended,
+    FixedAgreement,
+    Sampled,
+    SecondSamples,
+    SupportsLLM,
+    settle,
+    two_samples,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.fake import (
@@ -42,26 +58,11 @@ from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
-from search.engine import config, response_cache_flow
+from search.engine import response_cache_flow
 from search.engine.binders import Binder, Fallbacks, configured_binder
-from search.engine.clients.llm import (
-    LLM,
-    UNCOUNTED_CALLS,
-    Agreement,
-    Ended,
-    FixedAgreement,
-    Sampled,
-    SecondSamples,
-    SupportsLLM,
-    settle,
-    two_samples,
-)
-from search.engine.degraded_reads import DegradedReads
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.errors import LLMInfraError
 from search.engine.events import DoneEvent
 from search.engine.extract import ExtractedEntity
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import is_bundle_storable, is_storable, to_entry
 from search.engine.stated_scope import part_scope_intakes

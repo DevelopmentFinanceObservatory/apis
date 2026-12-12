@@ -257,7 +257,7 @@ def rerecord(
 
 def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
     """Write the uncompared list from `branch`, and the base fixture from `base` when given."""
-    # `search.engine.config` needs a graph base at import; `write` reads no graph.
+    # `dfo_apis.search.runtime.config` needs a graph base at import; `write` reads no graph.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     from tests.apis.search.test_answer_invariants import I9_CELLS
 

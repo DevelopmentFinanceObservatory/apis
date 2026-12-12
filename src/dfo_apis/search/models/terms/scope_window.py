@@ -64,7 +64,7 @@ class ScopeWindowSettings(BaseSettings):
         return self
 
 
-# Built on first read, after `search.engine.config` has loaded `.env` into the environment. A
+# Built on first read, after `dfo_apis.search.runtime.config` has loaded `.env` into the environment. A
 # test fixture installs a different instance with
 # `monkeypatch.setattr(dfo_apis.search.models.terms.scope_window, "_SETTINGS", ScopeWindowSettings(...))`.
 _SETTINGS: ScopeWindowSettings | None = None

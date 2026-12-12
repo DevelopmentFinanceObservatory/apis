@@ -17,13 +17,8 @@ from dfo_apis.search.models.doors import schema
 from dfo_apis.search.models.doors.schema import schema_payload
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, Axis, FacetAxis
-from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.runtime.build import build_commit
-from search.engine import config
-from search.engine.capabilities import build_capabilities
-from search.engine.codes import CODE_CATALOG
-from search.engine.config import (
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
     SEARCH_MAX_PART_ENTITIES,
@@ -36,6 +31,11 @@ from search.engine.config import (
     SEARCH_MAX_VARIABLE_TEXT_CHARS,
     settings,
 )
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.build import build_commit
+from search.engine.capabilities import build_capabilities
+from search.engine.codes import CODE_CATALOG
 from search.observations import observation_settings
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._search_app import search_app
@@ -192,7 +192,7 @@ def unreadable(payload, **kwargs):
     raise RuntimeError("a code index was parsed")
 
 loader.parse_index = unreadable
-import search.engine.config as config
+import dfo_apis.search.runtime.config as config
 print("imported")
 config.settings().capability_version
 print("computed")

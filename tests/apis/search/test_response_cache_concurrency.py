@@ -12,14 +12,14 @@ import pytest
 import search.engine.fanout as fanout_module
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.binders import Fallbacks
 from search.engine.core import resolve_async, resolve_events
-from search.engine.degraded_reads import DegradedReads
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._binders import KeyedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
