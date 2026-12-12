@@ -150,7 +150,7 @@ Callers are **any** (no token needed), **token** (a website-issued token with th
 | 8   | POST   | `/v2/datasets/{id}/versions`           | Get the newest version, building if needed: `200`, `201`, `202`, or `303` with `format=` | no-store                                                       | any; token above 100,000 rows              |
 | 9   | GET    | `/v2/datasets/{id}/versions`           | Versions newest first, with `since=cv_`, `kept` and `expires_at`                         | short                                                          | any                                        |
 | 10  | GET    | `/v2/datasets/{id}/versions/{cv}`      | Version facts                                                                            | stored                                                         | any                                        |
-| 11  | GET    | `/v2/datasets/{id}/versions/{cv}/rows` | Files by `format=`: `302` to storage, or a paged JSON preview                            | short                                                          | any                                        |
+| 11  | GET    | `/v2/datasets/{id}/versions/{cv}/rows` | Files by `format=`: `302` to storage, or a paged JSON preview                            | no-store for a file, short for `format=json`                   | any                                        |
 | 12  | GET    | `/v2/jobs/{id}`                        | Job state, progress, result or problem. Long poll with `Prefer: wait`                    | no-store                                                       | any                                        |
 | 13  | GET    | `/v2/nodes`                            | One of: batch get (`id=`), name lookup (`name=`), list by `kind=`                        | short                                                          | any                                        |
 | 14  | GET    | `/v2/nodes/detail?id=`                 | One node, with source documentation and coverage                                         | short                                                          | any                                        |
@@ -186,8 +186,8 @@ Three classes, set by route in one place and checked by a CI test per route clas
 | Class    | `Cache-Control`                                   | Validator   | Routes                                                                                  | Removed from the edge                    |
 | -------- | ------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------- | ---------------------------------------- |
 | stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                 | ages out in a day; purged by URL on takedown |
-| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 11, 13, 14, 15; 17 with `listed=true`; 18 without `revision=`            | ages out in 60 s                         |
-| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 17 with `owner=me`; 18 when unpublished; every problem | never stored                             |
+| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=` | ages out in 60 s                 |
+| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored |
 
 Any response built from a cut read, such as options or nodes after a Data Commons read hit its cap, is `no-store` whatever its route. A stored-class response stays in any cache for one day, so an expired or withdrawn version leaves every cache within a day and expiry does not need a purge. Every `GET` answers `304` on `If-None-Match`.
 
@@ -320,7 +320,7 @@ The id is `cv_` plus 32 hex of SHA-256 over the dataset id and the canonical byt
 - A bundle adds `CITATION.cff`, `SOURCES.md`, `datapackage.json`, the definition and the reproducing request (I-57). A version whose licence forbids redistribution refuses the bundle with `403 licence_not_redistributable`, action `stop`.
 - `json` is a paged preview of rows (`page_size` up to 500). It is the only form rendered per request.
 
-Every stored file is served by `302` to a storage URL signed for 5 minutes, as today. The file downloads as `<cv>.<format>`. The size and SHA-256 of the Parquet and CSV files are in the facts. A multi-member dataset has one stacked layout and one column order (F-17). Reshaping, regrouping and totals are derive steps or client work.
+Every stored file is served by `302` to a storage URL signed for 5 minutes, as today. The `302` is `no-store`, because a signed URL is a credential (I-61). The file downloads as `<cv>.<format>`. The size and SHA-256 of the Parquet and CSV files are in the facts. The xlsx and bundle files are written later, so the facts omit their digests, and storage sends a checksum header with every download. A multi-member dataset has one stacked layout and one column order (F-17). Reshaping, regrouping and totals are derive steps or client work.
 
 **States.** A version is `available`, `expired`, `replaced` or `withdrawn`. While building it is visible only through its job. An expired version answers `410 version_expired`, action `fix`, with `next` the request that rebuilds it. A corrected one answers `410 version_replaced`, action `fix`, with `next` the correction. A withdrawn one answers `410 version_withdrawn`, action `stop`. Takedown is a closure: withdrawing a version withdraws every derived version built on it, and every fixed card drawn on any of them answers `410`.
 
@@ -334,8 +334,8 @@ Data are temporary by default and kept by a card.
 2. A version is kept while something depends on it: a fixed card or page drawn on it, a `source` card on it, or a kept derived version that takes it as an input. A live card keeps its dataset definition and the version it draws on. A kept version keeps its dataset definition. Cards made without a token keep nothing.
 3. When the last holder goes, the 30-day clock restarts from that moment.
 4. Keeping is creating a card. A `source` card is a citation with no chart. Keeping does not add a route or a concept, and uses the card owners and limits. The SDK's `keep()` creates a `source` card.
-5. An expired version answers `410 version_expired` with `next` naming its rebuild. A rebuild from unchanged upstream data returns the same `cv_` and the same bytes, so most old links recover with one call.
-6. A dataset id whose definition has expired, or was never stored, answers `404 dataset_unknown`, action `fix`, `next` naming `POST /v2/datasets`. The definition is in every bundle and in `GET /v2/datasets/{id}` while it lives, so a caller that kept it can store it again and get the same id.
+5. An expired version answers `410 version_expired` with `next` naming its rebuild. A rebuild from unchanged upstream data returns the same `cv_` and the same bytes, so most old links recover with one call. The rebuilt version has a new `built_at`, which starts a new 30 days. This changes I-20, which wrote the build time once. A card that names an expired version is refused with the same `410` and `next`, so the caller rebuilds first and then creates the card.
+6. A dataset id whose definition has expired, or was never stored, answers `404 dataset_unknown`, action `fix`, `next` naming `POST /v2/datasets`. The definition is in every bundle and in `GET /v2/datasets/{id}` while it lives, so a caller that kept it can store it again and get the same id. A dataset that an answer named and nothing has used is read from the answer memo for 7 days [A] by every route that takes a dataset id. After that its id answers `404 dataset_unknown`, and asking the question again returns the same id.
 7. Job rows are readable for 30 days, then answer `404 not_found`.
 
 `kept` and `expires_at` appear on the dataset's `newest_version` and on every item of the versions list. The facts never change, so they have neither.
@@ -359,7 +359,7 @@ Route 13 takes one mode per call, and every mode has a fixed item shape:
 
 - `id=`, up to 50 (F-35)
 - `name=`, up to 25, and every entry is `found`, `ambiguous` with choices, or `not_held` (F-34, G-12)
-- `kind=`, a paged list. For `group`, `code` and `source` it gives the browse roots with a count per root (F-37). With `kind=indicator&format=parquet` it gives the full indicator list as one file (F-32)
+- `kind=`, a paged list. For `group`, `code`, `source` and `place` it gives the browse roots with a count per root (F-37). The roots of `place` are the regions. With `kind=indicator&format=parquet` it gives the full indicator list as one file (F-32)
 
 Route 14 adds source documentation for sources (F-31), coverage by place and year for indicators, narrowed by `place=` (F-33), and model neighbours for classes and properties. Route 15 relations are `includes`, `child`, `code`, `variable` and `dataset` (F-36). `relation=variable` on a place gives the indicators with data for it and their count, which is the catalogue count by place.
 
@@ -457,7 +457,7 @@ This is the quickstart's version request. A stored, current version is served at
 | Case                           | Mechanism                                     | Expected                                                                                                              | Target p50 / p95      |
 | ------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------- |
 | Stored version, facts          | Two Postgres reads, no upstream read          | 0.1 to 0.3 s [E]                                                                                                      | 0.6 / 1.5 s           |
-| Stored version, file           | `303`, then `302` from the edge, then storage | 0.2 to 0.5 s to first byte [E]                                                                                        | 0.6 / 1.5 s           |
+| Stored version, file           | `303`, then `302` from `api`, then storage    | 0.2 to 0.5 s to first byte [E]                                                                                        | 0.6 / 1.5 s           |
 | First build under 100,000 rows | Inline build, CSV parsed by `pyarrow.csv`     | about 4.8 to 5.5 s at 10 members [E]: 7.16 s today [M, A18 §2c] less most of the CSV parse, a third of today's time [M] | 5 / 15 s, provisional |
 
 The 5 s p50 is at the edge of what the arithmetic supports. Today's 15.11 s [M, A18 §2c] is a build of 44 members and 250,000 rows, which is over the synchronous estimate and goes to the worker.
@@ -699,10 +699,11 @@ Every line names something today's API offers that v2 does not, and why.
 - **API keys and the `X-API-Key` header.** No outside caller is known; keys are `later`, and a script reads anonymously.
 - **The release model, checks and model-term search as public routes.** `GET /v2` has the release id and counts. The Graph Explorer keeps today's Graph routes until the `later` trigger.
 - **A catalogue question answered with counts and scope (F-30).** It is declined with `next` naming `GET /v2`, which has the same counts.
-- **Card history by date, redraw on a caller-named frame, and one-step conversion of a live page to fixed.** The card's `revisions` list records the version of every revision. The owner revises items onto a version.
+- **Card history by date, redraw on a caller-named frame, and one-step conversion of a live page to fixed.** The card's `revisions` list records the version of every revision. The versions a live card drew between revisions are not recorded. The owner revises items onto a version.
 - **Card data bundle with README and `codes.csv`, and the card catalogue version (I-65).** The card lists the rows it shows and links its version's files. The card schema is versioned with the contract.
 - **The batch read of newest versions for up to 64 datasets (N-04).** One short-cached `GET /v2/datasets/{id}` per dataset. The SDK loops.
 - **Stated-scope reading without a base dataset, in batches of 64.** A text edit needs a `base`. The Studio planner calls once per item.
+- **Open roles as a field of a posted part.** A part states its open roles in its text.
 - **Names in a data request (N-06).** Names resolve through an answer or `GET /v2/nodes?name=` first.
 - **Prefetched options in the answer stream.** The website reads options when a picker opens, which keeps the stream at five events.
 - **A preview of what a rolling period resolves to before a build, and values of a property for a stored version.** The built version's `resolved_periods` says the first. Options are dataset-scoped.

@@ -111,7 +111,7 @@ Job columns on the operation row: `kind`, `lease_until` (renewed), `oom_attempts
 
 `daily_count` has one row per caller, UTC day and class (`answer`, `build`, `card`), and one global row per day for model spend. Only `answer`, `build` and card requests write it, and they write already.
 
-`memo` has one row per answer or extraction reading: key hash, kind, value, created and expiry at 7 days [A]. Object keys follow from the `cv_` (`{cv}/canonical.parquet`, `{cv}/default.csv`, `{cv}/data.xlsx`, `{cv}/bundle.zip`), so no rendering table exists.
+`memo` has one row per answer, extraction reading or answer-named definition: key hash, kind, value, created and expiry at 7 days [A]. Object keys follow from the `cv_` (`{cv}/canonical.parquet`, `{cv}/default.csv`, `{cv}/data.xlsx`, `{cv}/bundle.zip`), so no rendering table exists.
 
 **Connection budget.** `api` 12 per instance (today's 10 plus 2), up to 5 instances, 60; worker 10 by 4, 40; website 25; ai 20; jobs 10; reserve 10. Total 165 of 300, as today's budget comment (A17 §3). A request waiting under `Prefer: wait` uses a connection only during every 250 ms job read.
 
@@ -124,8 +124,8 @@ Data are temporary by default and kept by a card (05 §5 Retention).
 3. **Release restarts the clock.** When the last hold on a version goes, `released_at` is set. The daily delete removes pinned objects of versions released more than 30 days ago.
 4. **The daily delete** runs in the existing `age-operations` task. It deletes unkept version rows built more than 30 days ago. It deletes released versions' pinned objects and rows after 30 days. It deletes dataset definitions with no hold and no kept version whose `last_used_at` (creation, version request, card) is more than 12 months old [A]. It deletes job rows over 30 days, expired memo rows and `daily_count` rows over 35 days. Statements are batched by index. At today's volume the statements run in seconds [E].
 5. **No purge on expiry.** A stored-class response stays in any cache for one day (`max-age=86400`), so an expired version leaves every cache within a day.
-6. **Expired reads.** A version row past expiry, or a missing object, answers `410 version_expired`, action `fix`, `next` the build request. A rebuild from unchanged data returns the same `cv_` and bytes.
-7. **First durable use.** Datasets an answer only names live in the memo. A dataset row is written at the first version request, card or `POST /v2/datasets` (I-11).
+6. **Expired reads.** A version row past expiry, or a missing object, answers `410 version_expired`, action `fix`, `next` the build request. A rebuild from unchanged data returns the same `cv_` and bytes, with a new `built_at`.
+7. **First durable use.** Datasets an answer only names live in the memo. The answer writes one memo row of kind `definition` per dataset it names, keyed by the `ds_` id, and every route that takes a dataset id reads it for the memo's 7 days. A dataset row is written at the first version request, card or `POST /v2/datasets` (I-11).
 8. **Migration.** Today's pins become kept versions with a hold from the card or share that made them. Frames that cards cite in ai's stores are back-filled as kept versions before those stores go. Nothing else moves between buckets.
 
 What today's tier, pin, renewal, reference and export code reduces to [E, from a count of the files]:
@@ -228,10 +228,10 @@ Before it opens to everyone, the host runs behind Cloudflare Access, as `preview
 | Class    | `Cache-Control`                                   | Validator   | Routes                                                                                  | Removed from the edge                    |
 | -------- | ------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------- | ---------------------------------------- |
 | stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                 | ages out in a day; purged by URL on takedown |
-| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 11, 13, 14, 15; 17 with `listed=true`; 18 without `revision=`            | ages out in 60 s                         |
-| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 17 with `owner=me`; 18 when unpublished; every problem | never stored                             |
+| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=` | ages out in 60 s                 |
+| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored |
 
-Any response built from a cut read is `no-store` whatever its route. Files are not cached by URL at all: route 11 answers `302` to a storage URL signed for 5 minutes, and storage serves the bytes.
+Any response built from a cut read is `no-store` whatever its route. Files are not cached by URL. Route 11 answers a `no-store` `302` to a storage URL signed for 5 minutes, and storage serves the bytes.
 
 ## 10. Modules and duplicate rules
 
@@ -363,7 +363,7 @@ The targets are first event 0.3 / 0.5 s, interpretation 1.3 / 2.5 s, first part 
 | 6. Units (I-24, I-44 to I-48)                                  | `build.units`, binder in `interpret`    | `tests/engine/test_streamed_unit_conversion_parity_e2e.py`                                     | None                                                                                                                                                                                          |
 | 7. One facet election (I-49 to I-55)                           | `rules.election`                        | `tests/engine/test_facet_election.py`, `tests/engine/test_dataset_election_grid.py`            | Copies deleted per section 10                                                                                                                                                                 |
 | 8. Provenance and citation (I-56 to I-59)                      | `build` facts and bundle                | `tests/materialise/test_source_citations.py`                                                   | None                                                                                                                                                                                          |
-| 9. Safe files and links (I-60, I-61)                           | `build` file writers                    | cell-safety tests in `tests/materialise`                                                       | I-61 is met: files are served by `302` to a URL signed for 5 minutes                                                                                                                           |
+| 9. Safe files and links (I-60, I-61)                           | `build` file writers                    | cell-safety tests in `tests/materialise`                                                       | I-61 is met: files are served by a `no-store` `302` to a URL signed for 5 minutes                                                                                                                           |
 | 10. Access and refusals (I-62 to I-64)                         | `http`, `platform` registry             | `tests/platform/test_code_registry.py`                                                         | I-62: a card id grants read while published. I-63: daily rationing in `daily_count`, tiers anonymous, authenticated and first-party, a failed write returns its unit. I-64: a retired code is never reused |
 | 11. Cards trace to data (I-42, I-65 to I-67)                   | `cards`                                 | `tests/assembler/test_count_vectors.py`                                                        | I-42: `payload.rows` lists the rows shown. I-65: the card catalogue version is retired. The card schema is versioned with the contract                                                         |
 
