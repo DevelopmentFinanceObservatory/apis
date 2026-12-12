@@ -44,7 +44,7 @@ from dfo_apis.datasets.versions.manifests.description_record import collapse_ste
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.presentation.frames import frame_store
+from dfo_apis.presentation.frames import decode, frame_store, refs
 from dfo_apis.presentation.frames.frame_store import (
     FRAME1_MEDIA_TYPE,
     PRESENTATION_PIN_REFERENCE_KIND,
@@ -853,7 +853,7 @@ def test_load_refuses_a_canonical_frame_over_the_row_bound_from_its_footer(monke
     def never_decoded(*_args, **_kwargs):
         raise AssertionError("an oversized frame's rows were decoded")
 
-    monkeypatch.setattr(frame_store, "read_canonical_frame_table", never_decoded)
+    monkeypatch.setattr(decode, "read_canonical_frame_table", never_decoded)
     store = _store(
         snapshots=snapshots, artifacts=artifacts, frame_max_rows=frame.table.num_rows - 1
     )
@@ -1021,7 +1021,7 @@ def test_a_stored_frame_that_does_not_decode_refuses_missing_rendering(
     monkeypatch: pytest.MonkeyPatch, raised: Exception
 ):
     snapshots, artifacts, frame_ref, _ = _canonical_frame_fixture()
-    monkeypatch.setattr(frame_store, "read_canonical_frame_table", _raises(raised))
+    monkeypatch.setattr(decode, "read_canonical_frame_table", _raises(raised))
 
     with pytest.raises(FrameUnavailable) as excinfo:
         _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
@@ -1043,13 +1043,13 @@ def test_load_refuses_io_when_decoding_runs_out_of_memory(
         raise raised
 
     snapshots, artifacts, frame_ref, _ = _canonical_frame_fixture()
-    monkeypatch.setattr(frame_store, "read_canonical_frame_table", fail)
+    monkeypatch.setattr(decode, "read_canonical_frame_table", fail)
 
     with pytest.raises(FrameUnavailable) as excinfo:
         _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
 
     assert excinfo.value.reason == "io"
-    assert excinfo.value.retry_after_s == frame_store._DECODE_RETRY_AFTER_S
+    assert excinfo.value.retry_after_s == decode._DECODE_RETRY_AFTER_S
 
 
 def _raises(raised: Exception) -> Callable[..., Never]:
@@ -1076,7 +1076,7 @@ def test_a_defect_reading_a_stored_frame_reaches_internal_error_naming_its_diges
     """A refusal comes only from a check of the stored content, so a raised defect stays one
     whatever its type."""
     snapshots, artifacts, frame_ref, _ = _canonical_frame_fixture()
-    monkeypatch.setattr(frame_store, site, _raises(raised("exemplar")))
+    monkeypatch.setattr(decode, site, _raises(raised("exemplar")))
 
     with pytest.raises(raised) as excinfo:
         _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
@@ -1087,7 +1087,7 @@ def test_a_defect_reading_a_stored_frame_reaches_internal_error_naming_its_diges
 
 def test_a_structural_view_out_of_memory_refuses_io(monkeypatch: pytest.MonkeyPatch):
     snapshots, artifacts, frame_ref, _ = _canonical_frame_fixture()
-    monkeypatch.setattr(frame_store, "compute_structural_view", _raises(MemoryError()))
+    monkeypatch.setattr(decode, "compute_structural_view", _raises(MemoryError()))
 
     with pytest.raises(FrameUnavailable) as excinfo:
         _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
@@ -1226,7 +1226,7 @@ def test_a_value_error_in_the_structural_view_is_a_defect(monkeypatch: pytest.Mo
     propagates, so the door answers `internal_error` (500) and no share reads the frame as
     gone."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
-    monkeypatch.setattr(frame_store, "compute_structural_view", _a_defect)
+    monkeypatch.setattr(decode, "compute_structural_view", _a_defect)
 
     with pytest.raises(ValueError, match="a defect"):
         _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
@@ -1264,7 +1264,7 @@ def test_a_value_error_in_the_structural_view_is_a_defect(monkeypatch: pytest.Mo
 )
 def test_a_frame1_document_that_is_not_a_frame_refuses_missing_rendering(data: bytes):
     with pytest.raises(FrameUnavailable) as excinfo:
-        frame_store._decode_frame(data, location=_location(digest="d", tier="working"), max_rows=9)
+        decode._decode_frame(data, location=_location(digest="d", tier="working"), max_rows=9)
 
     assert excinfo.value.reason == "missing_rendering"
 
@@ -1291,11 +1291,11 @@ def test_a_frame1_document_decodes_as_the_canonical_frame_of_its_rows(data: byte
     """A frame1 document, of any age and past the row bound, decodes to the document of the
     canonical frame of its rows, with its unit cells shared, and counts in the cache at that
     frame's measure whatever its byte length. The malaria document holds 9 rows."""
-    doc, size = frame_store._decode_frame(
+    doc, size = decode._decode_frame(
         data, location=_location(digest="d", tier="working"), max_rows=1
     )
     canonical = canonical_frame_parquet((read_frame1(data),))
-    canonical_doc, canonical_size = frame_store._decode_frame(
+    canonical_doc, canonical_size = decode._decode_frame(
         canonical,
         location=_location(digest="c", tier="working", media_type=CANONICAL_FRAME_MEDIA_TYPE),
         max_rows=9,
@@ -1305,7 +1305,7 @@ def test_a_frame1_document_decodes_as_the_canonical_frame_of_its_rows(data: byte
     unit = columns.index("unit")
     assert doc == canonical_doc
     assert all(row[unit] is rows[0][unit] for row in rows)
-    assert size == canonical_size == frame_store._document_bytes(rows=9, columns=len(columns))
+    assert size == canonical_size == decode._document_bytes(rows=9, columns=len(columns))
     assert size != len(data)
 
 
@@ -2335,9 +2335,7 @@ def test_load_tolerates_a_label_batch_failure_and_reads_labels_again_next_load(
 
 def test_load_caps_the_distinct_refs_it_batches_for_labels(monkeypatch):
     """Label lookup sends only the first capped distinct refs in row order."""
-    import dfo_apis.presentation.frames.frame_store as frame_store_module
-
-    monkeypatch.setattr(frame_store_module, "_LABEL_RESOLUTION_CAP", 1)
+    monkeypatch.setattr(refs, "_LABEL_RESOLUTION_CAP", 1)
     snapshots, artifacts, frame_ref, _ = _happy_path_fixture()
     graph = _FakeGraphReader(
         labels={
@@ -2357,10 +2355,8 @@ def test_load_caps_the_distinct_refs_it_batches_for_labels(monkeypatch):
 def test_load_labels_unit_refs_under_their_own_cap_after_the_dimension_refs(monkeypatch):
     """Unit dcid refs join the label batch after the capped dimension refs, so they cannot
     crowd those out. A structured unit is skipped, and units past their cap stay raw."""
-    import dfo_apis.presentation.frames.frame_store as frame_store_module
-
-    monkeypatch.setattr(frame_store_module, "_LABEL_RESOLUTION_CAP", 1)
-    monkeypatch.setattr(frame_store_module, "_UNIT_LABEL_CAP", 1)
+    monkeypatch.setattr(refs, "_LABEL_RESOLUTION_CAP", 1)
+    monkeypatch.setattr(refs, "_UNIT_LABEL_CAP", 1)
     frame_ref = malaria_ethiopia_frame_ref()
     units = {
         "2015": {"currency": "USD", "prices": "constant", "base_year": 2015},
@@ -2456,10 +2452,8 @@ def test_load_labels_each_side_of_a_composed_unit(monkeypatch, caps, graph_refs,
     """A StatVar side joins the stat_var refs ahead of the columns' refs, so a family ref
     takes its stored definition and column refs cannot crowd a side out. A string side joins
     the unit refs. A side the graph does not name stays unlabelled."""
-    import dfo_apis.presentation.frames.frame_store as frame_store_module
-
     for name, cap in caps.items():
-        monkeypatch.setattr(frame_store_module, name, cap)
+        monkeypatch.setattr(refs, name, cap)
     family_spec_id = "spec_" + "c" * 32
     frame_ref = malaria_ethiopia_frame_ref()
     units = {
@@ -2850,7 +2844,7 @@ def test_load_reads_a_computed_versions_inputs_in_one_batch_with_their_title_lab
     them; an input whose title today's words cannot compose keeps the label stored with its
     step. A cache hit reads neither again."""
     if cap is not None:
-        monkeypatch.setattr(frame_store, "_LABEL_RESOLUTION_CAP", cap)
+        monkeypatch.setattr(refs, "_LABEL_RESOLUTION_CAP", cap)
     store, frame_ref, graph, reader, inputs = _quotient_of_inputs_store()
 
     first = store.load(frame_ref=frame_ref)
@@ -3123,7 +3117,7 @@ def test_a_cached_frame_regroups_under_the_read_of_its_stored_cells(
         facts=dataclasses.replace(version.facts, continuations=[_ZAMBIA_CONTINUATION.as_entry()]),
     )
     clock.pass_recheck()
-    monkeypatch.setattr(frame_store, "compute_structural_view", _raises(raised))
+    monkeypatch.setattr(decode, "compute_structural_view", _raises(raised))
 
     with pytest.raises(failure) as excinfo:
         store.load(frame_ref=frame_ref)
@@ -3264,7 +3258,7 @@ def _summed_rows(countries: Sequence[str]) -> list[list[object]]:
 
 
 @pytest.mark.parametrize(
-    "recipients", [1, frame_store._LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
+    "recipients", [1, refs._LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
 )
 def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: int):
     """The variables each sum step of a computed version's record names are read in a label
@@ -3303,7 +3297,7 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
     for variables in members:
         steps = collapse_steps(steps, trace={}, variables=variables)
     in_step_order = [ref for variables in members for ref in variables]
-    assert len(in_step_order) > frame_store._DESCRIPTION_LABEL_CAP
+    assert len(in_step_order) > refs._DESCRIPTION_LABEL_CAP
     store, frame_ref, graph, _ = _computed_frame_store(
         rows=_summed_rows(["country/ETH"]),
         steps=[step.model_dump(mode="json") for step in steps],
@@ -3313,7 +3307,7 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
     resolved = store.load(frame_ref=frame_ref)
 
     (described_read,) = [call for call in graph.node_arcs_many_calls if "dc/summed/e63" in call]
-    assert list(described_read) == in_step_order[: frame_store._DESCRIPTION_LABEL_CAP]
+    assert list(described_read) == in_step_order[: refs._DESCRIPTION_LABEL_CAP]
     assert resolved.labels.get("dc/summed/e63") == "Member dc/summed/e63"
     assert "dc/summed/a00" not in resolved.labels
 
@@ -3730,7 +3724,7 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
 def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
     """A provenance cell a card's description names that falls past the frame's label cap is
     named with the frame's provenances."""
-    countries = [f"country/R{n:03d}" for n in range(frame_store._LABEL_RESOLUTION_CAP)]
+    countries = [f"country/R{n:03d}" for n in range(refs._LABEL_RESOLUTION_CAP)]
     rows = _summed_rows(countries)
     rows.append(["dcid:ops_joined", "country/ETH", "2015", 1.0, "USDollar", "provenance/Late"])
     store, frame_ref, _, reader = _computed_frame_store(
@@ -3844,7 +3838,7 @@ def test_load_words_a_variable_no_step_names_from_its_composed_entry(
     from its sides. The sides join the label read ahead of the column refs, a family ref on a
     side takes its stored definition, and a variable an entry names is left out of the read."""
     if cap is not None:
-        monkeypatch.setattr(frame_store, "_LABEL_RESOLUTION_CAP", cap)
+        monkeypatch.setattr(refs, "_LABEL_RESOLUTION_CAP", cap)
     store, frame_ref, graph, _ = _computed_frame_store(
         rows=_COMPOSED_ROWS, composed=[_SUM_ENTRY, _QUOTIENT_ENTRY], steps=steps
     )

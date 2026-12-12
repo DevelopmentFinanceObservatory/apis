@@ -172,18 +172,15 @@ import datetime
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Protocol, cast
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 from dfo_frame_grammar import (
     STAT_VAR_COLUMN,
-    UNIT_COLUMN,
 )
 from dfo_frame_grammar.grammar import (
     STAT_VAR_REF_PREFIX,
@@ -210,7 +207,6 @@ from dfo_apis.datasets.versions.manifests.description_record import (
     served_record,
 )
 from dfo_apis.datasets.versions.manifests.description_steps import (
-    composed_variables,
     graph_named_refs,
     step_named_refs,
     title_named,
@@ -224,13 +220,33 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.presentation.frames.admission import (
+    _io_failure,
+    _refused,
+    frame_refusal,
+    recorded_frame_rows,
+)
+from dfo_apis.presentation.frames.decode import _decode_frame, _structural_view
+from dfo_apis.presentation.frames.refs import (
+    _DERIVED_SPEC_PREFIX,
+    _FAMILY_REF_PREFIX,
+    _capped_refs,
+    _code_labels,
+    _codes_by_label,
+    _composed,
+    _composed_sides,
+    _described_refs,
+    _named_refs,
+    _overlapping_under,
+    _provenance_cells,
+    _step_entities,
+)
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ArtifactReferenceWriter,
-    FrameLineage,
     ManifestFacts,
     ServableVersion,
     SnapshotNotFound,
@@ -247,23 +263,17 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
-from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.frame_view import (
-    compute_structural_view,
     continuation_known,
-    dimension_columns,
-    facet_dimension_names,
     frame_continuation,
 )
 from dfo_data_tools.assembler.core.ports import (
     TRANSIENT_FRAME_REASONS,
-    Continuation,
     FrameRef,
     FrameUnavailable,
     LeftOutSeries,
     ResolvedFrame,
     RollingAnchor,
-    StructuralView,
 )
 from dfo_data_tools.assembler.intents.bind import role_columns, series_label
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
@@ -275,7 +285,6 @@ from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.citation import figures_processed
 from dfo_data_tools.description.text.compose import version_title
 from dfo_data_tools.description.text.steps_text import (
-    bound_entities,
     composed_names,
     step_output_names,
 )
@@ -293,12 +302,7 @@ from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,
-    STORED_FRAME_DECODE_ERRORS,
-    canonical_frame_document,
-    read_canonical_frame_table,
-    read_frame1,
 )
-from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import (
     SourceCitation,
@@ -311,7 +315,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
-    REPORTING_ORGANISATION_COLUMN,
 )
 from dfo_data_tools.platform.wire.caller import Caller
 
@@ -319,16 +322,11 @@ __all__ = [
     "FRAME1_MEDIA_TYPE",
     "PRESENTATION_PIN_REFERENCE_KIND",
     "PRESENTATION_PRINCIPAL_PREFIX",
-    "BytesPastBound",
     "DescriptionReader",
-    "FrameRefusal",
     "LiveFrameStore",
-    "RowsPastBound",
     "drawable_frame",
     "frame_reads_bounded_by",
-    "frame_refusal",
     "input_versions",
-    "recorded_frame_rows",
 ]
 
 logger = logging.getLogger(__name__)
@@ -338,28 +336,6 @@ _FRAME_CACHE_MAX_BYTES = 64 * 1024 * 1024
 rather than added there -- this bound is `presentation_store`'s own cache,
 not an assembler-core resource maximum): total raw frame bytes this store's
 per-instance cache holds before it evicts, oldest insertion first."""
-
-_LABEL_RESOLUTION_CAP = 300
-"""Distinct stat_var/entity/provenance refs `_resolve_labels` sends to
-`GraphReader.node_arcs_many` in one `load()` call. A ref beyond this cap
-keeps its raw-ref fallback rather than growing the batch further -- label
-resolution's own contract already allows a partial map
-(`dfo_data_tools.assembler.core.ports.ResolvedFrame.labels`: "may be partial") -- so a frame
-with an unusually large distinct-ref count cannot threaten this door's own
-read budget (`dfo_apis.presentation.config.PRESENTATION_FRAMES_TIMEOUT_SECONDS`,
-default 30s)."""
-
-_UNIT_LABEL_CAP = 100
-"""Distinct unit dcid refs `_resolve_labels` adds to the same batch, after the
-`_LABEL_RESOLUTION_CAP` dimension refs, so unit refs cannot crowd out stat_var, entity, or
-provenance labels. A unit ref is a string `unit` cell or a string side of a composed unit. A
-unit ref beyond this cap keeps its raw ref."""
-
-_DESCRIPTION_LABEL_CAP = 300
-"""Distinct refs a card's description labels (`graph_named_refs`), such as the variables a
-step summed or chose between, that `_resolve_labels` reads in their own label read beside
-the frame's, in step order (`step_named_refs`). A ref beyond this cap is worded by the label
-its record kept at mint."""
 
 _DESCRIPTION_READ_SECONDS = 10.0
 _DESCRIPTION_READ_SHARE = 1 / 3
@@ -458,17 +434,6 @@ PRESENTATION_PRINCIPAL_PREFIX = "presentation:"
 the reference table (e.g. `LivePresentationStore
 .list_orphaned_presentation_references`'s own caller) can invert it back to
 a `component_id` without duplicating the literal."""
-
-# A decoded code system's column (`stat_var_<code_system>`), whose cells are code dcids.
-_AXIS_COLUMN_PREFIX = f"{STAT_VAR_COLUMN}_"
-
-# Route `spec_` family refs to `_resolve_family_labels`.
-# Graph refs use other prefixes.
-_FAMILY_REF_PREFIX = "spec_"
-
-# A published derived frame's spec id. Its version stores no citation.
-_DERIVED_SPEC_PREFIX = "ops_"
-
 
 _door_deadline: ContextVar[float | None] = ContextVar(
     "presentation_frame_read_deadline", default=None
@@ -573,277 +538,6 @@ def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> Frame
     return FrameUnavailable(reason="revoked", detail=detail)
 
 
-def _io_failure(
-    *, action: str, digest: str, exc: Exception, retry_after_s: float | None = None
-) -> FrameUnavailable:
-    """Build a retryable I/O refusal that includes only the exception class."""
-    return FrameUnavailable(
-        reason="io",
-        detail=f"{action} artifact_digest {digest!r} raised {type(exc).__name__}",
-        retry_after_s=retry_after_s,
-    )
-
-
-# The errors Datasets refuses the same bytes by (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`).
-_MALFORMED_CONTENT = STORED_FRAME_DECODE_ERRORS
-
-# How long a client waits before it retries a frame this instance had no memory to decode.
-_DECODE_RETRY_AFTER_S = 30
-
-
-@contextmanager
-def _decoding(location: StoredArtifactLocation) -> Generator[None]:
-    """Refuse what the block raises while it reads the content `location` names.
-
-    The bytes are in memory and passed their digest check, so no failure to read them is a failed
-    read. Malformed content refuses `missing_rendering`, logged with the traceback: the parsers'
-    errors for bytes they cannot parse, and `FrameError` for content outside the grammar's
-    forms. Any other exception is a defect, which reaches `internal_error` with a note naming the
-    digest. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing about the bytes,
-    so it refuses the retryable `io` and names a wait (`_DECODE_RETRY_AFTER_S`), since the next
-    try needs memory this instance may not have."""
-    try:
-        yield
-    except MemoryError as exc:
-        raise _io_failure(
-            action="decoding",
-            digest=location.artifact_digest,
-            exc=exc,
-            retry_after_s=_DECODE_RETRY_AFTER_S,
-        ) from exc
-    except _MALFORMED_CONTENT as exc:
-        logger.error(
-            "artifact_digest %r did not decode as a frame: %s: %s",
-            location.artifact_digest,
-            type(exc).__name__,
-            exc,
-            exc_info=exc,
-        )
-        raise FrameUnavailable(
-            reason="missing_rendering",
-            detail=(
-                f"artifact_digest {location.artifact_digest!r} did not decode as a frame: "
-                f"{type(exc).__name__}"
-            ),
-        ) from exc
-    except (FrameUnavailable, BindingInvalid):
-        raise
-    except Exception as exc:
-        exc.add_note(f"while reading artifact_digest {location.artifact_digest!r}")
-        raise
-
-
-def _structural_view(
-    frame: Mapping[str, object],
-    *,
-    continuation: Continuation | None,
-    location: StoredArtifactLocation,
-) -> StructuralView:
-    """`compute_structural_view` of the frame `location` stores, a function of its stored cells."""
-    with _decoding(location):
-        return compute_structural_view(frame=frame, continuation=continuation)
-
-
-def _decode_frame(
-    data: bytes, *, location: StoredArtifactLocation, max_rows: int
-) -> tuple[Mapping[str, object], int]:
-    """The frame1 document `data` has and the bytes the cache counts for it, `_document_bytes`
-    of its rows and columns. Both stored forms read into a canonical frame table and build the
-    document from it through `canonical_frame_document`, so their cells are shared alike: a
-    canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
-    row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
-    and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
-    reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
-    canonical frames, and `dfo_apis.maintenance.frame1_backfill.run_backfill_frame1` gives such a version a
-    canonical frame when this load reads that frame. `_decoding` refuses what does not
-    decode."""
-    with _decoding(location):
-        if location.media_type == FRAME1_MEDIA_TYPE:
-            table = read_frame1(data).table
-        else:
-            refusal = frame_refusal(location.media_type, data=data, max_rows=max_rows)
-            if refusal is not None:
-                raise _refused(location, refusal)
-            table = read_canonical_frame_table(data)
-        doc = canonical_frame_document(table)
-    rows = cast("Sequence[Sequence[object]]", doc["rows"])
-    return doc, _document_bytes(rows=len(rows), columns=len(cast("Sequence[str]", doc["columns"])))
-
-
-@dataclass(frozen=True)
-class RowsPastBound:
-    """A canonical frame of `rows` rows, more than the `max_rows` the card load reads."""
-
-    rows: int
-    max_rows: int
-
-
-@dataclass(frozen=True)
-class BytesPastBound:
-    """A frame1 document recorded at `size_bytes`, more than the `max_bytes` the card load
-    decodes."""
-
-    size_bytes: int
-    max_bytes: int
-
-
-type FrameRefusal = RowsPastBound | BytesPastBound
-"""Why the card load refuses a stored frame (`frame_refusal`)."""
-
-
-def frame_refusal(
-    media_type: str,
-    *,
-    size_bytes: int | None = None,
-    rows: int | None = None,
-    data: bytes | None = None,
-    max_rows: int = PUBLISH_MAX_ROWS,
-    frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
-) -> FrameRefusal | None:
-    """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads
-    it: the one admission check the load, `dfo_apis.maintenance.cli`'s `backfill-frame1` and its
-    reference gate share. The defaults are the bounds the load runs with in production.
-
-    A frame1 document is refused when `size_bytes`, its recorded size, passes
-    `frame1_max_bytes`, and has no row bound. A canonical frame is refused when it has more
-    than `max_rows` rows: by `rows`, a count its version records or the caller has, or else by
-    the count the Parquet footer of `data`, its bytes, states, read before any row is decoded.
-    Its size does not bound it.
-
-    Raises:
-        ValueError: A frame1 document is given no `size_bytes`.
-        pa.ArrowException, OSError: `data`'s footer does not read as Parquet.
-    """
-    if media_type == FRAME1_MEDIA_TYPE:
-        if size_bytes is None:
-            raise ValueError("a frame1 document's admission needs its recorded size")
-        if size_bytes > frame1_max_bytes:
-            return BytesPastBound(size_bytes=size_bytes, max_bytes=frame1_max_bytes)
-        return None
-    if rows is None and data is not None:
-        rows = pq.ParquetFile(pa.BufferReader(data)).metadata.num_rows
-    if rows is not None and rows > max_rows:
-        return RowsPastBound(rows=rows, max_rows=max_rows)
-    return None
-
-
-def _refused(location: StoredArtifactLocation, refusal: FrameRefusal) -> FrameUnavailable:
-    """The `missing_rendering` the load answers for the stored frame at `location` that
-    `frame_refusal` refuses."""
-    match refusal:
-        case RowsPastBound(rows=rows, max_rows=max_rows):
-            detail = (
-                f"artifact_digest {location.artifact_digest!r} holds {rows} rows, over the "
-                f"{max_rows} rows Presentation loads"
-            )
-        case BytesPastBound(size_bytes=size_bytes, max_bytes=max_bytes):
-            detail = (
-                f"artifact_digest {location.artifact_digest!r} is a frame1 document of "
-                f"{size_bytes} bytes, over the {max_bytes} bytes Presentation decodes"
-            )
-    return FrameUnavailable(reason="missing_rendering", detail=detail)
-
-
-def recorded_frame_rows(stored: StoredVersion) -> int | None:
-    """The row count a dataset version's facts record as `coverage.rows`, or `None` for a
-    published frame's lineage, which records none."""
-    if not isinstance(stored.facts, ManifestFacts):
-        return None
-    rows = stored.facts.coverage.get("rows")
-    return rows if isinstance(rows, int) else None
-
-
-_ROW_LIST_BYTES = 56
-"""CPython's size of an empty list, the per-row container of a built document."""
-
-_VALUE_CELL_BYTES = 32
-"""The float or int a row's value cell holds, with its allocator overhead."""
-
-
-def _document_bytes(*, rows: int, columns: int) -> int:
-    """The estimated resident size of a built canonical frame document: per row, its list,
-    one pointer per column and its value cell. Strings and units are shared across rows, so
-    they add little at scale."""
-    return rows * (_ROW_LIST_BYTES + 8 * columns + _VALUE_CELL_BYTES)
-
-
-def _provenance_cells(
-    *, columns: Sequence[str], rows: Sequence[Sequence[object]]
-) -> frozenset[str]:
-    """The provenance dcids the `provenance` column of `rows` has."""
-    if PROVENANCE_COLUMN not in columns:
-        return frozenset()
-    index = columns.index(PROVENANCE_COLUMN)
-    return frozenset(cast(str, row[index]) for row in rows if row[index] is not None)
-
-
-# The `provenance` column is labelled like stat_var and entity refs. measurementMethod keeps raw
-# refs. Unit dcid refs are labelled under their cap. Converted units do not need any label. A
-# composed unit is labelled side by side, a string side as a unit ref and a `StatVar` side as a
-# stat_var ref.
-def _capped_refs(
-    *,
-    columns: Sequence[str],
-    rows: Sequence[Sequence[object]],
-    leading_refs: Sequence[str] = (),
-    worded: Sequence[str] = (),
-    named: frozenset[str] = frozenset(),
-) -> dict[str, str]:
-    """The refs to label in `rows`, each mapped to the bare dcid a graph read takes: stat_var,
-    entity, and provenance refs up to `_LABEL_RESOLUTION_CAP`, then unit dcid refs up to
-    `_UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare dcids in `worded`,
-    then a composed unit's `StatVar` sides, count under the first cap ahead of the columns'
-    refs, and a composed unit's string sides as unit refs. A ref in `named` is left out."""
-    index_by_column = {column: position for position, column in enumerate(columns)}
-    facets = facet_dimension_names()
-    ref_columns = tuple(
-        column
-        for column in dimension_columns(columns=columns)
-        if column not in facets or column == PROVENANCE_COLUMN
-    )
-
-    unit_parts: tuple[object, ...] = ()
-    if UNIT_COLUMN in index_by_column:
-        unit_index = index_by_column[UNIT_COLUMN]
-        unit_parts = tuple(
-            part
-            for row in rows
-            for part in composed_unit_sides(row[unit_index]) or (row[unit_index],)
-        )
-
-    # Keep frame refs as label keys. Graph calls use bare stat_var dcids. The sides of a
-    # composed variable, the refs inputs' titles and steps' names word and the sides of a
-    # composed unit come first, since each labels the whole card and frames have few of them.
-    # A bare dcid is its key and strips to itself.
-    leading = [*leading_refs, *worded]
-    leading += [
-        cast("Mapping[str, str]", part)["stat_var"]
-        for part in unit_parts
-        if isinstance(part, Mapping) and "stat_var" in part
-    ]
-    distinct: dict[str, str] = {
-        ref: ref.removeprefix(STAT_VAR_REF_PREFIX) for ref in leading if ref not in named
-    }
-    for column in ref_columns:
-        index = index_by_column[column]
-        strip = column == STAT_VAR_COLUMN
-        for row in rows:
-            ref = row[index]
-            if ref is None or ref in distinct or ref in named:
-                continue
-            distinct[cast(str, ref)] = (
-                cast(str, ref).removeprefix(STAT_VAR_REF_PREFIX) if strip else cast(str, ref)
-            )
-
-    # Preserve row order when enforcing each cap. Later refs keep raw-ref fallbacks.
-    capped = dict(tuple(distinct.items())[:_LABEL_RESOLUTION_CAP])
-    unit_refs = dict.fromkeys(
-        part for part in unit_parts if isinstance(part, str) and part not in capped
-    )
-    capped.update((ref, ref) for ref in tuple(unit_refs)[:_UNIT_LABEL_CAP])
-    return capped
-
-
 def _named_by_arcs(
     arcs_by_bare: Mapping[str, Mapping[str, Sequence[str]] | None],
     bare_to_refs: Mapping[str, Sequence[str]],
@@ -860,20 +554,6 @@ def _named_by_arcs(
     return labels
 
 
-def _described_refs(
-    described: Sequence[str], *, read: Collection[str], named: Collection[str]
-) -> tuple[str, ...]:
-    """The bare dcids of `described` the description label read takes, in their order, up to
-    `_DESCRIPTION_LABEL_CAP`: each once, less those the frame's read takes (`read`) and
-    those present in `named`, either bare or as a `dcid:` ref."""
-    kept = dict.fromkeys(
-        ref
-        for ref in described
-        if ref not in read and ref not in named and STAT_VAR_REF_PREFIX + ref not in named
-    )
-    return tuple(kept)[:_DESCRIPTION_LABEL_CAP]
-
-
 def _description_deadline(deadline: float) -> float:
     """The absolute monotonic time a description label read started now stops at
     (`_DESCRIPTION_READ_SHARE`), never after the load's `deadline`."""
@@ -882,148 +562,11 @@ def _description_deadline(deadline: float) -> float:
     return min(deadline, now + min(_DESCRIPTION_READ_SECONDS, share))
 
 
-def _axis_positions(*, columns: Sequence[str], rows: Sequence[Sequence[object]]) -> dict[int, str]:
-    """The position of each decoded `stat_var_<code_system>` column of `rows` that has a code
-    cell, mapped to its code system. Empty for a frame with no breakdown cell to label, which
-    then reads no code index."""
-    return {
-        position: column.removeprefix(_AXIS_COLUMN_PREFIX)
-        for position, column in enumerate(columns)
-        if column.startswith(_AXIS_COLUMN_PREFIX)
-        and any(isinstance(row[position], str) for row in rows)
-    }
-
-
-def _code_labels(
-    *,
-    columns: Sequence[str],
-    rows: Sequence[Sequence[object]],
-    index: Callable[[], CodeIndex],
-) -> dict[str, str]:
-    """The code index's label of each code dcid a decoded `stat_var_<code_system>` column of
-    `rows` has (`dfo_apis.datasets.frames.decode`), the label the long layout's `<code_system>_label`
-    writes. A breakdown cell is named so with no graph read and outside the label read's caps.
-    `index` is called only when some such column has a code cell."""
-    axes = _axis_positions(columns=columns, rows=rows)
-    if not axes:
-        return {}
-    code_index = index()
-    positions = [position for position, axis in axes.items() if axis in code_index.declarations]
-    labels: dict[str, str] = {}
-    for row in rows:
-        for position in positions:
-            cell = row[position]
-            if (
-                isinstance(cell, str)
-                and cell not in labels
-                and (code := code_index.code_by_dcid(cell)) is not None
-            ):
-                labels[cell] = code.label
-    return labels
-
-
-def _overlapping_under(
-    doc: Mapping[str, object], *, index: Callable[[], CodeIndex]
-) -> frozenset[str]:
-    """The overlap policy a card counts the frame `doc`'s reporting organisations under
-    (`reporter_counts.overlapping_reporters`), none for a frame with no reporter column.
-    `index` is called only for a frame with one."""
-    if REPORTING_ORGANISATION_COLUMN not in cast("Sequence[str]", doc["columns"]):
-        return frozenset()
-    return overlapping_reporters(index())
-
-
-def _codes_by_label(
-    *,
-    columns: Sequence[str],
-    rows: Sequence[Sequence[object]],
-    index: Callable[[], CodeIndex],
-) -> dict[str, dict[str, str]]:
-    """For each decoded `stat_var_<code_system>` column of `rows`, each code dcid in that column by
-    the code's label, for the labels no other code of the code system includes
-    (`ResolvedFrame.codes_by_label`). A frame whose cells have labels has these, each naming
-    one code. `index` is called only when some such column has a code cell."""
-    axes = _axis_positions(columns=columns, rows=rows)
-    if not axes:
-        return {}
-    code_index = index()
-    by_label: dict[str, dict[str, str]] = {}
-    for position, axis in axes.items():
-        if axis not in code_index.declarations:
-            continue
-        held: dict[str, str] = {}
-        for cell in dict.fromkeys(row[position] for row in rows):
-            if not isinstance(cell, str) or (code := code_index.code_by_dcid(cell)) is None:
-                continue
-            carriers = [
-                hit.dcid
-                for hit in code_index.codes_by_text(code.label)
-                if hit.code_system == axis and hit.label == code.label
-            ]
-            if carriers == [cell]:
-                held[code.label] = cell
-        if held:
-            by_label[columns[position]] = held
-    return by_label
-
-
-def _composed(
-    record: DescriptionRecord | None, *, stored: StoredVersion
-) -> Sequence[ComposedVariable]:
-    """The composed variables of a computed version: its record's `computed.composed` entries,
-    or for a version with no record, those in the stored lineage under `composed_stat_vars`
-    (`dfo_apis.datasets.versions.manifests.description_steps.composed_variables`), which a record is built from. A
-    stored list that does not read as composed variables is logged and names none, so no
-    stored lineage fails a load."""
-    if record is not None:
-        return (record.computed.composed or []) if record.computed is not None else []
-    if not isinstance(stored.facts, FrameLineage):
-        return []
-    try:
-        return composed_variables(stored.facts.composed_stat_vars) or []
-    except (KeyError, TypeError, ValidationError):
-        logger.warning(
-            "Stored composed_stat_vars of spec_id %s content_version %s do not read as "
-            "composed variables; naming them by ref",
-            stored.subject_id,
-            stored.content_version,
-        )
-        return []
-
-
 def _settled(record: DescriptionRecord) -> bool:
     """Whether `record` has every member Datasets fills after the write. A computed record
     with `steps: null` does not, since a later publish fills its steps
     (`dfo_apis.datasets.versions.manifests.version_descriptions.PublishDescriber.settle`)."""
     return record.computed is None or record.steps is not None
-
-
-def _named_refs(
-    record: DescriptionRecord | None, *, composed: Sequence[ComposedVariable]
-) -> Iterator[str]:
-    """The `dcid:` refs of the variables a computed version names: each step's `stat_var` in
-    its record and each of its `composed` entries' variable."""
-    if record is not None and record.computed is not None:
-        for step in record.steps or ():
-            if step.stat_var is not MISSING:
-                yield f"{STAT_VAR_REF_PREFIX}{step.stat_var}"
-    for entry in composed:
-        yield f"{STAT_VAR_REF_PREFIX}{entry.variable}"
-
-
-def _step_entities(record: DescriptionRecord | None) -> Iterator[str]:
-    """The bare dcids of the entities a computed version's steps record on their sides or
-    narrow a side to (`bound_entities`), which a two-sided step names its sides by."""
-    if record is not None and record.computed is not None:
-        for step in record.steps or ():
-            yield from bound_entities(step)
-
-
-def _composed_sides(composed: Sequence[ComposedVariable]) -> list[str]:
-    """The `dcid:` refs of the variables on the sides of `composed`, in entry order."""
-    return [
-        f"{STAT_VAR_REF_PREFIX}{ref}" for entry in composed for ref in (*entry.first, *entry.second)
-    ]
 
 
 def _source_documents(live: Mapping[str, SourceCitation]) -> dict[str, SourceDocumentFacts]:
