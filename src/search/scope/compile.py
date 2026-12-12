@@ -24,7 +24,7 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   `conflicts_with` naming the entry, which is the switch compile refuses. One that
   conflicts only with a default stays available, since the default moves.
 - The identity is edited only on axes whose active option differs from the one the base
-  is available, and takes its canonical form (`code_index.members.canonical_identity`), as the
+  is available, and takes its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), as the
   identity a resubmit of it serves does (`bound_values.canonicalise_identity`). A selection
   the base already selects, a switch to the active option among them, compiles to the base's
   canonical form, the base itself and its spec_id when the base is canonical.
@@ -36,8 +36,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from code_index.members import canonical_identity
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from search.engine.spec_id import identity_spec_id, mint_identity
 from search.models import (
     BaseIdentity,

@@ -7,7 +7,7 @@ declares in the graph, and otherwise this deployment's fallback policy when cand
 Callers supply `capability_version`, `build`, `code_index_stamp`, `exported_at`, and
 `declarations` to avoid a self-referential version hash and keep this module independent of the
 code-index loader. `exported_at` is the serving release's read time
-(`graph_release.service.Release.exported_at`), the code index's lineage.
+(`dfo_data_tools.release.serving.service.Release.exported_at`), the code index's lineage.
 `decode_code_systems` comes from `code_index_stamp.code_counts`. Decoding is always enabled for
 those systems, while `enrichment_fields` reflects the separately configurable field gate.
 """
@@ -19,13 +19,21 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, Field
 
-from code_index.types import CodeSystemDeclaration, IndexStamp, level_axes, summable_axes
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
-from dfo_analysis_engine.execution_identity import current_execution_identity
-from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
-from materialise.recipe_bodies import RECIPE_CLASSES
-from statvar_members.enumerate import CANDIDATE_CAP
+from dfo_analysis_engine.identity.execution_identity import current_execution_identity
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    IndexStamp,
+    level_axes,
+    summable_axes,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
+from dfo_data_tools.materialise.facets.candidates import (
+    DEPLOYMENT_FACET_POLICY,
+    DEPLOYMENT_FACET_POLICY_VERSION,
+)
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_CLASSES
 
 # The two `kind`s the mint request's tagged union accepts
 # (datasets_api.mint_models.MintInput), and whether each is
@@ -38,11 +46,11 @@ _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
 _LIVE_RENDERING_FORMATS: frozenset[str] = frozenset({"csv", "xlsx", "parquet"})
 _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 
-# The subset of `materialise.reshape.SUPPORTED_ENRICHMENTS` enabled here.
+# The subset of `dfo_data_tools.materialise.output.reshape.SUPPORTED_ENRICHMENTS` enabled here.
 # `datasets_api.render._reshape` maps a qualified
 # `{entity_column}_{field}` token whose `field` falls in
 # `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
-# once `materialise.reshape.parse_column_tokens` has parsed it as an
+# once `dfo_data_tools.materialise.output.pivot.parse_column_tokens` has parsed it as an
 # enrichment request against the materialised frame's entity columns.
 ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
     {"iso2", "iso3", "label", "party_kind", "party_class", "party_whole", "type"}

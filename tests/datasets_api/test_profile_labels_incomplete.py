@@ -20,8 +20,12 @@ from dataset_store.snapshot import ManifestFacts
 from datasets_api.ledger import holding
 from datasets_api.serve import _with_rebuilt_reads
 from datasets_api.version_store import LiveHeadStore
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
-from materialise.profile import MeasuredProfile
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
+)
+from dfo_data_tools.materialise.output.profile import MeasuredProfile
 
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._graph_doubles import FakeMintGraphReader

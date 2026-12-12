@@ -25,7 +25,7 @@ from datasets_api.manifest_models import RetentionModel
 from datasets_api.reference_store import PIN_REFERENCE_KIND
 from datasets_api.retention import RetentionUnreadable, version_retention
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

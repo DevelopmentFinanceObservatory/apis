@@ -82,7 +82,7 @@ jobs:
       # buckets, and the eval calls the dev service with ID tokens it mints as
       # this account. The checks also read the graph service, which admits only
       # callers holding roles/run.invoker. For each *.run.app host,
-      # dfo_platform.cloud_run_auth mints an ID token from this step's workload
+      # dfo_data_tools.platform.cloud_run_auth mints an ID token from this step's workload
       # identity credentials as the eval reader, which holds
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
       # before it expires.

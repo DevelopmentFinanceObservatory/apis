@@ -15,7 +15,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, cast
 
-from materialise.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.region.candidate_options import _candidate_facet_probe
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _facet_options

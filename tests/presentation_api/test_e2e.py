@@ -6,16 +6,20 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
-from assembler.catalogue import CatalogueRelease
-from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import FrameRef, FrameUnavailable
-from assembler.testing import (
+from dfo_data_tools.assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.testing.fakes import (
+    FakeFrameStore,
+    FakeReleaseRegistry,
+    FakeRevisionStore,
+)
+from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_resolved_frame,
     malaria_ethiopia_rows,
 )
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.refusals import EXPIRED_FRAME_FIX
 
@@ -479,9 +483,9 @@ def test_a_published_ops_prefixed_frame_ref_reaches_component_created(release: C
 
 class _TypedRefusalFrameStore:
     """A minimal `FrameStore`-shaped stub (structural, like every fake in
-    `assembler.fakes`) whose `load` always refuses with one fixed reason, for
+    `dfo_data_tools.assembler.testing.fakes`) whose `load` always refuses with one fixed reason, for
     exercising a `FrameUnavailable` reason beyond `"io"`, the one
-    `assembler.fakes.FakeFrameStore` raises for an unregistered frame.
+    `dfo_data_tools.assembler.testing.fakes.FakeFrameStore` raises for an unregistered frame.
     """
 
     def __init__(self, *, reason: str) -> None:

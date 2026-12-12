@@ -9,7 +9,7 @@ import pytest
 
 from dataset_store.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dataset_store.pool import ConnectionPool
-from dfo_platform.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
 
 class FakeConn:

@@ -5,7 +5,8 @@ Finance rollups must expand to indexed leaf values when the family is recovered.
 
 from __future__ import annotations
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.promote_bindings import _covered_by_posted_binding
@@ -28,19 +29,18 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import destination_entity, make_base
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine._index_slots import crs_flow_slot_keys, query_for
-from tests.engine.test_candidates_measure_alternatives import _ROLE_RECIPIENT, _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLE_RECIPIENT, ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _arcs_for_row,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    arcs_for_row,
+    family_graph,
+    sibling_sdmx,
 )
 from tests.fixtures import FakeGraph
 
@@ -48,17 +48,17 @@ _FINANCE_ROLLUP = "CRSTypeOfFinance100"  # "grant", a real hierarchical parent
 _FLOW = "CRSTypeOfFlow10"  # "official development assistance", a flat code
 # The amount family's own declared role names (observationProperties on
 # every member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 
 def _family_graph_with_finance_rollup(member_rows) -> FakeGraph:
     """Adds a graph label for the rollup, which no member asserts."""
-    nodes = {_KEN: {"label": "Kenya", "type": "Country"}, _FINANCE_ROLLUP: {"label": "grant"}}
+    nodes = {KEN: {"label": "Kenya", "type": "Country"}, _FINANCE_ROLLUP: {"label": "grant"}}
     for row in member_rows:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     return FakeGraph(nodes=nodes, obs={})
 
@@ -107,7 +107,7 @@ def _elected_identity():
         _bound_slot("financialFlowType", "Disbursement"),
         _bound_slot("nettingBasis", "Gross"),
     ]
-    return make_base(shape, slots, entities=[destination_entity(_KEN)])
+    return make_base(shape, slots, entities=[destination_entity(KEN)])
 
 
 def _real_election():
@@ -160,10 +160,10 @@ def _round_trip(*, name: str, identity, expect_label: str, monkeypatch) -> None:
 
     # The rollup needs a graph label because members assert only leaf values.
     graph = _family_graph_with_finance_rollup(member_rows)
-    sdmx = _sibling_sdmx(member_rows[0].dcid)
+    sdmx = sibling_sdmx(member_rows[0].dcid)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(member_rows[0].dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020])],
+        [(member_rows[0].dcid, "f1", "country/USA", KEN, [2018, 2019, 2020])],
         role_names={member_rows[0].dcid: _ROLE_NAMES},
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
@@ -289,7 +289,7 @@ def _narrowed_identity(finance_leaf: str):
         _bound_slot("financialFlowType", "Disbursement"),
         _bound_slot("nettingBasis", "Gross"),
     ]
-    _, identity = make_base(shape, slots, entities=[destination_entity(_KEN)])
+    _, identity = make_base(shape, slots, entities=[destination_entity(KEN)])
     return identity
 
 
@@ -297,7 +297,7 @@ def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
     """Adds an observation for each member of a multi-member family."""
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -358,11 +358,11 @@ def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_tha
     member_dcids = _members_for_finance_values([leaf])
     member_rows = _member_rows_for(member_dcids)
 
-    graph = _family_graph(member_rows)
+    graph = family_graph(member_rows)
     sdmx = _multi_sibling_sdmx(member_dcids)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020]) for dcid in member_dcids],
+        [(dcid, "f1", "country/USA", KEN, [2018, 2019, 2020]) for dcid in member_dcids],
         role_names=dict.fromkeys(member_dcids, _ROLE_NAMES),
     )
     materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
@@ -412,7 +412,7 @@ def _set_bound_identity(leaves: list[str]):
         _bound_slot("financialFlowType", "Disbursement"),
         _bound_slot("nettingBasis", "Gross"),
     ]
-    return make_base(shape, slots, entities=[destination_entity(_KEN)])
+    return make_base(shape, slots, entities=[destination_entity(KEN)])
 
 
 def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypatch):
@@ -423,11 +423,11 @@ def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypa
 
     _base_spec_id, identity = _set_bound_identity([leaf_a, leaf_b])
 
-    graph = _family_graph(member_rows)
+    graph = family_graph(member_rows)
     sdmx = _multi_sibling_sdmx(member_dcids)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020]) for dcid in member_dcids],
+        [(dcid, "f1", "country/USA", KEN, [2018, 2019, 2020]) for dcid in member_dcids],
         role_names=dict.fromkeys(member_dcids, _ROLE_NAMES),
     )
     materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.extract import DateRequest
 from search.engine.region import _build_observations, resolve_spec_resubmit
 from search.engine.region.facets import FacetAdmission, filter_answer
@@ -23,7 +24,6 @@ from search.models import (
     ResubmitIdentityPayload,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
@@ -39,19 +39,19 @@ from tests.engine._harness import (
     with_member_arcs,
 )
 from tests.engine.test_role_scope_resubmit_narrowing_e2e import (
-    _KEN,
-    _NOR,
-    _ROLE_NAMES,
-    _SV_DCID,
-    _UNBOUND_DONOR,
-    _facet,
-    _fresh_discover,
-    _nodes,
+    KEN,
+    NOR,
+    ROLE_NAMES,
+    SV_DCID,
+    UNBOUND_DONOR,
+    facet,
+    fresh_discover,
+    nodes,
 )
 from tests.fixtures import FakeGraph
 
 _LATEST = DateRequest(window=None, latest=True)
-_RESOLVE = {"Kenya": _KEN, "Norway": _NOR}
+_RESOLVE = {"Kenya": KEN, "Norway": NOR}
 _SOURCES = ["source/A", "source/B"]
 
 
@@ -90,9 +90,9 @@ def _discover_and_resubmit(
     with `facets` bound, reading its preview."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
-    index = patch_coverage(monkeypatch, rows, role_names=_ROLE_NAMES, facet_metadata=facet_metadata)
+    index = patch_coverage(monkeypatch, rows, role_names=ROLE_NAMES, facet_metadata=facet_metadata)
     coverage = FakeCoverageService(index).snapshot()
-    fresh = _fresh_discover(
+    fresh = fresh_discover(
         resolve=_RESOLVE,
         label_dcids=_SOURCES,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -103,7 +103,7 @@ def _discover_and_resubmit(
     spec = fresh.specs[0]
     materialise_graph, materialise_sdmx = _materialise_clients(observations)
     resubmit_graph = FakeGraph(
-        nodes=_nodes(resolve=_RESOLVE, label_dcids=_SOURCES), detect={}, resolve={}, obs={}
+        nodes=nodes(resolve=_RESOLVE, label_dcids=_SOURCES), detect={}, resolve={}, obs={}
     )
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
@@ -133,20 +133,20 @@ def _dims(resolved) -> dict[str, int]:
 
 # Kenya holds `fA` from source A with a 2023 point, Norway `fB` from source B with 2020.
 _SOURCE_ROWS = [
-    (_SV_DCID, "fA", _UNBOUND_DONOR, _KEN, [2023]),
-    (_SV_DCID, "fB", _UNBOUND_DONOR, _NOR, [2020]),
+    (SV_DCID, "fA", UNBOUND_DONOR, KEN, [2023]),
+    (SV_DCID, "fB", UNBOUND_DONOR, NOR, [2020]),
 ]
 _SOURCE_METADATA = {
     "fA": FacetMetadata(provenance_id="source/A"),
     "fB": FacetMetadata(provenance_id="source/B"),
 }
 _SOURCE_OBSERVATIONS = {
-    _SV_DCID: {
-        (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
-            _facet(facet_id="fA", provenance_id="source/A", latest_date="2023")
+    SV_DCID: {
+        (("creditor", UNBOUND_DONOR), ("debtor", KEN)): [
+            facet(facet_id="fA", provenance_id="source/A", latest_date="2023")
         ],
-        (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [
-            _facet(facet_id="fB", provenance_id="source/B", latest_date="2020")
+        (("creditor", UNBOUND_DONOR), ("debtor", NOR)): [
+            facet(facet_id="fB", provenance_id="source/B", latest_date="2020")
         ],
     }
 }
@@ -177,7 +177,7 @@ def test_a_source_bound_answer_dates_and_counts_the_bound_source(
         assert [
             (next(e.ref for e in s.entities if e.role == "destination"), [p.date for p in s.points])
             for s in resolved.observations.series
-        ] == [(_NOR, ["2020"])]
+        ] == [(NOR, ["2020"])]
 
 
 @pytest.mark.parametrize("bulk", [True, False], ids=["bulk", "per-pair"])
@@ -191,20 +191,20 @@ def test_a_unit_bound_answer_heads_the_admitted_rows(
         search_settings,
         bulk=bulk,
         rows=[
-            (_SV_DCID, "fA", _UNBOUND_DONOR, _KEN, [2021]),
-            (_SV_DCID, "fB", _UNBOUND_DONOR, _NOR, [2023]),
+            (SV_DCID, "fA", UNBOUND_DONOR, KEN, [2021]),
+            (SV_DCID, "fB", UNBOUND_DONOR, NOR, [2023]),
         ],
         facet_metadata={
             "fA": FacetMetadata(unit="USD", provenance_id="source/A"),
             "fB": FacetMetadata(unit="EUR", provenance_id="source/B"),
         },
         observations={
-            _SV_DCID: {
-                (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
-                    _facet(facet_id="fA", unit="USD", provenance_id="source/A", latest_date="2021")
+            SV_DCID: {
+                (("creditor", UNBOUND_DONOR), ("debtor", KEN)): [
+                    facet(facet_id="fA", unit="USD", provenance_id="source/A", latest_date="2021")
                 ],
-                (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [
-                    _facet(facet_id="fB", unit="EUR", provenance_id="source/B", latest_date="2023")
+                (("creditor", UNBOUND_DONOR), ("debtor", NOR)): [
+                    facet(facet_id="fB", unit="EUR", provenance_id="source/B", latest_date="2023")
                 ],
             }
         },
@@ -223,13 +223,13 @@ def test_a_discovered_range_counts_the_sources_of_pairs_inside_it(monkeypatch) -
     index = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "fA", _UNBOUND_DONOR, _KEN, [2010]),
-            (_SV_DCID, "fB", _UNBOUND_DONOR, _NOR, [2020]),
+            (SV_DCID, "fA", UNBOUND_DONOR, KEN, [2010]),
+            (SV_DCID, "fB", UNBOUND_DONOR, NOR, [2020]),
         ],
-        role_names=_ROLE_NAMES,
+        role_names=ROLE_NAMES,
         facet_metadata=_SOURCE_METADATA,
     )
-    fresh = _fresh_discover(
+    fresh = fresh_discover(
         resolve=_RESOLVE,
         label_dcids=_SOURCES,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -239,7 +239,7 @@ def test_a_discovered_range_counts_the_sources_of_pairs_inside_it(monkeypatch) -
 
     resolved = fresh.specs[0].resolved
     assert _dims(resolved)["sources"] == 1
-    assert [m.ref for m in resolved.scope.members] == [_NOR]
+    assert [m.ref for m in resolved.scope.members] == [NOR]
 
 
 # One Kenya series: `f1` (method M1, 10 points to 2023) outranks `f2` (M2, 5 points to 2020).

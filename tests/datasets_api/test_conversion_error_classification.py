@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datasets_api.doors.conversion_errors import classify_conversion_exception
 from datasets_api.doors.mint_errors import classify_mint_exception
-from materialise.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 
 
 def test_rate_table_invalid_error_classifies_to_its_own_declared_status_and_code():

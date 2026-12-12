@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from code_index.types import PartyRow
 from datasets_api.mint_models import MintOptions, PivotOptions
 from datasets_api.render import _RenderReads, _reshape, _stream_bare_pivot
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import Table
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.materialise.output.reshape import Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._graph_doubles import FakeMintGraphReader
 

@@ -16,32 +16,43 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import presentation_api.doors.render as render_door
-from assembler.catalogue import load_release
-from assembler.errors import (
-    BindingInvalid,
-    ConstraintViolation,
-    ReleaseMismatch,
-    ResourceExhausted,
-    SchemaInvalid,
-)
-from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import EditConflict, FrameRef, FrameUnavailable, ResolvedFrame
-from assembler.testing import (
-    build_resolved_frame,
-    malaria_ethiopia_frame_ref,
-    malaria_ethiopia_rows,
-    with_null_cells,
-)
 from dataset_store.snapshot import Revocation
 from datasets_api.doors.refresh import StoredRendering
 from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.recipe_store import RecipeRecord
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.app import create_app
+from dfo_data_tools.assembler.catalogue import load_release
+from dfo_data_tools.assembler.core.errors import (
+    BindingInvalid,
+    ConstraintViolation,
+    ReleaseMismatch,
+    ResourceExhausted,
+    SchemaInvalid,
+)
+from dfo_data_tools.assembler.core.ports import (
+    EditConflict,
+    FrameRef,
+    FrameUnavailable,
+    ResolvedFrame,
+)
+from dfo_data_tools.assembler.testing.fakes import (
+    FakeFrameStore,
+    FakeReleaseRegistry,
+    FakeRevisionStore,
+)
+from dfo_data_tools.assembler.testing.frames import (
+    build_resolved_frame,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_rows,
+    with_null_cells,
+)
+from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.refusals import EXPIRED_FRAME_FIX
-from tests.assembler.test_accept_card_descriptions import _record as _description_record
+from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
+    description_record as _description_record,
+)
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, _location, _version
 
 _PRINCIPAL = "live-refresh-principal"
@@ -290,7 +301,7 @@ def test_the_composed_app_passes_the_configured_principal_to_the_render_routes(
 ):
     """A malformed component id is `request_invalid` only once the caller is admitted."""
     import dfo_apis.app as dfo_apis_app
-    from materialise.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 
     url = "/api/presentation/components/not-a-component/revisions/1/render"
     answers = {}

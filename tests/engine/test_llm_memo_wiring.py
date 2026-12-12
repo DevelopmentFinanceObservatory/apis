@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs, parse_sse

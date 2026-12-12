@@ -18,11 +18,11 @@ from langfuse.api import DatasetStatus, NotFoundError
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-import graph_release.service as release_service
+import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
-from dfo_platform.app import COMMIT_HEADER
-from dfo_platform.singleton import RefCountedSingleton
-from graph_release.context import URI_ENV_VAR, current_release
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from search.engine.errors import GraphReadFailure
 from search.eval.cases import load_case_files
 from search.eval.checks import ScoreContext, WireSchema
@@ -31,7 +31,7 @@ from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
 from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 ETHIOPIA = """
 - id: eth
@@ -386,8 +386,8 @@ def fresh_release_service(monkeypatch) -> None:
     `GRAPH_RELEASE_URI` names rather than reading the session's service."""
     monkeypatch.setattr(
         release_service,
-        "_singleton",
-        RefCountedSingleton(build=release_service._build, label="graph release service"),
+        "singleton",
+        RefCountedSingleton(build=release_service.build, label="graph release service"),
     )
 
 
@@ -511,7 +511,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
         lambda url, **_: httpx.Response(200, json=schema, request=httpx.Request("GET", url)),
     )
     monkeypatch.setattr(
-        "origin_catalogue.service.get_catalogue_service",
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
         fake_catalogue_service,
     )
     monkeypatch.setattr("search.eval.live_clients.score_clients", _fake_score_clients)

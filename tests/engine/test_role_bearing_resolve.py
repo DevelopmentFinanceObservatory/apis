@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from dc_graph.client import _declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
@@ -17,8 +20,6 @@ from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import CoverageBare, CoverageExact, GraphRef, TimeWindow
 from search.scope.state import ScopeState
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._builders import bound_place
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -915,7 +916,7 @@ class _DeadlineRecordingGraph(FakeGraph):
         self.observed_deadlines: list[float | None] = []
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        self.observed_deadlines.append(_declared_role_refresh_deadline.get())
+        self.observed_deadlines.append(declared_role_refresh_deadline_var.get())
         return super().node_observation_properties_batch(dcids)
 
 

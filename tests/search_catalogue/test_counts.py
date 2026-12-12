@@ -8,13 +8,13 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.types import PartyRow
-from origin_catalogue.catalogue import BaseVariable, UnTables
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import BaseVariable, UnTables
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.catalogue.artifact import AidCounts, PlaceCounts, YearRange
 from search.catalogue.counts import catalogue_counts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from tests.origin_catalogue.support import (
+from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     EUROSTAT_GDP,
     GDP,
@@ -24,8 +24,7 @@ from tests.origin_catalogue.support import (
     WDI,
     sample_un_mirror,
 )
-from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import (
+from tests.data_tools.indexes.series_coverage.support import (
     FACET_ACTUALS,
     FACET_METADATA,
     V1,
@@ -35,6 +34,7 @@ from tests.series_coverage.support import (
     build_test_index,
     coverage_table,
 )
+from tests.search_catalogue.support import origin_snapshot
 
 AID_TABLE = "provenance/AidTable"
 
@@ -294,9 +294,9 @@ def test_the_aid_block_counts_the_rows_of_every_declared_dataset(tmp_path):
 
 def test_the_aid_block_counts_a_declared_dataset_s_member_rows_under_its_id(tmp_path):
     """`dataset/Ledger` holds its rows under two member provenances
-    (`tests.materialise._ledger`), and its declaration is keyed by its id: the member rows
+    (`tests.data_tools.materialise._ledger`), and its declaration is keyed by its id: the member rows
     are its aid rows, and a party that totals others in the dataset alone counts in none."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     north, south = "facet-north", "facet-south"
     table, horizon = coverage_table(

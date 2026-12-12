@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from typesafe_sdk import JSONContent
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.binders.base import (
     BindRequest,
     BindResult,
@@ -416,7 +416,7 @@ def member_population(shape: ShapeDraft) -> Population | None:
       (`ShapeDraft.sv_arc_facts_complete`).
     - the listed rows of its five-tuple (`CodeIndex.listed_by_five_tuple`) with the index
       rows of its family, which the export verifies are every `StatVar` of the five-tuple, so
-      the graph walk elects among them alone (`code_index.members.listed_group`), as for
+      the graph walk elects among them alone (`dfo_data_tools.indexes.code_index.views.members.listed_group`), as for
       World Bank IDS.
     - every row of the family the index includes for it, whatever dataset publishes the row
       (`bound_values.index_member_rows`).

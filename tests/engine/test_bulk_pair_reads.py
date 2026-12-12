@@ -21,12 +21,13 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dc_sdmx import SdmxClient
-from dc_sdmx.results import observation_schema
-from materialise.facets import FacetSelection
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.results import observation_schema
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.fetch import _build_observations
@@ -40,24 +41,23 @@ from search.engine.retrieval.read_plan import (
 )
 from search.models import IdentityUnitRequest, SpecObservations, TimeWindow, Warning
 from search.models.identity import IdentityCurrencyRole
-from series_coverage.index import CoverageIndex
 from tests._json_fields import json_fields
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
-    MATERIALISE_BASE_URL,
-    ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-)
-from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.engine._harness import (
+    MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
+    ObsFacetFixture,
+    csv_header,
+    csv_row,
+)
+from tests.fixtures import FakeGraph
 
 _KEN, _UGA = "country/KEN", "country/UGA"
 _CREDITORS = ("country/FRA", "country/NOR")
@@ -138,8 +138,8 @@ class _Mixer:
             rows.extend((holding, year) for year in years)
         quirk = self.bulk_quirk if len(variables) > 1 else None
         extra = ("observationAbout",) if quirk == "extra_role" else ()
-        body = _csv_header((*_ROLES, *extra)) + "".join(
-            _csv_row(
+        body = csv_header((*_ROLES, *extra)) + "".join(
+            csv_row(
                 stat_var=holding.stat_var,
                 role_dcids=[holding.creditor, holding.debtor, *("NotApplicable" for _ in extra)],
                 fixture=replace(holding.facet, facet_id=None)
@@ -159,7 +159,7 @@ class _Mixer:
                 ),
             )
         )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
 
 def _facet(fixture: ObsFacetFixture, years: Sequence[int]) -> Facet:

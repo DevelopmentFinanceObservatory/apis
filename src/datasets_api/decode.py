@@ -3,8 +3,8 @@
 This pure function resolves code-system values from `StatVarRow.constraint_properties`: each
 decoded `stat_var_<code_system>` cell has the code's dcid (`CodeRow.dcid`), so a relabelled
 code keeps its cell. Labels are read where output identifies a code: the long layout's
-`<code_system>_label` (`materialise.projection`) and the presentation frame's labels.
-`materialise.reshape.decode_columns` applies the plan. The index is already in memory, so
+`<code_system>_label` (`dfo_data_tools.materialise.output.projection`) and the presentation frame's labels.
+`dfo_data_tools.materialise.output.pivot.decode_columns` applies the plan. The index is already in memory, so
 planning does not need any I/O or cache.
 """
 
@@ -15,25 +15,26 @@ from collections.abc import Iterable
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.query import CodeIndex
-from code_index.types import StatVarRow
-from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.reshape import DecodePlan, TableLike
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.materialise.output.pivot import DecodePlan
+from dfo_data_tools.materialise.output.reshape import TableLike
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 _STAT_VAR_COLUMN = "stat_var"
-"""Mirrors `materialise.reshape._STAT_VAR_COLUMN` -- decode is always keyed
+"""Mirrors `dfo_data_tools.materialise.output.reshape.STAT_VAR_COLUMN` -- decode is always keyed
 off the frame's `stat_var` column, never a role column (a code system's
 value is a StatVar-level fact, not a role-level one)."""
 
 
 _STAT_VAR_REF_PREFIX = "dcid:"
-"""Mirrors `materialise.frame_build._STAT_VAR_REF_PREFIX`: every frame's own
+"""Mirrors `dfo_data_tools.materialise.frames.frame_build._STAT_VAR_REF_PREFIX`: every frame's own
 `stat_var` column is canonicalised to this `dcid:`-prefixed spelling
 (`_canonicalize_stat_var_ref`'s own docstring), a StatVar-ref convention
 unrelated to any code system. The code index's own `StatVarRow
 .dcid` is the graph's bare spelling instead -- the same one
 `StatVarRow.constraint_properties`' own values and `CodeRow.dcid` use
-throughout `code_index` -- so this module strips the prefix before matching
+throughout `dfo_data_tools.indexes.code_index` -- so this module strips the prefix before matching
 a table ref against `index.statvars`, the one place these two conventions
 meet."""
 

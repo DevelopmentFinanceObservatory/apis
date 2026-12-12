@@ -5,14 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from code_index.labels import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import (
     HOW_CONNECTIVES,
     connective_for_phrase,
     how_value_text,
     role_class_text,
 )
-from code_index.shared import get_index
-from dfo_platform.roles import GENERIC_ROLE_WORDING, RoleWording
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleWording
 from search.models import OpenConstraintAxisFact, Slot, SlotValue
 
 from .labels import (
@@ -295,7 +295,7 @@ def _named_by_graph_name(
 def _how_value_text(
     dcid: str, label: str | None, prop_dcid: str | None, property_label: str | None
 ) -> str:
-    """A how value's text (`code_index.labels.how_value_text`), over its label or, without
+    """A how value's text (`dfo_data_tools.indexes.code_index.views.labels.how_value_text`), over its label or, without
     one, its humanised dcid."""
     return how_value_text(
         dcid,

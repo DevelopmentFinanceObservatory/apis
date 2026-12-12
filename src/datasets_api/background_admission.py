@@ -33,9 +33,9 @@ from __future__ import annotations
 import threading
 
 from datasets_api.ledger import CallerClass, caller_class
-from dfo_platform.caller import MINT_ADMISSION_BACKGROUND, MINT_ADMISSION_HEADER
+from dfo_data_tools.platform.wire.caller import MINT_ADMISSION_BACKGROUND, MINT_ADMISSION_HEADER
 
-# The delivery line reads the same header (`dfo_platform.caller.delivery_identity`).
+# The delivery line reads the same header (`dfo_data_tools.platform.wire.caller.delivery_identity`).
 BACKGROUND_HEADER = MINT_ADMISSION_HEADER
 BACKGROUND_VALUE = MINT_ADMISSION_BACKGROUND
 

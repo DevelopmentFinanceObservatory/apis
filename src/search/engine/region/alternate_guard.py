@@ -39,7 +39,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from search.engine.bind import missing_value_reads_open
 from search.engine.extract import _words
 from search.engine.function_words import FUNCTION_WORDS
@@ -79,12 +80,11 @@ from search.engine.retrieval.facts import read_name
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.shape import ShapeDraft, is_role_bearing, role_class
 from search.engine.unit.lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
-from unit_words.currency_codes import ISO_4217_CODES
 
 if TYPE_CHECKING:
-    from code_index import CodeIndex
-    from code_index.members import FamilyQuery
-    from code_index.types import MeasureIndex, StatVarRow
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
+    from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
     from search.engine.bind import SlotBindingDraft
     from search.engine.retrieval.member_facts import MemberFacts
 

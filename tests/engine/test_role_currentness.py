@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError
 from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,

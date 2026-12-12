@@ -11,14 +11,14 @@ from fastapi.testclient import TestClient
 
 from search.engine.region import resolve_variable
 from tests.engine.test_choice_options import (
-    _COD,
-    _COG,
-    _FERTILITY,
-    _FLOW_NODE,
-    _FLOW_SV,
-    _client,
-    _fertility_client,
-    _ShapeZeroLLM,
+    COD,
+    COG,
+    FERTILITY,
+    FLOW_NODE,
+    FLOW_SV,
+    ShapeZeroLLM,
+    choice_client,
+    fertility_client,
 )
 from tests.fixtures import FakeGraph
 
@@ -45,14 +45,14 @@ def test_two_names_written_alike_ask_two_choices(origin, destination):
     other end's name, and posted back asks the other end again."""
     graph = FakeGraph(
         nodes={
-            _COD: {"label": _DRC, "type": "Country"},
-            _COG: {"label": _ROC, "type": "Country"},
-            _FLOW_SV: _FLOW_NODE,
+            COD: {"label": _DRC, "type": "Country"},
+            COG: {"label": _ROC, "type": "Country"},
+            FLOW_SV: FLOW_NODE,
         },
-        detect={"aid": {"svs": [_FLOW_SV], "cosine_scores": [0.9]}},
+        detect={"aid": {"svs": [FLOW_SV], "cosine_scores": [0.9]}},
         obs={},
     )
-    client = _client(graph, _ShapeZeroLLM())
+    client = choice_client(graph, ShapeZeroLLM())
 
     (part,) = _parts(
         client,
@@ -70,7 +70,7 @@ def test_two_names_written_alike_ask_two_choices(origin, destination):
     assert [
         (group["text"], {c["ref"] for c in group["candidates"]})
         for group in no_data["ambiguous_entities"]
-    ] == [("Congo", {_COD, _COG})] * 2
+    ] == [("Congo", {COD, COG})] * 2
     for option in no_data["options"]:
         rows = option["data_query"]["parts"][0]["entities"]
         assert len({row.get("name", row["text"]) for row in rows}) == 2, rows
@@ -83,7 +83,7 @@ def test_two_names_written_alike_ask_two_choices(origin, destination):
         ] == [["from", "to"]] * 2, unchosen
 
 
-_KENYA_PART = {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}
+_KENYA_PART = {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}]}
 
 
 @pytest.mark.parametrize("beside", [(), (_KENYA_PART,)], ids=["one part", "two parts"])
@@ -91,14 +91,14 @@ def test_a_named_entity_resolves_its_words_beside_its_name(beside):
     """ "Congolese" alone names nothing; beside the name "Congo" it asks the choice "Congo"
     asks, quoted in the posted words. A second part takes the parsed door's batched
     resolution."""
-    client = _fertility_client()
+    client = fertility_client()
 
     alone, *_ = _parts(
-        client, {"variable_text": _FERTILITY, "entities": [{"text": "Congolese"}]}, *beside
+        client, {"variable_text": FERTILITY, "entities": [{"text": "Congolese"}]}, *beside
     )
     named, *_ = _parts(
         client,
-        {"variable_text": _FERTILITY, "entities": [{"text": "Congolese", "name": "Congo"}]},
+        {"variable_text": FERTILITY, "entities": [{"text": "Congolese", "name": "Congo"}]},
         *beside,
     )
 
@@ -106,12 +106,12 @@ def test_a_named_entity_resolves_its_words_beside_its_name(beside):
     assert named["no_data"]["reason"] == "entity_ambiguous"
     (group,) = named["no_data"]["ambiguous_entities"]
     assert group["text"] == "Congolese"
-    assert {_COD, _COG} <= {c["ref"] for c in group["candidates"]}
+    assert {COD, COG} <= {c["ref"] for c in group["candidates"]}
 
 
 def test_a_name_beside_a_dcid_is_refused():
     """A pinned row's identity is its dcid, so a name beside it is refused at the row."""
-    client = _fertility_client()
+    client = fertility_client()
 
     response = client.post(
         "/api/search/resolve",
@@ -120,8 +120,8 @@ def test_a_name_beside_a_dcid_is_refused():
                 "kind": "parsed",
                 "parts": [
                     {
-                        "variable_text": _FERTILITY,
-                        "entities": [{"text": "Congo", "name": _DRC, "dcid": _COD}],
+                        "variable_text": FERTILITY,
+                        "entities": [{"text": "Congo", "name": _DRC, "dcid": COD}],
                     }
                 ],
             }
@@ -136,18 +136,18 @@ def test_a_name_beside_a_dcid_is_refused():
 def test_two_rows_pinning_one_dcid_under_two_texts_are_one_entity():
     """A pinned row's identity is its dcid, so two rows pinning one node in different
     words are one entity, read in the first row's words."""
-    client = _fertility_client()
+    client = fertility_client()
 
     (part,) = _parts(
         client,
         {
-            "variable_text": _FERTILITY,
-            "entities": [{"text": "Congo", "dcid": _COD}, {"text": "Congo [DRC]", "dcid": _COD}],
+            "variable_text": FERTILITY,
+            "entities": [{"text": "Congo", "dcid": COD}, {"text": "Congo [DRC]", "dcid": COD}],
         },
     )
 
     assert part["status"] == "definite", part.get("no_data")
-    assert part["spec"]["definition"]["identity"]["entities"] == {"observationAbout": [_COD]}
+    assert part["spec"]["definition"]["identity"]["entities"] == {"observationAbout": [COD]}
 
 
 def test_each_part_resolves_its_own_words_for_a_shared_name(monkeypatch):
@@ -160,12 +160,12 @@ def test_each_part_resolves_its_own_words_for_a_shared_name(monkeypatch):
         return await resolve_variable(*args, **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
-    client = _fertility_client()
+    client = fertility_client()
 
     _parts(
         client,
-        {"variable_text": _FERTILITY, "entities": [{"text": "Congolese", "name": "Congo"}]},
-        {"variable_text": _FERTILITY, "entities": [{"text": "the Congo", "name": "Congo"}]},
+        {"variable_text": FERTILITY, "entities": [{"text": "Congolese", "name": "Congo"}]},
+        {"variable_text": FERTILITY, "entities": [{"text": "the Congo", "name": "Congo"}]},
     )
 
     assert seen == {0: {"Congo": "Congolese"}, 1: {"Congo": "the Congo"}}
@@ -178,21 +178,21 @@ def test_each_part_resolves_its_own_words_for_a_shared_name(monkeypatch):
 )
 @pytest.mark.parametrize(
     ("pin", "refused"),
-    [({"text": "Kenya", "dcid": "country/KEN"}, True), ({"text": "Congo", "dcid": _COD}, False)],
+    [({"text": "Kenya", "dcid": "country/KEN"}, True), ({"text": "Congo", "dcid": COD}, False)],
     ids=["its own dcid", "another dcid"],
 )
 def test_an_unpinned_identity_another_row_pins_is_refused(unpinned, pin, refused):
     """An unpinned row whose name, or text, is a dcid another row pins would bind as that
     entity, so the part refuses at the unpinned row. Beside a pin to another dcid it
     answers."""
-    client = _fertility_client(_ShapeZeroLLM())
+    client = fertility_client(ShapeZeroLLM())
 
     response = client.post(
         "/api/search/resolve",
         json={
             "input": {
                 "kind": "parsed",
-                "parts": [{"variable_text": _FERTILITY, "entities": [pin, unpinned]}],
+                "parts": [{"variable_text": FERTILITY, "entities": [pin, unpinned]}],
             }
         },
     )
@@ -216,14 +216,14 @@ def test_an_unpinned_identity_another_row_pins_is_refused(unpinned, pin, refused
 )
 def test_one_entity_posted_under_two_texts_is_refused(entities):
     """One entity resolves through one text, so a part posting it under two refuses."""
-    client = _fertility_client()
+    client = fertility_client()
 
     response = client.post(
         "/api/search/resolve",
         json={
             "input": {
                 "kind": "parsed",
-                "parts": [{"variable_text": _FERTILITY, "entities": entities}],
+                "parts": [{"variable_text": FERTILITY, "entities": entities}],
             }
         },
     )
@@ -243,12 +243,12 @@ def test_words_that_differ_from_the_name_only_in_case_read_as_the_name(monkeypat
         return await resolve_variable(*args, **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
-    client = _fertility_client()
+    client = fertility_client()
 
     (part,) = _parts(
         client,
         {
-            "variable_text": _FERTILITY,
+            "variable_text": FERTILITY,
             "entities": [{"text": "congo", "name": "Congo"}, {"text": "Congo"}],
         },
     )
@@ -260,12 +260,12 @@ def test_words_that_differ_from_the_name_only_in_case_read_as_the_name(monkeypat
 def test_words_alike_but_for_case_under_one_name_are_one_text():
     """ "Congo" and "congo" under one name are the same words, so the part resolves the
     name through them once instead of refusing two texts."""
-    client = _fertility_client()
+    client = fertility_client()
 
     (part,) = _parts(
         client,
         {
-            "variable_text": _FERTILITY,
+            "variable_text": FERTILITY,
             "entities": [{"text": "Congo", "name": _DRC}, {"text": "congo", "name": _DRC}],
         },
     )
@@ -285,18 +285,18 @@ def test_a_pinned_row_s_words_reach_the_leg(monkeypatch, beside):
         return await resolve_variable(*args, **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
-    client = _fertility_client()
+    client = fertility_client()
 
     _parts(
         client,
         {
-            "variable_text": f"Congo {_FERTILITY}",
-            "entities": [{"text": "Congo", "dcid": _COD}],
+            "variable_text": f"Congo {FERTILITY}",
+            "entities": [{"text": "Congo", "dcid": COD}],
         },
         *beside,
     )
 
-    assert seen[0] == {_COD: "Congo"}
+    assert seen[0] == {COD: "Congo"}
 
 
 @pytest.mark.parametrize(
@@ -305,10 +305,10 @@ def test_a_pinned_row_s_words_reach_the_leg(monkeypatch, beside):
 def test_a_dropped_direction_quotes_the_rows_words(kenya):
     """A subject-only shape drops the direction a row states. Its warning and departure
     quote the row's words, a pinned row's included, whose identity is its dcid."""
-    client = _fertility_client()
+    client = fertility_client()
 
     (part,) = _parts(
-        client, {"variable_text": _FERTILITY, "entities": [{**kenya, "role_text": "from"}]}
+        client, {"variable_text": FERTILITY, "entities": [{**kenya, "role_text": "from"}]}
     )
 
     assert [w["message"] for w in part["warnings"] if w["code"] == "direction_discarded"] == [

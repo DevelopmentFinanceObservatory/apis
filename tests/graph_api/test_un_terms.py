@@ -11,13 +11,14 @@ from datetime import date
 
 import pytest
 
-from dc_graph import ArcSubject, GraphReadError
-from dfo_platform.static_response import FrozenJSON
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
+from dfo_data_tools.platform.web.static_response import FrozenJSON
 from graph_api import un_terms as un_terms_module
 from graph_api.doors.schema import UN_TERMS_KEY, RefusedSchema
 from graph_api.un_terms import UnTermsRateLimitedError, build_un_terms
-from origin_catalogue.graph import UnGeneration
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import FakeGraphNodeReader, FakeUnGraph, UnFault, make_client, wait_until
 

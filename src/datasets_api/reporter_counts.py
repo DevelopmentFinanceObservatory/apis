@@ -1,15 +1,15 @@
 """The overlap policy a frame's reporting organisations are counted under, and the count a
 mint makes of the frame it streams.
 
-`overlapping_reporters` (`code_index.members`) is the policy: the member provenances of every
+`overlapping_reporters` (`dfo_data_tools.indexes.code_index.views.members`) is the policy: the member provenances of every
 dataset the serving code index declares `members_report_overlapping_accounts` for. `FramedReporters` counts, as a
 frame streams into the store, the members of that policy its rows name, through the one rule
-the engine counts by (`dfo_analysis_engine.engine.columnar.named_reporters`), and states the
+the engine counts by (`dfo_analysis_engine.kernel.columnar.named_reporters`), and states the
 version's `reporters_combined` warning from that count. The mint stores the warning with the
 version, and every read serves it as stored (`warnings`).
 
-A member provenance belongs to one dataset (`code_index.query.CodeIndex`) and a row identifies a
-member only where its `provenance` cell is that dataset (`materialise.columnar.dataset_cells`),
+A member provenance belongs to one dataset (`dfo_data_tools.indexes.code_index.model.query.CodeIndex`) and a row identifies a
+member only where its `provenance` cell is that dataset (`dfo_data_tools.materialise.frames.columnar.dataset_cells`),
 so the policy's members appear only on rows of a declaring dataset and the count does not need any gate
 on the datasets a version reads.
 
@@ -25,14 +25,14 @@ import hashlib
 from collections.abc import Iterable, Iterator
 
 import rfc8785
+from dfo_frame_grammar import Frame
 
-from code_index import CodeIndex
-from code_index.members import overlapping_reporters
 from datasets_api.render import reporter_warnings
-from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from materialise.codes import MaterialisationWarning
-from materialise.formats import Frame
+from dfo_analysis_engine.kernel.columnar import named_reporters
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 
 __all__ = ["FramedReporters", "overlap_policy_key", "overlapping_reporters", "policy_key_of"]
 

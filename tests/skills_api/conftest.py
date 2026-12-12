@@ -6,11 +6,9 @@ from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import create_app
-from skills_api.app import skills_surface
-from skills_index.frontmatter import read_front_matter
-from skills_index.manifest import build_manifest, content_version, skill_file
-from skills_index.types import (
+from dfo_data_tools.indexes.skills_index.frontmatter import read_front_matter
+from dfo_data_tools.indexes.skills_index.manifest import build_manifest, content_version, skill_file
+from dfo_data_tools.indexes.skills_index.types import (
     ReachedNode,
     SkillEntry,
     SkillFrontMatter,
@@ -18,6 +16,8 @@ from skills_index.types import (
     SkillReach,
     SkillsIndex,
 )
+from dfo_data_tools.platform.web.app import create_app
+from skills_api.app import skills_surface
 
 ODA_CONCEPTS_DESCRIPTION = "Core ODA concepts and how the platform measures them."
 
@@ -39,7 +39,7 @@ def skill_entry(
     statvar_count: int = 0,
     statvar_count_truncated: bool = False,
 ) -> SkillEntry:
-    """A catalogue entry built the way `skills_index.build` builds one: front matter
+    """A catalogue entry built the way `dfo_data_tools.indexes.skills_index.build` builds one: front matter
     parsed from the text, references in path order, and a real manifest.
     `attached` gives the reach one node; `excluded` empties it."""
     content_text = skill_markdown(skill_id, description=description, body=body)
@@ -80,7 +80,7 @@ def index_of(*entries: SkillEntry, issues: tuple[SkillIssue, ...] = ()) -> Skill
 
 
 class NoGraphSharedIndex:
-    """A stand-in for `skills_index.SharedSkillsIndex` whose first build attempt has
+    """A stand-in for `dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex` whose first build attempt has
     finished, exposing exactly the members a door may read: `.index` and `ready`. Any other
     attribute would be a graph read no door makes, so `__getattr__`, which fires only once
     normal lookup fails, raises.

@@ -11,19 +11,23 @@ from collections.abc import Callable, Sequence
 import httpx
 import pytest
 
-import dc_graph
-from entity_resolution.types import GraphLookup
+from dfo_data_tools.datacommons.graph import client as graph_client
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
+from dfo_data_tools.indexes.statvar_members.types import MemberArcReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from graph_api.reader import GraphNodeReader
-from materialise.graph import GraphReader, SubjectPage
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
-from statvar_members.types import MemberArcReader
+from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
+from tests.data_tools.indexes.statvar_members.conftest import (
+    FakeMemberArcReader,
+    FlakyMemberArcReader,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.entity_resolution.conftest import FakeGraphLookup
 from tests.fixtures import FakeGraph
 from tests.graph_api.conftest import FakeGraphNodeReader
-from tests.materialise.conftest import FakeGraphReader
-from tests.statvar_members.conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 # The cases exercise each Protocol's implementations structurally.
 _PROTOCOLS = (GraphReader, MemberArcReader, GraphLookup, EngineGraphClient, GraphNodeReader)
@@ -49,8 +53,8 @@ def _replay(body: dict) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def _reader(body: dict) -> dc_graph.GraphClient:
-    return dc_graph.GraphClient(
+def _reader(body: dict) -> graph_client.GraphClient:
+    return graph_client.GraphClient(
         base_url="https://graph.example.org/core/api", transport=_replay(body)
     )
 
@@ -58,7 +62,7 @@ def _reader(body: dict) -> dc_graph.GraphClient:
 def _client(body: dict) -> LiveGraphClient:
     """Return a client whose wrapped `post` returns `body` without changing other clients."""
     client = LiveGraphClient(base="http://fake")
-    client._client._ours.post = lambda path, payload, *, deadline=None: body
+    client._client._ours._transport.post = lambda path, payload, *, deadline=None: body
     return client
 
 
@@ -66,7 +70,7 @@ def _client_with_queue(bodies: Sequence[dict]) -> LiveGraphClient:
     """Return a client that feeds queued responses to multi-POST methods such as `enum_members`."""
     queue = list(bodies)
     client = LiveGraphClient(base="http://fake")
-    client._client._ours.post = lambda path, payload, *, deadline=None: queue.pop(0)
+    client._client._ours._transport.post = lambda path, payload, *, deadline=None: queue.pop(0)
     return client
 
 

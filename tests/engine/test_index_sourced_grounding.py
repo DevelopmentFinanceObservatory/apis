@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
-from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -23,25 +23,25 @@ from tests.fixtures import FakeGraph, make_resolver
 
 # "Flows" leaves financialFlowType unbound; "disbursements" would force its value.
 _QUERY = "grant equivalent flows to Kenya"
-_KEN_DCID = "country/KEN"
+KEN_DCID = "country/KEN"
 
-_POP_TYPE = "FinancialFlow"
-_MEAS_PROP = "grantEquivalent"
-_STAT_TYPE = "measuredValue"
-_MEAS_QUAL = "Nominal"
+POP_TYPE = "FinancialFlow"
+MEAS_PROP = "grantEquivalent"
+STAT_TYPE = "measuredValue"
+MEAS_QUAL = "Nominal"
 
-_RECALLED_SV = (
+RECALLED_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
 )
-_EXTRA_SV = (
+EXTRA_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 
-_PROP_PURPOSE = "crsPurpose"
+PROP_PURPOSE = "crsPurpose"
 _RECALLED_PURPOSE = "CRSPurposeCode11110"
-_EXTRA_PURPOSE = "CRSPurposeCode51010"
+EXTRA_PURPOSE = "CRSPurposeCode51010"
 
 # The winner asserts all four axes. Three remain unbound; the measure election forces
 # financialFlowType=Disbursement.
@@ -73,13 +73,13 @@ def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
 def test_fixture_matches_the_real_index():
     """Validate fixture dcids, five-tuple, declared axes, and role arcs against the fixture index."""
     index = get_index()
-    target = (_POP_TYPE, _MEAS_PROP, _STAT_TYPE, _MEAS_QUAL, None)
+    target = (POP_TYPE, MEAS_PROP, STAT_TYPE, MEAS_QUAL, None)
 
     def _row(dcid: str):
         return next(r for r in index.statvars if r.dcid == dcid)
 
-    recalled_row = _row(_RECALLED_SV)
-    extra_row = _row(_EXTRA_SV)
+    recalled_row = _row(RECALLED_SV)
+    extra_row = _row(EXTRA_SV)
     for row in (recalled_row, extra_row):
         five_tuple = (
             row.population_type or "",
@@ -89,9 +89,9 @@ def test_fixture_matches_the_real_index():
             row.measurement_denominator,
         )
         assert five_tuple == target
-    assert recalled_row.constraint_properties[_PROP_PURPOSE] == _RECALLED_PURPOSE
-    assert extra_row.constraint_properties[_PROP_PURPOSE] == _EXTRA_PURPOSE
-    assert _RECALLED_PURPOSE != _EXTRA_PURPOSE
+    assert recalled_row.constraint_properties[PROP_PURPOSE] == _RECALLED_PURPOSE
+    assert extra_row.constraint_properties[PROP_PURPOSE] == EXTRA_PURPOSE
+    assert _RECALLED_PURPOSE != EXTRA_PURPOSE
     for prop in _UNBOUND_PROPS:
         assert prop in recalled_row.constraint_properties
         assert prop in extra_row.constraint_properties
@@ -103,7 +103,7 @@ def test_fixture_matches_the_real_index():
     # derive_shapes must declare the same role signature as the real row it
     # claims to reproduce, or the shape it derives elects against the wrong
     # identity.
-    synthetic_arcs = _sv_arcs_from_real_row(_RECALLED_SV)
+    synthetic_arcs = _sv_arcs_from_real_row(RECALLED_SV)
     synthetic_roles = tuple(n["dcid"] for n in synthetic_arcs["observationProperties"]["nodes"])
     assert synthetic_roles == recalled_row.observation_properties
 
@@ -115,10 +115,10 @@ def _sv_arcs_from_real_row(dcid: str) -> dict:
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": dcid}]},
-        "populationType": {"nodes": [{"dcid": _POP_TYPE}]},
-        "measuredProperty": {"nodes": [{"dcid": _MEAS_PROP}]},
-        "statType": {"nodes": [{"dcid": _STAT_TYPE}]},
-        "measurementQualifier": {"nodes": [{"dcid": _MEAS_QUAL}]},
+        "populationType": {"nodes": [{"dcid": POP_TYPE}]},
+        "measuredProperty": {"nodes": [{"dcid": MEAS_PROP}]},
+        "statType": {"nodes": [{"dcid": STAT_TYPE}]},
+        "measurementQualifier": {"nodes": [{"dcid": MEAS_QUAL}]},
         "constraintProperties": {"nodes": [{"dcid": p} for p in constraint_props]},
         "observationProperties": {"nodes": [{"dcid": p} for p in row.observation_properties]},
         **{p: {"nodes": [{"dcid": v}]} for p, v in row.constraint_properties.items()},
@@ -126,31 +126,31 @@ def _sv_arcs_from_real_row(dcid: str) -> dict:
 
 
 _NODES = {
-    _KEN_DCID: {"label": "Kenya", "type": "Country"},
-    _RECALLED_SV: {
+    KEN_DCID: {"label": "Kenya", "type": "Country"},
+    RECALLED_SV: {
         "label": "test recalled sibling",
         "type": "StatisticalVariable",
-        "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
+        "arcs": _sv_arcs_from_real_row(RECALLED_SV),
     },
     # Grounding looks up index-only winners by name, then reads their declared roles.
     # The synthetic node copies the real row's observationProperties arc.
-    _EXTRA_SV: {
+    EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
-        "arcs": _sv_arcs_from_real_row(_EXTRA_SV),
+        "arcs": _sv_arcs_from_real_row(EXTRA_SV),
     },
     # The bound purpose value needs a node so `build_slot` can resolve it.
-    _EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
+    EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
 }
 
-_DETECT = {_QUERY: {"svs": [_RECALLED_SV], "cosine_scores": [0.9]}}
+_DETECT = {_QUERY: {"svs": [RECALLED_SV], "cosine_scores": [0.9]}}
 
 # Only _EXTRA_SV carries observations, keyed under the role-bearing shape's
 # own destination role. The crsPurpose binding already excludes _RECALLED_SV
 # -- the only member the recall pool ever confirmed -- from surviving_svs
 # before this role-keyed probe ever runs, so the member-probe can only
 # succeed by reaching the index-sourced _EXTRA_SV.
-_OBS = {_EXTRA_SV: {((_ROLE_RECIPIENT, _KEN_DCID),): [_facet()]}}
+_OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, KEN_DCID),): [_facet()]}}
 
 
 class _BindPurposeToExtraLLM:
@@ -165,9 +165,9 @@ class _BindPurposeToExtraLLM:
             bindings=[
                 SlotBindingDraft(
                     axis="how",
-                    property_dcid=_PROP_PURPOSE,
+                    property_dcid=PROP_PURPOSE,
                     kind="value",
-                    value_dcids=[_EXTRA_PURPOSE],
+                    value_dcids=[EXTRA_PURPOSE],
                 )
             ],
             also_plausible=[],
@@ -177,10 +177,10 @@ class _BindPurposeToExtraLLM:
 def _run(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_EXTRA_SV, "f1", "country/FRA", _KEN_DCID, [2020])],
-        role_names={_EXTRA_SV: RoleNames(donor=_ROLE_PROVIDER, recipient=_ROLE_RECIPIENT)},
+        [(EXTRA_SV, "f1", "country/FRA", KEN_DCID, [2020])],
+        role_names={EXTRA_SV: RoleNames(donor=_ROLE_PROVIDER, recipient=_ROLE_RECIPIENT)},
     )
-    graph = FakeGraph(nodes=_NODES, detect=_DETECT, resolve={"Kenya": _KEN_DCID}, obs={})
+    graph = FakeGraph(nodes=_NODES, detect=_DETECT, resolve={"Kenya": KEN_DCID}, obs={})
     return asyncio.run(
         resolve_variable(
             _QUERY,
@@ -209,13 +209,13 @@ def test_index_only_winner_renders_its_bound_slot_value_on_the_wire(monkeypatch)
     result = _run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_EXTRA_SV]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [EXTRA_SV]
     stat_var = spec.resolved.members[0]
     purpose_values = [
-        sv.value for sv in stat_var.slot_values if sv.key.property.ref == _PROP_PURPOSE
+        sv.value for sv in stat_var.slot_values if sv.key.property.ref == PROP_PURPOSE
     ]
     assert len(purpose_values) == 1
-    assert purpose_values[0].ref.ref == _EXTRA_PURPOSE
+    assert purpose_values[0].ref.ref == EXTRA_PURPOSE
 
 
 def test_index_only_winner_is_not_reported_inapplicable_for_properties_it_asserts(monkeypatch):

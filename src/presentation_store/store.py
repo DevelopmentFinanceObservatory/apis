@@ -35,7 +35,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from assembler.ports import (
+from dataset_store import DatasetStore
+from dataset_store.store import Transaction
+from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
     CompositionMembership,
     DraftNotFound,
@@ -45,8 +47,6 @@ from assembler.ports import (
     WriteSubjectKind,
     WriteTokenInUse,
 )
-from dataset_store import DatasetStore
-from dataset_store.store import Transaction
 from presentation_store.ids import mint_component_id, mint_composition_id
 from presentation_store.store_errors import (
     GeneratedIdCollision,

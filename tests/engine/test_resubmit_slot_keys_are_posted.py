@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.shape import identity_shape_for
 from search.models import ResubmitIdentityPayload
-from series_coverage.schema import RoleNames
 from tests.engine._base_identity import (
     GDP_SHAPE,
     destination_entity,

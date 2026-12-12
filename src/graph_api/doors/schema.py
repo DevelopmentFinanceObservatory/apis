@@ -36,7 +36,7 @@ failed build is not kept.
 The cached value has each body encoded once in the models' field order, so two builds of one
 graph give the same bytes. Each answers `public, max-age=300` with a strong `ETag` over those
 bytes and a gzip representation, and answers `If-None-Match` with 304
-(`dfo_platform.static_response.FrozenJSON`).
+(`dfo_data_tools.platform.web.static_response.FrozenJSON`).
 
 `POST /api/graph/schema/check` takes 1 to `CHECK_MAX_ROWS` candidate `StatVar` definitions,
 checks them in order from the first, and answers the faults `graph_api.schema_check.check_rows`
@@ -96,7 +96,7 @@ cache keeps it past a change of the flag. A 200 body goes out `public, max-age=3
 browser or CDN can serve it for up to 5 minutes after the flag is switched off. The body sits in
 a single-flight cache of one entry on an executor of one worker, under the one key
 `UN_TERMS_KEY` and the cache's generation stamp, the UN deployment's
-(`origin_catalogue.graph.UnGeneration`, the bound catalogue's build and the UTC date). The UN
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`, the bound catalogue's build and the UTC date). The UN
 deployment serves no generation token, so a UN change shows on the next UTC day or catalogue
 build, and the body's `generation` is `null`. `warm_un_terms` builds the body in the Graph
 lifespan. A miss builds under the flight deadline. Before any body is served, a request waits
@@ -139,7 +139,7 @@ Class one more per level below its narrower classes. Its flights run on an execu
 worker busy answers retryable 503 at once. Their reads run on a pool of
 `NODE_VIEW_FLIGHT_WORKERS * READS_AT_ONCE` workers, apart from the DCP-read executor. A dcid past
 `DCID_MAX_LENGTH` answers 400 `request_invalid` before any read. A UN id
-(`origin_catalogue.graph.is_un_dcid`) is read from the UN deployment's client once the route
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid`) is read from the UN deployment's client once the route
 has checked that the bound catalogue serves the UN origin; with the origin off, or on a surface
 with no UN reader, it answers 404 `not_found`, not retryable, with
 `cause: {"code": "origin_not_served"}`, and reads nothing. Any other id is read from the mixer's
@@ -156,7 +156,7 @@ the Graph code `node_not_held` at the top level.
 `NodeViews` has two caches per deployment. The view caches have at most
 `NODE_VIEW_CACHE_SIZE` entries and `NODE_VIEW_CACHE_BYTES` of encoded bodies each: the mixer's
 keyed by `NodeViewKey` under the mixer's generation, so a generation change clears it, and the
-UN deployment's under `origin_catalogue.graph.UnGeneration`, whose body `generation` is `null`.
+UN deployment's under `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`, whose body `generation` is `null`.
 Beside each, a miss cache of `NODE_VIEW_MISS_CACHE_SIZE` dcids keeps the deployment's
 refusals (`NodeViewMiss`), so a made-up dcid evicts no view and is answered again with no
 read: the mixer's for its generation, the UN deployment's for `UN_NODE_VIEW_MISS_TTL_SECONDS`.
@@ -193,15 +193,25 @@ from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Body, Path, Request, Response
 
-from code_index import CodeIndex
-from code_index.shared import get_index
-from dc_graph import GraphCapExceededError, GraphNotAdvancingError
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import Cause
-from dfo_platform.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
-from dfo_platform.single_flight_cache import SingleFlightCache, WaitTimeout
-from dfo_platform.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphReadError,
+)
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from graph_api.config import (
     GRAPH_NODE_TIMEOUT_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
@@ -244,12 +254,6 @@ from graph_api.un_terms import (
     UnTermsRateLimitedError,
     build_un_terms,
 )
-from graph_generation import GenerationProvider, GenerationStamp
-from graph_generation.stamp import UNKNOWN_KEY
-from graph_release.context import served_content_key
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import Catalogue, CatalogueSnapshot, current_catalogue
-from origin_catalogue.graph import is_un_dcid
 
 logger = logging.getLogger(__name__)
 
@@ -405,7 +409,7 @@ class NodeViewMiss(Enum):
     answered the dcid with no arc. `TOO_LARGE`: the centre's `->*` answered past
     `CENTRE_MAX_BYTES`, or a closure or chain edge read past `NODE_VIEW_MAX_BYTES`. `NOT_ADVANCING`: a paged read
     repeated its continuation token or continued after its page cap
-    (`dc_graph.GraphNotAdvancingError`), which a retry pages the same way."""
+    (`dfo_data_tools.datacommons.graph.errors.GraphNotAdvancingError`), which a retry pages the same way."""
 
     NOT_HELD = "not_held"
     TOO_LARGE = "too_large"
@@ -581,7 +585,7 @@ def _build_entry(
 async def _frozen_schema(
     deps: GraphDeps, *, code_index: CodeIndex, deadline: float
 ) -> FrozenSchema:
-    """The built bodies for `code_index` from `deps.schema`, building them on a miss and
+    """The built bodies for `dfo_data_tools.indexes.code_index` from `deps.schema`, building them on a miss and
     waiting until `deadline`. Refresh the generation first, as the documentation route does, so
     the stamp is fresh after an idle gap.
 
@@ -748,7 +752,7 @@ def _freeze_usage(
     coverage: ProvenanceCoverage,
     deadline: float,
 ) -> FrozenJSON:
-    """Read every Provenance node of `code_index` in one batch, confirming each empty answer
+    """Read every Provenance node of `dfo_data_tools.indexes.code_index` in one batch, confirming each empty answer
     alone, and freeze the usage body built from it."""
     nodes = reader.node_arcs_many(
         sorted(code_index.variables_by_provenance),
@@ -1006,7 +1010,7 @@ def _refuse(miss: NodeViewMiss, dcid: str) -> Exception:
 
 def _not_advancing(exc: BaseException) -> bool:
     """Whether `exc` or an exception in its `__cause__` chain is a
-    `dc_graph.GraphNotAdvancingError`."""
+    `dfo_data_tools.datacommons.graph.errors.GraphNotAdvancingError`."""
     cause: BaseException | None = exc
     while cause is not None:
         if isinstance(cause, GraphNotAdvancingError):

@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.declarations import MEASURE_NOUNS, MEASURE_PARTITION_LABELS
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.declared_words import (
+    MEASURE_NOUNS,
+    MEASURE_PARTITION_LABELS,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine import qualifier_match
 from search.engine.measure_verdict import (
     PropertyEvidence,

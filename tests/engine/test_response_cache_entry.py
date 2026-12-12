@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from dfo_platform.trace import reset_trace_id, set_trace_id
+from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.response_cache_keys import from_entry, is_storable, to_entry
 from search.models import (

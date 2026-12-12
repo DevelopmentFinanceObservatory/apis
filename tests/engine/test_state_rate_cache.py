@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import patch
 
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.engine.region.observations import dispatch as preview_dispatch

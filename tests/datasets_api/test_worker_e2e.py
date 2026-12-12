@@ -13,7 +13,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current as current_module
@@ -27,15 +26,16 @@ from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
-from graph_release.service import ReleaseService
-from materialise import EnrichmentLookup
-from materialise import window as window_module
-from materialise.rate_tables import RateTableCache
-from series_coverage.index import Estimate
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary import window as window_module
+from dfo_data_tools.release.serving.service import ReleaseService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 from tests.engine._fake_coverage import FakeCoverageService
 
 from ._app_factories import make_client

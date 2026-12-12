@@ -19,8 +19,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import BaseModel
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api import current, manifest_models, move_facts, render, version_store
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
@@ -29,16 +27,25 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import ArtifactRecord
-from dc_graph import GraphDeadlineExceededError
-from dc_sdmx import SdmxClient
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
-from dfo_analysis_engine.engine import move_facts as engine
 from dfo_analysis_engine.refusal import AnalysisRefused
-from materialise import formats, groupby_codes
-from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet, GraphReader
-from materialise.reshape import RollupNotSummableError
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_analysis_engine.run import move_facts as engine
+from dfo_analysis_engine.run.calls import admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output import formats, groupby_codes
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots
@@ -670,9 +677,9 @@ def test_a_render_whose_summed_read_passes_the_fold_ceiling_defers_its_facts() -
 @pytest.mark.parametrize(
     ("slowed", "step_s", "steps"),
     [
-        pytest.param((groupby_codes._Encoder, "add"), 0.1, 3, id="slice"),
-        pytest.param((groupby_codes, "_fold_stage"), 0.3, 1, id="stage"),
-        pytest.param((groupby_codes, "_fold_stage"), 0.15, 2, id="last-stage"),
+        pytest.param((groupby_codes.Encoder, "add"), 0.1, 3, id="slice"),
+        pytest.param((groupby_codes, "fold_stage"), 0.3, 1, id="stage"),
+        pytest.param((groupby_codes, "fold_stage"), 0.15, 2, id="last-stage"),
     ],
 )
 def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
@@ -730,13 +737,13 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     leaves nothing unread for the worker."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
-    stage = groupby_codes._fold_stage
+    stage = groupby_codes.fold_stage
 
     def slow(*args: Any, **kwargs: Any) -> Any:
         clock[0] += 3.0
         return stage(*args, **kwargs)
 
-    monkeypatch.setattr(groupby_codes, "_fold_stage", slow)
+    monkeypatch.setattr(groupby_codes, "fold_stage", slow)
     monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -757,7 +764,7 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
     ends before its deadline, and the file's facts are unread."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
-    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    monkeypatch.setattr(formats, "PARQUET_ROW_GROUP_ROWS", 1)
     add_cells = move_facts.MoveFactsTap._add_cells
     reads: list[float] = []
 

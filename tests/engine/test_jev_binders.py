@@ -66,12 +66,12 @@ from search.models import (
     GraphRef,
     ResubmitPlaceholderEntry,
 )
+from tests.data_tools.indexes.statvar_members.role_grid import synthetic_index
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.engine._builders import sv_arcs
 from tests.engine._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
-from tests.engine.test_stated_words_read import _COMPLETION, _FEMALE, _LIFE_EXPECTANCY
-from tests.graph_release.support import serving_index
-from tests.statvar_members.role_grid import synthetic_index
+from tests.engine.test_stated_words_read import COMPLETION, FEMALE, LIFE_EXPECTANCY
 
 _GOLDEN = load_item(golden_paths()[0])
 _DENOMINATORS = [GraphRef(ref="Amount_EconomicActivity_GrossDomesticProduction", label="GDP")]
@@ -378,7 +378,7 @@ def _restated_request(
     )
     return StatedWordsRequest(
         variable=_RESTATED_VARIABLE,
-        shape=_COMPLETION,
+        shape=COMPLETION,
         shape_index=0,
         words=("girls", "rural"),
         bindings=bindings,
@@ -390,10 +390,10 @@ def _restated_request(
 @pytest.mark.parametrize(
     ("bindings", "rated", "asked", "ratings"),
     [
-        ((_FEMALE, _RESTATED_UNBOUND), {"girls": 0.1, "rural": 0.8}, ("girls",), {"girls": 0.9}),
-        ((_FEMALE,), {"girls": 0.1, "rural": 0.2}, ("girls", "rural"), {"girls": 0.9}),
+        ((FEMALE, _RESTATED_UNBOUND), {"girls": 0.1, "rural": 0.8}, ("girls",), {"girls": 0.9}),
+        ((FEMALE,), {"girls": 0.1, "rural": 0.2}, ("girls", "rural"), {"girls": 0.9}),
         ((_RESTATED_UNBOUND,), {"girls": 0.1, "rural": 0.8}, (), {"girls": 0.1}),
-        ((_FEMALE,), {"girls": 0.6, "rural": 0.8}, (), {"girls": 0.6}),
+        ((FEMALE,), {"girls": 0.6, "rural": 0.8}, (), {"girls": 0.6}),
     ],
     ids=["bound-value", "unanswered-word", "no-bound-value", "above-the-bar"],
 )
@@ -415,7 +415,7 @@ def test_jev_rates_its_unread_words_again_on_the_bound_values(bindings, rated, a
         return
     ((state, questions),) = ask.requests
     assert (state, questions) == restated_request(
-        _RESTATED_VARIABLE, _COMPLETION, 0, asked, bindings=bindings
+        _RESTATED_VARIABLE, COMPLETION, 0, asked, bindings=bindings
     )
     assert list(questions) == [f"unread|0|{k}" for k in range(len(asked))]
     quoted = questions["unread|0|0"]["instructions"]
@@ -453,7 +453,7 @@ def test_jev_rates_its_words_again_on_the_served_series(served, asked, quoted):
         return
     ((state, questions),) = ask.requests
     assert (state, questions) == restated_request(
-        _RESTATED_VARIABLE, _COMPLETION, 0, asked, bindings=(_RESTATED_UNBOUND,), served=served
+        _RESTATED_VARIABLE, COMPLETION, 0, asked, bindings=(_RESTATED_UNBOUND,), served=served
     )
     assert f"served as {quoted}" in questions["unread|0|0"]["instructions"]
     assert got == {"girls": 0.1, "rural": 0.2}
@@ -492,7 +492,7 @@ def test_jev_rates_its_words_again_once_the_bindings_override_the_definition(bin
     )
     request = StatedWordsRequest(
         variable="female life expectancy at birth in years",
-        shape=_LIFE_EXPECTANCY,
+        shape=LIFE_EXPECTANCY,
         shape_index=0,
         words=("birth", "female", "years"),
         bindings=bindings,
@@ -506,7 +506,7 @@ def test_jev_rates_its_words_again_once_the_bindings_override_the_definition(bin
         return
     ((state, questions),) = ask.requests
     assert (state, questions) == restated_request(
-        request.variable, _LIFE_EXPECTANCY, 0, asked, bindings=bindings
+        request.variable, LIFE_EXPECTANCY, 0, asked, bindings=bindings
     )
     assert got == {"birth": 0.1, "female": 0.2}
 
@@ -529,14 +529,14 @@ def test_the_stated_word_questions_quote_what_the_measure_definition_fixes(
     the shape without them."""
     request = BindRequest(
         variable="life expectancy at birth",
-        shapes=[_LIFE_EXPECTANCY],
+        shapes=[LIFE_EXPECTANCY],
         nominated_words=[("birth",)],
         query_text=None,
         apply_policies=keep_the_pick,
     )
     _state, asked = bind_request(jev_menu(request))
     _state, restated = restated_request(
-        request.variable, _LIFE_EXPECTANCY, 0, ("birth",), bindings=bindings
+        request.variable, LIFE_EXPECTANCY, 0, ("birth",), bindings=bindings
     )
 
     assert "its definition fixes Age=years 0" in asked["unread|0|0"]["instructions"]
@@ -567,7 +567,7 @@ def test_the_fallback_binder_rates_words_through_the_primary_unless_the_fallback
     """Behind the fallback binder, a bind Jev answered or no model answered
     (`code_pinned.CODE_PINNED_BINDER`) has its words rated by Jev (`JevBinder.restated`),
     and one Gemini answered by Gemini."""
-    request = _restated_request((_FEMALE,), rated)
+    request = _restated_request((FEMALE,), rated)
     assert request.decision is not None
     request = dataclasses.replace(
         request, decision=dataclasses.replace(request.decision, binder=binder)
@@ -588,7 +588,7 @@ def test_a_failed_restated_request_rates_no_word_and_logs_its_own_line(caplog):
     names no fallback, and it raises `LLMInfraError`, so the caller rates no word and notes
     the read as lost."""
     caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
-    request = _restated_request((_FEMALE,), {"girls": 0.1, "rural": 0.8})
+    request = _restated_request((FEMALE,), {"girls": 0.1, "rural": 0.8})
     gemini = _GeminiDouble(_ELECTS_FIRST)
 
     answered = FallbackBinder(

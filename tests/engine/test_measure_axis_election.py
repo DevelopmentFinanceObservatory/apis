@@ -5,8 +5,8 @@ Synthetic axes cover constraint/basis behavior absent from the deployed CRS decl
 
 from __future__ import annotations
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from code_index.types import MeasureAxis
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureAxis, StatVarRow
 from search.engine.retrieval.bound_values import elect_measure_family
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine._index_slots import crs_flow_slot_keys, query_for
@@ -321,7 +321,7 @@ def test_no_consistent_partition_yields_no_forced_pair_and_no_sibling():
 
 
 def test_real_index_elects_gross_nominal_disbursements_with_two_siblings():
-    from code_index.shared import get_index, get_measure_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 
     index = get_index()
     axes = get_measure_index().axes

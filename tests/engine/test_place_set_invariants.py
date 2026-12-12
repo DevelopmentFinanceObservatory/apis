@@ -31,8 +31,8 @@ from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 
-from code_index.shared import get_index
-from entity_resolution import acquire_shared, release_shared
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.models import (
     AskedQuestion,
@@ -483,7 +483,7 @@ def test_a_country_whose_first_graph_type_is_generic_binds_as_the_provider(
         "type": "Place",
         "arcs": {"typeOf": {"nodes": [{"dcid": "Place"}, {"dcid": "Country"}]}},
     }
-    monkeypatch.setattr(world, "_NODES", {**world._NODES, san_marino: node})
+    monkeypatch.setattr(world, "NODES", {**world.NODES, san_marino: node})
     rows = (*world.FLOW_DATA[AID], (san_marino, KEN))
     monkeypatch.setattr(world, "FLOW_DATA", {**world.FLOW_DATA, AID: rows})
     doors = Doors(monkeypatch)

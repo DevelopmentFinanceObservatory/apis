@@ -14,7 +14,29 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.binding.release import (
+    bound_release,
+    current_release,
+    served_content_key,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
+from dfo_data_tools.materialise.reads import default_presence
+from dfo_data_tools.materialise.reads.place_scope import (
+    DEFAULT_SCOPE_CHILD_TYPE,
+    DEFAULT_SCOPE_PARENT,
+)
+from dfo_data_tools.materialise.run.pipeline import materialise_spec
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
     LABELS_GAP,
@@ -25,19 +47,13 @@ from graph_api.card_reads import (
 )
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
-from graph_generation import UNKNOWN_GENERATION
-from graph_release.context import bound_release, current_release, served_content_key
-from materialise import MaterialisationRequest, materialise_spec, place_scope
-from materialise.facet_profile import FacetProfile, read_facet_profiles
-from materialise.graph import Facet, GraphReadError, SubjectPage
-from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
-from materialise.window import RequestedWindow
-from origin_catalogue import DFO, Catalogue, bound_catalogue, current_catalogue
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until
 
@@ -589,7 +605,7 @@ class TestFacetsRelation:
 
     def test_a_countries_only_profile_carries_the_cards_permanent_gap(self, monkeypatch):
         # Past the every-place cap, the default scope falls back to the countries with data.
-        monkeypatch.setattr(place_scope, "MAX_EVERY_PLACE", 1)
+        monkeypatch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
         with _client() as client:
             card = client.get(f"/api/graph/node/{_GDP}")
             resp = _facets(client)

@@ -5,7 +5,6 @@ from __future__ import annotations
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import STANDARD_SHAPE_LABEL
 from tests.engine._discover_fixtures import (
-    _TEST_SV_NAMESPACE,
     MEAS_DENOM_DCID,
     MEAS_PROP_DCID,
     MEAS_QUAL_DCID,
@@ -14,8 +13,9 @@ from tests.engine._discover_fixtures import (
     PROP_RECIPIENT,
     PROP_SCHEME,
     STAT_TYPE_DCID,
-    _fake_graph_with_svs,
-    _three_constraint_arcs,
+    TEST_SV_NAMESPACE,
+    fake_graph_with_svs,
+    three_constraint_arcs,
 )
 from tests.fixtures import FakeGraph
 
@@ -24,9 +24,9 @@ class TestDeriveShapesThreeConstraintGroup:
     """Three-constraint groups use the standard shape path."""
 
     def test_single_sv_yields_one_shape(self):
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
 
@@ -39,9 +39,9 @@ class TestDeriveShapesThreeConstraintGroup:
         assert shape.meas_denom_dcid == MEAS_DENOM_DCID
 
     def test_three_constraint_slots_on_correct_axes(self):
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
         shape = shapes[0]
@@ -59,9 +59,9 @@ class TestDeriveShapesThreeConstraintGroup:
         assert slot_by_prop[PROP_RECIPIENT].axis == "where"
 
     def test_when_and_source_slots_appended(self):
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
         shape = shapes[0]
@@ -71,9 +71,9 @@ class TestDeriveShapesThreeConstraintGroup:
         assert "source" in axes
 
     def test_shape_carries_sv_arc_facts(self):
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
         shape = shapes[0]
@@ -83,9 +83,9 @@ class TestDeriveShapesThreeConstraintGroup:
 
     def test_shape_id_is_the_five_tuple_slug(self):
         """The shape id is the five-tuple slug."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
 
@@ -93,11 +93,11 @@ class TestDeriveShapesThreeConstraintGroup:
 
     def test_multiple_svs_same_five_tuple_one_shape(self):
         """Matching five-tuples form one shape."""
-        sv1 = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        sv2 = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-KEN"
-        arcs1 = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        arcs2 = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/KEN")
-        graph = _fake_graph_with_svs({sv1: arcs1, sv2: arcs2})
+        sv1 = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        sv2 = f"{TEST_SV_NAMESPACE}Health-ODAGrants-KEN"
+        arcs1 = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        arcs2 = three_constraint_arcs("DAC/Health", "ODAGrants", "country/KEN")
+        graph = fake_graph_with_svs({sv1: arcs1, sv2: arcs2})
 
         shapes = derive_shapes(confirmed_svs=[sv1, sv2], graph=graph)
 
@@ -105,10 +105,10 @@ class TestDeriveShapesThreeConstraintGroup:
 
     def test_label_sourced_from_name_arc_like_any_standard_shape(self):
         """The representative member's ``name`` arc supplies the label."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         arcs["name"] = {"nodes": [{"value": "Test fixture Health ODA Grants ETH"}]}
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
 
@@ -301,7 +301,7 @@ class TestDeriveShapesUnresolvedConstraintNoSlotKey:
             "constraintProperties": {"nodes": [{"dcid": "gender"}]},
             "gender": {"nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]},
         }
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
 
@@ -322,7 +322,7 @@ class TestDeriveShapesDropsUnconfirmable:
             "measuredProperty": {"nodes": [{"dcid": "count"}]},
             "statType": {"nodes": [{"dcid": "measuredValue"}]},
         }
-        graph = _fake_graph_with_svs({real_sv: arcs})
+        graph = fake_graph_with_svs({real_sv: arcs})
 
         shapes = derive_shapes(confirmed_svs=[real_sv, fake_sv], graph=graph)
 
@@ -332,7 +332,7 @@ class TestDeriveShapesDropsUnconfirmable:
         assert real_sv in (shapes[0].sv_arc_facts or {})
 
     def test_all_unconfirmable_returns_empty(self):
-        graph = _fake_graph_with_svs({})  # no SVs in nodes
+        graph = fake_graph_with_svs({})  # no SVs in nodes
 
         shapes = derive_shapes(
             confirmed_svs=["Count_Person_DoesNotExist"],
@@ -354,7 +354,7 @@ class TestDeriveShapesC2OverFireGuard:
 
     def test_noisy_set_with_one_confirmed_sv_yields_one_shape(self):
         """One confirmed candidate yields one shape."""
-        ns = _TEST_SV_NAMESPACE
+        ns = TEST_SV_NAMESPACE
         noisy_svs = [
             "dc/topic/sdg_3.b.2",
             f"{ns}Health-GrantScheme-Noise",
@@ -362,8 +362,8 @@ class TestDeriveShapesC2OverFireGuard:
             f"{ns}Health-GrantScheme-ETH",  # this one confirms
         ]
         real_sv = f"{ns}Health-GrantScheme-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "GrantScheme", "country/ETH")
-        graph = _fake_graph_with_svs({real_sv: arcs})
+        arcs = three_constraint_arcs("DAC/Health", "GrantScheme", "country/ETH")
+        graph = fake_graph_with_svs({real_sv: arcs})
 
         shapes = derive_shapes(confirmed_svs=noisy_svs, graph=graph)
 
@@ -372,7 +372,7 @@ class TestDeriveShapesC2OverFireGuard:
 
     def test_all_noisy_svs_unconfirmable_yields_zero_shapes(self):
         """No confirmed candidates yields no shapes."""
-        ns = _TEST_SV_NAMESPACE
+        ns = TEST_SV_NAMESPACE
         noisy_svs = [
             "dc/topic/sdg_3.b.2",
             f"{ns}Health-GrantScheme-Noise",
@@ -386,21 +386,21 @@ class TestDeriveShapesC2OverFireGuard:
 
     def test_recorded_svs_from_noisy_query_yield_one_group(self):
         """Matching recorded five-tuples form one group."""
-        ns = _TEST_SV_NAMESPACE
+        ns = TEST_SV_NAMESPACE
         # Build multiple SVs, each varying its own constraint values, that
         # all share the one five-tuple under test.
         svs_and_arcs = {
-            f"{ns}Health-GrantScheme-ETH": _three_constraint_arcs(
+            f"{ns}Health-GrantScheme-ETH": three_constraint_arcs(
                 "DAC/Health", "GrantScheme", "country/ETH"
             ),
-            f"{ns}BasicHealth-GrantScheme-ETH": _three_constraint_arcs(
+            f"{ns}BasicHealth-GrantScheme-ETH": three_constraint_arcs(
                 "DAC/BasicHealth", "GrantScheme", "country/ETH"
             ),
-            f"{ns}Health-ODAGrants-ETH": _three_constraint_arcs(
+            f"{ns}Health-ODAGrants-ETH": three_constraint_arcs(
                 "DAC/Health", "ODAGrants", "country/ETH"
             ),
         }
-        graph = _fake_graph_with_svs(svs_and_arcs)
+        graph = fake_graph_with_svs(svs_and_arcs)
 
         shapes = derive_shapes(confirmed_svs=list(svs_and_arcs.keys()), graph=graph)
 
@@ -413,10 +413,10 @@ class TestDeriveShapesValueLabelsFromCodeIndex:
     """Code-index labels omit graph suffixes that blocked query matching (#866)."""
 
     def test_code_index_value_gets_the_clean_label(self):
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-CRSFinance-ETH"
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-CRSFinance-ETH"
         crs_dcid = "CRSTypeOfFinance110"
-        arcs = _three_constraint_arcs("DAC/Health", crs_dcid, "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        arcs = three_constraint_arcs("DAC/Health", crs_dcid, "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
         # CodeRow.label strips this parenthetical CRS suffix.
         graph._nodes[crs_dcid] = {"label": "standard grant (CRS Finance)"}
 
@@ -428,9 +428,9 @@ class TestDeriveShapesValueLabelsFromCodeIndex:
 
     def test_non_code_index_value_keeps_the_raw_graph_label(self):
         """Values absent from the index keep their graph label."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
         graph._nodes["ODAGrants"] = {"label": "ODA grants"}
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)

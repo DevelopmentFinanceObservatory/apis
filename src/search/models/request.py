@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from code_index.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 
 from .asked import PartAsked
 from .assumption import Assumption
@@ -662,14 +662,14 @@ class ResubmitIdentityPayload(StrictModel):
     (`resubmit_request.resubmit_named_groups`).
 
     `populations` maps each `entities` key of `identity` that binds a population in place
-    of names a caller posted (`code_index.composites.TableIdentity.populations`) to that
+    of names a caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`) to that
     population. The resolver reads such a role as open within the population's members
     (`region.resubmit.resolve_spec_resubmit`). Only the engine sets it, from a composite's
     table or component identity, so it stays out of every dump; the part memo keys it by
     the dataset whose population it is (`response_cache_keys.part_memo_key`).
 
     `composite` is the composite identity whose table identity `identity` is
-    (`code_index.composites.table_identity`), when the part answers as that composite. The
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), when the part answers as that composite. The
     resolver mints its Spec as the composite (`spec_build.build_spec` with a
     `scope.composite.CompositeMint`). Only the engine sets it, so it stays out of every
     dump, and the part memo keys it (`response_cache_keys.part_memo_key`).

@@ -1,6 +1,6 @@
 """The session release with another code index, served to a surface or bound to a block, so
-every reader of the bound release's index (`code_index.shared.get_index`,
-`code_index.shared.dataset_of`) reads that index, as a production request reads its release's.
+every reader of the bound release's index (`dfo_data_tools.indexes.code_index.model.shared.get_index`,
+`dfo_data_tools.indexes.code_index.model.shared.dataset_of`) reads that index, as a production request reads its release's.
 """
 
 from __future__ import annotations
@@ -9,13 +9,13 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
-from code_index.query import CodeIndex
-from graph_release.context import bound_release, current_release
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
 def release_with(code_index: CodeIndex) -> Release:
-    """The bound release with `code_index` as its code index, opened by no service, so it
+    """The bound release with `dfo_data_tools.indexes.code_index` as its code index, opened by no service, so it
     reads as served."""
     release = current_release()
     return replace(release, views=replace(release.views, code_index=code_index), service=None)

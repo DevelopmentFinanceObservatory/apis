@@ -6,7 +6,7 @@ import asyncio
 import threading
 import time
 
-import graph_generation.config as generation_config
+import dfo_data_tools.platform.generation.config as generation_config
 from search.engine.response_cache import ResponseCache
 
 

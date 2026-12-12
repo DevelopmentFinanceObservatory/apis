@@ -1,6 +1,6 @@
 """Materialise stage: thin resolve dispatcher.
 
-``materialise`` forks on ``search.engine.shape.is_role_bearing`` alone, to
+``dfo_data_tools.materialise`` forks on ``search.engine.shape.is_role_bearing`` alone, to
 ``retrieval.role_resolve.graph_confirm_resolve`` for a role-bearing shape and to
 ``retrieval.standard.standard_resolve`` for every other shape.
 
@@ -30,8 +30,9 @@ from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.models import Coverage, Headline, NoDataReason
 
 if TYPE_CHECKING:
-    from materialise.place_scope import DefaultPlaceScope
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.clients.sdmx import RoleFacetCandidate
     from search.engine.extract import DateRequest
     from search.engine.place import ConsultedPresence
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     from search.engine.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from search.engine.retrieval.role_scope import DiscoveredScope
     from search.models import IdentityFacetBinding
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

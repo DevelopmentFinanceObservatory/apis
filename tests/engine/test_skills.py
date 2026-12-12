@@ -8,6 +8,14 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.indexes.skills_index.manifest import build_manifest, content_version
+from dfo_data_tools.indexes.skills_index.types import (
+    SkillEntry,
+    SkillFrontMatter,
+    SkillMatch,
+    SkillReach,
+    SkillsIndex,
+)
 from search.engine.assemble import build_no_data_part
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, make_response, now_ms
@@ -35,8 +43,6 @@ from search.models import (
     StatVarSlotValue,
     TimeWindow,
 )
-from skills_index import SkillEntry, SkillFrontMatter, SkillMatch, SkillReach, SkillsIndex
-from skills_index.manifest import build_manifest, content_version
 from tests.engine._builders import (
     binding_set_slot,
     gref,
@@ -44,7 +50,7 @@ from tests.engine._builders import (
     unbound_slot,
     value_slot,
 )
-from tests.engine._conjoin_fixtures import _region
+from tests.engine._conjoin_fixtures import region_result
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -373,7 +379,7 @@ class TestSkillsAttach:
             ["skill-a"],
         )
 
-        region = _region(spec, "population")
+        region = region_result(spec, "population")
         response = assemble_region(
             region,
             **_assemble_kwargs(include_skills=True, skills_index=index),
@@ -497,7 +503,7 @@ class TestSkillsAttach:
             ["skill-parent", "skill-twin"],
         )
 
-        region = _region(parent, "population")
+        region = region_result(parent, "population")
         response = assemble_region(
             region,
             **_assemble_kwargs(include_skills=True, skills_index=index),
@@ -522,7 +528,7 @@ class TestSkillsFieldTwoValueContract:
         spec = _spec_with(
             shape=shape_five_tuple("PopType", "measuredProp"), stat_vars=[_stat_var("sv/1")]
         )
-        region = _region(spec, "population")
+        region = region_result(spec, "population")
 
         response = assemble_region(region, **_assemble_kwargs())
 
@@ -537,7 +543,7 @@ class TestSkillsFieldTwoValueContract:
         )
         index = _index({}, [])
 
-        region = _region(spec, "population")
+        region = region_result(spec, "population")
         response = assemble_region(
             region, **_assemble_kwargs(include_skills=True, skills_index=index)
         )
@@ -595,7 +601,7 @@ class TestMatchOrderSurvivesOntoTheWire:
             ["far", "near"],
         )
 
-        region = _region(spec, "population")
+        region = region_result(spec, "population")
         response = assemble_region(
             region, **_assemble_kwargs(include_skills=True, skills_index=index)
         )

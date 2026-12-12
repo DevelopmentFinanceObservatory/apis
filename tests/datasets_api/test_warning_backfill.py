@@ -14,8 +14,6 @@ from typing import Any
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp
-from code_index.types import DatasetDeclaration, StatVarRow
 from dataset_store.bounds import TransactionBounds
 from dataset_store.errors import PoolTimeoutError
 from dataset_store.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
@@ -27,16 +25,28 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
-from dc_graph import GraphClient, GraphNotAdvancingError, GraphOmittedDcidsError
-from dc_sdmx import SdmxHttpError, SdmxUnsupportedFilterError
-from materialise import facets as facets_module
-from materialise.codes import MATERIALISE_CODE_CATALOGUE
-from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
-from materialise.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
-from materialise.graph import Facet, GraphReadError
-from origin_catalogue import record_un_read_failure
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
+from dfo_data_tools.datacommons.graph.client import (
+    GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError, SdmxUnsupportedFilterError
+from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.materialise.facets import facets as facets_facets
+from dfo_data_tools.materialise.run.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+)
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 from ._release_doubles import bound_index
 
@@ -1105,7 +1115,7 @@ def test_a_deterministic_failure_is_refused_for_good(fault, reason, monkeypatch,
 
     row = _row(_warning([_IN]), zero=[_IN])
     if fault == "ceiling":
-        monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 0)
+        monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 0)
     elif fault == "malformed-identity":
         row["definition"]["identity"]["facets"] = {"unit": {"ref": "USD", "request": {}}}
     else:
@@ -1283,7 +1293,10 @@ class _StuckPagingGraph(FakeGraphReader):
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         self._count("node_arcs_many")
         client = GraphClient(base_url="http://fake/core/api")
-        client.post = lambda path, payload, *, deadline=None: {"data": {}, "nextToken": "T"}
+        client._transport.post = lambda path, payload, *, deadline=None: {
+            "data": {},
+            "nextToken": "T",
+        }
         return client.node_arcs_many(
             dcids,
             properties=properties,

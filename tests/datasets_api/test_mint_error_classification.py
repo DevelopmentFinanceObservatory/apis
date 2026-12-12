@@ -28,8 +28,12 @@ from datasets_api.codes_materialise import (
     RoleSignatureIncompatible,
 )
 from datasets_api.doors.mint_errors import classify_mint_exception
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxContainmentFilterError,
     SdmxHttpError,
     SdmxIncompatibleVariablesError,
@@ -38,7 +42,15 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from materialise.errors import (
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.group_facets import as_issue
+from dfo_data_tools.materialise.output.formats import ExcelLimitError, ParquetSizeBoundError
+from dfo_data_tools.materialise.output.reshape import (
+    ColumnNotDroppableError,
+    PivotNotHomogeneousError,
+    PivotNotUniqueError,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
     DestinationUnclassifiedError,
@@ -46,25 +58,16 @@ from materialise.errors import (
     MembersNotHeldError,
     UpstreamResponseError,
 )
-from materialise.formats import ExcelLimitError, ParquetSizeBoundError
-from materialise.graph import Facet, GraphDeadlineExceededError, GraphReadError
-from materialise.group_facets import _as_issue
-from materialise.reshape import (
-    ColumnNotDroppableError,
-    PivotNotHomogeneousError,
-    PivotNotUniqueError,
-)
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
@@ -433,7 +436,9 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
     ):
         if reprobe_budget is not None:
-            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+            monkeypatch.setattr(
+                "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
+            )
         store = FakeDatasetStore()
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
@@ -468,7 +473,9 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
     ):
         if reprobe_budget is not None:
-            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+            monkeypatch.setattr(
+                "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
+            )
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
                 arcs={
@@ -882,7 +889,7 @@ def test_a_refusal_on_three_axes_serves_each_issue_with_its_own_code_and_detail(
     }
     aggregate = aggregate_type(
         "one or more facet axes could not be resolved",
-        issues=tuple(_as_issue(axis, error) for axis, error in errors.items()),
+        issues=tuple(as_issue(axis, error) for axis, error in errors.items()),
     )
 
     spec = classify_mint_exception(aggregate)
@@ -973,7 +980,7 @@ def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation
     assert spec is not None
     assert spec.status == 500
     assert spec.retryable is False
-    # The request path logs the line the problem names (`dfo_platform.problem.log_problem`).
+    # The request path logs the line the problem names (`dfo_data_tools.platform.wire.problem.log_problem`).
     assert spec.log is not None
     assert spec.log_level == logging.WARNING
     assert all(part in spec.log for part in ("spec_abc123", "cv_deadbeef", "sha256:deadbeef"))

@@ -23,6 +23,7 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM, elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -38,14 +39,13 @@ from tests.engine._search_app import search_app
 from tests.engine.test_availability import TestMemberProbeRunsNearestReal
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 from tests.fixtures.keys import fixture_key
-from tests.materialise.conftest import FakeGraphReader
 
 
 def _extract_key(query: str) -> str:
     return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
 
 
-def _llm_with_extraction(query: str, *, variables: list[str], entities: list[str]) -> FakeLLM:
+def llm_with_extraction(query: str, *, variables: list[str], entities: list[str]) -> FakeLLM:
     """Add an extraction fixture while retaining recorded bind and confirm replies."""
     return FakeLLM(
         responses={
@@ -64,20 +64,20 @@ def _llm_with_extraction(query: str, *, variables: list[str], entities: list[str
 # Three-variable query, middle variable fails
 # ---------------------------------------------------------------------------
 
-_MIDDLE_FAILS_QUERY = "population and left-handedness and birth rate in Ethiopia"
-_MIDDLE_FAILS_VARIABLES = ["population", "left-handedness", "birth rate"]
+MIDDLE_FAILS_QUERY = "population and left-handedness and birth rate in Ethiopia"
+MIDDLE_FAILS_VARIABLES = ["population", "left-handedness", "birth rate"]
 
 
 def test_three_variable_query_middle_fails():
     """The missing detect entry makes the middle leg fail independently."""
-    fake_llm = _llm_with_extraction(
-        _MIDDLE_FAILS_QUERY, variables=_MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
+    fake_llm = llm_with_extraction(
+        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
     )
-    result = offline_resolve(make_request(_MIDDLE_FAILS_QUERY), llm=fake_llm)
+    result = offline_resolve(make_request(MIDDLE_FAILS_QUERY), llm=fake_llm)
 
     assert result.status == "mixed"
     assert len(result.parts) == 3
-    assert [part.variable_text for part in result.parts] == _MIDDLE_FAILS_VARIABLES
+    assert [part.variable_text for part in result.parts] == MIDDLE_FAILS_VARIABLES
 
     population, left_handedness, birth_rate = result.parts
     assert population.status == "definite"
@@ -211,7 +211,7 @@ def test_two_identical_shapes_remain_unfolded_when_collapse_refuses_them_through
 
 _MIXED_OBS_QUERY = "population and birth rate in Ethiopia"
 
-_ETHIOPIA_POP_OBS = {
+ETHIOPIA_POP_OBS = {
     "Count_Person|country/ETH": [
         {
             "earliestDate": "2020",
@@ -231,8 +231,8 @@ _ETHIOPIA_POP_OBS = {
 def test_candidates_part_carries_observations_omitted_alongside_definite_with_observations():
     """The definite part has observations; the ambiguous part reports `observations_omitted`."""
     default_obs = _load_json("graph_obs.json")
-    graph = FakeGraph(obs={**default_obs, **_ETHIOPIA_POP_OBS})
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_ETHIOPIA_POP_OBS)
+    graph = FakeGraph(obs={**default_obs, **ETHIOPIA_POP_OBS})
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(ETHIOPIA_POP_OBS)
 
     request = ResolveRequest(
         input=RawTextInput(query=_MIXED_OBS_QUERY),
@@ -259,7 +259,7 @@ def test_candidates_part_carries_observations_omitted_alongside_definite_with_ob
         assert spec.resolved.observations is None
 
 
-def _mixed_obs_app(graph, materialise_graph, materialise_sdmx):
+def mixed_obs_app(graph, materialise_graph, materialise_sdmx):
     return search_app(
         graph=graph,
         resolver=make_resolver(graph),
@@ -283,7 +283,7 @@ def _mixed_obs_app(graph, materialise_graph, materialise_sdmx):
     )
 
 
-def _post_mixed_sse(app) -> list[tuple[str, dict]]:
+def post_mixed_sse(app) -> list[tuple[str, dict]]:
     client = TestClient(app, raise_server_exceptions=False)
     with patch("search.engine.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
@@ -303,9 +303,9 @@ def _post_mixed_sse(app) -> list[tuple[str, dict]]:
 def test_sse_candidates_part_carries_observations_omitted_alongside_definite_with_observations():
     """#588: SSE retains the candidates warning while streaming the definite observations."""
     default_obs = _load_json("graph_obs.json")
-    graph = FakeGraph(obs={**default_obs, **_ETHIOPIA_POP_OBS})
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_ETHIOPIA_POP_OBS)
-    frames = _post_mixed_sse(_mixed_obs_app(graph, materialise_graph, materialise_sdmx))
+    graph = FakeGraph(obs={**default_obs, **ETHIOPIA_POP_OBS})
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(ETHIOPIA_POP_OBS)
+    frames = post_mixed_sse(mixed_obs_app(graph, materialise_graph, materialise_sdmx))
 
     event_types = [ev for ev, _ in frames]
     response_idx = event_types.index("response")
@@ -568,10 +568,10 @@ def test_resubmit_part_echoes_the_entry_variable_text():
 
 
 def test_per_part_timing_by_step_excludes_the_envelopes_shared_step():
-    fake_llm = _llm_with_extraction(
-        _MIDDLE_FAILS_QUERY, variables=_MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
+    fake_llm = llm_with_extraction(
+        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
     )
-    result = offline_resolve(make_request(_MIDDLE_FAILS_QUERY), llm=fake_llm)
+    result = offline_resolve(make_request(MIDDLE_FAILS_QUERY), llm=fake_llm)
 
     assert result.diagnostics.timing_ms is not None
     assert result.diagnostics.timing_ms.by_step is not None

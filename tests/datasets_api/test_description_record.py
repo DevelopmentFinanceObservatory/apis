@@ -24,9 +24,6 @@ from pydantic import MISSING
 
 import datasets_api.analysis as analysis
 import datasets_api.description_record as description_record
-from code_index import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, PartyRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.analysis import ResolvedRoot
 from datasets_api.description_record import (
@@ -48,8 +45,10 @@ from datasets_api.description_record import (
 )
 from datasets_api.version_descriptions import mint_title
 from datasets_api.versions import VersionRecord
-from description.compose import describe_version, version_title
-from description.facts import (
+from dfo_analysis_engine.run.calls import admit, build_op_spec, derive_frame_content_version
+from dfo_analysis_engine.run.checked_calls import call_verb
+from dfo_analysis_engine.spec.steps import TotalMembers
+from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,
     DescriptionRecord,
@@ -63,16 +62,27 @@ from description.facts import (
     Span,
     StatusCounts,
 )
-from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
-from description.steps_text import _ranked_totals
-from description.vocabulary import Vocabulary, build_vocabulary
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
-from dfo_analysis_engine.steps import TotalMembers
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.context import current_release
-from materialise.continued_series import continued_series_of_entries
-from materialise.frame_build import build_frame
-from materialise.statistics import (
+from dfo_data_tools.description.records.steps import (
+    ComposedUnit,
+    LeftOut,
+    SimpleUnit,
+    Step,
+    VariableSide,
+)
+from dfo_data_tools.description.text.compose import describe_version, version_title
+from dfo_data_tools.description.text.steps_text import ranked_party_totals
+from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    PartyRow,
+)
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
     EntityFigure,
     RoleFigure,
     SeriesFigures,
@@ -81,9 +91,11 @@ from materialise.statistics import (
     StatusFigures,
     compute_series_statistics_table,
 )
-from tests.description._kit import validate_description
-from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
-from tests.description.test_accept_compose import _WORKED_DIMENSIONS
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from tests.data_tools.description._kit import validate_description
+from tests.data_tools.description.text.test_accept_compose import PROVIDERS as _WORKED_PROVIDERS
+from tests.data_tools.description.text.test_accept_compose import WORKED_DIMENSIONS
 
 from . import test_serve_groupby_collapse as family_fixture
 from ._description_doubles import (
@@ -1807,7 +1819,7 @@ def test_the_worked_examples_providers_fold_and_mint_into_its_provider_dimension
     assert (recipient.property, recipient.value) == ("financingRecipient", "country/NGA")
     assert record.variables.dimensions is not None
     provider = record.variables.dimensions[0]
-    assert provider == _WORKED_DIMENSIONS[0]
+    assert provider == WORKED_DIMENSIONS[0]
     served = _described(
         with_labels(record, dict(_WORKED_PROVIDERS), read=datetime.date(2026, 9, 28))
     )
@@ -2426,4 +2438,4 @@ def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
         description_record._left_out_gap(step, counted[1, 0])
     )
 
-    assert decides is (_ranked_totals(step, [gap]) == [gap])
+    assert decides is (ranked_party_totals(step, [gap]) == [gap])

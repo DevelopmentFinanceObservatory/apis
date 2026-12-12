@@ -32,9 +32,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import combine_classifiers, flatten
-from entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    CatalogueSnapshot,
+    UnTables,
+    entry_ref,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
 from graph_api.doors import members, variables
@@ -42,17 +53,9 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION
-from origin_catalogue import Catalogue, CatalogueSnapshot, bound_catalogue
-from origin_catalogue.catalogue import UnTables, entry_ref
 from search.catalogue.counts import catalogue_counts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest
-from series_coverage.shared import CoverageSnapshot
-from tests.datasets_api._release_doubles import bound_index
-from tests.materialise._ledger import LEDGER
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     CRS_VARIABLE,
     EUROSTAT_GDP,
@@ -65,9 +68,14 @@ from tests.origin_catalogue.support import (
     WDI_DATASET,
     sample_un_mirror,
 )
+from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, V5, build_test_index
+from tests.data_tools.indexes.series_coverage.test_served_variables import (
+    ledger_catalogue,
+    ledger_code_index,
+)
+from tests.data_tools.materialise._ledger import LEDGER
+from tests.datasets_api._release_doubles import bound_index
 from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import V1, V2, V3, V5, build_test_index
-from tests.series_coverage.test_served_variables import _ledger_catalogue, _ledger_code_index
 
 from .conftest import FakeGraphNodeReader, make_resolver
 
@@ -441,8 +449,8 @@ def test_a_page_is_public_with_an_etag_and_names_its_builds(client):
 
 
 def test_each_dataset_lists_what_the_members_route_lists_for_it(serve, tmp_path):
-    index = _ledger_code_index()
-    catalogue = _ledger_catalogue(tmp_path, index)
+    index = ledger_code_index()
+    catalogue = ledger_catalogue(tmp_path, index)
     with bound_catalogue(catalogue):
         datasets = {
             *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
@@ -473,8 +481,8 @@ def test_no_dataset_lists_a_code_index_variable_the_members_route_does_not_list(
     dataset. A Dataset holding only some members of a declared dataset lists none of them, as
     the members route refuses it. With no Dataset holding every member they are listed under
     the declared dataset's own id, as the members route lists them."""
-    index = _ledger_code_index()
-    catalogue = _ledger_catalogue(tmp_path, index, **split)
+    index = ledger_code_index()
+    catalogue = ledger_catalogue(tmp_path, index, **split)
     indexed = {v for dcids in index.variables_by_provenance.values() for v in dcids}
     members._catalogue_lists.cache_clear()
     try:
@@ -515,8 +523,8 @@ def test_an_entry_holding_some_members_of_a_declared_dataset_is_no_dataset_ref(
     the Ledger, as the members route refuses it, and the table does not hold it. A Dataset
     holding every member stays a ref, as does the Ledger's own id where it lists the Ledger's
     variables."""
-    index = _ledger_code_index()
-    catalogue = _ledger_catalogue(tmp_path, index, **split)
+    index = ledger_code_index()
+    catalogue = ledger_catalogue(tmp_path, index, **split)
     with bound_index(index), serve(catalogue) as client:
         _, table = _table(client)
         answers = {entry: _get(client, dataset=entry) for entry in {LEDGER, *split.values()}}
@@ -536,8 +544,8 @@ def test_a_dataset_whose_variables_search_serves_none_of_is_a_ref(serve, tmp_pat
     """With the Ledger split, its own id is the ref the members route lists its variables
     under. Search serves none of them here, and the Ledger is still held and answers an empty,
     complete list."""
-    index = _ledger_code_index()
-    catalogue = _ledger_catalogue(
+    index = ledger_code_index()
+    catalogue = ledger_catalogue(
         tmp_path, index, north="dc/d/LedgerNorthOnly", south="dc/d/LedgerSouthOnly"
     )
     ledger_variables = set(index.variables_by_provenance[LEDGER])
@@ -604,12 +612,12 @@ class _Config:
 
 session.pytest_configure(_Config())
 from graph_api.doors import variables
-from origin_catalogue import bound_catalogue
-from origin_catalogue.catalogue import UnTables
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from tests.graph_api.test_variables_door import _StaticCoverage
-from tests.origin_catalogue.support import sample_un_mirror
+from tests.data_tools.indexes.origin_catalogue.support import sample_un_mirror
 from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import build_test_index
+from tests.data_tools.indexes.series_coverage.support import build_test_index
 
 try:
     with tempfile.TemporaryDirectory() as base:

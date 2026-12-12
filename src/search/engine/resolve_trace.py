@@ -2,7 +2,7 @@
 back.
 
 `queue_resolve_trace` queues a trace named `search.resolve` whose Langfuse trace id is the
-request's trace id (`dfo_platform.trace.get_trace_id`, 32 lowercase hex digits), the
+request's trace id (`dfo_data_tools.platform.telemetry.trace.get_trace_id`, 32 lowercase hex digits), the
 `trace_id` the `resolve` log line includes, so a grader fetches the trace by that id. The trace's
 one observation includes:
 

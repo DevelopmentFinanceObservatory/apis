@@ -11,33 +11,33 @@ import asyncio
 
 import httpx
 
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.models import IdentityCurrencyRole
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
+    facet_from_fixture,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _STANDARD_SV = "TESTFIXTURE/UnitBindRolePipeline/Standard"
 _ROLE_SV = "TESTFIXTURE/UnitBindRolePipeline/RoleBearing"
@@ -72,7 +72,7 @@ _USD_FACET = ObsFacetFixture(
 
 def _materialise_options() -> EngineOptions:
     graph = FakeGraphReader(
-        facets={(_STANDARD_SV, _KEN): [_facet_from_fixture(_USD_FACET)]},
+        facets={(_STANDARD_SV, _KEN): [facet_from_fixture(_USD_FACET)]},
         arcs={
             _STANDARD_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             _ROLE_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -83,7 +83,7 @@ def _materialise_options() -> EngineOptions:
             ),
         },
     )
-    native_body = _csv_header(["observationAbout"]) + _csv_row(
+    native_body = csv_header(["observationAbout"]) + csv_row(
         stat_var=_STANDARD_SV, role_dcids=[_KEN], fixture=_USD_FACET, date_str="2022", value=100.0
     )
 

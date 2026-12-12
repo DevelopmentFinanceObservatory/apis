@@ -1,7 +1,7 @@
 """Search's refusal and warning codes, plus its share of the platform registry.
 
 Codes minted by both DFO APIs and routing refusals live in
-``dfo_platform.codes.PLATFORM_CODE_CATALOGUE``. ``merge_catalogues`` rejects
+``dfo_data_tools.platform.wire.codes.PLATFORM_CODE_CATALOGUE``. ``merge_catalogues`` rejects
 all duplicate keys, including identical entries, so shared codes have one
 source. `SEARCH_REFUSAL_CODES` lists contract codes and Search-specific
 refusals, including:
@@ -34,7 +34,7 @@ URI. Gate codes appear only in the refusal registry.
 
 from __future__ import annotations
 
-from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,

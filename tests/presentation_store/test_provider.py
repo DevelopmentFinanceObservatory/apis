@@ -5,9 +5,9 @@ from __future__ import annotations
 import pg8000.exceptions
 import pytest
 
-from assembler.ports import RevisionRecord
 from dataset_store.pool import ConnectionPool
 from dataset_store.store import LiveDatasetStore
+from dfo_data_tools.assembler.core.ports import RevisionRecord
 from presentation_store import provider
 from presentation_store.connection import PresentationStoreSettings
 from presentation_store.store import LivePresentationStore

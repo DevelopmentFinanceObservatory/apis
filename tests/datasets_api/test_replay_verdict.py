@@ -39,7 +39,7 @@ from datasets_api.replay_verdict import (
     replay_verdict,
 )
 from datasets_api.root_options import BASE_OPTIONS, DatasetRoot, RootRendering, record_rendering
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import AID, AID_V1, Stores, source, step

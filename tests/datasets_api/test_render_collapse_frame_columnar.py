@@ -1,5 +1,5 @@
 """A streamed groupby collapse builds its grammar frame from the fold's Arrow table
-(`render.collapse_frame`) and hashes it per column (`materialise.content_version.
+(`render.collapse_frame`) and hashes it per column (`dfo_data_tools.materialise.frames.content_version.
 stream_frame_sha256`). Each render here checks, at every collapse, that the Arrow build equals
 the row build (`Frame.build`) it replaced, cell for cell and byte for byte, on the fold output
 and on its empty slice, and that the hash is the grammar's `frame_sha256`. The pinned digests
@@ -14,17 +14,24 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.declarations import CRS, DATASETS
-from code_index.types import PartyRow, RoleAxis, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import RenderedDefinition, render_and_store
-from materialise.content_version import mint_version, stream_frame_sha256
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import canonical_frame_rows
-from materialise.groupby_codes import GroupedTable, rows_table
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.frames.content_version import mint_version, stream_frame_sha256
+from dfo_data_tools.materialise.output.formats import canonical_frame_rows
+from dfo_data_tools.materialise.output.groupby_codes import GroupedTable, rows_table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

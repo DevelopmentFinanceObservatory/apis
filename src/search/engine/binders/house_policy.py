@@ -75,9 +75,9 @@ from dataclasses import dataclass, replace
 from operator import attrgetter
 from typing import Literal, get_args
 
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
-from code_index.types import HouseDefaultCase
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from search.engine.bind import stated_reading
 from search.engine.frame import Frame
 from search.engine.qualifier_match import QualifierMatch

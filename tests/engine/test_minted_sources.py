@@ -18,9 +18,10 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index, per_index
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.retrieval import bound_values
@@ -40,31 +41,30 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _arcs
-from tests.engine.test_composite_resubmit_mint import _dac2a as _dac2a_resubmits
-from tests.engine.test_dac2a_destination_populations import _IMPUTED_ONLY
-from tests.engine.test_dac2a_destination_populations import _identity as _dac2a_france
+from tests.engine.test_aid_dataset_bind_e2e import arcs
+from tests.engine.test_composite_resubmit_mint import dac2a as _dac2a_resubmits
+from tests.engine.test_dac2a_destination_populations import IMPUTED_ONLY
+from tests.engine.test_dac2a_destination_populations import base_identity as _dac2a_france
 from tests.engine.test_iati_dataset import (
-    _CRS,
-    _CRS_DISBURSEMENTS,
-    _DAC2A,
-    _DAC2A_NET_ODA,
-    _FCDO,
-    _FCDO_PARTY,
-    _GBR,
-    _IATI,
-    _IATI_DISBURSEMENTS,
-    _KEN,
-    _UGA,
-    _DefaultSeatLLM,
+    CRS,
+    CRS_DISBURSEMENTS,
+    DAC2A,
+    DAC2A_NET_ODA,
+    FCDO,
+    FCDO_PARTY,
+    GBR,
+    IATI,
+    IATI_DISBURSEMENTS,
+    KEN,
+    UGA,
+    DefaultSeatLLM,
     _extender_release,  # noqa: F401  # autouse fixture
-    _resolve,
-    _role_names,
     listing,  # noqa: F401  # fixture
+    resolve,
+    role_names,
 )
 from tests.fixtures import FakeGraph
 
@@ -73,7 +73,7 @@ pytestmark = pytest.mark.usefixtures("listing")
 _DAC1 = "provenance/OECDDAC1"
 _DAC2B = "provenance/OECDDAC2B"
 _FRA = "country/FRA"
-_DAC2A_GROSS_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+DAC2A_GROSS_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _DAC2A_HUMANITARIAN = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType216_Nominal"
 _DAC2A_GRANTS = (
     "Amount_FinancialFlow_Gross_Disbursement_DACTypeOfFinanceGrants_DAC2aAidType201_Nominal"
@@ -81,48 +81,48 @@ _DAC2A_GRANTS = (
 _CRS_EMERGENCY = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance110_CRSPurposeCode720_Nominal"
 _CRS_RECONSTRUCTION = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421_CRSPurposeCode730_Nominal"
 _HUMANITARIAN_PURPOSES = ["CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740"]
-_YEARS = [2022, 2023, 2024, 2025]
-_TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
+YEARS = [2022, 2023, 2024, 2025]
+TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
 _FROM_THE_UK = ExtractedEntity(text="the UK", span="the UK", role="source", cue="from")
-_IN_2024 = ExtractedDate(kind="point", start="2024")
-_LATEST = ExtractedDate(kind="latest")
-_MEMBERS = (
-    _DAC2A_NET_ODA,
-    _DAC2A_GROSS_ODA,
+IN_2024 = ExtractedDate(kind="point", start="2024")
+LATEST = ExtractedDate(kind="latest")
+MEMBERS = (
+    DAC2A_NET_ODA,
+    DAC2A_GROSS_ODA,
     _DAC2A_HUMANITARIAN,
     _DAC2A_GRANTS,
-    _CRS_DISBURSEMENTS,
+    CRS_DISBURSEMENTS,
     _CRS_EMERGENCY,
     _CRS_RECONSTRUCTION,
-    _IATI_DISBURSEMENTS,
+    IATI_DISBURSEMENTS,
 )
 
 
-_FACETS = {
-    "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
-    "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
-    "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
+FACETS = {
+    "dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD"),
+    "crs": FacetMetadata(provenance_id=CRS, unit="USD"),
+    "fcdo": FacetMetadata(provenance_id=FCDO, unit="USD"),
 }
 
 
 @pytest.fixture(autouse=True)
 def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     rows: list[CoverageRow] = [
-        (_DAC2A_NET_ODA, "dac2a", _GBR, _KEN, _YEARS),
-        (_DAC2A_NET_ODA, "dac2a", _FRA, _KEN, _YEARS),
-        (_DAC2A_GROSS_ODA, "dac2a", _GBR, _KEN, _YEARS),
-        (_DAC2A_HUMANITARIAN, "dac2a", _GBR, _KEN, _YEARS),
-        (_DAC2A_GRANTS, "dac2a", _GBR, _KEN, _YEARS),
-        (_CRS_DISBURSEMENTS, "crs", _GBR, _KEN, _YEARS),
-        (_CRS_EMERGENCY, "crs", _GBR, _KEN, _YEARS),
-        (_CRS_RECONSTRUCTION, "crs", _GBR, _KEN, _YEARS),
-        (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _KEN, _YEARS),
-        (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, _YEARS),
+        (DAC2A_NET_ODA, "dac2a", GBR, KEN, YEARS),
+        (DAC2A_NET_ODA, "dac2a", _FRA, KEN, YEARS),
+        (DAC2A_GROSS_ODA, "dac2a", GBR, KEN, YEARS),
+        (_DAC2A_HUMANITARIAN, "dac2a", GBR, KEN, YEARS),
+        (_DAC2A_GRANTS, "dac2a", GBR, KEN, YEARS),
+        (CRS_DISBURSEMENTS, "crs", GBR, KEN, YEARS),
+        (_CRS_EMERGENCY, "crs", GBR, KEN, YEARS),
+        (_CRS_RECONSTRUCTION, "crs", GBR, KEN, YEARS),
+        (IATI_DISBURSEMENTS, "fcdo", FCDO_PARTY, KEN, YEARS),
+        (IATI_DISBURSEMENTS, "fcdo", FCDO_PARTY, UGA, YEARS),
     ]
-    patch_coverage(monkeypatch, rows, role_names=_role_names(_MEMBERS), facet_metadata=_FACETS)
+    patch_coverage(monkeypatch, rows, role_names=role_names(MEMBERS), facet_metadata=FACETS)
 
 
-def _graph(
+def minted_graph(
     variable: str, *recalled: str, also: Mapping[str, Sequence[str]] | None = None
 ) -> FakeGraph:
     """A graph holding every StatVar of DAC2a and DAC2b and each of `_MEMBERS`, whose
@@ -130,17 +130,17 @@ def _graph(
     variable to for it, with Kenya, Uganda, the UK and France resolving."""
     index = get_index()
     held = {
-        row.dcid for row in index.statvars if _DAC2A in row.datasets or _DAC2B in row.datasets
-    } | set(_MEMBERS)
+        row.dcid for row in index.statvars if DAC2A in row.datasets or _DAC2B in row.datasets
+    } | set(MEMBERS)
     return FakeGraph(
         nodes={
-            _KEN: {"label": "Kenya", "type": "Country"},
-            _UGA: {"label": "Uganda", "type": "Country"},
-            _GBR: {"label": "United Kingdom", "type": "Country"},
+            KEN: {"label": "Kenya", "type": "Country"},
+            UGA: {"label": "Uganda", "type": "Country"},
+            GBR: {"label": "United Kingdom", "type": "Country"},
             _FRA: {"label": "France", "type": "Country"},
-            _FCDO_PARTY: {"label": "FCDO", "type": "GovernmentOrganization"},
+            FCDO_PARTY: {"label": "FCDO", "type": "GovernmentOrganization"},
             **{
-                dcid: {"label": dcid, "type": "StatisticalVariable", "arcs": _arcs(dcid)}
+                dcid: {"label": dcid, "type": "StatisticalVariable", "arcs": arcs(dcid)}
                 for dcid in sorted(held)
             },
         },
@@ -151,7 +151,7 @@ def _graph(
             }
             for text, svs in {variable: recalled, **(also or {})}.items()
         },
-        resolve={"Kenya": _KEN, "Uganda": _UGA, "the UK": _GBR, "France": _FRA},
+        resolve={"Kenya": KEN, "Uganda": UGA, "the UK": GBR, "France": _FRA},
     )
 
 
@@ -159,13 +159,13 @@ def _snapshot():
     return search_core.get_coverage_service().snapshot()
 
 
-def _asked_part(
+def asked_part(
     variable: str, date: ExtractedDate, entities: Sequence[ExtractedEntity], *recalled: str
 ) -> DefinitePart:
     """The one part answering "`variable` `entities`" over `date`."""
-    llm = _DefaultSeatLLM(variable, date=date, entities=tuple(entities))
+    llm = DefaultSeatLLM(variable, date=date, entities=tuple(entities))
     places = " ".join(f"{entity.cue} {entity.text}" for entity in entities)
-    response = _resolve(f"{variable} {places}", llm, _graph(variable, *recalled))
+    response = resolve(f"{variable} {places}", llm, minted_graph(variable, *recalled))
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
@@ -190,8 +190,8 @@ def _post(*entries: ResubmitIdentityEntry) -> list[DefinitePart]:
         ResolveRequest(
             input=DatasetResubmitInput(entries=list(entries)), response_options=ResolveOptions()
         ),
-        graph=_graph("ODA"),
-        llm=_DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,)),
+        graph=minted_graph("ODA"),
+        llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     parts = list(response.parts)
@@ -221,7 +221,7 @@ def _posted_origin(document: dict, *, elected: Iterable[str] = ()) -> PartOrigin
     )
 
 
-def _dac2a(code: str, *, finance: bool = False) -> dict:
+def dac2a(code: str, *, finance: bool = False) -> dict:
     """DAC2a's gross disbursements of aid type `code` from the UK to Kenya in 2024, with
     the type of finance open where `finance`, for an aid type whose rows state one."""
     document = {
@@ -238,9 +238,9 @@ def _dac2a(code: str, *, finance: bool = False) -> dict:
             {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
             {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}},
         ],
-        "entities": {"origin": [_GBR], "destination": [_KEN]},
+        "entities": {"origin": [GBR], "destination": [KEN]},
         "requested_window": {"kind": "range", "start_year": 2024, "end_year": 2024},
-        "facets": {"provenance": {"state": "value", "ref": _DAC2A}},
+        "facets": {"provenance": {"state": "value", "ref": DAC2A}},
     }
     if finance:
         document["slots"].append({"property": "dacTypeOfFinance", "binding": {"state": "unbound"}})
@@ -271,16 +271,16 @@ def _slots(offer: SourceOffer) -> dict[str, object]:
     return out
 
 
-def _asked_oda(date: ExtractedDate = _IN_2024, *entities: ExtractedEntity) -> PartOrigin:
+def _asked_oda(date: ExtractedDate = IN_2024, *entities: ExtractedEntity) -> PartOrigin:
     return _origin(
-        _asked_part("ODA", date, entities or (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
+        asked_part("ODA", date, entities or (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     )
 
 
-def _crs_humanitarian() -> dict:
+def crs_humanitarian() -> dict:
     """The CRS's gross humanitarian disbursements (purposes 720, 730 and 740) from the UK
     to Kenya in 2024, every other code open."""
-    document = _dac2a("DAC2aAidType216")
+    document = dac2a("DAC2aAidType216")
     document["slots"] = [
         {"property": "crsCooperationModality", "binding": {"state": "unbound"}},
         {"property": "crsPurpose", "binding": {"state": "set", "refs": _HUMANITARIAN_PURPOSES}},
@@ -288,13 +288,13 @@ def _crs_humanitarian() -> dict:
         {"property": "crsTypeOfFlow", "binding": {"state": "unbound"}},
         *document["slots"][1:],
     ]
-    document["facets"] = {"provenance": {"state": "value", "ref": _CRS}}
+    document["facets"] = {"provenance": {"state": "value", "ref": CRS}}
     return document
 
 
-def _iati_disbursements() -> dict:
+def iati_disbursements() -> dict:
     """IATI's disbursements to Kenya in 2024 over every flow, purpose and finance type."""
-    document = _crs_humanitarian()
+    document = crs_humanitarian()
     document["slots"] = [
         *(
             {"property": system, "binding": {"state": "unbound"}}
@@ -312,7 +312,7 @@ def _iati_disbursements() -> dict:
         },
         *document["slots"][4:],
     ]
-    document["entities"] = {"destination": [_KEN]}
+    document["entities"] = {"destination": [KEN]}
     del document["facets"]
     return document
 
@@ -323,35 +323,35 @@ _MEASURE = ("financialFlowType", "nettingBasis")
 # through the door.
 _ORIGINS = {
     "oda-to-kenya": lambda: _asked_oda(),
-    "oda-to-kenya-latest": lambda: _asked_oda(_LATEST),
-    "oda-from-the-uk-to-kenya": lambda: _asked_oda(_IN_2024, _FROM_THE_UK, _TO_KENYA),
+    "oda-to-kenya-latest": lambda: _asked_oda(LATEST),
+    "oda-from-the-uk-to-kenya": lambda: _asked_oda(IN_2024, _FROM_THE_UK, TO_KENYA),
     "net-oda-to-kenya": lambda: _origin(
-        _asked_part("net ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
+        asked_part("net ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     ),
     "basic-nutrition-aid-to-kenya": lambda: _origin(
-        _asked_part(
-            "basic nutrition aid", _IN_2024, (_TO_KENYA,), _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS
+        asked_part(
+            "basic nutrition aid", IN_2024, (TO_KENYA,), CRS_DISBURSEMENTS, IATI_DISBURSEMENTS
         )
     ),
-    "dac2a-humanitarian": lambda: _posted_origin(_dac2a("DAC2aAidType216"), elected=_MEASURE),
-    "crs-humanitarian": lambda: _posted_origin(_crs_humanitarian(), elected=_MEASURE),
-    "iati-disbursements-to-kenya": lambda: _posted_origin(_iati_disbursements(), elected=_MEASURE),
+    "dac2a-humanitarian": lambda: _posted_origin(dac2a("DAC2aAidType216"), elected=_MEASURE),
+    "crs-humanitarian": lambda: _posted_origin(crs_humanitarian(), elected=_MEASURE),
+    "iati-disbursements-to-kenya": lambda: _posted_origin(iati_disbursements(), elected=_MEASURE),
     "dac2a-oda-grants": lambda: _posted_origin(
-        _dac2a("DAC2aAidType201", finance=True), elected=_MEASURE
+        dac2a("DAC2aAidType201", finance=True), elected=_MEASURE
     ),
 }
 
 
 _OFFERED = {
-    "oda-to-kenya": [_DAC2A, _IATI],
-    "oda-to-kenya-latest": [_DAC2A, _IATI],
-    "oda-from-the-uk-to-kenya": [_DAC2A, _IATI],
-    "net-oda-to-kenya": [_DAC2A],
-    "basic-nutrition-aid-to-kenya": [_CRS, _IATI],
-    "dac2a-humanitarian": [_CRS, _DAC2A],
-    "crs-humanitarian": [_CRS, _DAC2A],
-    "iati-disbursements-to-kenya": [_CRS, _DAC2A, _IATI],
-    "dac2a-oda-grants": [_CRS, _DAC2A, _IATI],
+    "oda-to-kenya": [DAC2A, IATI],
+    "oda-to-kenya-latest": [DAC2A, IATI],
+    "oda-from-the-uk-to-kenya": [DAC2A, IATI],
+    "net-oda-to-kenya": [DAC2A],
+    "basic-nutrition-aid-to-kenya": [CRS, IATI],
+    "dac2a-humanitarian": [CRS, DAC2A],
+    "crs-humanitarian": [CRS, DAC2A],
+    "iati-disbursements-to-kenya": [CRS, DAC2A, IATI],
+    "dac2a-oda-grants": [CRS, DAC2A, IATI],
 }
 
 
@@ -366,7 +366,7 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
     menu = _menu(origin)
     offers = _offers(menu)
     assert sorted(offers) == sorted(_OFFERED[name])
-    assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B, _IATI]
+    assert [row.dataset for row in menu] == [CRS, _DAC1, DAC2A, _DAC2B, IATI]
 
     _assert_offers_answer(origin, offers)
     (home,) = (offer for offer in offers.values() if offer.origin)
@@ -404,37 +404,37 @@ def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytes
     patch_coverage(
         monkeypatch,
         [
-            (_CRS_EMERGENCY, "crs", _GBR, _KEN, [2023, 2024, 2025]),
-            (_CRS_EMERGENCY, "crs", _FRA, _KEN, [2023, 2024]),
-            (_CRS_RECONSTRUCTION, "crs", _GBR, _KEN, [2023, 2024]),
-            (_CRS_RECONSTRUCTION, "crs", _FRA, _KEN, [2023, 2024]),
+            (_CRS_EMERGENCY, "crs", GBR, KEN, [2023, 2024, 2025]),
+            (_CRS_EMERGENCY, "crs", _FRA, KEN, [2023, 2024]),
+            (_CRS_RECONSTRUCTION, "crs", GBR, KEN, [2023, 2024]),
+            (_CRS_RECONSTRUCTION, "crs", _FRA, KEN, [2023, 2024]),
         ],
-        role_names=_role_names(_MEMBERS),
-        facet_metadata=_FACETS,
+        role_names=role_names(MEMBERS),
+        facet_metadata=FACETS,
     )
-    document = _crs_humanitarian()
-    document["entities"] = {"destination": [_KEN]}
+    document = crs_humanitarian()
+    document["entities"] = {"destination": [KEN]}
     document["requested_window"] = {"kind": "latest"}
     origin = _posted_origin(document, elected=_MEASURE)
 
     offers = _offers(_menu(origin))
 
-    home = offers[_CRS]
+    home = offers[CRS]
     assert (home.years, home.series) == ((2024, 2024), 4)
-    _assert_offers_answer(origin, {_CRS: home})
+    _assert_offers_answer(origin, {CRS: home})
 
 
 def test_humanitarian_aid_translates_between_the_crs_purposes_and_dac2a_216():
     """DAC2a states humanitarian aid as aid type 216 and the CRS as purposes 720, 730 and
     740, in both directions; the CRS's row for DAC2a's answer counts more than ODA. DAC1 publishes no recipient, so it greys on that role before
     its codes are read, and DAC2b declares no humanitarian aid."""
-    from_dac2a = _menu(_posted_origin(_dac2a("DAC2aAidType216"), elected=_MEASURE))
-    from_crs = _menu(_posted_origin(_crs_humanitarian(), elected=_MEASURE))
+    from_dac2a = _menu(_posted_origin(dac2a("DAC2aAidType216"), elected=_MEASURE))
+    from_crs = _menu(_posted_origin(crs_humanitarian(), elected=_MEASURE))
 
-    assert _slots(_offers(from_dac2a)[_CRS])["crsPurpose"] == _HUMANITARIAN_PURPOSES
-    assert _slots(_offers(from_crs)[_DAC2A])["dac2aAidType"] == "DAC2aAidType216"
+    assert _slots(_offers(from_dac2a)[CRS])["crsPurpose"] == _HUMANITARIAN_PURPOSES
+    assert _slots(_offers(from_crs)[DAC2A])["dac2aAidType"] == "DAC2aAidType216"
     # DAC2a holds ODA alone, and the CRS's humanitarian purposes count every flow.
-    assert _offers(from_dac2a)[_CRS].caveats == ("concept_broader",)
+    assert _offers(from_dac2a)[CRS].caveats == ("concept_broader",)
     for menu in (from_dac2a, from_crs):
         assert _greyed(menu)[_DAC1] == "role_not_published"
         assert _greyed(menu)[_DAC2B] == "no_counterpart"
@@ -446,12 +446,12 @@ def test_an_elected_measure_falls_to_the_targets_default_and_a_named_one_greys()
     not publish, so IATI greys. DAC2b states no ODA in either."""
     elected = _menu(_asked_oda())
     named = _menu(
-        _origin(_asked_part("net ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS))
+        _origin(asked_part("net ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS))
     )
 
-    offer = _offers(elected)[_IATI]
+    offer = _offers(elected)[IATI]
     assert (offer.measure_differs, offer.caveats) == (True, ("overlapping_reporters",))
-    assert _greyed(named)[_IATI] == "measure_not_published"
+    assert _greyed(named)[IATI] == "measure_not_published"
     assert _greyed(elected)[_DAC2B] == _greyed(named)[_DAC2B] == "no_counterpart"
 
 
@@ -459,8 +459,8 @@ def test_oda_grants_read_in_the_crs_as_two_code_systems():
     """DAC2a's ODA grants (201) read in the CRS as type of flow 10 with type of finance 100,
     a narrower scope than DAC2a's, which the row says."""
     offer = _offers(
-        _menu(_posted_origin(_dac2a("DAC2aAidType201", finance=True), elected=_MEASURE))
-    )[_CRS]
+        _menu(_posted_origin(dac2a("DAC2aAidType201", finance=True), elected=_MEASURE))
+    )[CRS]
 
     slots = _slots(offer)
     assert (slots["crsTypeOfFlow"], slots["crsTypeOfFinance"]) == (
@@ -478,18 +478,18 @@ def test_a_switch_and_the_way_back_keep_one_menu_across_two_parts():
     oda, nutrition = _ORIGINS["oda-to-kenya"](), _ORIGINS["basic-nutrition-aid-to-kenya"]()
     menu = _menu(oda)
     (stay,) = (row for row in _offers(_menu(nutrition)).values() if row.origin)
-    first = _post(_offers(menu)[_DAC2A].entry, stay.entry)
+    first = _post(_offers(menu)[DAC2A].entry, stay.entry)
 
-    switched = _post(_offers(menu)[_IATI].entry, stay.entry)
+    switched = _post(_offers(menu)[IATI].entry, stay.entry)
 
     assert [part.spec.spec_id for part in switched] == [
-        _offers(menu)[_IATI].spec_id,
+        _offers(menu)[IATI].spec_id,
         first[1].spec.spec_id,
     ]
-    assert switched[0].origin == _offers(menu)[_IATI].entry.origin
+    assert switched[0].origin == _offers(menu)[IATI].entry.origin
     assert switched[0].origin is not None and switched[0].origin.identity == oda.identity
     assert _menu(_origin(switched[0])) == menu
-    (back, kept) = _post(_offers(_menu(_origin(switched[0])))[_DAC2A].entry, stay.entry)
+    (back, kept) = _post(_offers(_menu(_origin(switched[0])))[DAC2A].entry, stay.entry)
     assert [back.spec.spec_id, kept.spec.spec_id] == [part.spec.spec_id for part in first]
 
 
@@ -500,13 +500,13 @@ def test_a_table_holding_one_flow_scope_is_narrower_than_an_open_answer():
     open codes and reads them open."""
     offers = _offers(_menu(_ORIGINS["iati-disbursements-to-kenya"]()))
 
-    assert offers[_DAC2A].caveats == ("concept_narrower",)
-    assert _slots(offers[_DAC2A])["dac2aAidType"] == "DAC2aAidType206"
-    assert offers[_DAC2A].entry.identity.facets == {
+    assert offers[DAC2A].caveats == ("concept_narrower",)
+    assert _slots(offers[DAC2A])["dac2aAidType"] == "DAC2aAidType206"
+    assert offers[DAC2A].entry.identity.facets == {
         "provenance": IdentityBindingValue(ref="provenance/ONEDAC2aBilateral")
     }
-    assert offers[_CRS].caveats == ()
-    assert "crsTypeOfFlow" not in _slots(offers[_CRS])
+    assert offers[CRS].caveats == ()
+    assert "crsTypeOfFlow" not in _slots(offers[CRS])
 
 
 def test_a_target_whose_rows_hold_no_code_on_a_bound_system_greys(
@@ -519,7 +519,7 @@ def test_a_target_whose_rows_hold_no_code_on_a_bound_system_greys(
 
     def without_purposes(index, quantity, dataset):
         held = built(index, quantity, dataset)
-        if dataset != _IATI:
+        if dataset != IATI:
             return held
         return dataclasses.replace(
             held,
@@ -529,13 +529,13 @@ def test_a_target_whose_rows_hold_no_code_on_a_bound_system_greys(
         )
 
     origin = _ORIGINS["basic-nutrition-aid-to-kenya"]()
-    assert _IATI in _offers(_menu(origin))
+    assert IATI in _offers(_menu(origin))
     monkeypatch.setattr(mint_module, "target_rows", without_purposes)
 
     menu = _menu(origin)
 
-    assert _greyed(menu)[_IATI] == "not_declared"
-    assert _CRS in _offers(menu)
+    assert _greyed(menu)[IATI] == "not_declared"
+    assert CRS in _offers(menu)
 
 
 @pytest.mark.parametrize("include", [None, ["partial"]], ids=["none", "partial"])
@@ -561,7 +561,7 @@ def test_a_latest_answer_mints_the_latest_year_with_its_held_back_years(
 
 def _usd_pinned(start: int) -> dict:
     """DAC2a's gross ODA from the UK to Kenya from `start` to 2024, in US dollars."""
-    document = _dac2a("DAC2aAidType206")
+    document = dac2a("DAC2aAidType206")
     document["facets"]["unit"] = {"state": "value", "ref": "USD"}
     document["requested_window"] = {"kind": "range", "start_year": start, "end_year": 2024}
     return document
@@ -570,9 +570,9 @@ def _usd_pinned(start: int) -> dict:
 @pytest.mark.parametrize(
     ("start", "held", "row"),
     [
-        pytest.param(2024, {"fcdo-eur": _YEARS}, "facet_not_available", id="euros-alone"),
+        pytest.param(2024, {"fcdo-eur": YEARS}, "facet_not_available", id="euros-alone"),
         pytest.param(
-            2022, {"fcdo": [2022, 2023], "fcdo-eur": _YEARS}, (2022, 2023), id="dollars-to-2023"
+            2022, {"fcdo": [2022, 2023], "fcdo-eur": YEARS}, (2022, 2023), id="dollars-to-2023"
         ),
     ],
 )
@@ -589,22 +589,19 @@ def test_a_row_counts_the_series_its_facet_pins_admit(
     patch_coverage(
         monkeypatch,
         [
-            (_DAC2A_GROSS_ODA, "dac2a", _GBR, _KEN, _YEARS),
-            *(
-                (_IATI_DISBURSEMENTS, facet, _FCDO_PARTY, _KEN, years)
-                for facet, years in held.items()
-            ),
+            (DAC2A_GROSS_ODA, "dac2a", GBR, KEN, YEARS),
+            *((IATI_DISBURSEMENTS, facet, FCDO_PARTY, KEN, years) for facet, years in held.items()),
         ],
-        role_names=_role_names(_MEMBERS),
-        facet_metadata={**_FACETS, "fcdo-eur": FacetMetadata(provenance_id=_FCDO, unit="EUR")},
+        role_names=role_names(MEMBERS),
+        facet_metadata={**FACETS, "fcdo-eur": FacetMetadata(provenance_id=FCDO, unit="EUR")},
     )
 
     menu = _menu(_posted_origin(_usd_pinned(start), elected=_MEASURE))
 
     if isinstance(row, str):
-        assert _greyed(menu)[_IATI] == row
+        assert _greyed(menu)[IATI] == row
         return
-    offer = _offers(menu)[_IATI]
+    offer = _offers(menu)[IATI]
     assert offer.years == row
     (clicked,) = _post(offer.entry)
     window = clicked.spec.resolved.download.window  # type: ignore[union-attr]
@@ -624,16 +621,16 @@ def test_a_breakdown_the_question_asks_for_greys_a_dataset_without_it(
     patch_coverage(
         monkeypatch,
         [
-            (_DAC2A_GROSS_ODA, "dac2a", _GBR, _KEN, _YEARS),
-            (_DAC1_ODA, "dac1", _GBR, ABSENT_ENTITY, _YEARS),
+            (DAC2A_GROSS_ODA, "dac2a", GBR, KEN, YEARS),
+            (_DAC1_ODA, "dac1", GBR, ABSENT_ENTITY, YEARS),
         ],
         role_names={
-            **_role_names(_MEMBERS),
+            **role_names(MEMBERS),
             _DAC1_ODA: RoleNames(donor="financingProvider", recipient=None),
         },
-        facet_metadata={**_FACETS, "dac1": FacetMetadata(provenance_id=_DAC1, unit="USD")},
+        facet_metadata={**FACETS, "dac1": FacetMetadata(provenance_id=_DAC1, unit="USD")},
     )
-    document = {**_dac2a("DAC2aAidType206"), "entities": {"origin": [_GBR]}}
+    document = {**dac2a("DAC2aAidType206"), "entities": {"origin": [GBR]}}
     document["open_roles"] = ["destination"]
     asked = _posted_origin(document, elected=_MEASURE)
     filled = asked.model_copy(
@@ -648,7 +645,7 @@ def test_a_breakdown_the_question_asks_for_greys_a_dataset_without_it(
     assert _greyed(_menu(asked))[_DAC1] == "role_not_published"
     offer = _offers(_menu(filled))[_DAC1]
     assert offer.entry.identity.open_roles is None
-    assert offer.entry.identity.entities == {"origin": [_GBR]}
+    assert offer.entry.identity.entities == {"origin": [GBR]}
 
 
 def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pytest.MonkeyPatch):
@@ -656,7 +653,7 @@ def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pyt
     bilateral table and its imputed line. The origin's own row states the series the
     answer's headline counts over both lines, three, where the bilateral table alone holds
     one in the latest year."""
-    (part,) = [_dac2a_resubmits(monkeypatch, _dac2a_france(DAC2A_INCLUSIVE), held=_IMPUTED_ONLY)()]
+    (part,) = [_dac2a_resubmits(monkeypatch, _dac2a_france(DAC2A_INCLUSIVE), held=IMPUTED_ONLY)()]
     assert part.asked is not None and part.spec.resolved.headline is not None
 
     (home,) = (row for row in _menu(_origin(part)) if isinstance(row, SourceOffer) and row.origin)
@@ -717,7 +714,7 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
     mint = mint_module._mint
 
     def failing(context, target):
-        if target == _IATI:
+        if target == IATI:
             raise ValueError("a defect minting IATI")
         return mint(context, target)
 
@@ -725,8 +722,8 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
 
     menu = _menu(origin)
 
-    assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B, _IATI]
-    assert _greyed(menu)[_IATI] == "mint_failed"
-    assert sorted(_offers(menu)) == [_DAC2A]
+    assert [row.dataset for row in menu] == [CRS, _DAC1, DAC2A, _DAC2B, IATI]
+    assert _greyed(menu)[IATI] == "mint_failed"
+    assert sorted(_offers(menu)) == [DAC2A]
     (record,) = [r for r in caplog.records if r.name == mint_module.__name__]
-    assert record.args == (_IATI, identity_spec_id(origin.identity))
+    assert record.args == (IATI, identity_spec_id(origin.identity))

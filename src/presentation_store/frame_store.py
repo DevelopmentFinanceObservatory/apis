@@ -78,7 +78,7 @@ mint.
 A version's warnings identify the bound entities and group members with no data,
 the entities omitted during conversion, and the observation groups and provenances
 the registry withheld. A stored warning's message may name
-none of them (`assembler.mint.warned_refs`, `assembler.mint.warned_provenance_refs`). The
+none of them (`dfo_data_tools.assembler.mint.provenance.warned_refs`, `dfo_data_tools.assembler.mint.provenance.warned_provenance_refs`). The
 entities, members and observation groups have no row, so their refs join the frame's label read ahead of
 its refs. A provenance is named as a source citation names it (`read_source_citations`):
 use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
@@ -88,7 +88,7 @@ A decoded `stat_var_<code_system>` column has code dcids (`datasets_api.decode`)
 labelled from the code index (`_code_labels`), with no graph read and outside the label read's
 caps, so an observation group split by a breakdown is named by the code's label.
 
-A frame's continuation (`ResolvedFrame.continuation`, `assembler.frame_view.frame_continuation`)
+A frame's continuation (`ResolvedFrame.continuation`, `dfo_data_tools.assembler.core.frame_view.frame_continuation`)
 comes from its stored version alone: a dataset version's `trace.continuations`, or the
 `continuations` a computed version stored when it was published, inherited from the versions it
 was computed from, so a derived frame over an observation group its source's estimates continue groups
@@ -97,15 +97,15 @@ later do not change it. A computed version published without steps stores the co
 lineage gives, and the publish that fills its steps replaces them with those its retrieved
 versions give; its record has `steps: null` until then, so a cached frame of it is read again
 at most once per `_RECHECK`, and a load that finds the stored continuations changed computes the
-structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `assembler.frame_view.continuation_known`) until the
+structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `dfo_data_tools.assembler.core.frame_view.continuation_known`) until the
 `backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
 final, so it is read again at most once per `_RECHECK` and groups once the backfill lands.
 
 A computed version's rows sit under variables the graph does not have, which its record names
 (`_computed_labels`). A step that writes a new variable names it in `stat_var`, and the variable
-takes the name of that step's output (`description.steps_text.step_output_names`), each input
-named by its title (`description.compose.version_title`) as the card's description names it. A
-variable no step names takes the name `description.steps_text.composed_names` words from the
+takes the name of that step's output (`dfo_data_tools.description.text.steps_text.step_output_names`), each input
+named by its title (`dfo_data_tools.description.text.compose.version_title`) as the card's description names it. A
+variable no step names takes the name `dfo_data_tools.description.text.steps_text.composed_names` words from the
 record's `computed.composed` entry, a body stored before steps named their variables. A
 version with no record, before the backfill describes it or after its publish could not,
 words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
@@ -118,12 +118,12 @@ widens its citation read to every cited source. When its label read fails, the n
 cached with its names over the labels the frame had, under the old stamps, and both the
 record and the words are read again once `_RECHECK` has passed. A name of two sides keeps both
 sides and the word between them within `LABEL_MAX` characters
-(`assembler.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
+(`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
 characters.
 
 `load()` reads a version's stored frame (`datasets_api.render.servable_frame_location`): its
 canonical frame, Parquet, built into the parsed frame1 document the assembler reads
-(`materialise.formats.canonical_frame_document`), or for a version with only a frame1
+(`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
 250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
 frame of more rows than `PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
@@ -192,32 +192,6 @@ from pydantic import MISSING, ValidationError
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from assembler.bind import role_columns, series_label
-from assembler.errors import BindingInvalid
-from assembler.frame_view import (
-    compute_structural_view,
-    continuation_known,
-    dimension_columns,
-    facet_dimension_names,
-    frame_continuation,
-)
-from assembler.limits import LABEL_MAX, joined_label
-from assembler.mint import warned_provenance_refs, warned_refs
-from assembler.ports import (
-    TRANSIENT_FRAME_REASONS,
-    Continuation,
-    FrameRef,
-    FrameUnavailable,
-    LeftOutSeries,
-    ResolvedFrame,
-    RollingAnchor,
-    StructuralView,
-)
-from code_index.composites import provenance_datasets
-from code_index.labels import family_label
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -263,37 +237,74 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.subject_ids import served_subject_ids
-from dc_graph import label_or_self_name
-from dc_graph.read_tally import tallying_reads
-from description.citation import figures_processed
-from description.compose import version_title
-from description.facts import ComposedVariable, DescriptionRecord
-from description.steps import Step
-from description.steps_text import bound_entities, composed_names, step_output_names
-from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-from description.world_bank import WORLD_BANK_NAMESPACE
-from dfo_platform.caller import Caller
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.executor import submit_with_context
-from dfo_platform.timings import phase
-from graph_generation import GenerationStamp
-from materialise.formats import (
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.frame_view import (
+    compute_structural_view,
+    continuation_known,
+    dimension_columns,
+    facet_dimension_names,
+    frame_continuation,
+)
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    Continuation,
+    FrameRef,
+    FrameUnavailable,
+    LeftOutSeries,
+    ResolvedFrame,
+    RollingAnchor,
+    StructuralView,
+)
+from dfo_data_tools.assembler.intents.bind import role_columns, series_label
+from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
+from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.citation import figures_processed
+from dfo_data_tools.description.text.compose import version_title
+from dfo_data_tools.description.text.steps_text import (
+    bound_entities,
+    composed_names,
+    step_output_names,
+)
+from dfo_data_tools.description.words.vocabulary import (
+    SourceDocumentFacts,
+    Vocabulary,
+    build_vocabulary,
+)
+from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.views.labels import family_label
+from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,
     STORED_FRAME_DECODE_ERRORS,
     canonical_frame_document,
     read_canonical_frame_table,
     read_frame1,
 )
-from materialise.graph import GraphReader, GraphReadError
-from materialise.provenance_doc import (
+from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.provenance_doc import (
     SourceCitation,
     provenance_names,
     read_source_citations,
     unnamed_provenances,
 )
-from materialise.unit_cells import composed_unit_sides
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_words_build
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.wire.caller import Caller
 from spec_registry.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
@@ -330,7 +341,7 @@ _LABEL_RESOLUTION_CAP = 300
 `GraphReader.node_arcs_many` in one `load()` call. A ref beyond this cap
 keeps its raw-ref fallback rather than growing the batch further -- label
 resolution's own contract already allows a partial map
-(`assembler.ports.ResolvedFrame.labels`: "may be partial") -- so a frame
+(`dfo_data_tools.assembler.core.ports.ResolvedFrame.labels`: "may be partial") -- so a frame
 with an unusually large distinct-ref count cannot threaten this door's own
 read budget (`presentation_api.config.PRESENTATION_FRAMES_TIMEOUT_SECONDS`,
 default 30s)."""
@@ -507,7 +518,7 @@ def _graph_deadline(seconds: float) -> float:
 @contextmanager
 def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
     """Bound the graph reads of every `LiveFrameStore.load()` run in this context, or in a copy
-    of it such as `dfo_platform.executor.submit_with_context` takes, to `timeout_seconds` from
+    of it such as `dfo_data_tools.platform.runtime.executor.submit_with_context` takes, to `timeout_seconds` from
     now, less the grace. A door enters it before it submits a job it waits `timeout_seconds`
     for."""
     token = _door_deadline.set(_graph_deadline(timeout_seconds))
@@ -570,7 +581,7 @@ def _io_failure(
     )
 
 
-# The errors Datasets refuses the same bytes by (`materialise.formats.STORED_FRAME_DECODE_ERRORS`).
+# The errors Datasets refuses the same bytes by (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`).
 _MALFORMED_CONTENT = STORED_FRAME_DECODE_ERRORS
 
 # How long a client waits before it retries a frame this instance had no memory to decode.
@@ -638,7 +649,7 @@ def _decode_frame(
     document from it through `canonical_frame_document`, so their cells are shared alike: a
     canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
     row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
-    and a frame1 document through `materialise.formats.read_frame1`, the one reader Datasets
+    and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
     reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
     canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a version a
     canonical frame when this load reads that frame. `_decoding` refuses what does not
@@ -1056,7 +1067,7 @@ def _dataset_rendering(
 
 
 def _left_out_label(coordinates: Mapping[str, str], *, labels: Mapping[str, str]) -> str:
-    """An omitted observation group's label, built as in `assembler.bind.series_label`.
+    """An omitted observation group's label, built as in `dfo_data_tools.assembler.intents.bind.series_label`.
     Coordinates that have neither `stat_var` nor an entity role are labelled by their raw
     content, so a stored recipe never fails its frame's load."""
     columns = tuple(coordinates)
@@ -1136,7 +1147,7 @@ class LiveFrameStore:
     loads every frame without one. `allowances` is the ledger each new pinned copy `pin()` makes
     spends from. It has no default: `None` pins without spending, for an operator's import, and
     must be passed as such.
-    `code_index` and `measure_index` are fixed when given. Left out, each read takes the
+    `dfo_data_tools.indexes.code_index` and `measure_index` are fixed when given. Left out, each read takes the
     indexes the request reads (`get_index`, `get_measure_index`), which can change between
     requests. `now` supplies the clock for expiry checks and reference timestamps.
     `read_budget_seconds` bounds the graph reads of one `load()` from its start, as the module
@@ -1625,7 +1636,7 @@ class LiveFrameStore:
         caches decide for their entries: once the graph generation or the bound catalogue
         build differs from the one they were read under (`_read_under`, read without I/O), or
         once they are older than that generation's cache lifetime
-        (`graph_generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
+        (`dfo_data_tools.platform.generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
         hour for an unknown one). Words whose last read failed are stale from `words_retry_at`
         on, and not before. A store with no graph reads no words that can change."""
         if self._graph is None:
@@ -2153,12 +2164,12 @@ class LiveFrameStore:
     ) -> tuple[Mapping[str, object], dict[str, SourceDocumentFacts], bool]:
         """`stored_manifest` with the citation of a derived frame's distinct `provenance` refs,
         in row order, a declared composite's cited by its component tables
-        (`code_index.composites.provenance_datasets`) as a version of it is, shaped as a dataset
+        (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`) as a version of it is, shaped as a dataset
         version manifest's `citation`, each source with its documentation and the text written
         for the `retrieved` date; what each source's document says, and whether every read
         behind them completed. The line routes through the DFO as the steps its description
         the record's `steps` decide
-        (`description.citation.figures_processed`). The read covers the first
+        (`dfo_data_tools.description.text.citation.figures_processed`). The read covers the first
         `_CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
         named by its ref alone. A failed or overdue citation read leaves the citation out and
         is not complete, so `load` retries it. A failed documentation read leaves only that
@@ -2235,7 +2246,7 @@ class LiveFrameStore:
         deadline: float,
     ) -> _Words:
         """Resolve the frame's ref labels (`_resolve_ref_labels`), with the entities, group
-        members and observation groups counted in its version's warnings (`warned`, `assembler.mint.warned_refs`)
+        members and observation groups counted in its version's warnings (`warned`, `dfo_data_tools.assembler.mint.provenance.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
         each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the
@@ -2295,7 +2306,7 @@ class LiveFrameStore:
         bare dcid, when that variable is a World Development Indicators variable
         (`worldBank/`), read in one graph read that stops at the absolute monotonic
         `deadline`, and whether it succeeded. Such a description defines a card's measure
-        (`description.world_bank.world_bank_definition`). A computed version, a version that
+        (`dfo_data_tools.description.words.world_bank.world_bank_definition`). A computed version, a version that
         resolved to several variables and any other variable have none read. A store with no
         graph reads nothing."""
         variables = record.variables if record is not None else None
@@ -2387,7 +2398,7 @@ class LiveFrameStore:
         the output of the step of its record whose `stat_var` it is, else the name its
         `composed` entry (`_composed`) words from the sides' `labels`. The step names read a
         vocabulary of `labels` and this store's indexes (`_vocabulary`), in which each of
-        `inputs` is named by its title (`description.compose.version_title`), as a card's
+        `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
         description names it. A name of two sides fits them within `LABEL_MAX` characters
         (`_joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
         characters. A dataset version names nothing."""
@@ -2441,7 +2452,7 @@ class LiveFrameStore:
         card's description labels, and say whether every read of `refs` succeeded, as
         `_resolve_labels` describes, and which refs of `described` the reads of them left
         unread (`_read_described`), all of them when a read of `refs` failed. A ref whose bare
-        dcid is in `provenances` is named by `materialise.provenance_doc.provenance_names`,
+        dcid is in `provenances` is named by `dfo_data_tools.materialise.reads.provenance_doc.provenance_names`,
         timed as the call's `provenance_names` phase, and a family ref by its stored
         definition. Every other graph ref of `refs` is labelled by one `node_arcs_many` of
         `name`. `described` uses separate label reads (`_read_described`), which stop
@@ -2579,7 +2590,7 @@ class LiveFrameStore:
         allow (`_DESCRIPTION_PROBES`). A failed read, the deadline included, labels none and
         leaves every dcid unread. A read that answers some dcids without confirming their
         empty answers, past its probe budget, leaves those unread
-        (`dc_graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
+        (`dfo_data_tools.datacommons.graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
         a dcid whose empty answer it confirmed has no name and is read. The read's wall time,
         its dcid count, its requests, its probes and its unread dcids are logged at INFO,
         whether it succeeded or not, each also a field of the record (`label_read_ok`,

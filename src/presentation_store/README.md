@@ -4,7 +4,7 @@
 
 ## Architecture and Responsibilities
 
-The package exposes two primary adapters implementing `assembler.ports`:
+The package exposes two primary adapters implementing `dfo_data_tools.assembler.core.ports`:
 
 ```
 +---------------------------------------------------------------------------------------------------+
@@ -16,7 +16,7 @@ The package exposes two primary adapters implementing `assembler.ports`:
                          v                                                 v
 +-----------------------------------------------+   +-----------------------------------------------+
 |                LiveFrameStore                 |   |             LivePresentationStore             |
-|         (assembler.ports.FrameStore)          |   |        (assembler.ports.RevisionStore)        |
+|         (dfo_data_tools.assembler.core.ports.FrameStore)          |   |        (dfo_data_tools.assembler.core.ports.RevisionStore)        |
 +-----------------------+-----------------------+   +-----------------------+-----------------------+
                         |                                                   |
         +---------------+---------------+-------------------+               |
@@ -28,8 +28,8 @@ The package exposes two primary adapters implementing `assembler.ports`:
 +---------------+ +-----------+ +---------------+ +-----------+ +-----------------------+
 ```
 
-1. `LivePresentationStore`: Implements `assembler.ports.RevisionStore`. Executes transactional reads and writes over `presentation.*` tables, manages composition blocks, and records revision history.
-2. `LiveFrameStore`: Implements `assembler.ports.FrameStore`. Resolves frame references (`FrameRef`), fetches content-addressed artefacts, computes structural views, resolves display labels, and pins frames to retain backing data.
+1. `LivePresentationStore`: Implements `dfo_data_tools.assembler.core.ports.RevisionStore`. Executes transactional reads and writes over `presentation.*` tables, manages composition blocks, and records revision history.
+2. `LiveFrameStore`: Implements `dfo_data_tools.assembler.core.ports.FrameStore`. Resolves frame references (`FrameRef`), fetches content-addressed artefacts, computes structural views, resolves display labels, and pins frames to retain backing data.
 
 ---
 
@@ -43,11 +43,11 @@ Each ULID contains a 48-bit big-endian millisecond timestamp and 80 bits of cryp
 - Composition IDs (`mint_composition_id`): `cps_` prefix (e.g. `cps_01ARYZ6S41ZZZZZZZZZZZZZZZZ`).
 - Share IDs (`mint_share_id`): 8 characters drawn uniformly from the case-sensitive `[A-Za-z0-9]` alphabet with `secrets.choice` (e.g. `k3Qx8vTa`), the shape of the website's `/s/<id>` links. Shares imported from the website keep their ids in the same space, and `presentation.share`'s primary key is the collision check (see Shares below).
 
-An id grants read of its draft. The 80 random bits keep ids from being guessed or enumerated. An id that names no row raises `assembler.ports.DraftNotFound`.
+An id grants read of its draft. The 80 random bits keep ids from being guessed or enumerated. An id that names no row raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
 
-A write token grants write. `component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of each draft's token, written by the create that inserts the row and never updated. `write_token_digest()` returns the digest, or `None` for a row created before migration 0007, and `assembler.pipeline.write_component` compares it with the token the caller sent. The store checks no caller or session itself.
+A write token grants write. `component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of each draft's token, written by the create that inserts the row and never updated. `write_token_digest()` returns the digest, or `None` for a row created before migration 0007, and `dfo_data_tools.assembler.pipeline.write.write_component` compares it with the token the caller sent. The store checks no caller or session itself.
 
-A component write token is also the idempotency key of the create that stored it. A unique index, `component_write_token_sha256_key`, has one component per digest, and `component.create_request_sha256` has the SHA-256 of the create request, passed to `begin_write` as `create_request_sha256`. `prior_create(write_token_sha256=...)` returns `assembler.ports.PriorCreate` (`component_id`, `composition_id`, `create_request_sha256`) for the component with a digest, or `None`, reading in its transaction so it sees every committed create.
+A component write token is also the idempotency key of the create that stored it. A unique index, `component_write_token_sha256_key`, has one component per digest, and `component.create_request_sha256` has the SHA-256 of the create request, passed to `begin_write` as `create_request_sha256`. `prior_create(write_token_sha256=...)` returns `dfo_data_tools.assembler.core.ports.PriorCreate` (`component_id`, `composition_id`, `create_request_sha256`) for the component with a digest, or `None`, reading in its transaction so it sees every committed create.
 
 ---
 
@@ -122,10 +122,10 @@ Write operations follow a set sequence:
 
 1. `allocate_component_id()` mints component IDs before opening the transaction, so a card's description can name its component.
 2. Lock acquisition follows a strict hierarchy: composition rows first, then component rows. When modifying an existing composition, a `SELECT ... FOR UPDATE` locks the composition row.
-3. A `composition_id` other than `"new"` that names no composition, or a revise of a component id that names no component, raises `assembler.ports.DraftNotFound`.
-4. A create whose `write_token_sha256` another component already stores raises `assembler.ports.WriteTokenInUse`, and the transaction rolls back, including any composition it minted. When the other create has inserted but not committed, Postgres has this insert until that transaction ends: a commit raises `WriteTokenInUse` here, a rollback lets this create proceed. The store tells the two apart by the constraint name pg8000 reports with `SQLSTATE 23505`.
+3. A `composition_id` other than `"new"` that names no composition, or a revise of a component id that names no component, raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
+4. A create whose `write_token_sha256` another component already stores raises `dfo_data_tools.assembler.core.ports.WriteTokenInUse`, and the transaction rolls back, including any composition it minted. When the other create has inserted but not committed, Postgres has this insert until that transaction ends: a commit raises `WriteTokenInUse` here, a rollback lets this create proceed. The store tells the two apart by the constraint name pg8000 reports with `SQLSTATE 23505`.
 5. Any other duplicate freshly generated component or composition ID (`SQLSTATE 23505`) raises `GeneratedIdCollision`. Retrying creates a new ID.
-6. Inserting into `component_revision` enforces uniqueness on `(component_id, revision)`. Duplicate key violations (`SQLSTATE 23505`) map to `assembler.ports.EditConflict`.
+6. Inserting into `component_revision` enforces uniqueness on `(component_id, revision)`. Duplicate key violations (`SQLSTATE 23505`) map to `dfo_data_tools.assembler.core.ports.EditConflict`.
 7. When attaching to a composition, the store updates `blocks` for existing components or appends new entries to `presentation.composition_revision`.
 
 ### Shares
@@ -147,7 +147,7 @@ A share id with no row, or a taken-down one, raises `ShareNotFound` from every m
 
 1. Validates the version, its revocation and its base version's, and servability in one `dataset_store.snapshot.read_servable_version` transaction, the check the snapshot door makes.
 2. Retrieves raw frame bytes from `ArtifactStore`, caching results in memory up to 64 MB.
-3. Computes the `StructuralView` with `assembler.frame_view.compute_structural_view`.
+3. Computes the `StructuralView` with `dfo_data_tools.assembler.core.frame_view.compute_structural_view`.
 4. Resolves display labels for `stat_var`, `entity`, and `provenance` IDs through `GraphReader.node_arcs_many`, capped at 300 references per call.
 5. States the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's comes from its version record and linked files on every load, and a derived frame has none, since its recipe row has its identity. A write stores it on the revision as `frame_rendering`.
 
@@ -206,11 +206,11 @@ Exception
 └── PresentationStoreUnavailable          # Database or connection failures during transactions
 ```
 
-`PresentationStoreUnavailable` formats messages using `safe_diagnostics(exc)`, logging only the qualified exception class and PostgreSQL SQLSTATE code. Error messages omit query text and parameter values. It includes the failing driver exception's SQLSTATE code as `sqlstate` (`None` for a failure with no SQLSTATE at all). `presentation_api.doors.components.classify_components_exception` splits on `dfo_platform.store_errors.store_failure_is_permanent(sqlstate)`: a permanent class (malformed statement, violated constraint, unsupported feature) maps to `internal_error`, HTTP 500, not retryable; every other class, including `None`, maps to `service_unavailable`, HTTP 503, retryable. It also includes `connection_broken`, true when `dataset_store.connection.default_is_broken` judged the driver failure a dead connection; the shared pool's `store_errors.is_broken` reads it and closes that connection.
+`PresentationStoreUnavailable` formats messages using `safe_diagnostics(exc)`, logging only the qualified exception class and PostgreSQL SQLSTATE code. Error messages omit query text and parameter values. It includes the failing driver exception's SQLSTATE code as `sqlstate` (`None` for a failure with no SQLSTATE at all). `presentation_api.doors.components.classify_components_exception` splits on `dfo_data_tools.platform.wire.store_errors.store_failure_is_permanent(sqlstate)`: a permanent class (malformed statement, violated constraint, unsupported feature) maps to `internal_error`, HTTP 500, not retryable; every other class, including `None`, maps to `service_unavailable`, HTTP 503, retryable. It also includes `connection_broken`, true when `dataset_store.connection.default_is_broken` judged the driver failure a dead connection; the shared pool's `store_errors.is_broken` reads it and closes that connection.
 
 `GeneratedIdCollision` applies when a generated component or composition primary key collides. The components door maps it to retryable `service_unavailable`. Other integrity violations remain `PresentationStoreUnavailable` and non-retryable.
 
-Domain mappings translate PostgreSQL errors into `assembler.ports` exceptions:
+Domain mappings translate PostgreSQL errors into `dfo_data_tools.assembler.core.ports` exceptions:
 
 - `DraftNotFound`: No component or composition exists at the requested id.
 - `WriteTokenInUse`: A create's component write-token digest collided on `component_write_token_sha256_key` (`SQLSTATE 23505`). `prior_create` names the component that has it.

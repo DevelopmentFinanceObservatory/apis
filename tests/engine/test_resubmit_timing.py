@@ -36,9 +36,9 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve, walk_options
 from tests.engine.test_resubmit_regressions import (
-    _SOURCE_BOUND_OUT_OF_WINDOW_OBS,
-    _WINDOW_REQUESTED,
-    _standard_window_inp,
+    SOURCE_BOUND_OUT_OF_WINDOW_OBS,
+    WINDOW_REQUESTED,
+    standard_window_inp,
 )
 from tests.fixtures import FakeGraph
 
@@ -235,14 +235,14 @@ def test_window_no_observations_answer_times_every_ran_phase(monkeypatch):
     tick = itertools.count(1_000)
     _patch_promote_now_ms(monkeypatch, tick)
 
-    inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+    inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
     region = resolve_spec_resubmit(
         inp=inp,
-        graph=FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+        graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
         options=walk_options(
-            FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+            FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
             EngineOptions(include_observations=False),
         ),
     )

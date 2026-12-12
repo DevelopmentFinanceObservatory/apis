@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 
-from entity_resolution import Admission
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
 from search.engine.quantity_read import QuantityOutput
@@ -245,7 +245,7 @@ _ROLE_BEARING_SHAPE = ShapeDraft(
 )
 
 
-def _pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
+def pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
     """A state naming `place_sets`, over the fixture graph's role ranges: the subject
     admits every place, and the flow roles countries and organisations."""
     graph = FakeGraph()
@@ -282,7 +282,7 @@ def _pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
 
 def test_pruning_keeps_only_the_role_bearing_shape():
     """Prune the subject-only shape and retain the Organization-valued provider shape."""
-    state = _pruning_state(
+    state = pruning_state(
         {
             "Asian Development Bank": PlaceSet(
                 name="Asian Development Bank",
@@ -299,7 +299,7 @@ def test_pruning_keeps_only_the_role_bearing_shape():
     assert never_admitted == []
 
 
-def _set(
+def admitted_place_set(
     name: str, node: tuple[str, str] | None, member_type: str | None, kind: PlaceSetKind = "region"
 ) -> PlaceSet:
     """A set named `name` with the node `(dcid, type)` and two members of `member_type`."""
@@ -316,7 +316,9 @@ def test_a_flow_shape_admits_a_set_by_its_members_type_and_records_each_answer()
     """A continent's node is refused by both flow roles and its countries are admitted, so
     the flow shape survives. Both types are asked of every role, and the answers stand by
     role and type for settling to read."""
-    state = _pruning_state({"Africa": _set("Africa", ("africa", "Continent"), "Country")})
+    state = pruning_state(
+        {"Africa": admitted_place_set("Africa", ("africa", "Continent"), "Country")}
+    )
 
     survivors, never_admitted = asyncio.run(
         _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])
@@ -336,22 +338,24 @@ def test_a_flow_shape_admits_a_set_by_its_members_type_and_records_each_answer()
     ("place_set", "reported"),
     [
         pytest.param(
-            _set("Africa", ("africa", "Continent"), "State"),
+            admitted_place_set("Africa", ("africa", "Continent"), "State"),
             ("africa", "Continent"),
             id="region-names-its-node",
         ),
         pytest.param(
-            _set("Union", ("TestUnion", "ContinentalUnion"), "State", "group"),
+            admitted_place_set("Union", ("TestUnion", "ContinentalUnion"), "State", "group"),
             ("TestUnion", "ContinentalUnion"),
             id="group-with-a-node-names-its-node",
         ),
         pytest.param(
-            _set("States", None, "State", "group"),
+            admitted_place_set("States", None, "State", "group"),
             ("States/m1", "State"),
             id="group-with-no-node-names-its-first-member",
         ),
         pytest.param(
-            dataclasses.replace(_set("Untyped", None, "State", "group"), member_type=None),
+            dataclasses.replace(
+                admitted_place_set("Untyped", None, "State", "group"), member_type=None
+            ),
             ("Untyped/m1", None),
             id="group-with-no-node-and-untyped-members-names-its-first-member",
         ),
@@ -362,7 +366,7 @@ def test_a_set_neither_of_whose_types_a_role_admits_is_refused(
 ):
     """The flow roles admit neither the set's node nor its members, so no shape survives
     and the refusal names the set by its node, or by its first member when it has none."""
-    state = _pruning_state({place_set.name: place_set})
+    state = pruning_state({place_set.name: place_set})
 
     survivors, never_admitted = asyncio.run(
         _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])
@@ -376,7 +380,7 @@ def test_a_set_neither_of_whose_types_a_role_admits_is_refused(
     "recipient",
     [
         PlaceSet(name="Kenya", kind="place", node=PlaceNode("country/KEN", ("Country",))),
-        _set("Africa", ("africa", "Continent"), "Country", "region"),
+        admitted_place_set("Africa", ("africa", "Continent"), "Country", "region"),
     ],
     ids=["country", "region-of-countries"],
 )
@@ -393,7 +397,7 @@ def test_the_party_a_word_names_passes_role_admission_like_a_named_set(
     so a party of either type survives or is refused, and the refusal names it, as a set
     the query names would be. A region reads as its countries once the recipient role has
     refused its own node, so the party is judged beside it too."""
-    state = _pruning_state({recipient.name: recipient})
+    state = pruning_state({recipient.name: recipient})
     state.variable = "multilateral funding"
     state.entity_roles = door_roles_for_test_query(
         f"multilateral funding to {recipient.name}", [recipient.name]
@@ -425,9 +429,10 @@ def test_a_set_asked_for_its_members_is_admitted_by_their_type_alone(reading, su
     can bind its node, so the shape survives; asked for its members it has no reading the
     roles admit, and the refusal names it."""
     place_set = dataclasses.replace(
-        _set("Bank group", ("TestBank", "Organization"), "State", "group"), reading=reading
+        admitted_place_set("Bank group", ("TestBank", "Organization"), "State", "group"),
+        reading=reading,
     )
-    state = _pruning_state({place_set.name: place_set})
+    state = pruning_state({place_set.name: place_set})
 
     survivors, never_admitted = asyncio.run(
         _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])

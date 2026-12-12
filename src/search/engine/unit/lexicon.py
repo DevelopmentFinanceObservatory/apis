@@ -2,7 +2,7 @@
 
 ``LEXICON_VERSION`` identifies this snapshot. Lookup keys are lowercase, with
 multi-word phrases space-joined to match ``unit.bind`` normalisation. The ISO 4217 code set
-the binder matches bare codes against is in ``unit_words.currency_codes``.
+the binder matches bare codes against is in ``dfo_data_tools.indexes.unit_words.currency_codes``.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import unicodedata
 from collections import defaultdict
 
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 
 LEXICON_VERSION = "unit_lexicon_v4"
 
@@ -38,7 +38,7 @@ AMBIGUOUS_ISO_CODES: frozenset[str] = frozenset(
     }
 )
 
-# Currency names. Each code's nouns in `unit_words.currency_nouns`, plural and
+# Currency names. Each code's nouns in `dfo_data_tools.indexes.unit_words.currency_nouns`, plural and
 # singular ("Malawian kwachas", "Malawian kwacha"), name it alone, and so does
 # their last word ("kwachas", "kwacha") when no other code shares it. A last word
 # that several codes share names all of them and refuses with each as an

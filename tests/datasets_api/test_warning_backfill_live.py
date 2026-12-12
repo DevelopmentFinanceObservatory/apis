@@ -22,10 +22,10 @@ from datasets_api.maintenance import (
 )
 from datasets_api.reporter_counts import overlap_policy_key
 from datasets_api.warning_backfill import Readers, run_backfill_warnings, select_rows
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _delete_versions, _pool
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
 
 from .test_warning_backfill import _FACETS, _IN, _NOW, _OUT, _code_index, _row, _warning
 

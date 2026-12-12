@@ -12,9 +12,9 @@ select. A list that names none keeps every default column and only adds the enri
 tokens list the parseable qualified tokens as `alternatives`.
 
 Decoded `stat_var_<code_system>` cells have code dcids (`datasets_api.decode`). Long (unpivoted)
-output is written in the layout `materialise.projection` defines: each decoded
+output is written in the layout `dfo_data_tools.materialise.output.projection` defines: each decoded
 `stat_var_<code_system>` column becomes a `<code_system>` code column and a `<code_system>_label`
-column with the code's `code_index` label, each entity, `measurementMethod` and `provenance` gets
+column with the code's `dfo_data_tools.indexes.code_index` label, each entity, `measurementMethod` and `provenance` gets
 a `_label` name column (and `stat_var` one when no axis decodes), `unit` splits into `unit`,
 `unit_label`, `currency`, `price_basis` and `base_year`, enrichments sit beside their entity, the
 order is fixed whatever order `columns` names, and `status` is left out. Names are cited source
@@ -28,7 +28,7 @@ parquet file requested with `options.layout = "frame"` (`FRAME_LAYOUT`), which i
 reshaped, with no projection and no name read.
 
 Long output gives each party role one `<role>_kind` column in words
-(`materialise.projection.long_kind_cell`): `official` or `private` for a provider, `country or
+(`dfo_data_tools.materialise.output.projection.long_kind_cell`): `official` or `private` for a provider, `country or
 organisation` for a recipient, `total`, `whole total` or `unallocated`. Pivot output and the
 frame layout write the machine cells instead, each only when a token asks for it: `party_kind`
 (`party`, `total` or `residual`), `party_class` (`official`, `private`, `residual` or empty) and
@@ -79,7 +79,7 @@ from urllib.parse import urlencode
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
@@ -91,17 +91,6 @@ from artifact_store import (
     Tier,
 )
 from artifact_store.errors import ArtifactIntegrityError
-from code_index.composites import DECLARED_COMPOSITES, components_splice
-from code_index.labels import PRICES_BY_QUALIFIER, family_label
-from code_index.members import (
-    absent_member_reads_zero,
-    absent_reads_zero_in,
-    overlapping_reporters,
-    reports_overlapping_accounts,
-)
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
-from code_index.types import CompositeDeclaration, PartyRow, level_axes, summable_axes
 from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
 from datasets_api.adapter import (
     identity_composite,
@@ -216,17 +205,32 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dc_graph import GraphReadError
-from dfo_platform import Alternative
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.config import PublicSiteSettings
-from dfo_platform.named import named_capped
-from dfo_platform.validation import pointer_segment
-from materialise.bundle import (
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    components_splice,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CompositeDeclaration,
+    PartyRow,
+    level_axes,
+    summable_axes,
+)
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER, family_label
+from dfo_data_tools.indexes.code_index.views.members import (
+    absent_member_reads_zero,
+    absent_reads_zero_in,
+    overlapping_reporters,
+    reports_overlapping_accounts,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry as BundleArtifactEntry,
 )
-from materialise.bundle import (
+from dfo_data_tools.materialise.download.bundle import (
     BundleContext,
     BundleLinks,
     CodeEntry,
@@ -236,7 +240,7 @@ from materialise.bundle import (
     SourceProvenance,
     assemble_bundle,
 )
-from materialise.bundle_columns import (
+from dfo_data_tools.materialise.download.bundle_columns import (
     BundleCodes,
     TableScan,
     bundle_codes,
@@ -244,23 +248,27 @@ from materialise.bundle_columns import (
     summary_line,
     year_window,
 )
-from materialise.bundle_naming import heading, member_slugs, sources_slug
-from materialise.bundle_sources import (
+from dfo_data_tools.materialise.download.bundle_naming import heading, member_slugs, sources_slug
+from dfo_data_tools.materialise.download.bundle_sources import (
     composite_bundle_labels,
     composite_notes,
     source_provenance,
 )
-from materialise.codes import MaterialisationWarning
-from materialise.content_version import mint_version_from_digest, stream_frame_sha256
-from materialise.enrichment import PARTY_FIELDS, EnrichmentLookup, pivot_party_cell
-from materialise.errors import MaterialisationUsageError
-from materialise.formats import (
+from dfo_data_tools.materialise.frames.content_version import (
+    mint_version_from_digest,
+    stream_frame_sha256,
+)
+from dfo_data_tools.materialise.frames.frame_build import (
+    ParquetFrameChunks,
+    build_frame,
+    unit_cell_for_rebuild,
+)
+from dfo_data_tools.materialise.output.formats import (
     DATA_SHEET_TITLE,
     FORMAT_COLUMN_CAPS,
     FRAME1_MEDIA_TYPE,
     TOTALS_SHEET_TITLE,
     ArrowRows,
-    Frame,
     Rendering,
     Sink,
     Table,
@@ -272,16 +280,28 @@ from materialise.formats import (
     write_excel,
     write_parquet,
 )
-from materialise.frame_build import ParquetFrameChunks, build_frame, unit_cell_for_rebuild
-from materialise.groupby_codes import (
+from dfo_data_tools.materialise.output.groupby_codes import (
     CodesCollapse,
     FoldDeadlinePassed,
     GroupedTable,
     collapse_codes,
     rows_table,
 )
-from materialise.profile import OutputProfile, PivotFeasibility
-from materialise.projection import (
+from dfo_data_tools.materialise.output.pivot import (
+    DecodePlan,
+    EnrichmentPlan,
+    GroupbyPlan,
+    ParsedColumns,
+    PivotPlan,
+    ReshapePlan,
+    apply_reshapes,
+    check_decode_requests,
+    fold_pivot_chunks,
+    known_pivot_cap_violation,
+    parse_column_tokens,
+)
+from dfo_data_tools.materialise.output.profile import OutputProfile, PivotFeasibility
+from dfo_data_tools.materialise.output.projection import (
     LongProjection,
     PriceBasis,
     UnitNaming,
@@ -292,30 +312,33 @@ from materialise.projection import (
     plan_long_projection,
     split_totals,
 )
-from materialise.reshape import (
+from dfo_data_tools.materialise.output.reshape import (
     SUPPORTED_ENRICHMENTS,
     ColumnUnknownError,
-    DecodePlan,
-    EnrichmentPlan,
     EnrichmentUnavailableWarning,
     ExpectedPopulation,
-    GroupbyPlan,
-    ParsedColumns,
-    PivotPlan,
-    ReshapePlan,
-    apply_reshapes,
-    check_decode_requests,
     classify_columns,
     enrichment_unavailable_warning,
-    fold_pivot_chunks,
-    known_pivot_cap_violation,
     lookup_cell,
-    parse_column_tokens,
     select_columns,
 )
-from materialise.reshape import Table as ReshapeTable
-from series_coverage.index import CoverageIndex
-from statvar_members import FiveTuple
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_FIELDS,
+    EnrichmentLookup,
+    pivot_party_cell,
+)
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative
+from dfo_data_tools.platform.wire.validation import pointer_segment
 
 logger = logging.getLogger(__name__)
 
@@ -452,7 +475,7 @@ class FrameMode(StrEnum):
 
 
 def check_options_supported(options: MintOptions, *, code_index: CodeIndex | None) -> None:
-    """Refuses a `groupby.levels` axis outside `code_index`'s level axes (`level_axes`), and a
+    """Refuses a `groupby.levels` axis outside `dfo_data_tools.indexes.code_index`'s level axes (`level_axes`), and a
     `groupby.codes` axis outside its summable code systems (`summable_axes`) or listing a code
     that matches no row of its axis (`_unselectable_codes`), with `QueryOptionsInvalid`, before
     any resolution or read. A `None` index decodes nothing, so it checks nothing.
@@ -500,7 +523,7 @@ def _unselectable_codes(
 ) -> list[str]:
     """The entries of `listed`, a `groupby.codes` list on `code_system`, that no row of the
     rendering can contain, so they would select nothing: each that is no dcid of a `code_system`
-    code in `code_index` (a publisher code, a label, a `dcid:`-prefixed dcid), and, with a
+    code in `dfo_data_tools.indexes.code_index` (a publisher code, a label, a `dcid:`-prefixed dcid), and, with a
     `levels` `depth`, each code below that depth, which the roll-up rewrites to its ancestor
     (`groupby.roll_up_levels`). A code shallower than the depth keeps its dcid, so it
     stays selectable."""
@@ -554,7 +577,7 @@ def _groupby_population(
 
 
 _RESHAPE_CHUNK_ROWS = 8192
-"""The 8,192-row reshape cap matches writer and profile slices. `materialise.reshape` avoids the
+"""The 8,192-row reshape cap matches writer and profile slices. `dfo_data_tools.materialise.output.reshape` avoids the
 frame-grammar import, so this door re-slices Arrow frames before row-reading reshapes. A 100,000-row
 chunk can otherwise trigger a `to_pylist()` rebuild about 12 times larger than writer chunks."""
 
@@ -754,7 +777,7 @@ def _reshape_groupby_collapse(
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
     selection on axes the frame decodes, a sum checks the groups it sums. `provenance_refs`
     and the rows' `provenance` cells name datasets. Every row of a declared dataset's member
-    provenances includes the dataset's id (`materialise.columnar.dataset_cells`), so a total
+    provenances includes the dataset's id (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so a total
     over rows of several members includes that id. The checks before the folds read every row: provenance disagreement, decode gaps (which refuse a level
     roll-up's missing ancestor), `StatVar` collision and, for a spliced composite's components,
     a `StatVar` no one component serves or a cell with rows of two components
@@ -771,7 +794,7 @@ def _reshape_groupby_collapse(
     are those of the same group without a selection. The contributors are the selected statistical variables
     with rows, so the collapse counts and adds only what its rows have.
 
-    Frame slices (`frame_chunks`) fold through `materialise.groupby_codes.collapse_codes`, which
+    Frame slices (`frame_chunks`) fold through `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`, which
     runs these checks in this order over integer codes and gives the outputs, totals and
     refusals of the folds over the frame had as rows. With `check_only` the collapse stops once
     that fold passes and returns it (`_Collapsed.checked`), building no output; it needs frame
@@ -1248,7 +1271,7 @@ def _reshape_groupby(
     member_coverage: MemberCoverage | None = None,
     applied_window: Mapping[str, object] | None = None,
 ) -> _GroupbyOutcome:
-    """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
+    """Applies `groupby` when options and `dfo_data_tools.indexes.code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
     declared-summable axes absent from `by`. `groupby.levels` first rewrites each level axis's
     decoded codes to their depth ancestors' dcids (`groupby.roll_up_levels`). A code above the
@@ -1399,7 +1422,7 @@ def _reshape_select_pivot_enrich(
 
     Without a pivot the output is long and `long_output_selection` widens the selection: decoded
     axis columns come with `stat_var` unless the list names some of them. Long output leaves out
-    `status` and writes each role's `<role>_label` by default (`materialise.projection`), so both
+    `status` and writes each role's `<role>_label` by default (`dfo_data_tools.materialise.output.projection`), so both
     tokens are accepted and ignored there, as are the party field tokens and `<role>_kind`,
     which its `<role>_kind` column answers, and a selection naming `<role>_label` keeps `<role>`.
     A frame-layout request (`FRAME_LAYOUT`) is not long output: its selection is the list as
@@ -1528,7 +1551,7 @@ def _reshape_select_pivot_enrich(
         raise
     warnings.extend(more_warnings)
     # `reshape.Table` satisfies `formats.Table` structurally (the same
-    # `.columns`/`.rows` shape `Frame`/`materialise.ConcatenatedFrameChunks`
+    # `.columns`/`.rows` shape `Frame`/`dfo_data_tools.materialise.run.request.ConcatenatedFrameChunks`
     # both do) but not per strict Protocol variance, since `formats.Table`
     # declares its members as plain (writable) attributes rather than
     # read-only properties, hence the `cast(Table, ...)` below.
@@ -1559,7 +1582,7 @@ def _reshape(
     """Applies decode, groupby, selection, enrichment, and pivot before rendering. Inert transforms
     leave the input table unchanged.
 
-    A supplied `code_index` enables decode-plan construction even when no decode option is set.
+    A supplied `dfo_data_tools.indexes.code_index` enables decode-plan construction even when no decode option is set.
     `None` skips decoding, as does `decoded`, set for a frame a collapse already decoded.
     `resolved_stat_var_refs` supplies zero-row members to groupby population checks, and
     `provenance_refs` govern its source-wide missing-as-zero rule, which `member_coverage` dates
@@ -1604,7 +1627,7 @@ def _reshape(
 def _decode_in_arrow(
     table: _FrameSlice, *, plan: DecodePlan
 ) -> tuple[ArrowRows, tuple[MaterialisationWarning, ...]] | None:
-    """`materialise.reshape.decode_columns` of `table`, its decoded columns built in Arrow: each
+    """`dfo_data_tools.materialise.output.pivot.decode_columns` of `table`, its decoded columns built in Arrow: each
     request's cells are `lookup_cell` of each distinct ref of its entity column, taken back to
     the rows, a ref the lookup gives nothing for an empty cell. The result's rows, warnings and
     refusals are those `decode_columns` gives, and the writers read it without building a row.
@@ -2058,7 +2081,7 @@ def _refuse_composite_without_index(
     provenance_refs: Sequence[str], *, code_index: CodeIndex | None
 ) -> None:
     """Raise `MaterialisationUsageError` when `provenance_refs` name a declared composite
-    (`code_index.composites.DECLARED_COMPOSITES`) and there is no `code_index` to name and
+    (`dfo_data_tools.indexes.code_index.model.composites.DECLARED_COMPOSITES`) and there is no `dfo_data_tools.indexes.code_index` to name and
     describe it from."""
     if code_index is not None:
         return
@@ -2076,7 +2099,7 @@ def _known_labels(
     code_index: CodeIndex | None,
 ) -> dict[str, str]:
     """The names a render gives outright: each cited source's label. Each declared
-    composite's bundle name (`materialise.bundle_sources.composite_bundle_labels`), which
+    composite's bundle name (`dfo_data_tools.materialise.download.bundle_sources.composite_bundle_labels`), which
     neither a citation nor the graph has, so its `provenance` cells and codes-table row
     name it apart from its tables, and a collapsed family's `(ref, label)`."""
     known = {ref: cited.label for ref, cited in citations.items()}
@@ -2097,7 +2120,7 @@ def _codes(
 ) -> BundleCodes:
     """The codes table of the scanned files. Cited sources take their cited names, a collapsed
     family's `(ref, label)` takes its label, and an axis code, in a cell or a pivot heading,
-    takes its `code_index` label, the name a long file's `<code_system>_label` cell has. The
+    takes its `dfo_data_tools.indexes.code_index` label, the name a long file's `<code_system>_label` cell has. The
     graph identifies every other code through the
     render's `reads`, so the read shares the render's deadline and makes none after a failed
     name read."""
@@ -2265,7 +2288,7 @@ def _axis_columns(columns: Sequence[str], *, code_index: CodeIndex | None) -> tu
 
 def _axis_labels(code_index: CodeIndex | None) -> dict[str, dict[str, str]]:
     """Each declared code system's `{code dcid: label}`, the lookup a long output's axis label
-    columns read (`materialise.projection.plan_long_projection`)."""
+    columns read (`dfo_data_tools.materialise.output.projection.plan_long_projection`)."""
     if code_index is None:
         return {}
     labels: dict[str, dict[str, str]] = {code_system: {} for code_system in code_index.declarations}
@@ -2359,7 +2382,7 @@ class _RenderReads:
         """Each of `nodes` mapped to those of its enrichment graph `fields` that could be read.
         The party fields (`PARTY_FIELDS`) are left out. A party's cells depend on the axis of
         the column that has it, so readers take them from the code index per column
-        (`materialise.enrichment.row_party_cell`). One `lookup` reads the graph fields of every
+        (`dfo_data_tools.materialise.reads.enrichment.row_party_cell`). One `lookup` reads the graph fields of every
         node, and runs only when one is asked for. A read that fails, or follows a failed one,
         leaves those fields out. An absent field's cells stay empty and count as
         `enrichment_unavailable`."""
@@ -2392,7 +2415,7 @@ _TOTALS_FORMATS = frozenset(("csv", "xlsx"))
 
 class _TotalRows:
     """The total rows a long CSV or XLSX render keeps out of its main table
-    (`materialise.projection.split_totals`): the rows where one of `roles` has a party of
+    (`dfo_data_tools.materialise.output.projection.split_totals`): the rows where one of `roles` has a party of
     kind `total`, its `<role>_kind` cell reading `total` or `whole total`. Parties and
     residuals stay in the main table.
     `roles` are the roles that can have a total
@@ -2489,7 +2512,7 @@ def _nonempty_chunks(chunks: Iterable[Table]) -> Iterator[Table]:
 
 def _frame_period_grain(frame_chunks: Callable[[], Iterator[Frame]]) -> str | None:
     """The period grain of the whole frame stored in `frame_chunks`
-    (`materialise.projection.period_grain`), each distinct `time_period` read once
+    (`dfo_data_tools.materialise.output.projection.period_grain`), each distinct `time_period` read once
     (`pc.unique`). A frame had as Parquet reads that column alone of each row group
     (`ParquetFrameChunks.column_chunks`), any other its tables."""
 
@@ -2506,12 +2529,12 @@ def _frame_period_grain(frame_chunks: Callable[[], Iterator[Frame]]) -> str | No
 
 @dataclass
 class _LongLayout:
-    """Puts long output in its published layout (`materialise.projection`) at the writer
+    """Puts long output in its published layout (`dfo_data_tools.materialise.output.projection`) at the writer
     boundary. The layout is planned from the first table it sees, and every later chunk of the
     same render has the same columns.
 
     A party's kind cell is the one the code index declares
-    (`materialise.projection.long_kind_cell`) for the dataset and year of its row, read with no
+    (`dfo_data_tools.materialise.output.projection.long_kind_cell`) for the dataset and year of its row, read with no
     graph call, so the split of totals is the same in every chunk and every render of a
     version, whether or not a graph read succeeds. A whole total (`PartyRow.whole`) reads
     `whole total` in the dataset and years covered by its marker and `total` outside them. A party
@@ -2522,7 +2545,7 @@ class _LongLayout:
     (`_RenderReads`), so the render completes with those cells empty. `warnings` then counts
     the empty name and kind cells per column as `enrichment_unavailable`.
 
-    `grain` is the whole frame's period grain (`materialise.projection.period_grain`), read by
+    `grain` is the whole frame's period grain (`dfo_data_tools.materialise.output.projection.period_grain`), read by
     `render_and_store` before the first chunk. With `year` every `time_period` cell is an
     integer, and otherwise every cell stays text. With `totals` set, `apply` returns the rows of
     parties and residuals and passes the total rows to `totals`.
@@ -3084,7 +3107,7 @@ def _probe_groupby_collapse(
 ) -> tuple[bool, DecodePlan | None]:
     """Whether `options.groupby` sums the `stat_var` of the frame whose first chunk is
     `first_chunk`, so a render folds it across chunks (`sums_stat_vars`), and the chunk's
-    decode plan, `None` with no groupby or no `code_index`."""
+    decode plan, `None` with no groupby or no `dfo_data_tools.indexes.code_index`."""
     if options.groupby is None or code_index is None:
         return False, None
     decode_plan = build_decode_plan(
@@ -3696,7 +3719,7 @@ def render_and_store(
     (`_known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
     caller's count of the frame stored in `frame_chunks`.
 
-    `code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
+    `dfo_data_tools.indexes.code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
     party cell, cut of totals and split of totals reads. A render without one reads no party
     row. The artefact includes its `enrichment_digest` as `enrichment_stamp` when it includes
     party-kind cells (`versions.enrichment_stamp`, over the role columns of the frame it
@@ -3706,7 +3729,7 @@ def render_and_store(
     the years each covers (`groupby.MemberCoverage`), which a sum over a dataset of reporting
     organisations reads an absent member by. Without it such a sum reads every absent member
     unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
-    keyed by (`move_facts.facts_stamp`), `None` for a render with no `code_index`, which reads
+    keyed by (`move_facts.facts_stamp`), `None` for a render with no `dfo_data_tools.indexes.code_index`, which reads
     none. `citation_refs` are the sources the bundle names and the datasets whose
     totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
     provenance and its citation identifies its component tables
@@ -3723,7 +3746,7 @@ def render_and_store(
     Without it `content_version` is the token minted from `frame_chunks`, which equals the
     collapse's exactly when the frames are equal.
     The family ref a summed collapse writes in `stat_var` is labelled with
-    `code_index.labels.family_label` over `spec`'s identity.
+    `dfo_data_tools.indexes.code_index.views.labels.family_label` over `spec`'s identity.
 
     `options.without_party_totals` cuts the group totals of the open party roles of `spec`'s
     identity out of the frame before any reshape (`datasets_api.party_totals`), reading the
@@ -3742,11 +3765,11 @@ def render_and_store(
     keeps its label.
 
     A composite's rows are named and described from its declaration over the code index
-    (`materialise.bundle_sources.composite_notes`), so a render of a frame whose rows include a
-    declared composite raises `MaterialisationUsageError` without `code_index`, which would
+    (`dfo_data_tools.materialise.download.bundle_sources.composite_notes`), so a render of a frame whose rows include a
+    declared composite raises `MaterialisationUsageError` without `dfo_data_tools.indexes.code_index`, which would
     write its bundle with no word of the composite.
 
-    A bare frame-layout Parquet file rendered with `code_index`, a `groupby` sum's included,
+    A bare frame-layout Parquet file rendered with `dfo_data_tools.indexes.code_index`, a `groupby` sum's included,
     includes the move facts of the frame an analysis root reads of it
     (`datasets_api.move_facts.MoveFactsTap`, `ArtifactEntryModel.move_facts`), read from the
     row groups its writer writes with the default enrichment the file lacks read for their
@@ -3763,12 +3786,12 @@ def render_and_store(
     years the frame serves partly reported or projected (`move_facts.served_partial_years`),
     where its complete periods stop, `None` when the version states none.
     `stated_five_tuples` are the `statType` and `measurementDenominator` arcs the version's
-    trace states for its statistical variables (`materialise.trace.stated_five_tuples`), which its
+    trace states for its statistical variables (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), which its
     additivity reads beside the code index. `move_facts` false reads no move facts, for a
     rendering no link keeps (`current.render_unstored`).
 
     Raises:
-        ValueError: `code_index` is given with no `facts_stamp`.
+        ValueError: `dfo_data_tools.indexes.code_index` is given with no `facts_stamp`.
     """
     if code_index is not None and facts_stamp is None:
         raise ValueError("a render under a code index needs the facts_stamp its caller serves")
@@ -4397,7 +4420,7 @@ DATA_LAYOUT_VERSION = 5
 """The column layout of a bare data file. Bump it with any change to a bare file's columns or
 cells for unchanged data and options, so a request renders a new file under a new rendering key
 and cannot match one written in the old layout. Version 2 is the long layout of
-`materialise.projection`. Version 3 adds integer years and keeps total rows out of the main
+`dfo_data_tools.materialise.output.projection`. Version 3 adds integer years and keeps total rows out of the main
 table (`_TotalRows`): a bundle's CSV writes them to a second file, a bare CSV drops them, and an
 XLSX moves them to a second sheet. Version 4 writes each party role's kind in words as
 `<role>_kind` in place of `<role>_party_kind`. Version 5 writes a pivot's decoded
@@ -4620,7 +4643,7 @@ def stored_frame_sha256(
 
     The frame is read before the digest is taken because a frame1 document's digest is its
     frame's hash only for a whole document: one that predates a column the frame has
-    (`materialise.formats._FRAME1_OPTIONAL_COLUMNS`) has another. A digest names the frame
+    (`dfo_data_tools.materialise.output.formats._FRAME1_OPTIONAL_COLUMNS`) has another. A digest names the frame
     only when no bytes are left to read."""
     if recorded is not None:
         return recorded
@@ -4782,7 +4805,7 @@ def render_and_store_canonical_frame(
     artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
     """Streams the canonical frame of `frame_chunks` into the store as an unsigned artefact,
-    with at most one row group (`materialise.formats.write_canonical_frame`), whatever the
+    with at most one row group (`dfo_data_tools.materialise.output.formats.write_canonical_frame`), whatever the
     frame's size. Readers find it on the version record by `CANONICAL_FRAME_RENDERING`. Encoding
     runs inside the `store_frame` phase, which overlaps the requested write's `store_rendering`
     when the two run side by side."""

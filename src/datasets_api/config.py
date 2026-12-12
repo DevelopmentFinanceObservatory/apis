@@ -2,7 +2,7 @@
 
 `DatasetsBuildSettings` supplies safe defaults and validates supplied values at door construction.
 Its one required value is the public website origin (`site`, a `PublicSiteSettings` from
-`dfo_platform.config`), which every bundle render links to, fakes included.
+`dfo_data_tools.platform.runtime.config`), which every bundle render links to, fakes included.
 `DatasetsSettings` requires graph, SDMX, and artefact-store values. It is validated once at app
 startup when live clients are built. Tests can inject fakes without constructing that tier.
 """
@@ -20,13 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.connection import ConnectionSettings
 from dataset_store.snapshot import WORKING_TIER_RETENTION
-from dfo_platform.config import (
-    CallerSettings,
-    PublicSiteSettings,
-    env_validation_error_message,
-)
-from materialise import DEFAULT_MEMBER_CONCURRENCY
-from origin_catalogue.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
@@ -35,7 +29,13 @@ from origin_catalogue.graph import (
     UN_BASE_URL_ENV,
     GraphClientOptions,
 )
-from statvar_members import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.materialise.run.request import DEFAULT_MEMBER_CONCURRENCY
+from dfo_data_tools.platform.runtime.config import (
+    CallerSettings,
+    PublicSiteSettings,
+    env_validation_error_message,
+)
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.
@@ -54,7 +54,7 @@ _BACKGROUND_WORK_SEATS = 2
 STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
 # Bytes a groupby fold that sums a frame has above the frame it reads
-# (`render._reshape_groupby_collapse`, `materialise.groupby_codes.collapse_codes`), the fold of
+# (`render._reshape_groupby_collapse`, `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), the fold of
 # a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a
 # share per group its last sum keeps (`groupby.recorded_fold_groups`). The shares come from 21
 # runs of `scripts/measure_fold_rss.py` on `collapse_codes` in a 6 GiB Cloud Run job with the
@@ -78,7 +78,7 @@ ARROW_FOLD_BYTES_PER_GROUP = 800
 # frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
 REFILL_FILE_BYTES_PER_ROW = 100
-# Peak bytes `materialise.formats.read_frame1` uses per byte of the document it decodes, the
+# Peak bytes `dfo_data_tools.materialise.output.formats.read_frame1` uses per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
 FRAME1_DECODE_BYTES_PER_BYTE = 10
@@ -444,7 +444,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
     analysis_key_max_concurrency: int = Field(default=4, ge=1)
 
-    # The requests one caller (`dfo_platform.caller.resolve_caller`) may have waiting for or
+    # The requests one caller (`dfo_data_tools.platform.wire.caller.resolve_caller`) may have waiting for or
     # with a keying thread, and an analysis thread, on one instance. A request past its
     # caller's share refuses retryable 429 `caller_over_share` while other callers are admitted.
     # Unset, each is half its stage's in-flight bound, at least 1: the keying bound is
@@ -528,7 +528,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Maximum head age before rebuilding. Catches count- and date-invariant value corrections.
     head_max_age_seconds: int = Field(default=86_400, ge=1)
 
-    # Maximum age of a head keyed on an import (`materialise.dependencies.run_imported_data`),
+    # Maximum age of a head keyed on an import (`dfo_data_tools.materialise.run.dependencies.run_imported_data`),
     # which serves while the bound graph release includes that import and rebuilds once it
     # includes another. Bounds a Spanner edit without an import and a catalogue change
     # outside any import.
@@ -652,7 +652,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     site: PublicSiteSettings = Field(default_factory=PublicSiteSettings.from_env)
 
     # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
-    # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_platform.config.CallerSettings`).
+    # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_data_tools.platform.runtime.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
 
     @model_validator(mode="after")

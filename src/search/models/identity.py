@@ -15,7 +15,7 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, PydanticCustomError
 
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 
 from .base import StrictModel
 from .grammar import HeldKind

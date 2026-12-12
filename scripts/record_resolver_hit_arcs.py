@@ -7,12 +7,12 @@ the build lists as DFO or base variables until it holds ``--per-origin`` of each
 ``_FIRST_PASS_PER_QUERY`` new hits of an origin from one query on a first pass over the corpus,
 so the sample spans many queries, and any hit on a second pass.
 
-For each kept variable it records the ``->*`` arcs ``dc_graph.GraphClient.node_arcs_batch``
+For each kept variable it records the ``->*`` arcs ``dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch``
 returns, as the sorted distinct ``dcid`` or ``value`` of each property, and the label and first type
 ``node_labels_batch`` and ``node_types_batch`` return. For every node those arcs name it records
 the label and type too, since the origin client answers those from the arc tables, and
 ``arc_names``, the sorted distinct names those arcs carry for it.
-``tests/origin_catalogue/test_catalogue_equivalence.py`` compares the eval build's tables with
+``tests/data_tools/indexes/origin_catalogue/serving/test_catalogue_equivalence.py`` compares the eval build's tables with
 the recording.
 
 ``--keep-sample`` reads the variables and their origins from the existing recording and records
@@ -38,10 +38,10 @@ from typing import Final
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
-from dc_graph import GraphClient  # noqa: E402
-from origin_catalogue import CatalogueSnapshot  # noqa: E402
-from origin_catalogue.artifact import load_catalogue  # noqa: E402
-from origin_catalogue.graph import (  # noqa: E402
+from dfo_data_tools.datacommons.graph.client import GraphClient  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (  # noqa: E402
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
 )

@@ -6,7 +6,7 @@ The surface mounts at `/api/skills` and operates as an independent composition r
 
 ```
                   +--------------------------------------------+
-                  |      skills_index.SharedSkillsIndex         |
+                  |      dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex         |
                   |  process-wide, acquired by Search first,    |
                   | rebuilt on release swap, no graph read here |
                   +--------------------------------------------+
@@ -16,7 +16,7 @@ The surface mounts at `/api/skills` and operates as an independent composition r
                                 {skill_id}           resources/{path}
 ```
 
-This surface exposes four doors: health, list, skill, and resources. None of the three content doors reads the graph or builds a graph client. All three read the `index` attribute of one process-wide `skills_index.SharedSkillsIndex`, acquired at this surface's startup (`skills_api.app.skills_surface`) and shared with the Search surface, which is mounted first and supplies the live graph client. The index rebuilds in the background each time the process's graph release service swaps to a newer release, so an edit to a skill's node reaches these doors with the release that includes it.
+This surface exposes four doors: health, list, skill, and resources. None of the three content doors reads the graph or builds a graph client. All three read the `index` attribute of one process-wide `dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex`, acquired at this surface's startup (`skills_api.app.skills_surface`) and shared with the Search surface, which is mounted first and supplies the live graph client. The index rebuilds in the background each time the process's graph release service swaps to a newer release, so an edit to a skill's node reaches these doors with the release that includes it.
 
 ### Components
 
@@ -24,7 +24,7 @@ This surface exposes four doors: health, list, skill, and resources. None of the
 - List door (`doors/list.py`): `GET /api/skills`. Every catalogue skill's entry, ordered by id, plus the corpus warnings.
 - Skill door (`doors/fetch.py`): `GET /api/skills/{skill_id}`. One skill's list entry plus its `SKILL.md` text.
 - Resources door (`doors/resource.py`): `GET /api/skills/{skill_id}/resources/{path}`. One file of the skill's manifest, matched exactly by path.
-- Wire models (`models.py`) and codes (`codes.py`). Refusals are RFC 9457 problem details, classified by each door's classifier and combined in registration order (`dfo_platform.doors.combine_classifiers`).
+- Wire models (`models.py`) and codes (`codes.py`). Refusals are RFC 9457 problem details, classified by each door's classifier and combined in registration order (`dfo_data_tools.platform.web.doors.combine_classifiers`).
 
 ---
 
@@ -34,7 +34,7 @@ This surface serves a skill's text to clients verbatim and presents it as platfo
 
 If that restriction ceases to apply, anything able to mint a node of either type can place its instructions into a surface every client treats as platform guidance, and nothing in the response distinguishes an approved publisher's content from anyone else's.
 
-A provenance allowlist cannot be added at the read layer as it stands. The reads the index build runs through, `node_arcs_many` and `node_subjects_many` (`skills_index.graph.SkillsGraph`, satisfied structurally by `search.engine.clients.graph_client.LiveGraphClient`), collapse a value asserted by more than one provenance to a single entry and drop `provenanceId`, even though the wire response includes it and a sibling reader on the same client, `_dedup_wire_arcs`, keeps it. Narrowing trust by provenance means changing that read layer.
+A provenance allowlist cannot be added at the read layer as it stands. The reads the index build runs through, `node_arcs_many` and `node_subjects_many` (`dfo_data_tools.indexes.skills_index.graph.SkillsGraph`, satisfied structurally by `search.engine.clients.graph_client.LiveGraphClient`), collapse a value asserted by more than one provenance to a single entry and drop `provenanceId`, even though the wire response includes it and a sibling reader on the same client, `_dedup_wire_arcs`, keeps it. Narrowing trust by provenance means changing that read layer.
 
 ---
 
@@ -137,26 +137,26 @@ The surface reads no other configuration. It opens no connection: the graph read
 
 ## Path parameters
 
-`skill_id` uses the `dfo_skill_id` convertor (`skills_api.routing.SkillIdConvertor`): any one path segment except a reserved route name (`skills_index.config.RESERVED_SKILL_IDS`, `healthz`), so `/api/skills/healthz` reaches the health door whichever door is mounted first. `path` uses Starlette's `path` convertor, so everything after `resources/`, slashes included, is the path.
+`skill_id` uses the `dfo_skill_id` convertor (`skills_api.routing.SkillIdConvertor`): any one path segment except a reserved route name (`dfo_data_tools.indexes.skills_index.config.RESERVED_SKILL_IDS`, `healthz`), so `/api/skills/healthz` reaches the health door whichever door is mounted first. `path` uses Starlette's `path` convertor, so everything after `resources/`, slashes included, is the path.
 
 | Parameter | Ceiling | Constant |
 | :-- | --: | :-- |
 | `skill_id` | 512 | `skills_api.routing.SKILL_ID_MAX_LENGTH` |
-| `path` | 512 | `skills_index.config.RESOURCE_PATH_MAX_LENGTH` |
+| `path` | 512 | `dfo_data_tools.indexes.skills_index.config.RESOURCE_PATH_MAX_LENGTH` |
 
 A value past its ceiling refuses `400 request_invalid` before any lookup. Any other `skill_id` outside the catalogue refuses `404 skill_not_found`. The path ceiling is the one the index applies to reference paths, so every listed path is one the door accepts.
 
 ## Content bounds
 
-The index build (`skills_index.build.build_index`) enforces the bounds the publishing pipeline enforces first:
+The index build (`dfo_data_tools.indexes.skills_index.build.build_index`) enforces the bounds the publishing pipeline enforces first:
 
 | Bound | Ceiling | Constant | On breach |
 | :--- | ---: | :--- | :--- |
-| A skill's decoded `SKILL.md` | 256 KiB | `skills_index.config.SKILL_BODY_MAX_BYTES` | The skill is left out, named `skill_content_too_large`. A skill with no text is left out as `skill_content_absent`, one whose text does not decode as `skill_content_undecodable`, and one whose front matter is missing or invalid as `skill_frontmatter_invalid`. |
-| Collection nesting in front matter | 32 levels | `skills_index.frontmatter._MAX_NESTING_DEPTH` | The skill is left out, named `skill_frontmatter_invalid`. So is one whose front matter uses a YAML anchor or alias, or does not serialise as the `frontmatter` field of this API's JSON. |
-| One reference's decoded content | 256 KiB | `skills_index.config.SKILL_REFERENCE_MAX_BYTES` | The reference is dropped from the manifest, named `skill_resource_rejected`. So is a reference whose content is absent or does not decode, or whose path is invalid. |
-| References one skill's `agentSkillReferences` declares | 50 | `skills_index.config.SKILL_REFERENCES_MAX_ENTRIES` | The excess is dropped before it is read, each named `skill_resource_rejected`. |
-| Retained content across the catalogue | 128 MiB | `skills_index.config.SKILLS_CORPUS_CONTENT_BUDGET_BYTES` | Each skill reached after the budget is spent is left out, named `skills_corpus_budget_exhausted`, and search marks its skill matches `skills_index_incomplete`. A later build may include it. Two references sharing a path are both dropped, and their bytes are refunded as the second is read, so they never count against a later skill. |
+| A skill's decoded `SKILL.md` | 256 KiB | `dfo_data_tools.indexes.skills_index.config.SKILL_BODY_MAX_BYTES` | The skill is left out, named `skill_content_too_large`. A skill with no text is left out as `skill_content_absent`, one whose text does not decode as `skill_content_undecodable`, and one whose front matter is missing or invalid as `skill_frontmatter_invalid`. |
+| Collection nesting in front matter | 32 levels | `dfo_data_tools.indexes.skills_index.frontmatter.MAX_NESTING_DEPTH` | The skill is left out, named `skill_frontmatter_invalid`. So is one whose front matter uses a YAML anchor or alias, or does not serialise as the `frontmatter` field of this API's JSON. |
+| One reference's decoded content | 256 KiB | `dfo_data_tools.indexes.skills_index.config.SKILL_REFERENCE_MAX_BYTES` | The reference is dropped from the manifest, named `skill_resource_rejected`. So is a reference whose content is absent or does not decode, or whose path is invalid. |
+| References one skill's `agentSkillReferences` declares | 50 | `dfo_data_tools.indexes.skills_index.config.SKILL_REFERENCES_MAX_ENTRIES` | The excess is dropped before it is read, each named `skill_resource_rejected`. |
+| Retained content across the catalogue | 128 MiB | `dfo_data_tools.indexes.skills_index.config.SKILLS_CORPUS_CONTENT_BUDGET_BYTES` | Each skill reached after the budget is spent is left out, named `skills_corpus_budget_exhausted`, and search marks its skill matches `skills_index_incomplete`. A later build may include it. Two references sharing a path are both dropped, and their bytes are refunded as the second is read, so they never count against a later skill. |
 
 ---
 
@@ -171,4 +171,4 @@ The index build (`skills_index.build.build_index`) enforces the bounds the publi
 | `404` | `not_found` | No route matches | None | No |
 | `503` | `service_unavailable` | The index has not finished its first build | None | Yes |
 
-Each replica swaps releases on its recheck (every 60 seconds, `graph_release.service.DEFAULT_RECHECK_SECONDS`) and then rebuilds, so an id one replica names can be unknown to another until that replica has swapped and rebuilt. The remedy for that `skill_not_found` is to retry once or re-read the list.
+Each replica swaps releases on its recheck (every 60 seconds, `dfo_data_tools.release.serving.service.DEFAULT_RECHECK_SECONDS`) and then rebuilds, so an id one replica names can be unknown to another until that replica has swapped and rebuilt. The remedy for that `skill_not_found` is to retry once or re-read the list.

@@ -12,16 +12,16 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
-from assembler.testing import build_frame_doc, malaria_ethiopia_rows
 from datasets_api.app import classify_datasets_exception
 from datasets_api.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
     stored_frame_rows,
 )
-from materialise import formats
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
-from tests.materialise._canonical_frame import canonical_frame_parquet
+from dfo_data_tools.assembler.testing.frames import build_frame_doc, malaria_ethiopia_rows
+from dfo_data_tools.materialise.output import formats
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from tests.data_tools.materialise._canonical_frame import canonical_frame_parquet
 from tests.presentation_store.test_frame_store import DECODE_FAILURES, _raises
 
 

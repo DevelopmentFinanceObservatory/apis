@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_platform import Cause
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult

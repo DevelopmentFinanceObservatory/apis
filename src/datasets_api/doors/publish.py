@@ -75,7 +75,7 @@ body has validated, and the door builds none of its rows past the ceiling. Cover
 because analysis-mcp computes the rows.
 Frame grammar rejects empty strings and lone surrogates.
 A frame in which a unit ref spells the key text of a converted or composed unit
-(`materialise.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
+(`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
 and not stored, since Presentation refuses to open one.
 
 `steps` are the frame's step records (`publish_models`), which the door checks for shape,
@@ -286,18 +286,17 @@ from datasets_api.versions import (
     VersionRecord,
     VersionRecordWriter,
 )
-from description.steps import Step
-from dfo_platform import ProblemSpec
-from dfo_platform.config import PublicSiteSettings
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
-from dfo_platform.trace import get_trace_id
-from dfo_platform.validation import BodyParams, validation_problem
-from materialise import EnrichmentLookup
-from materialise.errors import OverCeilingError
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.frame_build import build_frame
-from materialise.unit_cells import shared_unit_key
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.output.unit_cells import shared_unit_key
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
+from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +307,7 @@ logger = logging.getLogger(__name__)
 # test_publish_content_encoding.py` runs them against the installed FastAPI.
 def _body_field_binding(field: ModelField) -> BodyParams:
     """The model a validation refusal's pointer walks for the route's one unembedded body
-    parameter `field`, as `dfo_platform.app` binds it."""
+    parameter `field`, as `dfo_data_tools.platform.web.app` binds it."""
     return BodyParams(
         by_name={field.alias: field.field_info}, fallback=field.field_info, embedded=False
     )
@@ -519,7 +518,7 @@ class PublishBackpressure(Backpressure):
 
 class PublishBodyRejected(Exception):
     """A publish body that failed decoding or validation, with the refusal from FastAPI's
-    body handling would give it (`dfo_platform.validation.validation_problem`), rendered on the
+    body handling would give it (`dfo_data_tools.platform.wire.validation.validation_problem`), rendered on the
     work thread so the exception has no part of the body."""
 
     def __init__(self, spec: ProblemSpec) -> None:
@@ -740,7 +739,7 @@ def store_published_frame(
     Raises:
         OverCeilingError: `rows`, `frame` has more than `ceiling` rows.
         PublishFrameInvalid: `invalid_unit` at `/rows`, a unit ref in `frame` spells the key
-            text of a converted or composed unit (`materialise.unit_cells.shared_unit_key`).
+            text of a converted or composed unit (`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`).
     """
     if frame.num_rows > ceiling:
         raise _rows_over_ceiling(frame.num_rows, ceiling=ceiling)
@@ -1380,7 +1379,7 @@ class _BodyReader:
 
     @property
     def body_model(self) -> BodyParams:
-        """The model a validation refusal's pointer walks, as `dfo_platform.app` binds it for a
+        """The model a validation refusal's pointer walks, as `dfo_data_tools.platform.web.app` binds it for a
         route with one unembedded body parameter."""
         return _body_field_binding(self.field)
 
@@ -1789,7 +1788,7 @@ def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
     FastAPI neither reads nor parses the body.
 
     The endpoint's declared body parameter documents the request schema and is the model a
-    validation refusal's pointer walks (`dfo_platform.app`). The handler validates the body
+    validation refusal's pointer walks (`dfo_data_tools.platform.web.app`). The handler validates the body
     against that same field, as FastAPI would (`_BodyReader`).
     """
 

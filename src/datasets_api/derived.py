@@ -38,11 +38,11 @@ frame past retention `artifact_expired`.
 
 `render_derived_file` writes the frame in the format the file selector names
 (`doors.files.selector_options`): `csv`, `xlsx` or `parquet`, alone or in a bundle zip beside the
-Data Package documents in a dataset bundle (`materialise.bundle.assemble_bundle`), citing the
+Data Package documents in a dataset bundle (`dfo_data_tools.materialise.download.bundle.assemble_bundle`), citing the
 sources the frame's `provenance` column names from its roots' citations. A declared composite
-there is cited by its component tables (`code_index.composites.provenance_datasets`), as its
+there is cited by its component tables (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), as its
 root's citation names them, and named with what it adds or reads
-(`materialise.bundle_sources.composite_notes`). A derived frame's files
+(`dfo_data_tools.materialise.download.bundle_sources.composite_notes`). A derived frame's files
 have the frame's grammar columns, the frame layout, so `layout` takes only `frame`. Bare
 Parquet is the frame file the publish stored beside the canonical frame
 (`render.render_and_store_frame_file`), the file a format 2 ref's `artifact.digest` names, as a
@@ -71,8 +71,6 @@ from dfo_frame_grammar import Frame
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch
-from code_index.composites import provenance_datasets
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -114,19 +112,23 @@ from datasets_api.warnings import (
     REPORTERS_SUMMED,
     reporters_combined_message,
 )
-from dfo_platform.columns import PROVENANCE_COLUMN
-from dfo_platform.config import PublicSiteSettings
-from materialise.bundle import (
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
     BundleLinks,
     MemberProvenance,
     assemble_bundle,
 )
-from materialise.bundle_columns import TableScan, column_docs, summary_line
-from materialise.bundle_naming import bare_file_name, sources_slug, zip_file_name
-from materialise.bundle_sources import composite_notes, source_provenance
-from materialise.formats import (
+from dfo_data_tools.materialise.download.bundle_columns import TableScan, column_docs, summary_line
+from dfo_data_tools.materialise.download.bundle_naming import (
+    bare_file_name,
+    sources_slug,
+    zip_file_name,
+)
+from dfo_data_tools.materialise.download.bundle_sources import composite_notes, source_provenance
+from dfo_data_tools.materialise.output.formats import (
     Rendering,
     Table,
     column_cells,
@@ -136,6 +138,8 @@ from materialise.formats import (
     write_excel,
     write_parquet,
 )
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 _RENDERING_KEYS = ("format", "bundle", "layout")
 _ZIP_FIXED_DATE_TIME = (1980, 1, 1, 0, 0, 0)
@@ -746,7 +750,7 @@ def render_derived_file(
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
     `source` locates (`locate_derived_frame`), citing the sources `source` includes, so the
     render reads no record. A bundle's composite notes read the serving code index,
-    `code_index`. A bare Parquet file whose stored copy is gone is stored again
+    `dfo_data_tools.indexes.code_index`. A bare Parquet file whose stored copy is gone is stored again
     through `reads.artifact_store`, the caller's deferred view, and named in
     `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
     docstring.

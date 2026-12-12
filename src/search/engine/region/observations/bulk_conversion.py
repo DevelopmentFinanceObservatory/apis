@@ -35,21 +35,28 @@ from typing import Protocol, cast
 
 import pyarrow as pa
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dc_sdmx.results import VALUE_COLUMN
-from materialise import FacetBinding, GraphReader, MaterialisationRequest, RequestedWindow
-from materialise.columnar import observed_values
-from materialise.convert import ConversionRecord
-from materialise.facets import FacetSelection, UnitRequest
-from materialise.member_conversion import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord
+from dfo_data_tools.materialise.conversion.member_conversion import (
     apply_member_conversion,
     conversion_graph_reader,
     omit_unmapped_rows,
     plan_member_conversion,
 )
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
-from materialise.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.frames.columnar import observed_values
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.sdmx import RoleTuple
 from search.engine.region.codes import (
     CURRENCY_UNMAPPED_OMITTED,
@@ -91,7 +98,7 @@ class ServedFacet(Protocol):
 
 NATIVE_CURRENCY_SELECTION_REASON = "native_currency_preferred"
 """`FacetSelection.selection_reason`'s own literal on the unit axis
-(`materialise.facets._preferred_native_unit_selection`) when a request-form
+(`dfo_data_tools.materialise.facets.selection.preferred_native_unit_selection`) when a request-form
 unit binding's elected facet already carries the requested `{currency,
 prices: "current"}` natively -- the same condition `materialise.
 member_conversion.decide_member_conversion` calls `natively_satisfied` and
@@ -109,7 +116,7 @@ def combination_converts(selections: Mapping[str, FacetSelection]) -> bool:
     points by arithmetic: its unit selection names a unit other than the native currency the
     request named (`NATIVE_CURRENCY_SELECTION_REASON`). Under a native selection, or none on
     the unit axis, the member is natively satisfied
-    (`materialise.member_conversion.MemberConversionPlan.natively_satisfied`)."""
+    (`dfo_data_tools.materialise.conversion.member_conversion.MemberConversionPlan.natively_satisfied`)."""
     unit = selections.get("unit")
     return unit is not None and unit.selection_reason != NATIVE_CURRENCY_SELECTION_REASON
 

@@ -12,9 +12,19 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from dfo_platform import Alternative, CodeCatalogue, Envelope, HealthResponse, ProblemIssue
-from dfo_platform.schema_annotations import strip_schema_annotations
-from dfo_platform.trace import set_trace_id
+from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.wire.codes import (
+    CodeCatalogue,
+)
+from dfo_data_tools.platform.wire.health import (
+    HealthResponse,
+)
+from dfo_data_tools.platform.wire.problem import (
+    Alternative,
+    Envelope,
+    ProblemIssue,
+)
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from skills_api.codes import SKILLS_CODE_CATALOGUE, SKILLS_WARNING_CATALOGUE
 from skills_api.models import SkillBody, SkillListResponse, SkillResourceContent
 
@@ -101,5 +111,5 @@ def _compute_skills_capability_version(
 
 
 # This surface's `capability_version`, stamped on every skills_api
-# response (see `dfo_platform.app.create_app`'s per-surface envelope).
+# response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
 SKILLS_CAPABILITY_VERSION: str = _compute_skills_capability_version()

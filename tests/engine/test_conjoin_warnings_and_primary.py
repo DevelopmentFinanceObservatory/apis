@@ -23,8 +23,8 @@ from search.models import (
 )
 from tests.engine._builders import constraint_value_slot as _value_slot
 from tests.engine._builders import gref as _gr
-from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
-from tests.engine.test_conjoin_measure_merge import _recipient_only_shape, _where_bound_spec
+from tests.engine._conjoin_fixtures import PERSON_SHAPE, region_result
+from tests.engine.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
 
 # ---------------------------------------------------------------------------
 # collapse_same_shape — multislot residual rule
@@ -73,8 +73,8 @@ def test_same_shape_multislot_residual_warns():
 
     spec_1 = _two_slot_spec("A1", "B1")
     spec_2 = _two_slot_spec("A2", "B2")
-    r1 = _region(spec_1, "var 1", earliest_index=0)
-    r2 = _region(spec_2, "var 2", earliest_index=1)
+    r1 = region_result(spec_1, "var 1", earliest_index=0)
+    r2 = region_result(spec_2, "var 2", earliest_index=1)
 
     effective, residual = collapse_same_shape([r1, r2])
 
@@ -131,8 +131,8 @@ def test_combine_regions_keeps_multislot_refusal_parts_distinct():
 
     spec_a = _two_slot_spec("A1", "B1")
     spec_b = _two_slot_spec("A2", "B2")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     response, effective = combine_regions(
         [r_a, r_b],
@@ -166,12 +166,12 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValA")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_a"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -183,12 +183,12 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValB")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_b"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -196,8 +196,8 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
         entities=[],
         coverage=CoverageExact(has_data=True, observation_count=30, dimensions=None, window=window),
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -213,11 +213,11 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
 def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
     """Two parts re-elect different readings. The merged answer warns once and names
     every reading either part dropped and elected, in first-seen order."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
     r_a = dataclasses.replace(
-        _region(spec_kenya, "aid to Kenya", earliest_index=0),
+        region_result(spec_kenya, "aid to Kenya", earliest_index=0),
         warnings=(
             _elected_sibling_warning(no_data=["net"], elected=["gross"]).model_copy(
                 update={"spec_id": spec_kenya.spec_id}
@@ -225,7 +225,7 @@ def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
         ),
     )
     r_b = dataclasses.replace(
-        _region(spec_ethiopia, "aid to Ethiopia", earliest_index=1),
+        region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1),
         warnings=(
             _elected_sibling_warning(no_data=["commitments"], elected=["gross"]).model_copy(
                 update={"spec_id": spec_ethiopia.spec_id}

@@ -15,8 +15,8 @@ from typing import cast
 import pytest
 
 from datasets_api.manifest_models import Manifest
-from materialise.window import RequestedWindow
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_elected_year import _AID, _MALAWI, _PROVENANCE, _Rig

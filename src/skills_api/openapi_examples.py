@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import Path
 
-from dfo_platform.examples import openapi_example
+from dfo_data_tools.platform.web.examples import openapi_example
 
 SkillIdPath = Annotated[
     str, Path(openapi_examples=openapi_example("Core ODA definitions", "oda-concepts"))

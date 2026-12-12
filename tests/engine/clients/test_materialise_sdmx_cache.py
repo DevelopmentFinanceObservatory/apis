@@ -9,8 +9,8 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dc_sdmx import SdmxClient
-from graph_generation import FakeGeneration
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 
 _BODY = (

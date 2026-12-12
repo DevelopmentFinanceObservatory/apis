@@ -18,7 +18,6 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store import DatasetStore
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.adapter import build_identity_document, to_materialisation_request
@@ -27,14 +26,16 @@ from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, MaterialisationRequest
-from materialise.rate_tables import RateTableCache
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import (

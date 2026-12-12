@@ -26,18 +26,18 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_bind import (
-    _RESOLVE_DETECT_QUERY,
-    _RESOLVE_NODES,
-    _RESOLVE_RESOLVE,
-    _RESOLVE_SV,
+    RESOLVE_DETECT_QUERY,
+    RESOLVE_NODES,
+    RESOLVE_RESOLVE,
+    RESOLVE_SV,
 )
-from tests.engine.test_declared_default_e2e import _filter_for
+from tests.engine.test_declared_default_e2e import filter_for
 from tests.engine.test_qualifier_suppression_and_provenance import (
-    _E2E_KEN_DCID,
-    _E2E_NODES,
-    _E2E_OBS,
-    _E2E_SV_DCID,
-    _e2e_graph_for,
+    E2E_KEN_DCID,
+    E2E_NODES,
+    E2E_OBS,
+    E2E_SV_DCID,
+    e2e_graph_for,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -103,7 +103,7 @@ class _ExtractAndFlowRequestedAllLLM(_FlowRequestedAllLLM):
 
 def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_end():
     """A validated breadth claim leaves the fixture index's crsTypeOfFlow default unbound (issue #968)."""
-    graph = _e2e_graph_for(_QUERY)
+    graph = e2e_graph_for(_QUERY)
 
     result = asyncio.run(
         resolve_variable(
@@ -125,12 +125,12 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
 
     assert result.status == "definite"
     spec = result.specs[0]
-    flow_filter = _filter_for(spec, "crsTypeOfFlow")
+    flow_filter = filter_for(spec, "crsTypeOfFlow")
     assert flow_filter.binding_kind == "unbound"
     assert flow_filter.provenance != "declared_default"
 
     # Text recognition binds crsTypeOfFinance independently of the breadth phrase.
-    finance_filter = _filter_for(spec, "crsTypeOfFinance")
+    finance_filter = filter_for(spec, "crsTypeOfFinance")
     assert finance_filter.provenance == "text_recognized"
 
     assert "across all flows" in result.admitted_qualifier_phrases
@@ -141,7 +141,7 @@ def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_it
     unapplied one reaches the part as a departure."""
     response = offline_resolve(
         make_request(_QUERY),
-        graph=_e2e_graph_for(_QUERY),
+        graph=e2e_graph_for(_QUERY),
         llm=_ExtractAndFlowRequestedAllLLM(
             dropped_qualifiers=[_BREADTH_PHRASE, _UNRELATED_PHRASE],
             requested_all_phrase=_BREADTH_PHRASE,
@@ -160,7 +160,7 @@ def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_it
     sentence = response.parts[0].spec.resolved.rendered_sentence
     assert "was not applied" not in sentence
 
-    flow_filter = _filter_for(response.parts[0].spec, "crsTypeOfFlow")
+    flow_filter = filter_for(response.parts[0].spec, "crsTypeOfFlow")
     assert flow_filter.binding_kind == "unbound"
     assert [
         (d.code, d.binding_ref, d.asked)
@@ -182,12 +182,12 @@ def test_a_dropped_price_basis_phrase_points_its_departure_at_the_unit_token(uni
     departure shows the dollars the byline states. An answer whose byline states no
     dollars (weo-002) has no prices to show, so the phrase departs not at all. The
     unrelated phrase departs on no slot either way."""
-    obs = {key: [{**entry, "unit": unit} for entry in entries] for key, entries in _E2E_OBS.items()}
+    obs = {key: [{**entry, "unit": unit} for entry in entries] for key, entries in E2E_OBS.items()}
     graph = FakeGraph(
-        nodes=_E2E_NODES,
-        detect={_QUERY: {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]}},
-        resolve={"Kenya": _E2E_KEN_DCID},
-        obs=obs if unit else _E2E_OBS,
+        nodes=E2E_NODES,
+        detect={_QUERY: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},
+        resolve={"Kenya": E2E_KEN_DCID},
+        obs=obs if unit else E2E_OBS,
     )
     response = offline_resolve(
         make_request(_QUERY),
@@ -213,7 +213,7 @@ def test_a_hallucinated_requested_all_phrase_not_in_the_input_list_is_discarded(
     """A phrase absent from the extraction is rejected, leaving its warning and default active."""
     response = offline_resolve(
         make_request(_QUERY),
-        graph=_e2e_graph_for(_QUERY),
+        graph=e2e_graph_for(_QUERY),
         llm=_ExtractAndFlowRequestedAllLLM(
             dropped_qualifiers=[_BREADTH_PHRASE],
             requested_all_phrase="a phrase never offered to the model",
@@ -230,7 +230,7 @@ def test_a_hallucinated_requested_all_phrase_not_in_the_input_list_is_discarded(
     assert all_messages == [f'The requested qualifier "{_BREADTH_PHRASE}" was not applied.']
 
     # Grant equivalents count the ODA default as CRS flows 10 and 60 (`BASIS_MEASURES`).
-    flow_filter = _filter_for(response.parts[0].spec, "crsTypeOfFlow")
+    flow_filter = filter_for(response.parts[0].spec, "crsTypeOfFlow")
     assert flow_filter.binding_kind == "set"
     assert [ref.ref for ref in flow_filter.refs] == ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
     assert flow_filter.provenance == "declared_default"
@@ -245,7 +245,7 @@ class _TwoLegLLM:
     def __init__(
         self,
         dropped_qualifiers: tuple[str, ...] = (_BREADTH_PHRASE,),
-        second: str = _RESOLVE_DETECT_QUERY,
+        second: str = RESOLVE_DETECT_QUERY,
     ) -> None:
         self.prompts_by_variable: dict[str, str] = {}
         self._dropped = list(dropped_qualifiers)
@@ -288,15 +288,15 @@ class _TwoLegLLM:
         return elected_reply(0, bindings=[], also_plausible=[]), None
 
 
-def _two_leg_graph(second: str = _RESOLVE_DETECT_QUERY) -> FakeGraph:
+def _two_leg_graph(second: str = RESOLVE_DETECT_QUERY) -> FakeGraph:
     return FakeGraph(
-        nodes={**_E2E_NODES, **_RESOLVE_NODES},
+        nodes={**E2E_NODES, **RESOLVE_NODES},
         detect={
-            _QUERY: {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]},
-            second: {"svs": [_RESOLVE_SV], "entities": []},
+            _QUERY: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]},
+            second: {"svs": [RESOLVE_SV], "entities": []},
         },
-        resolve=_RESOLVE_RESOLVE,
-        obs=_E2E_OBS,
+        resolve=RESOLVE_RESOLVE,
+        obs=E2E_OBS,
     )
 
 
@@ -315,7 +315,7 @@ def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
     # Both legs' own bind prompt carried the block -- the broadcast reaches
     # a leg whose shape has no matching slot exactly the same as it reaches
     # the CRS leg.
-    assert set(llm.prompts_by_variable) == {_QUERY, _RESOLVE_DETECT_QUERY}
+    assert set(llm.prompts_by_variable) == {_QUERY, RESOLVE_DETECT_QUERY}
     for prompt in llm.prompts_by_variable.values():
         assert "DROPPED QUALIFIERS" in prompt
         assert _BREADTH_PHRASE in prompt
@@ -394,7 +394,7 @@ def test_a_requested_all_claim_on_a_property_the_elected_shape_lacks_keeps_its_w
     """A claim on a property absent from the elected shape leaves the warning intact."""
     response = offline_resolve(
         make_request(_QUERY),
-        graph=_e2e_graph_for(_QUERY),
+        graph=e2e_graph_for(_QUERY),
         llm=_ExtractAndFlowRequestedAllLLM(
             dropped_qualifiers=[_BREADTH_PHRASE],
             requested_all_phrase=_BREADTH_PHRASE,

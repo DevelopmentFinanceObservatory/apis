@@ -34,8 +34,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.query import CodeIndex
-from code_index.types import NationalCurrency, UnitPin
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
 from search.engine.retrieval.bound_values import elects_within
 from search.engine.source_scope import SourceReference, SourceScope, source_label
 from search.models import (

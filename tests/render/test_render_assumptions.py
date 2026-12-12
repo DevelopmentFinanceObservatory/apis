@@ -374,7 +374,7 @@ def test_every_declared_default_the_index_holds_fits_an_echoed_assumption():
     """A resubmit echoes each part's assumptions as posted, so the bounds on `Assumption` hold
     every declared default the packaged index can fix: one value, named in at most the text
     bound by its label or short name."""
-    from code_index.shared import get_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
 
     index = get_index()
     codes = [

@@ -43,15 +43,19 @@ from typing import Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx.client import (
+    SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
+    SdmxClientError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
     Among,
     ContainedIn,
     EntityFilter,
-    SdmxCapExceededError,
-    SdmxClient,
-    SdmxClientError,
 )
-from dc_sdmx.results import VARIABLE_COLUMN, observation_schema
+from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN, observation_schema
 from search.engine.config import settings
 
 logger = logging.getLogger(__name__)
@@ -70,7 +74,7 @@ class PlannedRead:
     each bound role on (`bound`, in the read's role order), the facet ids it may dispatch
     (its planned group), the roles its variable declares, under a `latest` window the year
     its member elected (`elected_year`), and outside one the periods it asks for
-    (`periods`, `materialise.SpanRead.fetched_periods`), None for every period."""
+    (`periods`, `dfo_data_tools.materialise.run.preview_generation.SpanRead.fetched_periods`), None for every period."""
 
     variable: str
     bound: _Bound
@@ -89,7 +93,7 @@ class PlannedRead:
     def requests(self, period: _Period) -> bool:
         """Whether materialise's read may ask for `period`. Outside `latest` it asks for its
         `periods`. Under `latest` it asks for `LATEST` or the one year its member elected
-        (`materialise.generation._time_period_for_window`)."""
+        (`dfo_data_tools.materialise.run.served_rows.time_period_for_window`)."""
         if not self.latest:
             return period == self.periods
         if period == "LATEST":
@@ -126,7 +130,7 @@ def _period_key(time_period: Literal["LATEST"] | Sequence[str] | None) -> _Perio
 
 def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
     """`entities` as a planned read's `bound`, a population as its members
-    (`dc_sdmx.Among.members`), or None for a containment filter, which no planned read
+    (`dfo_data_tools.datacommons.sdmx.query.Among.members`), or None for a containment filter, which no planned read
     sends."""
     bound: list[tuple[str, tuple[str, ...]]] = []
     for role, dcids in entities.items():

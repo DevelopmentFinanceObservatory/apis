@@ -2,7 +2,7 @@
 (`search.engine.retrieval.held_back`, `datasets_api.manifest.held_back_coverage`), whatever
 the window.
 
-The per-series rows read the sources of `tests.materialise.test_held_back`: a CRS-like source
+The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
 marked partial for 2025 whose ninety recipients end in 2024 or reach 2025, and an IDS-like
 source whose three debtors hold reported values to 2025 and `Estimated` projections from 2026
 to 2030, for a StatVar no coverage index holds. The mint holds back the partial and projected
@@ -24,15 +24,20 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from code_index.shared import get_index
 from datasets_api.adapter import identity_requested_window
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import _window_holds, held_back_coverage
-from materialise import MaterialisationRequest, materialise_spec
-from materialise.graph import Facet
-from materialise.held_runs import HeldRun
-from materialise.window import RequestedWindow
-from origin_catalogue import Catalogue, bound_catalogue, current_catalogue
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.reads.held_cut import served_until
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.run.pipeline import materialise_spec
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -54,8 +59,13 @@ from search.engine.spec_build import build_spec
 from search.models import BaseIdentity, IdentityWindow, TimeWindow
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
-from series_coverage.index import CoverageIndex, served_until
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
+from tests.data_tools.indexes.source_facts import test_held_back as sources
+from tests.data_tools.materialise import _weo_recorded as weo
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api import test_composite_download as composite_download
 from tests.datasets_api import test_serve_groupby_collapse as collapse
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
@@ -64,14 +74,10 @@ from tests.datasets_api._version_record_store import FakeVersionRecordDatasetSto
 from tests.datasets_api.test_definition_door import _client
 from tests.engine import test_facet_election_agreement as agreement
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
-from tests.engine._assemble_fixtures import _make_coverage, _make_spec
+from tests.engine._assemble_fixtures import make_coverage, make_spec
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise import _weo_recorded as weo
-from tests.materialise import test_held_back as sources
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 from tests.scope import test_basis as basis
 
 type _Stated = tuple[str, bool, str, int, int]
@@ -84,12 +90,12 @@ def _sdmx_and_catalogue(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(weo, "sdmx", partial(weo.sdmx, honour_periods=True))
     unmarked = {"lastDataRefreshDate": ("2026-10-29",)}
     with bound_catalogue(
-        documenting({sources._CRS: dev_provenance_nodes()[sources._CRS], sources._IDS: unmarked})
+        documenting({sources.CRS: dev_provenance_nodes()[sources.CRS], sources.IDS: unmarked})
     ):
         yield
 
 
-def _searched(source: sources._Source, years: PlanYears) -> list[_Stated]:
+def _searched(source: sources.Source, years: PlanYears) -> list[_Stated]:
     places, facets, _values = source
     plan = plan_pairs(
         [
@@ -110,25 +116,25 @@ def _searched(source: sources._Source, years: PlanYears) -> list[_Stated]:
     ]
 
 
-def _minted(source: sources._Source, window: RequestedWindow) -> list[_Stated]:
-    result = sources._mint(source, window)
-    request = weo._request(source[0], window=window, facet_bindings=None)
+def _minted(source: sources.Source, window: RequestedWindow) -> list[_Stated]:
+    result = sources.mint_source(source, window)
+    request = weo.request(source[0], window=window, facet_bindings=None)
     return [
         (h["kind"], h["served"], h["source"], h["start_year"], h["end_year"])
         for h in held_back_coverage(result, requests=[request])
     ]
 
 
-_PARTIAL = sources._crs(ending_2024=80, reaching_2025=10)
-_RAGGED_PROJECTIONS = sources._source(
+_PARTIAL = sources.crs_source(ending_2024=80, reaching_2025=10)
+_RAGGED_PROJECTIONS = sources.source_of(
     {
         "country/D0": [
-            (sources._IDS, None, range(2015, 2023)),
-            (sources._IDS, sources._ESTIMATED, range(2023, 2031)),
+            (sources.IDS, None, range(2015, 2023)),
+            (sources.IDS, sources.ESTIMATED, range(2023, 2031)),
         ],
         "country/D1": [
-            (sources._IDS, None, range(2015, 2025)),
-            (sources._IDS, sources._ESTIMATED, range(2025, 2031)),
+            (sources.IDS, None, range(2015, 2025)),
+            (sources.IDS, sources.ESTIMATED, range(2025, 2031)),
         ],
     }
 )
@@ -139,11 +145,11 @@ after, so the source's projected run starts in 2023."""
 @pytest.mark.parametrize(
     ("source", "run"),
     [
-        pytest.param(_PARTIAL, ("partial", sources._CRS, 2025, 2025), id="partial"),
-        pytest.param(sources._IDS_DEBTORS, ("projected", sources._IDS, 2026, 2030), id="projected"),
+        pytest.param(_PARTIAL, ("partial", sources.CRS, 2025, 2025), id="partial"),
+        pytest.param(sources.IDS_DEBTORS, ("projected", sources.IDS, 2026, 2030), id="projected"),
         pytest.param(
             _RAGGED_PROJECTIONS,
-            ("projected", sources._IDS, 2023, 2030),
+            ("projected", sources.IDS, 2023, 2030),
             id="projected-from-the-earliest-end",
         ),
     ],
@@ -173,7 +179,7 @@ after, so the source's projected run starts in 2023."""
     ],
 )
 def test_search_and_the_mint_of_one_request_state_the_same_runs(
-    source: sources._Source,
+    source: sources.Source,
     run: tuple[str, str, int, int],
     years: PlanYears,
     window: RequestedWindow,
@@ -191,9 +197,9 @@ def _role_metadata(estimate_period: str | None) -> dict[str, FacetMetadata]:
     """IDS's recorded debt flows, annual, and its `Estimated` projections, whose coverage
     states `estimate_period`."""
     return {
-        "f-rec": FacetMetadata(provenance_id=sources._IDS, observation_period="P1Y"),
+        "f-rec": FacetMetadata(provenance_id=sources.IDS, observation_period="P1Y"),
         "f-est": FacetMetadata(
-            provenance_id=sources._IDS,
+            provenance_id=sources.IDS,
             measurement_method="Estimated",
             observation_period=estimate_period,
         ),
@@ -201,16 +207,16 @@ def _role_metadata(estimate_period: str | None) -> dict[str, FacetMetadata]:
 
 
 _ROLE_FACETS = {
-    agreement._KEN: [("f-rec", range(2010, 2026), None), ("f-est", range(2026, 2031), "Estimated")],
-    agreement._NOR: [("f-rec", range(2010, 2024), None)],
+    agreement.KEN: [("f-rec", range(2010, 2026), None), ("f-est", range(2026, 2031), "Estimated")],
+    agreement.NOR: [("f-rec", range(2010, 2024), None)],
 }
-_ROLE_PROVENANCES = {"f-rec": sources._IDS, "f-est": sources._IDS}
+_ROLE_PROVENANCES = {"f-rec": sources.IDS, "f-est": sources.IDS}
 _ROLE_ROWS = [
-    agreement._role_row(debtor, facet_id, years)
+    agreement.role_row(debtor, facet_id, years)
     for debtor, facets in _ROLE_FACETS.items()
     for facet_id, years, _method in facets
 ]
-_DEBTORS = {role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")}
+_DEBTORS = {role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")}
 
 
 def _role_answer(
@@ -219,11 +225,11 @@ def _role_answer(
     """Search's answer for Kenya's and Norway's debt flows from 2015 to 2020, and the
     coverage index it read."""
     index = patch_coverage(monkeypatch, _ROLE_ROWS, role_names=_DEBTORS, facet_metadata=metadata)
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=["Kenya", "Norway"],
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
-        resolve={"Kenya": agreement._KEN, "Norway": agreement._NOR},
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
+        resolve={"Kenya": agreement.KEN, "Norway": agreement.NOR},
         sv_score=0.9,
         role_query="debt flows to Kenya and Norway",
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -250,8 +256,8 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
     """The mint's runs for the same flows and years, over the same coverage."""
     index = build_coverage_index(_ROLE_ROWS, role_names=_DEBTORS, facet_metadata=metadata)
     request = MaterialisationRequest(
-        stat_var=f"dcid:{role_bearing._SV_DCID}",
-        role_bindings={"debtor": [agreement._KEN, agreement._NOR]},
+        stat_var=f"dcid:{role_bearing.SV_DCID}",
+        role_bindings={"debtor": [agreement.KEN, agreement.NOR]},
         declared_roles=("debtor",),
         facet_bindings={},
         window=RequestedWindow(kind="range", start_year=2015, end_year=2020),
@@ -259,7 +265,7 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
     reader = FakeGraphReader()
     result = materialise_spec(
         request,
-        sdmx=agreement._role_materialise_sdmx(_ROLE_FACETS, _ROLE_PROVENANCES),
+        sdmx=agreement.role_materialise_sdmx(_ROLE_FACETS, _ROLE_PROVENANCES),
         graph=reader,
         parties={},
         materialiser_build="build-test",
@@ -276,9 +282,9 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
 @pytest.mark.parametrize(
     ("estimate_period", "stated"),
     [
-        pytest.param("P1Y", [("projected", False, sources._IDS, 2026, 2030)], id="annual"),
+        pytest.param("P1Y", [("projected", False, sources.IDS, 2026, 2030)], id="annual"),
         # An estimate whose coverage states no period is a cadence of its own
-        # (`materialise.facets.cadences_by_member`), so it continues no annual series, though
+        # (`dfo_data_tools.materialise.facets.facets.cadences_by_member`), so it continues no annual series, though
         # the coverage index holds its years past the recorded ones.
         pytest.param(None, [], id="no-stated-period"),
     ],
@@ -324,7 +330,7 @@ def test_a_bulk_answer_s_runs_read_the_coverage_candidates_alone(
     members = (*plan.members, "Unlisted_Debt_Flow")
 
     assert held_runs(replace(plan, members=members, held_runs=None), coverage_index=index) == (
-        HeldRun(kind="projected", source=sources._IDS, start_year=2026, end_year=2030),
+        HeldRun(kind="projected", source=sources.IDS, start_year=2026, end_year=2030),
     )
     assert reads == [list(members)]
 
@@ -349,7 +355,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     """A composite's runs are served as its identity's window serves them, and a mint of the
     identity ends an open window at the clock year (2026 here) before it tests a run's
     years, so Search does too."""
-    run = HeldRun(kind="projected", source=sources._IDS, start_year=start, end_year=2030)
+    run = HeldRun(kind="projected", source=sources.IDS, start_year=start, end_year=2030)
     minted = identity_requested_window({"requested_window": window})
 
     (searched,) = window_held_back(TypeAdapter(IdentityWindow).validate_python(window), [run])
@@ -392,7 +398,7 @@ def _composite_rows(*, unelected: bool) -> list[_CompositeRow]:
 
 def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
     """The coverage index of `rows`, each facet described by its source and method, in USD."""
-    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources._CRS}
+    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     methods = {facet: method for _dcid, facet, method, _years in rows}
     index = build_coverage_index(
         [
@@ -415,7 +421,7 @@ def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
 
 def _composite_sdmx(rows: list[_CompositeRow], request: httpx.Request) -> httpx.Response:
     """The rows of `rows` for the members `request` names, as SDMX CSV."""
-    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources._CRS}
+    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     named = str(request.url.params.get("c[variableMeasured]", "")).split(",")
     body = composite_download._CSV_HEADER + "".join(
         f"dataflow,DC:DF_OBS(1.0.0),I,{dcid},{composite_download._PROVIDER},"
@@ -445,7 +451,7 @@ def _composite_searched(
         served=tuple(served_components(identity, facts=facts)),
         facts=facts,
     )
-    spec = _make_spec(sv_dcid="Amount_Aid", purpose_dcid="DAC/Education", place_dcid="Kenya")
+    spec = make_spec(sv_dcid="Amount_Aid", purpose_dcid="DAC/Education", place_dcid="Kenya")
     answered = build_spec(
         composite=mint,
         open_roles=(),
@@ -454,7 +460,7 @@ def _composite_searched(
         slots=[],
         stat_vars=[],
         entities=[],
-        coverage=_make_coverage(),
+        coverage=make_coverage(),
     )
     members = sorted({member for item in mint.served for member in item.members or ()})
     graph = FakeGraph(
@@ -502,7 +508,7 @@ def _composite_searched(
 @pytest.mark.parametrize(
     ("unelected", "stated"),
     [
-        pytest.param(False, [("partial", False, sources._CRS, 2025, 2025)], id="elected-facet"),
+        pytest.param(False, [("partial", False, sources.CRS, 2025, 2025)], id="elected-facet"),
         # The commitments facet reaching 2025 is a candidate of every CRS member and no member's
         # elected facet, so neither side states its partial year.
         pytest.param(True, [], id="unelected-facet"),
@@ -664,13 +670,13 @@ def test_search_cuts_a_facet_where_the_mint_cuts_its_rows_under_a_sub_annual_mar
     period (`served_until`) ends where the frame does. Search's dates of the facet listing
     every period (`read_plan.kept_dates`, `read_plan.kept_points`) are the frame's."""
     periods = (
-        sources._months(first, last) if len(first) == 7 else [str(y) for y in range(2023, 2026)]
+        sources.months(first, last) if len(first) == 7 else [str(y) for y in range(2023, 2026)]
     )
     facet = Facet(
         facet_id="f",
-        provenance_id=sources._MONTHLY,
+        provenance_id=sources.MONTHLY,
         measurement_method=None,
-        unit=sources._USD,
+        unit=sources.USD,
         obs_count=len(periods),
         earliest_date=first,
         latest_date=last,
@@ -679,16 +685,16 @@ def test_search_cuts_a_facet_where_the_mint_cuts_its_rows_under_a_sub_annual_mar
     window = RequestedWindow(kind="range", start_year=2023, end_year=2026)
     marked = {"lastDataRefreshDate": ("2026-10-29",), "partialObservationDate": ("2025-06",)}
 
-    with bound_catalogue(documenting({sources._MONTHLY: marked})):
-        minted = sources._mint(
+    with bound_catalogue(documenting({sources.MONTHLY: marked})):
+        minted = sources.mint_source(
             ([place], {place: [facet]}, {(place, "f"): dict.fromkeys(periods, 1.0)}), window
         )
-        through = served_until(source=sources._MONTHLY, method=None, newest=last)
+        through = served_until(source=sources.MONTHLY, method=None, newest=last)
         dated = replace(facet, dates=tuple(periods), values=(1.0,) * len(periods))
         kept_span = kept_dates(dated, (first, last))
         kept = kept_points(dated, periods, include=frozenset())
 
-    framed = sources._years(minted)
+    framed = sources.years(minted)
     assert max(framed) == served
     assert through == served
     assert kept_span == (min(framed), max(framed))

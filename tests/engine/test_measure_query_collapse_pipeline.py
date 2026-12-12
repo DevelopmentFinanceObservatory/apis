@@ -12,9 +12,10 @@ from typing import cast
 
 import pytest
 
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis
-from entity_resolution import Admission, EntityResolver
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -39,7 +40,7 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._index_slots import index_slot_keys
 from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._requirements import depart_requirements
-from tests.engine.test_admissibility_table import _node, _resolve_gdp_of_kenya
+from tests.engine.test_admissibility_table import node, resolve_gdp_of_kenya
 
 _ROLES = ("financingProvider", "financingRecipient")
 
@@ -102,7 +103,7 @@ _GRANT_EQ_NOMINAL = _shape(
 )
 
 
-def _state(
+def collapse_state(
     *,
     variable: str,
     shapes_found: list[ShapeDraft],
@@ -157,7 +158,7 @@ def _run_prune_and_elect(state: ResolveState) -> None:
 def test_commitments_survives_as_financial_obligation_not_financial_flow():
     # `populationType` is absent from `_family_key`, so `commitments` selects FinancialObligation
     # (#743) and counts as satisfied, suppressing an unapplied-qualifier warning (#745).
-    state = _state(variable="commitments to Kenya", shapes_found=[_FF_NOMINAL, _FO_NOMINAL])
+    state = collapse_state(variable="commitments to Kenya", shapes_found=[_FF_NOMINAL, _FO_NOMINAL])
     _run_prune_and_elect(state)
 
     assert state.capped_shapes[0].shape_id == "fo_nominal"
@@ -166,7 +167,7 @@ def test_commitments_survives_as_financial_obligation_not_financial_flow():
 
 
 def test_query_naming_no_measure_elects_the_declared_default_unchanged():
-    state = _state(variable="aid to Kenya", shapes_found=[_FF_NOMINAL, _FO_NOMINAL])
+    state = collapse_state(variable="aid to Kenya", shapes_found=[_FF_NOMINAL, _FO_NOMINAL])
     _run_prune_and_elect(state)
 
     assert state.capped_shapes[0].shape_id == "ff_nominal"
@@ -177,7 +178,9 @@ def test_query_naming_no_measure_elects_the_declared_default_unchanged():
 def test_net_grant_equivalent_keeps_grant_equivalent_shape_and_warns():
     # Grant-equivalent rows omit nettingBasis, so `Nominal` remains elected and unmatched `net`
     # warns once without entering `satisfied_measure_phrases`.
-    state = _state(variable="net grant equivalent aid to Kenya", shapes_found=[_GRANT_EQ_NOMINAL])
+    state = collapse_state(
+        variable="net grant equivalent aid to Kenya", shapes_found=[_GRANT_EQ_NOMINAL]
+    )
     _run_prune_and_elect(state)
 
     assert state.capped_shapes[0].shape_id == "grant_eq_nominal"
@@ -200,7 +203,7 @@ def test_net_grant_equivalent_keeps_grant_equivalent_shape_and_warns():
 
 def test_named_grant_equivalent_against_face_value_shape_warns_once():
     # The basis phrase `grant equivalent` mismatches this shape's `amount` and warns once.
-    state = _state(variable="grant equivalent aid to Kenya", shapes_found=[_FF_NOMINAL])
+    state = collapse_state(variable="grant equivalent aid to Kenya", shapes_found=[_FF_NOMINAL])
     _run_prune_and_elect(state)
 
     assert state.capped_shapes[0].shape_id == "ff_nominal"
@@ -211,7 +214,9 @@ def test_named_grant_equivalent_against_face_value_shape_warns_once():
 
 
 def test_named_grant_equivalent_against_grant_equivalent_shape_is_satisfied():
-    state = _state(variable="grant equivalent aid to Kenya", shapes_found=[_GRANT_EQ_NOMINAL])
+    state = collapse_state(
+        variable="grant equivalent aid to Kenya", shapes_found=[_GRANT_EQ_NOMINAL]
+    )
     _run_prune_and_elect(state)
 
     assert state.capped_shapes[0].shape_id == "grant_eq_nominal"
@@ -222,7 +227,7 @@ def test_named_grant_equivalent_against_grant_equivalent_shape_is_satisfied():
 def test_basis_match_never_steers_the_collapse():
     # `grant equivalent` matches neither candidate; `commitments` elects FinancialObligation.
     # The winner matches the control case without the basis phrase.
-    state = _state(
+    state = collapse_state(
         variable="grant equivalent commitments to Kenya",
         shapes_found=[_FF_NOMINAL, _FO_NOMINAL],
     )
@@ -241,7 +246,7 @@ def test_basis_match_never_steers_the_collapse():
 
 
 def test_dropped_phrase_measure_match_unsatisfied_is_not_warned_by_the_region():
-    state = _state(
+    state = collapse_state(
         variable="grant equivalent aid to Kenya",
         dropped_qualifier_phrases=["net"],
         shapes_found=[_GRANT_EQ_NOMINAL],
@@ -254,7 +259,7 @@ def test_dropped_phrase_measure_match_unsatisfied_is_not_warned_by_the_region():
 
 
 def test_dropped_phrase_basis_match_unsatisfied_is_not_warned_by_the_region():
-    state = _state(
+    state = collapse_state(
         variable="aid to Kenya",
         dropped_qualifier_phrases=["grant equivalent"],
         shapes_found=[_FF_NOMINAL],
@@ -268,7 +273,7 @@ def test_dropped_phrase_basis_match_unsatisfied_is_not_warned_by_the_region():
 
 def test_two_conflicting_dropped_phrases_are_not_warned_by_the_region():
     # Conflicting `gross` and `net` values populate conflict phrases without region warnings.
-    state = _state(
+    state = collapse_state(
         variable="aid to Kenya",
         dropped_qualifier_phrases=["gross", "net"],
         shapes_found=[_FF_NOMINAL, _FO_NOMINAL],
@@ -281,7 +286,7 @@ def test_two_conflicting_dropped_phrases_are_not_warned_by_the_region():
 
 
 def test_dropped_phrase_measure_match_satisfied_still_suppresses_the_entry_warning():
-    state = _state(
+    state = collapse_state(
         variable="aid to Kenya",
         dropped_qualifier_phrases=["commitments"],
         shapes_found=[_FF_NOMINAL, _FO_NOMINAL],
@@ -393,7 +398,7 @@ def _gdp_shape(meas_qual: str) -> ShapeDraft:
 def test_real_gdp_of_zambia_warns_only_when_the_unindexed_shape_lacks_the_reading(
     meas_qual: str, warned: bool
 ):
-    state = _state(variable="real GDP of Zambia", shapes_found=[_gdp_shape(meas_qual)])
+    state = collapse_state(variable="real GDP of Zambia", shapes_found=[_gdp_shape(meas_qual)])
     _run_prune_and_elect(state)
 
     dropped = [w for w in state.warnings if w.code == QUERY_QUALIFIER_DROPPED]
@@ -413,7 +418,9 @@ _GDP_BY_ACTIVITY = replace(
 
 
 def test_gross_is_met_by_the_activity_source_binding_repair_settles():
-    state = _state(variable="gross domestic product of Kenya", shapes_found=[_GDP_BY_ACTIVITY])
+    state = collapse_state(
+        variable="gross domestic product of Kenya", shapes_found=[_GDP_BY_ACTIVITY]
+    )
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
     assert asyncio.run(_phase_settle(as_bound(state))) is None
@@ -433,7 +440,7 @@ def test_gross_is_met_by_the_activity_source_binding_repair_settles():
 def test_dropped_gross_is_admitted_when_the_final_answer_meets_it():
     # A dropped "gross" is the raw text's to warn on, so the part departs nothing for it,
     # and admits it once the settled activitySource binding reads it.
-    state = _state(
+    state = collapse_state(
         variable="GDP of Kenya",
         dropped_qualifier_phrases=["gross"],
         shapes_found=[_GDP_BY_ACTIVITY],
@@ -472,7 +479,7 @@ def test_a_price_basis_the_unit_text_holds_is_the_unit_requests_to_disclose(
 ):
     # The unit request converts to the basis or departs for its own phrase, so the measure
     # reading of the same words warns nothing beside it.
-    state = _state(
+    state = collapse_state(
         variable="GDP of Zambia in real terms",
         shapes_found=[_gdp_shape("Nominal")],
         unit_text=unit_text,
@@ -494,7 +501,7 @@ _CRS_FLOW_WITH_PURPOSE = replace(
 
 def _elect_reading_ppp(variable: str, shape: ShapeDraft) -> ResolveState:
     """Run ranking, record the "PPP" readings the rank phase records, then vet the election."""
-    state = _state(variable=variable, shapes_found=[shape])
+    state = collapse_state(variable=variable, shapes_found=[shape])
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.query_qualifier_readings, owned = match_query_readings(state.variable)
     state.variable_matched_qualifier_phrases |= owned
@@ -571,7 +578,7 @@ def _gdp_reading(meas_qual: str, score: float) -> ShapeDraft:
 def test_the_default_reading_collapses_unindexed_price_bases_before_bind(
     variable: str, dropped: list[str], ranked: list[str]
 ):
-    state = _state(
+    state = collapse_state(
         variable=variable,
         dropped_qualifier_phrases=dropped,
         shapes_found=[
@@ -629,14 +636,14 @@ def test_the_answer_trace_names_the_members_the_default_reading_removed():
     """An inflation-adjusted GDP that nominal GDP covers at Kenya leaves before bind, and the
     served Spec's trace says so."""
     nominal, adjusted = "NominalGdpTrace", "InflationAdjustedGdpTrace"
-    result = _resolve_gdp_of_kenya(
+    result = resolve_gdp_of_kenya(
         {
-            adjusted: _node(
+            adjusted: node(
                 "Inflation-adjusted gross domestic product",
                 "InflationAdjusted",
                 {"activitySource": "GrossDomesticProduction"},
             ),
-            nominal: _node(
+            nominal: node(
                 "Nominal gross domestic product",
                 "Nominal",
                 {"activitySource": "GrossDomesticProduction"},

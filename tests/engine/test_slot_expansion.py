@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.bound_values import (

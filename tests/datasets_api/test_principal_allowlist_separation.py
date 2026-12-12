@@ -14,7 +14,7 @@ import pytest
 from artifact_store import Tier
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import pin as pin_door
-from dfo_platform.caller import address_key
+from dfo_data_tools.platform.wire.caller import address_key
 from spec_registry import LiveSpecRegistry
 
 from ._app_factories import make_client, offline_allowances

@@ -8,9 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from code_index.shared import get_index
-from code_index.types import StatVarRow
-from materialise.facets import ElectedDataset
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from search.engine.retrieval.facts import (
     FiveTuple,
     read_constraints,
@@ -92,7 +92,7 @@ class IndexMemberFacts:
     """Read a code index row. Rows have no unresolved-arc state.
 
     `dataset` is the provenance of the dataset elected for the family the row was read
-    into (`code_index.members.DatasetFamily.provenance`), or None for a row read outside
+    into (`dfo_data_tools.indexes.code_index.views.members.DatasetFamily.provenance`), or None for a row read outside
     an election."""
 
     row: StatVarRow
@@ -128,7 +128,7 @@ class IndexMemberFacts:
     def read_dataset(self) -> ElectedDataset | None:
         """The elected dataset as a mint of the member includes it
         (`datasets_api.adapter.resolve_definition_members`), each dataset's member
-        provenances read from the bound code index (`code_index.shared.get_index`)."""
+        provenances read from the bound code index (`dfo_data_tools.indexes.code_index.model.shared.get_index`)."""
         if self.dataset is None:
             return None
         return ElectedDataset.of(

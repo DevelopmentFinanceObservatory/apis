@@ -12,17 +12,26 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from code_index import CodeIndex, DatasetDeclaration, IndexStamp, StatVarRow
-from code_index.shared import get_index
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage
 from graph_api.doors import schema as schema_door
 from graph_api.reader import NodeArcsByDcid
-from graph_generation import FakeGeneration
-from materialise.graph import GraphReadError
-from series_coverage.schema import FacetMetadata
-from statvar_members import FiveTuple
-from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
+from tests.data_tools.materialise._ledger import (
+    LEDGER,
+    MEMBERS,
+    NORTH,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    ledger_index,
+)
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until
 
@@ -539,7 +548,7 @@ def test_shape_fields_are_five_tuple_fields_and_statvar_row_attributes() -> None
 
 
 def _ledger_usage_index() -> CodeIndex:
-    """The Ledger index (`tests.materialise._ledger`) with a row under each declared dataset."""
+    """The Ledger index (`tests.data_tools.materialise._ledger`) with a row under each declared dataset."""
     index = ledger_index()
     return CodeIndex(
         stamp=index.stamp,

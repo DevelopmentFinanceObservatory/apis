@@ -10,8 +10,6 @@ from __future__ import annotations
 import dfo_frame_grammar
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.render import (
@@ -21,11 +19,18 @@ from datasets_api.render import (
     _reslice_chunks,
     check_options_supported,
 )
-from dfo_platform.named import named_capped
-from materialise.content_version import mint_version
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import build_frame
-from materialise.reshape import Table
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.reshape import Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.wire.named import named_capped
 
 from ._frame_chunks import frame_of_rows
 from ._graph_doubles import FakeMintGraphReader

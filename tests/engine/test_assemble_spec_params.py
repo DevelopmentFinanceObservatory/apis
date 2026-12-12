@@ -10,17 +10,17 @@ from search.models import (
     ResolvedFacet,
 )
 from tests.engine._assemble_fixtures import (
-    _directional_entity,
-    _make_coverage,
-    _make_entity,
-    _make_spec,
+    directional_entity,
+    make_coverage,
+    make_entity,
+    make_spec,
 )
 
 # Facet variants survive JSON serialisation.
 
 
 def test_build_spec_facets_serialised_body_has_the_four_resolved_facet_shapes():
-    spec = _make_spec(
+    spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -45,7 +45,7 @@ def test_build_spec_facets_serialised_body_has_the_four_resolved_facet_shapes():
         slots=[],
         stat_vars=[],
         entities=[],
-        coverage=_make_coverage(),
+        coverage=make_coverage(),
         facets=facets,
     )
     body = result.model_dump(mode="json", exclude_none=True)
@@ -71,7 +71,7 @@ def test_build_spec_facets_serialised_body_has_the_four_resolved_facet_shapes():
 
 
 def test_build_spec_facets_defaults_to_empty_when_not_supplied():
-    spec = _make_spec(
+    spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -84,7 +84,7 @@ def test_build_spec_facets_defaults_to_empty_when_not_supplied():
         slots=[],
         stat_vars=[],
         entities=[],
-        coverage=_make_coverage(),
+        coverage=make_coverage(),
     )
     assert result.resolved.facets == {}
     body = result.model_dump(mode="json", exclude_none=True)
@@ -93,7 +93,7 @@ def test_build_spec_facets_defaults_to_empty_when_not_supplied():
 
 def test_build_spec_rejects_request_basis_on_a_non_unit_axis():
     """request_basis is valid only on the unit axis."""
-    spec = _make_spec(
+    spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -114,7 +114,7 @@ def test_build_spec_rejects_request_basis_on_a_non_unit_axis():
             slots=[],
             stat_vars=[],
             entities=[],
-            coverage=_make_coverage(),
+            coverage=make_coverage(),
             facets=facets,
         )
 
@@ -124,14 +124,14 @@ def test_build_spec_rejects_request_basis_on_a_non_unit_axis():
 
 def test_build_spec_identity_entities_none_hashes_entities_itself():
     """By default, the hash uses the presented entities."""
-    entities = [_make_entity("country/ETH", "Ethiopia")]
-    with_default = _make_spec(
+    entities = [make_entity("country/ETH", "Ethiopia")]
+    with_default = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         entities=entities,
     )
-    explicit_same = _make_spec(
+    explicit_same = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -143,16 +143,16 @@ def test_build_spec_identity_entities_none_hashes_entities_itself():
 
 def test_build_spec_identity_entities_overrides_hash_not_presentation():
     """identity_entities changes the hash while entities stay unchanged."""
-    presented = [_make_entity("country/ETH", "Ethiopia")]
-    hashed_as_directional = [_directional_entity("country/ETH", "destination")]
+    presented = [make_entity("country/ETH", "Ethiopia")]
+    hashed_as_directional = [directional_entity("country/ETH", "destination")]
 
-    subject_spec = _make_spec(
+    subject_spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         entities=presented,
     )
-    overridden_spec = _make_spec(
+    overridden_spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -168,28 +168,28 @@ def test_build_spec_identity_entities_overrides_hash_not_presentation():
 def test_build_spec_place_constraint_off_directional_collision_fixed():
     """Reversed donor-recipient directions must hash to different spec ids."""
     presented = [
-        _make_entity("country/USA", "United States"),
-        _make_entity("country/ETH", "Ethiopia"),
+        make_entity("country/USA", "United States"),
+        make_entity("country/ETH", "Ethiopia"),
     ]
 
-    usa_to_eth = _make_spec(
+    usa_to_eth = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         entities=presented,
         identity_entities=[
-            _directional_entity("country/USA", "origin"),
-            _directional_entity("country/ETH", "destination"),
+            directional_entity("country/USA", "origin"),
+            directional_entity("country/ETH", "destination"),
         ],
     )
-    eth_to_usa = _make_spec(
+    eth_to_usa = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         entities=presented,
         identity_entities=[
-            _directional_entity("country/ETH", "origin"),
-            _directional_entity("country/USA", "destination"),
+            directional_entity("country/ETH", "origin"),
+            directional_entity("country/USA", "destination"),
         ],
     )
 

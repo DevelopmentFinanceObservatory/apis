@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dc_graph.client import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 from search.engine.region import _observation_entities
 from search.engine.shape import ShapeDraft
 
@@ -24,7 +24,7 @@ def test_parse_ordered_facets_aligns_dates_and_values_missing_value_is_none():
             ],
         }
     ]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     assert len(result) == 1
     assert result[0].dates == ("2020", "2021", "2022")
     assert result[0].values == (10.0, None, 12.0)
@@ -41,14 +41,14 @@ def test_parse_ordered_facets_skips_observations_without_a_date():
             ],
         }
     ]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     assert result[0].dates == ("2020",)
     assert result[0].values == (10.0,)
 
 
 def test_parse_ordered_facets_empty_observations_yields_empty_dates_and_values():
     facets_raw = [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 0}]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     assert result[0].dates == ()
     assert result[0].values == ()
 
@@ -64,7 +64,7 @@ def test_parse_ordered_facets_reads_measurement_method_and_unit_from_facet_meta(
             "unit": "USD",
         }
     }
-    result = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
     assert result[0].measurement_method == "GrantEquivalent"
     assert result[0].unit == "USD"
 
@@ -98,7 +98,7 @@ def test_parse_ordered_facets_reads_measurement_method_and_unit_from_facet_meta(
     ],
 )
 def test_parse_ordered_facets_missing_facet_metadata(facets_raw, top_facets_map, expected_fields):
-    result = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
     parsed = result[0]
     assert {field: getattr(parsed, field) for field in expected_fields} == expected_fields
 
@@ -108,7 +108,7 @@ def test_parse_ordered_facets_reads_scaling_factor_from_facet_meta():
     measurementMethod/unit already use."""
     facets_raw = [{"facetId": "f1", "obsCount": 1}]
     top_facets_map = {"f1": {"unit": "USD", "scalingFactor": "100"}}
-    result = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
     assert result[0].scaling_factor == "100"
 
 
@@ -122,7 +122,7 @@ def test_parse_ordered_facets_distinguishes_measurement_method_per_facet_id():
         "f1": {"measurementMethod": "GrossDisbursement", "unit": "USD"},
         "f2": {"measurementMethod": "Commitment", "unit": "EUR"},
     }
-    result = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
     assert result[0].measurement_method == "GrossDisbursement"
     assert result[0].unit == "USD"
     assert result[1].measurement_method == "Commitment"
@@ -162,7 +162,7 @@ def test_parse_ordered_facets_merges_blocks_sharing_a_facet_id():
         "B": {"provenanceId": "prov/B", "measurementMethod": "Method", "unit": "EUR"},
     }
 
-    result = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
 
     assert [f.facet_id for f in result] == ["A", "B"]
     merged_a = result[0]
@@ -177,14 +177,14 @@ def test_parse_ordered_facets_merges_blocks_sharing_a_facet_id():
 
 
 def test_parse_ordered_facets_no_repeated_facet_id_in_result():
-    """A facet list from `_parse_ordered_facets` carries each facetId at most once."""
+    """A facet list from `parse_ordered_facets` carries each facetId at most once."""
     facets_raw = [
         {"facetId": "A", "obsCount": 1},
         {"facetId": "A", "obsCount": 1},
         {"facetId": "A", "obsCount": 1},
         {"facetId": "B", "obsCount": 1},
     ]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     facet_ids = [f.facet_id for f in result]
     assert len(facet_ids) == len(set(facet_ids))
     assert result[0].obs_count == 3
@@ -197,7 +197,7 @@ def test_parse_ordered_facets_id_less_blocks_never_merge_with_each_other():
         {"obsCount": 1, "earliestDate": "2021", "latestDate": "2021"},
         {"facetId": "A", "obsCount": 1},
     ]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     assert len(result) == 3
     assert [f.facet_id for f in result] == [None, None, "A"]
     assert result[0].obs_count == 1
@@ -209,7 +209,7 @@ def test_parse_ordered_facets_merge_is_a_no_op_when_facet_ids_already_distinct()
         {"facetId": "A", "obsCount": 5, "earliestDate": "2020", "latestDate": "2020"},
         {"facetId": "B", "obsCount": 7, "earliestDate": "2021", "latestDate": "2021"},
     ]
-    result = _parse_ordered_facets(facets_raw, {}, with_dates=True)
+    result = parse_ordered_facets(facets_raw, {}, with_dates=True)
     assert [f.facet_id for f in result] == ["A", "B"]
     assert [f.obs_count for f in result] == [5, 7]
 

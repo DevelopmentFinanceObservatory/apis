@@ -12,20 +12,20 @@ import pytest
 
 from search.models import CoverageExact, Spec
 from tests.engine.test_read_plan_invariants import (
-    _AAA,
-    _CRA,
-    _CRB,
-    _CRC,
-    _answer,
-    _open_origin_answer,
-    _OpenOriginHoldings,
+    AAA,
+    CRA,
+    CRB,
+    CRC,
+    OpenOriginHoldings,
+    answer,
+    open_origin_answer,
 )
 
 # One debtor and two creditors left open: one holds four observations, the other one older
 # observation.
-_FOUR_AND_ONE: _OpenOriginHoldings = {
-    (_CRA, _AAA): [("f1", range(2019, 2023))],
-    (_CRB, _AAA): [("f1", range(2015, 2016))],
+_FOUR_AND_ONE: OpenOriginHoldings = {
+    (CRA, AAA): [("f1", range(2019, 2023))],
+    (CRB, AAA): [("f1", range(2015, 2016))],
 }
 
 
@@ -53,7 +53,7 @@ def test_an_open_role_read_limits_each_creditor_and_keeps_its_whole_count(
     search_settings(obs_preview_max_rows=2)
     requests: list[httpx.Request] = []
 
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request="dateless",
@@ -64,7 +64,7 @@ def test_an_open_role_read_limits_each_creditor_and_keeps_its_whole_count(
 
     observations = spec.resolved.observations
     assert observations is not None
-    assert _points_and_totals(spec) == {_CRA: (["2021", "2022"], 4), _CRB: (["2015"], 1)}
+    assert _points_and_totals(spec) == {CRA: (["2021", "2022"], 4), CRB: (["2015"], 1)}
     assert observations.total_obs == 5
     assert observations.truncated is True
     if not discovered:
@@ -79,21 +79,21 @@ def test_a_creditor_outside_coverage_leaves_each_planned_creditor_its_row_limit(
     """Coverage holds two creditors and the live read returns a third. Under a row limit of
     two each planned creditor keeps its latest two rows, as it would without the third."""
     search_settings(obs_preview_max_rows=2)
-    planned = {(creditor, _AAA): [("f1", range(2016, 2020))] for creditor in (_CRA, _CRB)}
+    planned = {(creditor, AAA): [("f1", range(2016, 2020))] for creditor in (CRA, CRB)}
 
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request="dateless",
         holdings=planned,
-        live_holdings=planned | {(_CRC, _AAA): [("f1", range(2016, 2020))]},
+        live_holdings=planned | {(CRC, AAA): [("f1", range(2016, 2020))]},
     )
 
     observations = spec.resolved.observations
     assert observations is not None
     assert _points_and_totals(spec) == {
-        _CRA: (["2018", "2019"], 4),
-        _CRB: (["2018", "2019"], 4),
+        CRA: (["2018", "2019"], 4),
+        CRB: (["2018", "2019"], 4),
     }
     assert observations.total_obs == 8
     assert observations.truncated is True
@@ -102,15 +102,15 @@ def test_a_creditor_outside_coverage_leaves_each_planned_creditor_its_row_limit(
 def test_an_open_role_read_within_its_row_limit_is_whole(monkeypatch, search_settings) -> None:
     search_settings(obs_preview_max_rows=4)
 
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch, search_settings, request="dateless", holdings=_FOUR_AND_ONE
     )
 
     observations = spec.resolved.observations
     assert observations is not None
     assert _points_and_totals(spec) == {
-        _CRA: (["2019", "2020", "2021", "2022"], 4),
-        _CRB: (["2015"], 1),
+        CRA: (["2019", "2020", "2021", "2022"], 4),
+        CRB: (["2015"], 1),
     }
     assert observations.total_obs == 5
     assert observations.truncated is False
@@ -123,13 +123,13 @@ def test_a_latest_read_serves_one_row_per_creditor_under_any_row_limit(
     2022 period from CRA alone, one row under a one-row limit."""
     search_settings(obs_preview_max_rows=1)
 
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch, search_settings, request="latest", holdings=_FOUR_AND_ONE
     )
 
     observations = spec.resolved.observations
     assert observations is not None
-    assert _points_and_totals(spec) == {_CRA: (["2022"], 1)}
+    assert _points_and_totals(spec) == {CRA: (["2022"], 1)}
     assert observations.truncated is False
 
 
@@ -138,7 +138,7 @@ def test_a_fully_bound_series_cut_by_the_row_limit_says_so(monkeypatch, search_s
     limit of two: Kenya and Uganda hold six points there and Norway five."""
     search_settings(obs_preview_max_rows=2)
 
-    spec = _answer(monkeypatch, search_settings, bulk=False, discovered=False, request="closed")
+    spec = answer(monkeypatch, search_settings, bulk=False, discovered=False, request="closed")
 
     observations = spec.resolved.observations
     assert observations is not None

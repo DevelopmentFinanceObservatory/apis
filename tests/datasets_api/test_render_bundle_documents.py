@@ -14,10 +14,6 @@ from pathlib import Path
 import frictionless
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.declarations import CRS_INCLUSIVE
-from code_index.shared import get_index
-from code_index.types import StatVarRow
 from datasets_api.manifest_models import (
     CitationSource,
     CitedDocumentation,
@@ -29,11 +25,20 @@ from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import (
     render_and_store,
 )
-from dc_graph.errors import GraphReadError
-from dfo_platform.config import PublicSiteSettings
-from materialise.bundle import ReproducingCall
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.download.bundle import ReproducingCall
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_of_rows
@@ -364,7 +369,9 @@ def test_a_crs_bundle_prints_the_site_link_only_for_a_replayable_identity(
 
 
 def test_a_failed_label_read_labels_each_code_with_itself_and_still_validates(tmp_path, caplog):
-    with caplog.at_level(logging.WARNING, logger="materialise.bundle_columns"):
+    with caplog.at_level(
+        logging.WARNING, logger="dfo_data_tools.materialise.download.bundle_columns"
+    ):
         files = _render_crs(graph=_FailingGraph(arcs={}))
     _validate(tmp_path, files)
 

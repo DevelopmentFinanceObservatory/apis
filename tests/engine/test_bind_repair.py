@@ -11,8 +11,8 @@ import dataclasses
 
 import pytest
 
-from code_index.shared import get_index
-from code_index.tokens import tokenize
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.tokens import tokenize
 from search.engine.bind import (
     DraftBindingEvidence,
     DraftBindingKind,

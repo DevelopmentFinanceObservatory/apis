@@ -54,9 +54,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureIndex, MeasurePartitionLabel
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, MeasurePartitionLabel
 from search.engine.qualifier_match import NamedMeasure, declared_measures_named
 
 type Verdict = Literal["holds", "some", "base", "contradicts", "unknown"]

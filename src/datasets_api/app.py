@@ -1,4 +1,4 @@
-"""Compose the Datasets API doors into one `dfo_platform.app.Surface`.
+"""Compose the Datasets API doors into one `dfo_data_tools.platform.web.app.Surface`.
 
 `datasets_surface()` combines each door's router, classifier, exception types, and admission
 checks, and owns the one lifespan that builds the doors' shared `Deps` (`datasets_api.deps`). The
@@ -45,8 +45,6 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from artifact_store import ArtifactStore
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import ArtifactReferenceWriter, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
@@ -96,22 +94,27 @@ from datasets_api.routing import build_id_grammar_refusal_router
 from datasets_api.store_errors import classify_store_exception
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
-from dc_sdmx import SdmxClient
-from dfo_platform.app import Surface
-from dfo_platform.doors import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
     combine_classifiers,
     endpoint_exemplars,
     flatten,
 )
-from graph_release.context import bound_served_release
-from graph_release.service import ReleaseService, get_release_service
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
-from origin_catalogue.service import CatalogueService, get_catalogue_service
-from series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
 from spec_registry.reader import SpecReader
@@ -145,7 +148,7 @@ def datasets_doors(
     publish_allowed_principals: frozenset[str] | None = None,
 ) -> tuple[DoorContribution, ...]:
     """Every Datasets door over `deps`, in route order, as `datasets_surface` composes them.
-    `code_index` is the index every request reads, `None` for `get_index()` per request. The
+    `dfo_data_tools.indexes.code_index` is the index every request reads, `None` for `get_index()` per request. The
     doors read the code index as they are built, so call this under a bound release."""
     return (
         build_meta_door(deps=deps, settings=settings, code_index=code_index),
@@ -217,10 +220,10 @@ def datasets_surface(
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
 
-    A given `code_index` serves every request. Left out, each request reads `get_index()`,
+    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads `get_index()`,
     which can change between requests. The index is read here, under the served release as a
     request reads it, so a release without one fails construction. `coverage` defaults to the
-    bound release's coverage (`series_coverage.shared.ReleaseCoverage`).
+    bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
     `pin_allowed_principals` and `publish_allowed_principals` set separate allowlists,
@@ -250,7 +253,7 @@ def datasets_surface(
     Raises:
         LookupError: A door's exemplars do not cover the endpoints it binds and the types it
             declares, or the code registry maps no one status for a code on the endpoint whose
-            routes raise it (`dfo_platform.doors.check_endpoint_exemplars`).
+            routes raise it (`dfo_data_tools.platform.web.doors.check_endpoint_exemplars`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()

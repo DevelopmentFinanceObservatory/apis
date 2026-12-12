@@ -54,7 +54,7 @@ __all__ = [
     "WriteReplyResponse",
 ]
 
-# -- fact summary (assembler.reply) -----------------------------------------
+# -- fact summary (dfo_data_tools.assembler.intents.reply) -----------------------------------------
 
 
 class FactSummarySeriesEntry(BaseModel):

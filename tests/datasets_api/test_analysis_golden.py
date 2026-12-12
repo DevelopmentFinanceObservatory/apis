@@ -14,7 +14,7 @@ from datasets_api.config import frame1_decode_fitting
 from datasets_api.maintenance import _job_budget_bytes, run_record_recipe_golden
 from datasets_api.recipe_golden import cases, recorded_facts, replay_case
 from datasets_api.recipe_replay import StoredRootSource
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 
 from ._analysis_doubles import (
     AID,

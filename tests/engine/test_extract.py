@@ -11,7 +11,7 @@ from typing import get_args
 import pytest
 
 import search.engine.extract as extract_module
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.engine.extract import (

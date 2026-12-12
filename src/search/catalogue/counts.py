@@ -4,7 +4,7 @@ index build.
 - Indicators (global only): the statistical variables search can serve, meaning the
   origin catalogue's base variables, its DFO variables, the coverage
   variables it does not withhold, and the UN variables (none with the UN
-  origin off), as `series_coverage.served_variables.served_variables` gives
+  origin off), as `dfo_data_tools.indexes.series_coverage.served_variables.served_variables` gives
   them.
 - Datasets (global only): distinct source-index entries (`entry_ref`) over
   the admitted provenances.
@@ -51,10 +51,28 @@ from typing import Final, cast
 import numpy as np
 import pyarrow as pa
 
-from code_index.multilaterals import COUNTRY_PREFIX
-from code_index.shared import dataset_of
-from code_index.types import PartyRow
-from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CatalogueSnapshot,
+    ProvenanceRow,
+    entry_ref,
+)
+from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    FACET_COLUMN,
+    FIRST_YEAR_COLUMN,
+    LAST_YEAR_COLUMN,
+)
+from dfo_data_tools.indexes.series_coverage.served_variables import (
+    GROUP_OF,
+    ORIGIN_GROUPS,
+    OriginGroup,
+    served_variables,
+)
 from search.catalogue.artifact import (
     AidCounts,
     Counts,
@@ -64,15 +82,6 @@ from search.catalogue.artifact import (
     PlaceCounts,
     YearRange,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import (
-    ABSENT_ENTITY,
-    FACET_COLUMN,
-    FIRST_YEAR_COLUMN,
-    LAST_YEAR_COLUMN,
-)
-from series_coverage.served_variables import GROUP_OF, ORIGIN_GROUPS, OriginGroup, served_variables
 
 _ROLES: Final[tuple[Role, ...]] = ("donor", "recipient")
 
@@ -122,7 +131,7 @@ def catalogue_counts(
     table and every row of `coverage`. `datasets` has the ids of the
     declared datasets (`CodeIndex.datasets`). Their coverage rows are the
     aid rows, a member provenance's rows read as its dataset's in the bound
-    release's code index (`code_index.shared.dataset_of`). The aid counts
+    release's code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). The aid counts
     leave out each aid row's party that totals other parties on its role's
     axis in the row's dataset (`parties`, `PartyRow.kind_over` of `total` on
     `COVERAGE_ROLE_AXES` for the facet's dataset), so the IMF trust funds, a

@@ -1,11 +1,11 @@
 """Expand the continents and subregions in the membership policy into member countries.
 
 A region's members are the present-day countries the membership policy applies for it
-(`entity_resolution.membership`, `countries` projection), the answer the Graph API's resolve
+(`dfo_data_tools.indexes.entity_resolution.pack.membership`, `countries` projection), the answer the Graph API's resolve
 and members doors give. Graph containment answers a different question (places with data) and
-misplaces sovereign states in several regions, so it stays with `materialise.place_scope`. A
+misplaces sovereign states in several regions, so it stays with `dfo_data_tools.materialise.reads.place_scope`. A
 query that names no place takes the default place scope the datasets mint takes
-(`materialise.place_scope`). Graph reads are synchronous. Async callers use
+(`dfo_data_tools.materialise.reads.place_scope`). Graph reads are synchronous. Async callers use
 `asyncio.to_thread`.
 """
 
@@ -16,9 +16,9 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from entity_resolution.membership import MembershipPolicy, NotRecorded
-from materialise import place_scope
-from materialise.place_scope import (
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, NotRecorded
+from dfo_data_tools.materialise.reads import default_presence, place_scope
+from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,
     DefaultScopeUnknownError,
@@ -93,7 +93,7 @@ def default_place_scope_message(scope: DefaultPlaceScope) -> str:
 
 
 class ConsultedPresence:
-    """A default-scope presence read (`materialise.place_scope.DefaultPresence`) as Search
+    """A default-scope presence read (`dfo_data_tools.materialise.reads.place_scope.DefaultPresence`) as Search
     reads it.
 
     A decision reads a `StatVar`'s scope only through `consulted_scope`, `consulted_union` and
@@ -207,7 +207,7 @@ def read_default_presence(
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
-    """The default place scopes (`materialise.place_scope.read_default_presence`) of
+    """The default place scopes (`dfo_data_tools.materialise.reads.default_presence.read_default_presence`) of
     `consulted` and `stat_vars` over Search's graph client, under the request's `deadline`.
     `sdmx` reads our variables' availability. `graph` reads the UN deployment's.
 
@@ -252,7 +252,7 @@ def _read_presence(
     """`place_scope.read_default_presence` over Search's clients, its read failures raised as
     `GraphReadFailure` (`read_default_presence`)."""
     try:
-        return place_scope.read_default_presence(
+        return default_presence.read_default_presence(
             graph=graph,
             availability=sdmx,
             stat_vars=stat_vars,
@@ -267,7 +267,7 @@ def _read_presence(
 def earth_countries(
     *, graph: EngineGraphClient, deadline: float | None = None
 ) -> ConsultedPresence:
-    """Earth's countries (`materialise.place_scope.earth_countries`) as a presence that covers
+    """Earth's countries (`dfo_data_tools.materialise.reads.place_scope.earth_countries`) as a presence that covers
     no `StatVar` yet, which a later `read_default_presence` takes as `known`. A listing that
     names no country raises `GraphReadFailure`."""
     try:

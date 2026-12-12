@@ -39,12 +39,12 @@ from datasets_api.doors import observations as observations_door
 from datasets_api.doors import publish as publish_door
 from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.recipe import pair
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import ParquetFrameChunks
-from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.recipe import pair
+from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 from . import _analysis_doubles as analysis_doubles
 from . import test_analysis_summed_roots as summed_fixture

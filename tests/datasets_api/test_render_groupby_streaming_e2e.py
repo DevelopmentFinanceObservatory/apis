@@ -7,16 +7,25 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
-from materialise import groupby_codes
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
-from materialise.frame_build import ParquetFrameChunks, ParquetFrameSink, build_frame
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.frames.frame_build import (
+    ParquetFrameChunks,
+    ParquetFrameSink,
+    build_frame,
+)
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of, frame_of_rows
@@ -185,7 +194,7 @@ def _parquet_frame() -> ParquetFrameChunks:
         pytest.param(
             _frames,
             None,
-            ((groupby_codes._Encoder, "finish"),),
+            ((groupby_codes.Encoder, "finish"),),
             id="arrow-slices-read",
         ),
     ],
@@ -207,7 +216,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
         raise AssertionError("the fold ran")
 
     coded: list[int] = []
-    add = groupby_codes._Encoder.add
+    add = groupby_codes.Encoder.add
 
     def coding(encoder, raw):
         coded.append(raw.num_rows)
@@ -215,7 +224,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
 
     for owner, name in fold_functions:
         monkeypatch.setattr(owner, name, unreached)
-    monkeypatch.setattr(groupby_codes._Encoder, "add", coding)
+    monkeypatch.setattr(groupby_codes.Encoder, "add", coding)
     with pytest.raises(OverCeilingError) as refused:
         _render(chunks(), frame_rows=frame_rows, groupby_fold_max_rows=len(_ROWS) - 1)
 

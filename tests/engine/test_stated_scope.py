@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from search.engine.stated_scope import (
     part_scope_intakes,
     read_stated_scope,

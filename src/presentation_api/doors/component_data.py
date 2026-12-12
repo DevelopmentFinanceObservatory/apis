@@ -1,13 +1,13 @@
 """The component data route serves the frame rows behind one component revision's shown values
 as CSV, XLSX, or Parquet, bundled by default, through
-`assembler.pipeline.export_component.export_component_data`.
+`dfo_data_tools.assembler.pipeline.export_component.export_component_data`.
 
 The route belongs to the components door: `build_components_door` registers it on its router, and
 it shares that door's executor, semaphore, timeout, and stores. The file of the card's shown values
-is bounded by the chart limits the release serves (`assembler.limits.chart_limits`): the number of observation groups a component resolves, the points in each group, and a table's rows. A bundle of a card
+is bounded by the chart limits the release serves (`dfo_data_tools.assembler.catalogue.limits.chart_limits`): the number of observation groups a component resolves, the points in each group, and a table's rows. A bundle of a card
 whose `select` lists the members of one dimension, when the frame has one the card leaves out,
 also has `data/<card-slug>-all-members.<format>`, the frame's rows at the periods the card shows
-for every member with a value there, totals included (`assembler.pipeline.export_component`). The
+for every member with a value there, totals included (`dfo_data_tools.assembler.pipeline.export_component`). The
 frame bounds that file, since the frame store loads at most `PUBLISH_MAX_ROWS` (250,000) rows
 (`presentation_store.frame_store`). The route builds either file in memory and serves the bytes
 directly. A revision is immutable, and its stored creation time fixes its file name. Its bytes
@@ -24,14 +24,14 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
-from assembler.pipeline.export_component import (
+from datasets_api.artifact_delivery import artifact_content_disposition
+from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
     export_component_data,
 )
-from datasets_api.artifact_delivery import artifact_content_disposition
-from dfo_platform import ProblemSpec, refused
-from materialise.formats import ExcelIllegalCharacterError
+from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
+from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 from presentation_api.codes import retryable_for
 from presentation_api.openapi_examples import BUNDLE, FORMAT, ComponentIdPath, RevisionPath
 from presentation_api.path_params import require_component_id

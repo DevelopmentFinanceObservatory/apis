@@ -83,17 +83,23 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Literal
 
-from code_index import CodeIndex
-from dc_graph import (
-    UNRESOLVED_NODE,
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    display_name,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
-    GraphReadError,
     SubjectsCoverageFlag,
-    display_name,
 )
-from dfo_platform.executor import ContextCarryingExecutor
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, OriginId
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.schema_models import (
@@ -106,8 +112,6 @@ from graph_api.schema_models import (
     SchemaTerm,
     SchemaTerms,
 )
-from origin_catalogue import Catalogue, OriginId
-from origin_catalogue.origins import UN_ID_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +133,10 @@ BUILD_CONCURRENCY: Final[int] = 24
 """The most reads one build runs at once. Each node read is one request, or one at a time when
 the mixer answers a continuation, and each listing is one, so the build has at most this many
 requests in flight beside the confirmation probes, which the process-wide pool of 16 probe
-threads bounds (`dc_graph.client._PROBES`)."""
+threads bounds (`dfo_data_tools.datacommons.graph.reads.node_arcs._PROBES`)."""
 
 _NODE_READ_CHUNK: Final[int] = 12
-"""The most dcids one node read names: `dc_graph.GraphClient`'s default `->*` chunk, so each
+"""The most dcids one node read names: `dfo_data_tools.datacommons.graph.client.GraphClient`'s default `->*` chunk, so each
 read is one request. A chunk of 12 schema nodes carries 65 to 124 arc values, well inside the
 mixer's page of about 500."""
 
@@ -258,7 +262,7 @@ def fold_listings(
 
 
 def schema_term(dcid: str, term: ListedTerm, *, declared_by: DeclaredBy | None) -> SchemaTerm:
-    """`dcid` as a `SchemaTerm` of the terms list, labelled by `dc_graph.display_name`."""
+    """`dcid` as a `SchemaTerm` of the terms list, labelled by `dfo_data_tools.datacommons.graph.wire.arcs.display_name`."""
     return SchemaTerm(
         ref=dcid,
         label=display_name(term.names, dcid),

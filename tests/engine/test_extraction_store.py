@@ -22,7 +22,7 @@ from pydantic import BaseModel, create_model
 
 import search.engine.clients.llm as llm_module
 import search.engine.extract as extract_module
-from origin_catalogue.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
 from search.engine.errors import LLMInfraError, LLMOutputRefused

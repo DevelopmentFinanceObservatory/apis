@@ -17,7 +17,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.shared import get_index
 from dataset_store.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,
@@ -39,6 +38,7 @@ from datasets_api.versions import (
     VersionRecord,
     VersionsPageKey,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
 

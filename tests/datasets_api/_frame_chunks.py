@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Sequence
 
 from dfo_frame_grammar import STATUS_COLUMN, UNIT_COLUMN, Frame, unit_cell_to_json
 
-from materialise.formats import frame_entity_columns
+from dfo_data_tools.materialise.output.formats import frame_entity_columns
 
 
 def frame_of_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> Frame:

@@ -12,32 +12,37 @@ from typing import cast
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving import service as catalogue_service_module
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CardFacts,
+    Catalogue,
+    CatalogueSnapshot,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.release.serving import service as release_service_module
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from graph_api import deps as deps_module
 from graph_api.dataset_usage import build_usage
 from graph_api.doors import schema as schema_door
 from graph_api.origin_usage import build_origin_usage
-from graph_release import service as release_service_module
-from graph_release.context import bound_release
-from graph_release.service import Release, ReleaseService
-from origin_catalogue import BASE, UN_SYSTEM, CardFacts, Catalogue, CatalogueSnapshot
-from origin_catalogue import service as catalogue_service_module
-from origin_catalogue.arc_tables import ArcTables
-from origin_catalogue.service import CatalogueService
-from origin_catalogue.un_mirror import UnArc
-from tests.graph_release.support import (
-    KEYED_ALIKE_CHANGES,
-    origin_release,
-    release_keyed_alike,
-)
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
-from tests.origin_catalogue.support import named_labels
+from tests.data_tools.indexes.origin_catalogue.support import named_labels
+from tests.data_tools.release.support import (
+    KEYED_ALIKE_CHANGES,
+    origin_release,
+    release_keyed_alike,
+)
 
 from .conftest import FakeGraphNodeReader, make_client
 
@@ -468,7 +473,7 @@ def test_a_request_bound_to_another_catalogue_build_builds_the_body_again(
     )
 
     with (
-        catalogue_service_module._singleton.poisoned_for_test(service),
+        catalogue_service_module.singleton.poisoned_for_test(service),
         make_client() as client,
     ):
         first = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
@@ -509,7 +514,7 @@ class _SwappableReleases:
 
 @contextmanager
 def _serving_releases(releases: _SwappableReleases) -> Iterator[None]:
-    with release_service_module._singleton.poisoned_for_test(cast("ReleaseService", releases)):
+    with release_service_module.singleton.poisoned_for_test(cast("ReleaseService", releases)):
         yield
 
 

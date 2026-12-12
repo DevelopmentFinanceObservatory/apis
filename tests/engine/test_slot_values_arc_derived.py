@@ -5,7 +5,7 @@ A synthetic two-member set binding exercises values that the recorded query fixt
 
 from __future__ import annotations
 
-from materialise.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.models import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest

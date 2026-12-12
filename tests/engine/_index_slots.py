@@ -1,7 +1,7 @@
 """Slot keys of the fixture index's five-tuples, for test shapes and identities.
 
 `derive_shapes` gives an index-carried shape one slot key per constraint property its
-family's rows carry (`code_index.query.IndexFamily`), and the identity minted from it one
+family's rows carry (`dfo_data_tools.indexes.code_index.model.five_tuples.IndexFamily`), and the identity minted from it one
 slot per key. The code index decides the membership of a query only when its slot keys cover
 a row of one family, so a test shape or identity that reads an index population carries the
 same keys. These helpers read a five-tuple's first family, the CRS one where the CRS
@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 
-from code_index import FamilyQuery
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import (
     CodedQualifier,
@@ -31,7 +32,6 @@ from search.engine.region.phase_rank_bind import (
 from search.engine.retrieval.bound_values import shape_query, vocabulary_datasets
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import IdentityBindingUnbound, IdentitySlot
-from statvar_members import FiveTuple
 
 
 def index_slot_properties(

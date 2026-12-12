@@ -11,13 +11,13 @@ from search.models import ResubmitIdentityPayload
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._harness import walk_options
 from tests.engine.test_resubmit_edit_detection import (
-    _PURPOSE_ROLLUP,
-    _coverage_for,
-    _elected_members,
-    _health_base,
-    _health_graph,
-    _member_rows,
-    _sdmx_for,
+    PURPOSE_ROLLUP,
+    coverage_for,
+    elected_members,
+    health_base,
+    health_graph,
+    member_rows_of,
+    sdmx_for,
 )
 
 
@@ -26,11 +26,11 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
 ):
     """A 200-member seed must not truncate the family returned by the fixture index's
     election. With or without that seed, the response retains the full count."""
-    _base_spec_id, base_identity = _health_base(purpose=_PURPOSE_ROLLUP)
-    member_dcids = _elected_members(_PURPOSE_ROLLUP)
-    member_rows = _member_rows(member_dcids)
-    graph = _health_graph(member_rows, places=["country/KEN"])
-    sdmx = _sdmx_for(member_dcids, "country/KEN")
+    _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
+    member_dcids = elected_members(PURPOSE_ROLLUP)
+    member_rows = member_rows_of(member_dcids)
+    graph = health_graph(member_rows, places=["country/KEN"])
+    sdmx = sdmx_for(member_dcids, "country/KEN")
     materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
     truncated_seed = list(member_dcids)[:200]
@@ -43,7 +43,7 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
         identity=base_identity,
     )
 
-    coverage = _coverage_for(member_dcids, "country/KEN", monkeypatch)
+    coverage = coverage_for(member_dcids, "country/KEN", monkeypatch)
     region_no_seed = resolve_spec_resubmit(
         inp=inp_no_seed,
         graph=graph,
@@ -70,15 +70,15 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
 def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monkeypatch):
     """An elected member absent from the graph is dropped, leaving the other
     real family members available for resolution."""
-    _base_spec_id, base_identity = _health_base(purpose=_PURPOSE_ROLLUP)
-    member_dcids = _elected_members(_PURPOSE_ROLLUP)
+    _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
+    member_dcids = elected_members(PURPOSE_ROLLUP)
     present_dcids = list(member_dcids)[:-1]
     absent_dcid = member_dcids[-1]
     assert absent_dcid not in present_dcids
 
-    member_rows = _member_rows(present_dcids)
-    graph = _health_graph(member_rows, places=["country/KEN"])
-    sdmx = _sdmx_for(present_dcids, "country/KEN")
+    member_rows = member_rows_of(present_dcids)
+    graph = health_graph(member_rows, places=["country/KEN"])
+    sdmx = sdmx_for(present_dcids, "country/KEN")
     # The graph reader's own "family" scan never learns about absent_dcid
     # either -- it was never a fixture node -- matching a real absent index
     # row, which the live graph simply has nothing for.
@@ -89,7 +89,7 @@ def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monke
         inp=inp,
         graph=graph,
         sdmx=sdmx,
-        coverage=_coverage_for(present_dcids, "country/KEN", monkeypatch),
+        coverage=coverage_for(present_dcids, "country/KEN", monkeypatch),
         options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
     )
 

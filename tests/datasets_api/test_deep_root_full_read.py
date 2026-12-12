@@ -15,11 +15,11 @@ import pytest
 
 from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
-from materialise.graph import Facet
-from materialise.trace import MULTI_VALUED_SHOWN
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
 from spec_registry.identity import recompute_identity
-from statvar_members import member_digest
 
 from ._graph_doubles import FirstPageWithholdingGraphReader
 from ._identity_builders import described_identity, register_body

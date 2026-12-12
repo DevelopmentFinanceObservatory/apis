@@ -11,12 +11,12 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.types import CodeSystemDeclaration
 from datasets_api import version
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration
 
 
 def _baseline_capability_document() -> dict:

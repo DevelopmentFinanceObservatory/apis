@@ -157,7 +157,7 @@ def _planned_alternates(state: ResolveState, alt_indices: list[int]) -> set[int]
     }
 
 
-def _observed(
+def observed(
     monkeypatch: pytest.MonkeyPatch,
     resolve: Callable[[], Answer],
     *,
@@ -242,7 +242,7 @@ def assert_alternates_replay(
     mints the identity the same question electing it mints, and return each such
     alternate's Spec by capped-shape index. `resolve` runs the question with a fresh model
     double each call. The question must offer at least one such alternate."""
-    first, _response = _observed(monkeypatch, resolve)
+    first, _response = observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
     assert not first.dropped, first.dropped
@@ -256,7 +256,7 @@ def assert_alternates_replay(
     )
     assert derived, "the question offers no alternate that settles the reply on its own shape"
     for index in derived:
-        switched, response = _observed(monkeypatch, resolve, chosen=index)
+        switched, response = observed(monkeypatch, resolve, chosen=index)
         assert switched.state is not None and switched.state.elected_index == index
         elected = _answered(response)
         alternate = first.specs[index]
@@ -273,7 +273,7 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     the whole part its answer states (`whole_part`), and return its Spec. `resolve` runs
     the question with a fresh model double each call. The question must answer through a
     stand-in."""
-    first, response = _observed(monkeypatch, resolve)
+    first, response = observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
     assert not first.dropped, first.dropped
@@ -283,7 +283,7 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     # The switched run is the question electing the stand-in as it stands, alternates and
     # breakdown candidates included, so a family with no total drops a breakdown without
     # data and states `family_total_absent` as the stand-in's answer must.
-    switched, response = _observed(
+    switched, response = observed(
         monkeypatch, resolve, chosen=state.elected_index, single_shape=False
     )
     assert switched.state is not None and switched.elected == state.elected_index

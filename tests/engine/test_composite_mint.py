@@ -13,8 +13,9 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.composites import component_identities, table_identity
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine import same_shape, spec_build
 from search.engine.region import (
     candidate_grounding,
@@ -30,19 +31,18 @@ from search.engine.retrieval.role_scope import DiscoveredScope
 from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, CoverageBare, Spec, Warning
 from search.scope import composite
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.engine.test_dac2a_destination_populations import (
-    _HELD,
-    _SCENARIOS,
-    _VARIABLE,
-    _graph_with_parties,
-    _patched_coverage,
-    _sdmx,
+    HELD,
+    SCENARIOS,
+    VARIABLE,
+    fake_sdmx,
+    graph_with_parties,
+    patched_coverage,
 )
-from tests.engine.test_promote_shape_sample import _USA, _YEARS
+from tests.engine.test_promote_shape_sample import USA, YEARS
 
 _CALLERS = (phase_answer, promote_ground, candidate_grounding, grounding, phase_shared, same_shape)
 """Every module that builds a Spec."""
@@ -57,7 +57,7 @@ class _Built:
     spec: Spec
 
 
-def _recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
+def recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
     """Every `build_spec` call any caller makes from here on, in order."""
     built: list[_Built] = []
 
@@ -73,12 +73,12 @@ def _recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
 
 def _minted(monkeypatch: pytest.MonkeyPatch, run: Callable[[], object]) -> list[_Built]:
     """Each `build_spec` call `run` makes that mints a Spec as a composite."""
-    built = _recorded_builds(monkeypatch)
+    built = recorded_builds(monkeypatch)
     run()
     return [item for item in built if item.kwargs.get("composite") is not None]
 
 
-def _headline_coverage(document: dict[str, Any], *, origin: str = _USA) -> FakeCoverageService:
+def headline_coverage(document: dict[str, Any], *, origin: str = USA) -> FakeCoverageService:
     """Series over 2005 to 2024 from `origin`, the United States unless named, for every
     member a mint of `document`'s table or of any of its components serves."""
     index = get_index()
@@ -90,22 +90,22 @@ def _headline_coverage(document: dict[str, Any], *, origin: str = _USA) -> FakeC
         {m for doc in identities for m in served_members(BaseIdentity.model_validate(doc)) or ()}
     )
     roles = dict.fromkeys(members, RoleNames(donor="financingProvider", recipient=None))
-    rows = [(dcid, "facet", origin, "", _YEARS) for dcid in members]
+    rows = [(dcid, "facet", origin, "", YEARS) for dcid in members]
     return FakeCoverageService(build_coverage_index(rows, role_names=roles))
 
 
 @pytest.fixture
 def _dac2a_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     """The DAC2a fixture's coverage snapshot (`test_dac2a_destination_populations`)."""
-    _patched_coverage(monkeypatch, _HELD)
+    patched_coverage(monkeypatch, HELD)
 
 
 def _fresh(scenario: str) -> Callable[[], object]:
     return lambda: offline_resolve(
-        _SCENARIOS[scenario](),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(),
+        SCENARIOS[scenario](),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
     )
 
 

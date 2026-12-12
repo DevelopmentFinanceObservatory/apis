@@ -16,19 +16,29 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-import code_index.composites as composites_module
-from code_index.composites import destination_population
-from code_index.declarations import COMPOSITES, DAC2A_BILATERAL, DAC2A_INCLUSIVE
-from code_index.loader import parse_index
-from code_index.scope_conventions import BILATERAL_SOURCES, destination_side
-from code_index.shared import get_index
+import dfo_data_tools.indexes.code_index.model.composites as composites_module
 from datasets_api.adapter import composite_components
-from dc_sdmx import SdmxClient
-from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.composites import destination_population
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    DAC2A_BILATERAL,
+    DAC2A_INCLUSIVE,
+)
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BILATERAL_SOURCES,
+    destination_side,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+)
 from spec_registry import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.code_index.support import INDEX_FIXTURE
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._artifact_doubles import FakeArtifactStore

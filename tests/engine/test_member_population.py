@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import asyncio
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft
-from series_coverage.schema import RoleNames
 from tests.engine import test_index_sourced_grounding as _idx
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
@@ -21,11 +21,11 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._index_slots import index_slot_keys
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_standard_resolve import (
-    _RECIPIENT,
-    _SET_SV_A,
-    _SET_SV_B,
-    _graph_with_data_for,
-    _two_member_set_shape,
+    RECIPIENT,
+    SET_SV_A,
+    SET_SV_B,
+    graph_with_data_for,
+    two_member_set_shape,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -56,12 +56,12 @@ def test_standard_resolve_confirmed_population_exceeds_the_elected_winner():
     only the first. `population.confirmed` counts all three (#893).
     """
     shape = _three_member_shape()
-    graph = _graph_with_data_for(_MEMBER_A, _MEMBER_B, _MEMBER_C)
+    graph = graph_with_data_for(_MEMBER_A, _MEMBER_B, _MEMBER_C)
 
     result = materialise(
         shape,
         [],
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -78,7 +78,7 @@ def test_standard_resolve_confirmed_population_exceeds_the_elected_winner():
 
 def test_set_binding_collected_count_matches_population_confirmed():
     """A set binding ships every confirmed member, so both counts agree."""
-    shape = _two_member_set_shape()
+    shape = two_member_set_shape()
     bindings = [
         SlotBindingDraft(
             axis="how",
@@ -87,12 +87,12 @@ def test_set_binding_collected_count_matches_population_confirmed():
             value_dcids=["SourceA", "SourceB"],
         ),
     ]
-    graph = _graph_with_data_for(_SET_SV_A, _SET_SV_B)
+    graph = graph_with_data_for(SET_SV_A, SET_SV_B)
 
     result = materialise(
         shape,
         bindings,
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -100,7 +100,7 @@ def test_set_binding_collected_count_matches_population_confirmed():
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_SET_SV_A, _SET_SV_B]
+    assert result.sv_dcids == [SET_SV_A, SET_SV_B]
     assert result.population is not None
     assert result.population.confirmed == len(result.sv_dcids) == 2
 
@@ -113,18 +113,18 @@ def _index_sourced_shape() -> ShapeDraft:
     return ShapeDraft(
         shape_id="test_population_exact_index_sourced_shape",
         label="test index-sourced shape",
-        pop_type_dcid=_idx._POP_TYPE,
-        meas_prop_dcid=_idx._MEAS_PROP,
-        stat_type_dcid=_idx._STAT_TYPE,
-        meas_qual_dcid=_idx._MEAS_QUAL,
+        pop_type_dcid=_idx.POP_TYPE,
+        meas_prop_dcid=_idx.MEAS_PROP,
+        stat_type_dcid=_idx.STAT_TYPE,
+        meas_qual_dcid=_idx.MEAS_QUAL,
         meas_denom_dcid=None,
         slot_keys=index_slot_keys(
-            population_type=_idx._POP_TYPE,
-            measured_property=_idx._MEAS_PROP,
-            stat_type=_idx._STAT_TYPE,
-            measurement_qualifier=_idx._MEAS_QUAL,
+            population_type=_idx.POP_TYPE,
+            measured_property=_idx.MEAS_PROP,
+            stat_type=_idx.STAT_TYPE,
+            measurement_qualifier=_idx.MEAS_QUAL,
         ),
-        sv_arc_facts={_idx._RECALLED_SV: {}},
+        sv_arc_facts={_idx.RECALLED_SV: {}},
         sv_arc_facts_complete=False,
         declared_roles=("creditor", "debtor"),
         representative_score=0.9,
@@ -139,23 +139,23 @@ def test_index_sourced_population_is_exact(monkeypatch):
     bindings = [
         SlotBindingDraft(
             axis="how",
-            property_dcid=_idx._PROP_PURPOSE,
+            property_dcid=_idx.PROP_PURPOSE,
             kind="value",
-            value_dcids=[_idx._EXTRA_PURPOSE],
+            value_dcids=[_idx.EXTRA_PURPOSE],
         )
     ]
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_idx._EXTRA_SV, "f1", "country/FRA", _idx._KEN_DCID, [2020])],
+        [(_idx.EXTRA_SV, "f1", "country/FRA", _idx.KEN_DCID, [2020])],
         role_names={
-            _idx._EXTRA_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            _idx.EXTRA_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
     )
 
     result = graph_confirm_resolve(
         shape=shape,
         bindings=bindings,
-        subject_dcids=[_idx._KEN_DCID],
+        subject_dcids=[_idx.KEN_DCID],
         origin_dcids=["country/FRA"],
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
@@ -168,7 +168,7 @@ def test_index_sourced_population_is_exact(monkeypatch):
     assert result.population.exact is True
     assert result.population.admitted >= 1
     assert result.population.confirmed == 1
-    assert result.sv_dcids == [_idx._EXTRA_SV]
+    assert result.sv_dcids == [_idx.EXTRA_SV]
 
 
 _RECALL_MEMBER = "TestRecallPoolMember_A"
@@ -198,12 +198,12 @@ def test_recall_pool_population_is_inexact():
     """This synthetic five-tuple misses the index, so the capped recall pool
     supplies only a floor and `exact` is false."""
     shape = _recall_pool_shape()
-    graph = _graph_with_data_for(_RECALL_MEMBER)
+    graph = graph_with_data_for(_RECALL_MEMBER)
 
     result = materialise(
         shape,
         [],
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

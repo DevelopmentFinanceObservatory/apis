@@ -18,13 +18,18 @@ from datasets_api import kinds
 from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
-from dc_sdmx import SdmxClient
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    build_graph_client,
+)
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.materialise.test_observation_rows import _sdmx_never_called
-from tests.materialise.un_deployment import (
+from tests.data_tools.materialise.frames.test_observation_rows import sdmx_never_called
+from tests.data_tools.materialise.un_deployment import (
     OURS_API,
     UN_API,
     UN_SECOND_VARIABLE,
@@ -82,7 +87,7 @@ def _client(graph: OriginGraphClient) -> TestClient:
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         graph=graph,
-        sdmx=_sdmx_never_called(),
+        sdmx=sdmx_never_called(),
         artifact_store=FakeArtifactStore(),
         snapshot_reader=FakeSnapshotReader(),
         reference_writer=FakeArtifactReferenceWriter(),
@@ -117,7 +122,7 @@ def _through_the_worker(
     """Submit `body` over budget and return the poll of the operation the worker ran."""
     monkeypatch.setattr(kinds.spec_id, "within_sync_budget", lambda estimate, **_: False)
     api_client, _operation_store, forwarded = api_and_worker(
-        graph=graph, sdmx=_sdmx_never_called, coverage=_coverage
+        graph=graph, sdmx=sdmx_never_called, coverage=_coverage
     )
     submitted = api_client.post("/api/datasets", json=body)
     assert submitted.status_code == 202, submitted.text

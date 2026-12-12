@@ -15,14 +15,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
-from graph_generation import FakeGeneration, GenerationStamp
-from graph_release.context import bound_release
-from materialise.facets import bound_variable_breadth
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError
-from origin_catalogue import note_un_blocked_places, record_un_read_failure
-from origin_catalogue.read_identity import ReadIdentity
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine import config
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.options import surface
@@ -42,21 +44,23 @@ from search.models import (
     OptionsSet,
     Warning,
 )
-from series_coverage.shared import get_coverage_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import SECOND_VIEW_RELEASES, open_view_release
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
-    _KENYA_DCID,
-    _LIFE_EXPECTANCY_ARCS,
-    _LIFE_EXPECTANCY_SHAPE,
-    _LIFE_EXPECTANCY_SUBJECTS,
-    _LIFE_EXPECTANCY_SV,
+    KENYA_DCID,
+    LIFE_EXPECTANCY_ARCS,
+    LIFE_EXPECTANCY_SHAPE,
+    LIFE_EXPECTANCY_SUBJECTS,
+    LIFE_EXPECTANCY_SV,
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)
 """The read identity every key here is built under, unless a test varies it."""
@@ -66,27 +70,27 @@ _KENYA_CHILD_DCID = "administrativearea1/KEN_X"
 _GHANA_CHILD_DCID = "administrativearea1/GHA_Y"
 
 _NODES = {
-    _KENYA_DCID: {"label": "Kenya", "type": "Country"},
+    KENYA_DCID: {"label": "Kenya", "type": "Country"},
     _GHANA_DCID: {"label": "Ghana", "type": "Country"},
     _KENYA_CHILD_DCID: {"label": "Kenya County", "type": "AdministrativeArea1"},
     _GHANA_CHILD_DCID: {"label": "Ghana County", "type": "AdministrativeArea1"},
 }
 _CHILDREN = {
-    "Earth": {"Country": [_KENYA_DCID, _GHANA_DCID]},
-    _KENYA_DCID: {"AdministrativeArea1": [_KENYA_CHILD_DCID]},
+    "Earth": {"Country": [KENYA_DCID, _GHANA_DCID]},
+    KENYA_DCID: {"AdministrativeArea1": [_KENYA_CHILD_DCID]},
     _GHANA_DCID: {"AdministrativeArea1": [_GHANA_CHILD_DCID]},
 }
 _OBS = {
-    f"{_LIFE_EXPECTANCY_SV}|{_KENYA_DCID}": [
+    f"{LIFE_EXPECTANCY_SV}|{KENYA_DCID}": [
         {"earliestDate": "1960", "latestDate": "2024", "obsCount": 65}
     ],
-    f"{_LIFE_EXPECTANCY_SV}|{_GHANA_DCID}": [
+    f"{LIFE_EXPECTANCY_SV}|{_GHANA_DCID}": [
         {"earliestDate": "1960", "latestDate": "2024", "obsCount": 60}
     ],
-    f"{_LIFE_EXPECTANCY_SV}|{_KENYA_CHILD_DCID}": [
+    f"{LIFE_EXPECTANCY_SV}|{_KENYA_CHILD_DCID}": [
         {"earliestDate": "1960", "latestDate": "2024", "obsCount": 10}
     ],
-    f"{_LIFE_EXPECTANCY_SV}|{_GHANA_CHILD_DCID}": [
+    f"{LIFE_EXPECTANCY_SV}|{_GHANA_CHILD_DCID}": [
         {"earliestDate": "1960", "latestDate": "2024", "obsCount": 12}
     ],
 }
@@ -119,7 +123,7 @@ def _counting_graph() -> _CountingGraph:
 
 
 def _materialise_graph() -> FakeGraphReader:
-    return FakeGraphReader(arcs=_LIFE_EXPECTANCY_ARCS, subjects=_LIFE_EXPECTANCY_SUBJECTS)
+    return FakeGraphReader(arcs=LIFE_EXPECTANCY_ARCS, subjects=LIFE_EXPECTANCY_SUBJECTS)
 
 
 class _FailingFacetsGraphReader(FakeGraphReader):
@@ -146,7 +150,7 @@ def _make_client(*, graph: FakeGraph, materialise_graph, cache: OptionsResponseC
 
 def _identity(*, entities: dict[str, list[str]] | None = None) -> BaseIdentity:
     return BaseIdentity(
-        shape=_LIFE_EXPECTANCY_SHAPE,
+        shape=LIFE_EXPECTANCY_SHAPE,
         slots=[],
         entities=entities or {},
         requested_window=IdentityWindowAll(),
@@ -181,7 +185,7 @@ def _peers_target(*, identity: BaseIdentity | None = None) -> ResolvedOptionsTar
     return ResolvedOptionsTarget(
         identity=identity if identity is not None else _identity(),
         population=OptionsPopulation(
-            stat_var_dcids=(_LIFE_EXPECTANCY_SV,),
+            stat_var_dcids=(LIFE_EXPECTANCY_SV,),
             declared_roles=("observationAbout",),
             source="graph",
         ),
@@ -194,7 +198,7 @@ def _peers_target(*, identity: BaseIdentity | None = None) -> ResolvedOptionsTar
 
 class TestCacheKeyMovesWithTheCoverageStamp:
     def test_a_coverage_republish_changes_the_key(self):
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         target = _peers_target()
 
         key_a = options_response_cache_key(
@@ -224,7 +228,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
     ):
         """The options read the release's coverage view, so a release whose coverage view reads
         another part or build year keys apart, and one serving the same views keys alike."""
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         target = _peers_target()
         keys = []
         for release in (
@@ -246,7 +250,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
         assert (keys[0] == keys[1]) is shared
 
     def test_the_same_coverage_stamp_reproduces_the_same_key(self):
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         target = _peers_target()
         coverage = empty_coverage_snapshot(stamp="stamp-a")
 
@@ -282,7 +286,7 @@ class TestCacheKeyMovesWithTheOriginCatalogue:
     def test_a_catalogue_reload_changes_the_key(self, other: FakeCatalogue):
         """A reload moves the origin catalogue build and leaves the graph generation, so the
         build and the UN System setting it admits by are part of the key."""
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         target = _peers_target()
         coverage = empty_coverage_snapshot()
 
@@ -318,7 +322,7 @@ class TestCacheKeyMovesWithTheReadIdentity:
         off among them, while the coverage key stays equal."""
         from dataclasses import replace
 
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         target = _peers_target()
         coverage = empty_coverage_snapshot()
 
@@ -351,7 +355,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
         )
         from search.models import IdentityCurrencyRole, IdentityFacetValueNationalCurrency
 
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         unit = IdentityFacetValueNationalCurrency(
             national_currency=IdentityCurrencyRole(role="observationAbout")
         )
@@ -375,22 +379,22 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
                     read=_READ,
                 )
 
-        assert key_under({_KENYA_DCID: "KES"}) == key_under({_KENYA_DCID: "KES"})
-        assert key_under({_KENYA_DCID: "KES"}) != key_under({_KENYA_DCID: "USD"})
+        assert key_under({KENYA_DCID: "KES"}) == key_under({KENYA_DCID: "KES"})
+        assert key_under({KENYA_DCID: "KES"}) != key_under({KENYA_DCID: "USD"})
 
 
 class TestCacheKeyMovesWithTheOpenedRole:
     def test_each_opened_role_keys_its_own_entry(self):
         """The key reads the identity the population was elected from, so one posted request
         keys apart under each flow axis the door opened."""
-        req = _peers_request(_KENYA_DCID)
+        req = _peers_request(KENYA_DCID)
         coverage = empty_coverage_snapshot()
         keys = {
             options_response_cache_key(
                 req,
                 _peers_target(
                     identity=BaseIdentity(
-                        shape=_LIFE_EXPECTANCY_SHAPE,
+                        shape=LIFE_EXPECTANCY_SHAPE,
                         slots=[],
                         entities={},
                         open_roles=open_roles,
@@ -419,7 +423,7 @@ class TestRepeatRequestHitsTheCache:
         client = _make_client(
             graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
         )
-        body = _body(_peers_request(_KENYA_DCID))
+        body = _body(_peers_request(KENYA_DCID))
 
         resp1 = client.post("/api/search/options", json=body)
         assert resp1.status_code == 200
@@ -452,7 +456,7 @@ class TestPeersVsChildrenSharing:
             graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
         )
 
-        resp_kenya = client.post("/api/search/options", json=_body(_peers_request(_KENYA_DCID)))
+        resp_kenya = client.post("/api/search/options", json=_body(_peers_request(KENYA_DCID)))
         assert resp_kenya.status_code == 200
         after_kenya = (graph.child_places_batch_calls, graph.entities_with_data_calls)
 
@@ -468,7 +472,7 @@ class TestPeersVsChildrenSharing:
             graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
         )
 
-        resp_kenya = client.post("/api/search/options", json=_body(_children_request(_KENYA_DCID)))
+        resp_kenya = client.post("/api/search/options", json=_body(_children_request(KENYA_DCID)))
         assert resp_kenya.status_code == 200
         calls_after_kenya = graph.child_places_batch_calls
 
@@ -492,12 +496,12 @@ class TestDegradedResultsAreNeverCached:
     def test_a_coverage_probe_failure_is_not_cached(self):
         graph = _counting_graph()
         materialise_graph = _FailingFacetsGraphReader(
-            arcs=_LIFE_EXPECTANCY_ARCS, subjects=_LIFE_EXPECTANCY_SUBJECTS
+            arcs=LIFE_EXPECTANCY_ARCS, subjects=LIFE_EXPECTANCY_SUBJECTS
         )
         client = _make_client(
             graph=graph, materialise_graph=materialise_graph, cache=OptionsResponseCache()
         )
-        body = _body(_peers_request(_KENYA_DCID, include_coverage=True))
+        body = _body(_peers_request(KENYA_DCID, include_coverage=True))
 
         resp1 = client.post("/api/search/options", json=body)
         assert resp1.status_code == 200
@@ -642,11 +646,11 @@ class TestUnSystemWarnings:
         monkeypatch.setattr(surface, "_observation_about_options_set", unserving)
         graph = _counting_graph()
         service = fake_catalogue_service(FakeCatalogue(un_blocked_places=build_refuses))
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = _make_client(
                 graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
             )
-            body = _body(_peers_request(_KENYA_DCID))
+            body = _body(_peers_request(KENYA_DCID))
 
             resp1 = client.post("/api/search/options", json=body)
             after_first = graph.child_places_batch_calls
@@ -668,11 +672,11 @@ class TestCatalogueReload:
         service = fake_catalogue_service()
         served = [FakeCatalogue(build_id="build-a")]
         monkeypatch.setattr(service, "snapshot", lambda: served[0])
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = _make_client(
                 graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
             )
-            body = _body(_peers_request(_KENYA_DCID))
+            body = _body(_peers_request(KENYA_DCID))
 
             client.post("/api/search/options", json=body)
             after_first = graph.child_places_batch_calls
@@ -697,7 +701,7 @@ class TestRefusalsStillFireOnAWarmCache:
             graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
         )
 
-        warm = client.post("/api/search/options", json=_body(_peers_request(_KENYA_DCID)))
+        warm = client.post("/api/search/options", json=_body(_peers_request(KENYA_DCID)))
         assert warm.status_code == 200
 
         bad_identity = _identity(entities={"observationAbout": ["country/DOES_NOT_EXIST"]})
@@ -907,7 +911,7 @@ class TestFailedTaskExceptionIsAlwaysRetrieved:
 
 # ---------------------------------------------------------------------------
 # Generation keying: every entry's own key and lifetime come from the
-# `graph_generation.GenerationProvider` stamp captured for that call.
+# `dfo_data_tools.platform.generation.protocol.GenerationProvider` stamp captured for that call.
 # ---------------------------------------------------------------------------
 
 

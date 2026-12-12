@@ -10,8 +10,17 @@ from collections.abc import Callable
 
 import pytest
 
-from code_index import CodeIndex
-from dc_graph import UNRESOLVED_NODE, ArcSubject, ArcTarget, GraphReadError, parse_arc_targets
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    parse_arc_targets,
+)
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO as DFO_ORIGIN
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api import schema_document
 from graph_api.schema_document import (
     Schema,
@@ -21,9 +30,7 @@ from graph_api.schema_document import (
     declared_by,
 )
 from graph_api.schema_models import SchemaLiteral, SchemaNode, SchemaNodeReference
-from origin_catalogue import BASE, UN_SYSTEM
-from origin_catalogue import DFO as DFO_ORIGIN
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 from .conftest import FakeGraphNodeReader
 from .schema_fixture import (

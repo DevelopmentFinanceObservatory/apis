@@ -18,7 +18,6 @@ from dfo_frame_grammar import UNIT_COLUMN, frame_sha256
 import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex
 from datasets_api.background_admission import BACKGROUND_HEADER
 from datasets_api.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
@@ -29,7 +28,9 @@ from datasets_api.config import (
 from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
-from materialise.formats import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     EXCEL_MAX_ROWS,
     FRAME1_MEDIA_TYPE,
@@ -38,7 +39,6 @@ from materialise.formats import (
     read_canonical_frame,
     write_frame1,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

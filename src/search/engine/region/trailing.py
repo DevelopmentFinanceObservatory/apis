@@ -40,10 +40,10 @@ from search.models import TimeWindow, Warning
 from search.scope_window import scope_window_settings
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.heading.departure_fact import DepartureFact
-    from series_coverage.index import CoverageIndex
 
 
 @dataclass(frozen=True)

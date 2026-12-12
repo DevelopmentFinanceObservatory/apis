@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 EXPORTS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "provenance_unavailable": (

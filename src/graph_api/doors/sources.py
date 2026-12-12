@@ -16,7 +16,7 @@ dcids return 400 before a read.
 
 Currency and granularity stay out of the cached document. Each response looks
 them up in the bound release's coverage index's per-provenance views, which the
-index builds when it loads, and `materialise.provenance_doc.with_coverage_facts`
+index builds when it loads, and `dfo_data_tools.materialise.reads.provenance_doc.with_coverage_facts`
 sets them and the gaps they decide, so a release swap shows on the next response.
 
 The wire mapping converts the cadence token to its label, keeps missing scalars
@@ -34,11 +34,11 @@ Granularity needs an entry for every one of the document's Provenances, the
 same every-child rule `license.type` and `citation` follow. It is
 `"<period label>, by <origin noun> and <destination noun>"`, for example
 `"Annual, by provider and recipient"`, when the groups they cover share
-exactly one observation period with a `materialise.cadence` label and the
+exactly one observation period with a `dfo_data_tools.materialise.reads.cadence` label and the
 union of their variables' role axes is the flow pair. The union is the finest
 granularity. A Provenance with one-role totals and by-creditor variables
 reads as a two-axis source, and one whose variables all sit on one axis
-serves null. The nouns come from `materialise.roles.axis_noun`.
+serves null. The nouns come from `dfo_data_tools.platform.vocabulary.declared_roles.axis_noun`.
 Anything else serves null and gaps the path, and the request still succeeds.
 Both facts come from one index snapshot per response. A failure reading it logs
 one WARNING and empties both facts, and a failure deriving one fact logs a
@@ -47,14 +47,14 @@ observation groups for variables that declare roles, so a Provenance without cov
 reads as unknown, and the index cannot see the Provenance's other groups.
 
 The source index is a literal route on the same router and does not make any graph
-reads. It joins the packaged origin registry (`origin_catalogue.registry`) to
+reads. It joins the packaged origin registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`) to
 the request's origin catalogue. One entry per DFO source comes first, then each
 registry entry, each with the provenances the catalogue admits under it,
 grouped by Dataset, and the provenances the registry excludes under a base
 source, each with its reason. A provenance the registry excludes is never also
 listed as admitted. Each Dataset
 group includes the card facts the catalogue job computed for it
-(`origin_catalogue.card_facts`), with the cadence token mapped to its label
+(`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`), with the cadence token mapped to its label
 here as the documentation route maps it. Existing codes
 are reused because a new code needs a `spec-kit`
 registry row and a `rev` bump. They map missing nodes to 404, invalid source nodes and
@@ -64,7 +64,7 @@ expiry to 504, and DCP 4xx or other errors to
 
 A documentation response answers `public, max-age=300` with an `ETag` over its body, or
 `no-store` when it asked for coverage facts while the coverage index was unreadable
-(`dfo_platform.static_response.gapped_public_json`). The source index answers
+(`dfo_data_tools.platform.web.static_response.gapped_public_json`). The source index answers
 `public, max-age=300` with a strong `ETag` and a gzip representation, both encoded once per
 origin catalogue `build_id`.
 """
@@ -81,11 +81,49 @@ from typing import TYPE_CHECKING, Annotated
 from dfo_provenance_docs import DocumentErrorReason
 from fastapi import APIRouter, Path, Request, Response
 
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
-from dfo_platform.single_flight_cache import SingleFlightCache
-from dfo_platform.static_response import FrozenJSON, freeze_public_json, gapped_public_json
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CardFacts,
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+    entry_ref,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+    DataCommons,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Exclusion as RegistryExclusion
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
+    Registry,
+    load_registry,
+)
+from dfo_data_tools.materialise.reads.cadence import cadence_label
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    CoverageFacts,
+    NotASourceNode,
+    ProvenanceDoc,
+    SourceDocumentNotFound,
+    TooManyChildProvenances,
+    coverage_facts_from_index,
+    read_provenance_doc,
+    with_coverage_facts,
+)
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.static_response import (
+    FrozenJSON,
+    freeze_public_json,
+    gapped_public_json,
+)
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api import routing
 from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CACHE_SIZE
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait
@@ -109,34 +147,6 @@ from graph_api.source_models import (
     VersionHistoryEntry,
 )
 from graph_api.usage import usage_document
-from graph_generation import GenerationProvider
-from materialise.cadence import cadence_label
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from materialise.provenance_doc import (
-    CoverageFacts,
-    NotASourceNode,
-    ProvenanceDoc,
-    SourceDocumentNotFound,
-    TooManyChildProvenances,
-    coverage_facts_from_index,
-    read_provenance_doc,
-    with_coverage_facts,
-)
-from origin_catalogue import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
-    CardFacts,
-    Catalogue,
-    DataCommons,
-    ProvenanceRow,
-    Registry,
-    SourceRef,
-    current_catalogue,
-    entry_ref,
-    load_registry,
-)
-from origin_catalogue.registry import Exclusion as RegistryExclusion
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -221,7 +231,7 @@ def _coverage_facts_of(
     and the index builds its per-provenance views when it loads. Both facts come from one
     index snapshot, so a release swap cannot mix two builds in one response.
     A failure reading the snapshot logs one WARNING and empties both facts.
-    `materialise.provenance_doc.coverage_facts_from_index` then derives each
+    `dfo_data_tools.materialise.reads.provenance_doc.coverage_facts_from_index` then derives each
     fact under its guard, so a failure logs a WARNING and empties only
     that fact. A failed snapshot read is transient.
     """

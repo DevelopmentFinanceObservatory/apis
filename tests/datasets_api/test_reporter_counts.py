@@ -10,7 +10,7 @@ import pytest
 
 from datasets_api.reporter_counts import FramedReporters
 from datasets_api.warnings import reporters_combined_message
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 
 _REPORTERS = [f"provenance/Publisher{n:03d}" for n in range(4)]
 _LEDGER = "provenance/Ledger"

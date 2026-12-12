@@ -14,7 +14,6 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api import deps as deps_module
 from datasets_api import generation as generation_module
 from datasets_api.config import DatasetsBuildSettings
@@ -23,14 +22,15 @@ from datasets_api.operation_store import OperationStore
 from datasets_api.operations import worker_app as worker_module
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS
-from graph_generation import GraphGeneration
-from graph_generation.fake import FakeGeneration
-from graph_release.service import get_release_service
-from materialise.rate_tables import RateTableCache
-from series_coverage.shared import get_coverage_service
+from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.provider import GraphGeneration
+from dfo_data_tools.release.serving.service import get_release_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 from ._artifact_doubles import FakeArtifactStore
 

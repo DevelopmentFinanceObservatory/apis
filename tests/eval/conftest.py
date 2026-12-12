@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dc_graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.errors import GraphReadFailure
 
 

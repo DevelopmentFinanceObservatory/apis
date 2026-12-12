@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import pytest
 
-from entity_resolution import acquire_shared, release_shared
-from entity_resolution import resolver as entity_resolver
-from entity_resolution.group_wordings import QueryAlias
-from entity_resolution.membership import NotRecorded
+from dfo_data_tools.indexes.entity_resolution import resolver as entity_resolver
+from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
+from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.extract import ExtractedEntity, ExtractedOperation
 from search.models import (
     EntityGroup,
@@ -432,10 +432,10 @@ def test_an_option_posted_back_keeps_the_reading_of_each_set(
     pinned to its node. Posted back with Congo picked, the part binds what the same request
     with the pick in hand binds, under the same definition."""
     for dcid in _CONGOS:
-        monkeypatch.setitem(world._NODES, dcid, {"label": dcid, "type": "Country", "arcs": {}})
+        monkeypatch.setitem(world.NODES, dcid, {"label": dcid, "type": "Country", "arcs": {}})
     doors = Doors(monkeypatch)
     monkeypatch.setitem(
-        entity_resolver._QUERY_ALIASES,
+        entity_resolver.QUERY_ALIASES,
         "african nations",
         QueryAlias(name="Africa", members=True),
     )

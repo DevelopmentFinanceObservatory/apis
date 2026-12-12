@@ -255,7 +255,7 @@ jobs:
       # The graph service admits only callers holding roles/run.invoker. This
       # step writes the workload identity credentials that both apps read as
       # Application Default Credentials. For each *.run.app host,
-      # dfo_platform.cloud_run_auth mints an ID token as the eval reader, which
+      # dfo_data_tools.platform.cloud_run_auth mints an ID token as the eval reader, which
       # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
       # refreshes it before it expires.
       - name: Authenticate to Google Cloud as the eval reader
@@ -272,10 +272,16 @@ jobs:
         id: keys
         run: |
           set -euo pipefail
-          entity_resolution=packages/dfo-data-tools/src/entity_resolution
           for side in head base; do
             rev=HEAD
             if [ "$side" = base ]; then rev=HEAD^1; fi
+            # The step runs against trees from before and after the data-tools
+            # layout, so it reads the package's path at the head layout first
+            # and at the earlier top-level layout second.
+            entity_resolution=packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution
+            if ! git rev-parse --verify --quiet "$rev:$entity_resolution" > /dev/null; then
+              entity_resolution=packages/dfo-data-tools/src/entity_resolution
+            fi
             hash="$(git rev-parse "$rev:$entity_resolution" "$rev:uv.lock" | sha256sum | cut -c1-16)"
             echo "$side=resolvekit-$side-$hash" >> "$GITHUB_OUTPUT"
           done
@@ -346,7 +352,7 @@ jobs:
             echo infra > "$out/reason"
             exit 0
           elif [ "$rc" -eq 4 ]; then
-            echo "::error::The head tree could not rebuild the release's DFO layer (graph_release/rebuild.py); see the log above."
+            echo "::error::The head tree could not rebuild the release's DFO layer (dfo_data_tools/release/jobs/rebuild.py); see the log above."
             echo head_crash > "$out/reason"
             exit 1
           elif [ "$rc" -ne 0 ]; then

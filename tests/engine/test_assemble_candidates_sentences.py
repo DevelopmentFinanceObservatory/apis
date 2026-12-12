@@ -6,8 +6,8 @@ from search.engine.assemble import build_candidates_part
 from search.models import CandidatesPart
 from search.render.tokens import sentence_from_plan
 from tests.engine._assemble_fixtures import (
-    _make_promoting_spec,
-    _make_spec,
+    make_promoting_spec,
+    make_spec,
 )
 
 # Per-candidate sentence plans.
@@ -15,12 +15,12 @@ from tests.engine._assemble_fixtures import (
 
 def test_assemble_candidates_populates_sentences():
     """Each candidate gets a distinct sentence matching its plan."""
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_malaria = _make_spec(
+    spec_malaria = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -42,19 +42,19 @@ def test_assemble_candidates_populates_sentences():
 
 def test_assemble_candidates_sentences_align_with_order_and_clamp():
     """Sentences follow the given order of the clamped candidate list."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         member_count=1,
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
         member_count=5,
     )
-    spec_c = _make_spec(
+    spec_c = make_spec(
         sv_dcid="Count_Person_Employed",
         purpose_dcid="DAC/Education",
         place_dcid="country/ETH",
@@ -79,13 +79,13 @@ def test_assemble_candidates_sentences_align_with_order_and_clamp():
 
 def test_no_candidate_sentence_carries_a_note():
     """A candidate's own sentence states its reading, and no departure note."""
-    strong = _make_spec(
+    strong = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         member_count=2,
     )
-    loose = _make_spec(
+    loose = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -106,8 +106,8 @@ def test_no_candidate_sentence_carries_a_note():
 
 def test_assemble_candidates_keeps_how_property_that_distinguishes_candidates():
     """Keep a differing how value in both sentences."""
-    spec_health = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
-    spec_education = _make_promoting_spec(purpose_dcid="Education", place_dcid="country/ETH")
+    spec_health = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
+    spec_education = make_promoting_spec(purpose_dcid="Education", place_dcid="country/ETH")
 
     part = build_candidates_part(
         [spec_health, spec_education],
@@ -126,8 +126,8 @@ def test_assemble_candidates_keeps_how_property_that_distinguishes_candidates():
 
 def test_assemble_candidates_folds_how_property_that_matches_across_candidates():
     """Fold a shared how value when the where value distinguishes the candidates."""
-    spec_ethiopia = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
-    spec_kenya = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/KEN")
+    spec_ethiopia = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
+    spec_kenya = make_promoting_spec(purpose_dcid="Health", place_dcid="country/KEN")
 
     part = build_candidates_part(
         [spec_ethiopia, spec_kenya],
@@ -145,8 +145,8 @@ def test_assemble_candidates_folds_how_property_that_matches_across_candidates()
 
 def test_assemble_candidates_keeps_boolean_how_property_that_distinguishes_candidates():
     """Keep differing boolean how values visible in both sentences."""
-    spec_true = _make_promoting_spec(purpose_dcid="True", place_dcid="country/ETH")
-    spec_false = _make_promoting_spec(purpose_dcid="False", place_dcid="country/ETH")
+    spec_true = make_promoting_spec(purpose_dcid="True", place_dcid="country/ETH")
+    spec_false = make_promoting_spec(purpose_dcid="False", place_dcid="country/ETH")
 
     part = build_candidates_part(
         [spec_true, spec_false],
@@ -166,8 +166,8 @@ def test_assemble_candidates_keeps_boolean_how_property_that_distinguishes_candi
 
 def test_assemble_candidates_keeps_how_property_bound_on_one_sibling_unbound_on_another():
     """A bound/unbound how-slot difference keeps the sentences distinct."""
-    spec_bound = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
-    spec_unbound = _make_promoting_spec(purpose_dcid=None, place_dcid="country/ETH")
+    spec_bound = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
+    spec_unbound = make_promoting_spec(purpose_dcid=None, place_dcid="country/ETH")
 
     part = build_candidates_part(
         [spec_bound, spec_unbound],
@@ -183,8 +183,8 @@ def test_assemble_candidates_keeps_how_property_bound_on_one_sibling_unbound_on_
 
 def test_assemble_candidates_kept_property_already_named_still_folds_without_duplication():
     """Omit a value already named in what-text. Render the differing unnamed value as how."""
-    spec_named = _make_promoting_spec(purpose_dcid="GDP", place_dcid="country/ETH")
-    spec_clause = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
+    spec_named = make_promoting_spec(purpose_dcid="GDP", place_dcid="country/ETH")
+    spec_clause = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
 
     part = build_candidates_part(
         [spec_named, spec_clause],

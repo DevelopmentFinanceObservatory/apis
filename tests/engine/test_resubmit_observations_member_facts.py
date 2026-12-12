@@ -14,15 +14,15 @@ from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine.test_resubmit_donor_role_e2e import (
-    _FLOW_ROLE_NAMES,
-    _FRA,
-    _KEN,
-    _SV_DCID,
-    _bilateral_arcs,
-    _coverage_rows_for,
-    _facet,
-    _fresh_discover,
-    _nodes,
+    FLOW_ROLE_NAMES,
+    FRA,
+    KEN,
+    SV_DCID,
+    bilateral_arcs,
+    coverage_rows_for,
+    facet,
+    fresh_discover,
+    nodes,
 )
 from tests.fixtures import FakeGraph
 
@@ -35,22 +35,22 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
     must carry an `ArcsMemberFacts`-backed entry for `_SV_DCID` whose
     `read_declared_roles()` reports the family's real two-role signature,
     built from `state.resolved_arcs` at zero extra graph reads."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID], origin_dcids=[_FRA]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID], origin_dcids=[FRA]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -59,8 +59,8 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
 
     resubmit_sdmx = FakeSdmxClient(observations=observations, availability={})
     graph = FakeGraph(
-        nodes=_nodes(
-            resolve=resolve, label_dcids=["source/A"], sv_dcid=_SV_DCID, sv_arcs=_bilateral_arcs()
+        nodes=nodes(
+            resolve=resolve, label_dcids=["source/A"], sv_dcid=SV_DCID, sv_arcs=bilateral_arcs()
         ),
         detect={},
         resolve={},
@@ -68,8 +68,8 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
     )
     fresh_spec = fresh.specs[0]
     identity_entities = dict(fresh_spec.definition.identity.entities)
-    identity_entities["origin"] = [_FRA]
-    identity_entities["destination"] = [_KEN]
+    identity_entities["origin"] = [FRA]
+    identity_entities["destination"] = [KEN]
     inp = ResubmitIdentityPayload(
         identity=fresh_spec.definition.identity.model_copy(update={"entities": identity_entities}),
     )
@@ -93,4 +93,4 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
     assert len(captured_kwargs) == 1
     member_facts = captured_kwargs[0]["member_facts"]
     assert member_facts is not None
-    assert member_facts[_SV_DCID].read_declared_roles() == ("creditor", "debtor")
+    assert member_facts[SV_DCID].read_declared_roles() == ("creditor", "debtor")

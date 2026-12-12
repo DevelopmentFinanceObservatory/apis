@@ -25,13 +25,18 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, widen_frame_table
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.declarations import CRS, DATASETS
-from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.groupby import SpliceCheck
 from datasets_api.mint_models import GroupbyOptions, MintOptions
-from materialise import groupby_codes
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.output import groupby_codes
 
 from . import test_composite_download as download
 from .test_family_sum_matches_summable import (
@@ -715,17 +720,17 @@ def _disable(monkeypatch: pytest.MonkeyPatch, target: object, name: str) -> Call
 
 def _wrong_estimated_total(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """Give a total that takes an estimate the other of its two methods."""
-    estimated_codes = groupby_codes._estimated_codes
+    estimated_codes = groupby_codes.estimated_codes
 
     def mutated(codes: object, stats: pa.Table) -> pa.Array:
-        index = groupby_codes._MEASUREMENT_METHOD_COLUMN
+        index = groupby_codes.MEASUREMENT_METHOD_COLUMN
         position = codes.facet_columns.index(index)  # ty: ignore[unresolved-attribute]
         low, high = stats[f"facet{position}_min"], stats[f"facet{position}_max"]
         chosen = estimated_codes(codes, stats)  # ty: ignore[invalid-argument-type]
         return pc.if_else(pc.equal(chosen, low), high, low).combine_chunks()
 
     def disable() -> None:
-        monkeypatch.setattr(groupby_codes, "_estimated_codes", mutated)
+        monkeypatch.setattr(groupby_codes, "estimated_codes", mutated)
 
     return disable
 

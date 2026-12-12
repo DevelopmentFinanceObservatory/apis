@@ -1,7 +1,7 @@
 """Whether a side of a flow reads as its whole population, from the code index alone.
 
 The code index marks a total as whole in a dataset where it has every party of some classes
-on its one axis (`code_index.types.WholeMarker`), over the marker's years. `whole_reading`
+on its one axis (`dfo_data_tools.indexes.code_index.model.types.WholeMarker`), over the marker's years. `whole_reading`
 reads one total, or the members of one whole total set, against those markers, and
 `identity_whole_groups` reads each role of an identity over its dataset and window, and
 `whole_groups_over_identity` restricts that reading to the roles a door reads: a first answer
@@ -16,9 +16,15 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from code_index.shared import get_index
-from code_index.types import POPULATION_CLASS, PartyClass, PartyRow, WholeMarker, WholeTotalSet
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    POPULATION_CLASS,
+    PartyClass,
+    PartyRow,
+    WholeMarker,
+    WholeTotalSet,
+)
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.extract import TrailingSpan
 from search.engine.named_group import NamedGroup
 from search.engine.retrieval.bound_values import identity_dataset

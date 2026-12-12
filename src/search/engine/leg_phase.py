@@ -4,7 +4,7 @@
 with `track_leg_phase` inside its task. The pipeline identifies each step with
 `enter_phase`, and when the soft deadline fires the fan-out logs the name for
 every leg that has not finished. Inside a tracked leg, `enter_phase` also names
-the phase the leg's graph reads count under (`dc_graph.read_tally`), keeping
+the phase the leg's graph reads count under (`dfo_data_tools.datacommons.graph.read_tally`), keeping
 the reads of tasks and threads started earlier under the phase that started
 them. Outside a tracked leg, `enter_phase` does nothing.
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextvars
 from dataclasses import dataclass
 
-from dc_graph.read_tally import set_read_phase
+from dfo_data_tools.datacommons.graph.read_tally import set_read_phase
 
 
 @dataclass(slots=True)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_platform import Cause
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.result import RegionResult
 from search.heading.departure_fact import DepartureFact
 from search.models import (

@@ -20,8 +20,6 @@ import pytest
 import datasets_api.current as current_module
 import datasets_api.deps as deps_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredArtifact, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import stored_render_bytes
 from datasets_api.ledger import ByteLedger
@@ -33,23 +31,35 @@ from datasets_api.render import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import SubjectHead
-from dc_graph import GraphReadError
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.graph import Facet
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.trace import RecordedFamily
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    CoverageManifest,
+    FacetMetadata,
+    RoleNames,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
 from spec_registry.identity import recompute_identity
-from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     DEFAULT_REFRESH_DATE,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import build_coverage_index
 
 from ._deps_doubles import ledger_of
 from ._frame_doubles import _version_artifact_rows, link_frame1_only

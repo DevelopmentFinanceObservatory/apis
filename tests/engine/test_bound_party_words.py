@@ -7,7 +7,8 @@ import json
 
 import pytest
 
-from entity_resolution import Entity, Group, Resolved, pack
+from dfo_data_tools.indexes.entity_resolution.pack import pack
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, Resolved
 from search.engine.region.party_aliases import bound_party_spans
 
 

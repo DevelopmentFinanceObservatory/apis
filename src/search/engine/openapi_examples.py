@@ -1,14 +1,14 @@
 """The request examples the Search routes publish in the OpenAPI document.
 
 They ask for net bilateral ODA disbursements from DAC providers to Kenya (OECD DAC2a), which
-`POST /api/search/resolve` resolves to `KENYA_ODA_SPEC_ID` with the definition in `dfo_platform.sample_data`, which the Datasets and
+`POST /api/search/resolve` resolves to `KENYA_ODA_SPEC_ID` with the definition in `dfo_data_tools.platform.vocabulary.sample_data`, which the Datasets and
 Presentation routes share for their examples.
 """
 
 from __future__ import annotations
 
-from dfo_platform.examples import openapi_example
-from dfo_platform.sample_data import KENYA_ODA_IDENTITY
+from dfo_data_tools.platform.vocabulary.sample_data import KENYA_ODA_IDENTITY
+from dfo_data_tools.platform.web.examples import openapi_example
 
 KENYA_ODA_QUERY = "ODA to Kenya"
 

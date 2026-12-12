@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
 from search.engine.region.candidate_grounding import scopes_on_axis

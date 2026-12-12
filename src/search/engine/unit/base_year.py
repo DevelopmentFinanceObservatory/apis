@@ -26,9 +26,9 @@ import re
 import threading
 import weakref
 
-from dfo_platform.named import named_capped
-from materialise.rate_tables import RateTableInvalidError
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.unit.lexicon import MAX_YEAR, MIN_YEAR
 

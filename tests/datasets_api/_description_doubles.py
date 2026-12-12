@@ -20,8 +20,8 @@ from artifact_store import ArtifactStore, LiveArtifactInventory
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.version_store import LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
-from origin_catalogue.service import CatalogueService
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -36,7 +36,7 @@ from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactSt
 from .test_pin_door import FakeArtifactReferenceWriter
 
 if TYPE_CHECKING:
-    from description.facts import DescriptionRecord
+    from dfo_data_tools.description.records.facts import DescriptionRecord
 
 PRINCIPAL = "publisher-principal"
 AUTH_HEADERS = {"x-dfo-principal": PRINCIPAL}

@@ -13,11 +13,11 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import MaterialisationRequest
-from materialise.facets import FacetSelection
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region.codes import OBSERVATIONS_NO_MATCHING_SOURCE
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
@@ -28,27 +28,27 @@ from search.models import (
     IdentityUnitRequest,
     SeriesConversionFallbackExample,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
     build_observations_planned,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     harness_reader,
     pair_plan,
     sdmx_double,
     stub_preview_result,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
@@ -117,8 +117,8 @@ def _main_body(*, entity: str, fixture: ObsFacetFixture, value: float) -> str:
 
 
 def _main_body_for(rows: list[tuple[str, ObsFacetFixture, float]]) -> str:
-    return _csv_header(["observationAbout"]) + "".join(
-        _csv_row(
+    return csv_header(["observationAbout"]) + "".join(
+        csv_row(
             stat_var=_BARE_STAT_VAR,
             role_dcids=[entity],
             fixture=fixture,
@@ -144,7 +144,7 @@ def _sdmx_router(
     def fetch(request: httpx.Request) -> httpx.Response:
         params = dict(httpx.QueryParams(request.url.query.decode()))
         var = params.get("c[variableMeasured]", "")
-        body = bodies.get(var, _csv_header(["observationAbout"]))
+        body = bodies.get(var, csv_header(["observationAbout"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     server = RateTableServer(
@@ -164,7 +164,7 @@ def test_elected_dispatch_converts_native_value_by_the_fake_rate():
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
-        facets={(_BARE_STAT_VAR, entity): [_facet_from_fixture(usd_fixture)]},
+        facets={(_BARE_STAT_VAR, entity): [facet_from_fixture(usd_fixture)]},
     )
     sdmx = _sdmx_router(
         rates=_USD_AND_EUR_RATES,
@@ -233,12 +233,12 @@ def test_elected_dispatch_keeps_a_bound_null_method_ref(monkeypatch):
         arcs=_recipe_arcs(),
         facets={
             (_BARE_STAT_VAR, entity): [
-                _facet_from_fixture(recorded),
-                _facet_from_fixture(estimated),
+                facet_from_fixture(recorded),
+                facet_from_fixture(estimated),
             ]
         },
     )
-    main = _main_body(entity=entity, fixture=recorded, value=100.0) + _csv_row(
+    main = _main_body(entity=entity, fixture=recorded, value=100.0) + csv_row(
         stat_var=_BARE_STAT_VAR,
         role_dcids=[entity],
         fixture=estimated,
@@ -282,7 +282,7 @@ def test_elected_dispatch_keeps_a_bound_null_method_ref(monkeypatch):
         coverage=empty_coverage_snapshot(),
     )
 
-    candidates = [_facet_from_fixture(recorded), _facet_from_fixture(estimated)]
+    candidates = [facet_from_fixture(recorded), facet_from_fixture(estimated)]
     assert [
         [c.facet_id for c in candidates if r.candidate_filter is not None and r.candidate_filter(c)]
         for r in dispatched
@@ -303,8 +303,8 @@ def test_elected_dispatch_pair_missing_the_elected_facet_yields_one_series():
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
         facets={
-            (_BARE_STAT_VAR, entity_with): [_facet_from_fixture(usd_fixture)],
-            (_BARE_STAT_VAR, entity_without): [_facet_from_fixture(other_source_fixture)],
+            (_BARE_STAT_VAR, entity_with): [facet_from_fixture(usd_fixture)],
+            (_BARE_STAT_VAR, entity_without): [facet_from_fixture(other_source_fixture)],
         },
     )
     sdmx = _sdmx_router(
@@ -358,8 +358,8 @@ def test_a_pair_outside_the_elected_unit_is_a_rejected_series_and_the_other_conv
     graph = FakeGraphReader(
         arcs=arcs,
         facets={
-            (_BARE_STAT_VAR, entity_with): [_facet_from_fixture(usd_fixture)],
-            (_BARE_STAT_VAR, entity_unmapped): [_facet_from_fixture(unmapped_fixture)],
+            (_BARE_STAT_VAR, entity_with): [facet_from_fixture(usd_fixture)],
+            (_BARE_STAT_VAR, entity_unmapped): [facet_from_fixture(unmapped_fixture)],
         },
     )
     sdmx = _sdmx_router(
@@ -401,11 +401,11 @@ def test_elected_dispatch_pair_refusing_conversion_yields_one_series_and_warning
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
         facets={
-            (_BARE_STAT_VAR, entity_with): [_facet_from_fixture(usd_fixture)],
-            (_BARE_STAT_VAR, entity_gap): [_facet_from_fixture(usd_fixture)],
+            (_BARE_STAT_VAR, entity_with): [facet_from_fixture(usd_fixture)],
+            (_BARE_STAT_VAR, entity_gap): [facet_from_fixture(usd_fixture)],
         },
     )
-    body = _main_body_for([(entity_with, usd_fixture, 100.0)]) + _csv_row(
+    body = _main_body_for([(entity_with, usd_fixture, 100.0)]) + csv_row(
         stat_var=_BARE_STAT_VAR,
         role_dcids=[entity_gap],
         fixture=usd_fixture,
@@ -449,7 +449,7 @@ def test_a_place_no_currency_names_is_left_out_of_a_destination_currency_preview
     arcs[_BARE_STAT_VAR] = dict(CONVERTIBLE_STAT_VAR_ARCS)
     graph = FakeGraphReader(
         arcs=arcs,
-        facets={(_BARE_STAT_VAR, e): [_facet_from_fixture(usd_fixture)] for e in (_KEN, region)},
+        facets={(_BARE_STAT_VAR, e): [facet_from_fixture(usd_fixture)] for e in (_KEN, region)},
     )
     body = _main_body_for([(_KEN, usd_fixture, 100.0), (region, usd_fixture, 50.0)])
     sdmx = _sdmx_router(
@@ -495,8 +495,8 @@ def test_elected_dispatch_every_pair_refusing_conversion_matches_facet_rejection
     graph = FakeGraphReader(
         arcs=arcs,
         facets={
-            (_BARE_STAT_VAR, entity_a): [_facet_from_fixture(withdrawn_fixture)],
-            (_BARE_STAT_VAR, entity_b): [_facet_from_fixture(withdrawn_fixture)],
+            (_BARE_STAT_VAR, entity_a): [facet_from_fixture(withdrawn_fixture)],
+            (_BARE_STAT_VAR, entity_b): [facet_from_fixture(withdrawn_fixture)],
         },
     )
     sdmx = _sdmx_router(
@@ -580,7 +580,7 @@ def test_elected_dispatch_fallback_entity_reports_count_and_example():
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
-        facets={(_BARE_STAT_VAR, entity): [_facet_from_fixture(usd_fixture)]},
+        facets={(_BARE_STAT_VAR, entity): [facet_from_fixture(usd_fixture)]},
     )
     # `country/KEN` has no deflator row, so the `DACCountriesTotal` row stands in.
     sdmx = _sdmx_router(
@@ -630,7 +630,7 @@ def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
     async def _relaunch(*, rate: float, unit_request, elected):
         graph = FakeGraphReader(
             arcs=_recipe_arcs(),
-            facets={(_BARE_STAT_VAR, entity): [_facet_from_fixture(usd_fixture)]},
+            facets={(_BARE_STAT_VAR, entity): [facet_from_fixture(usd_fixture)]},
         )
         sdmx = _sdmx_router(
             rates={"CurrencyUSD": {int(_YEAR): 1.0}, "CurrencyEUR": {int(_YEAR): rate}},

@@ -5,7 +5,7 @@
 description record, and `deflator_projected` an `estimated` caveat, so none of them is a
 manifest warning on a new mint. `revision_unavailable` has no emitter and survives only in stored
 manifests. All six stay registered while a stored manifest can serve them: in their Datasets
-catalogue, in the card envelope's `_WARNING_KIND_BY_CODE`, and active in the kit registry.
+catalogue, in the card envelope's `WARNING_KIND_BY_CODE`, and active in the kit registry.
 `accept-datasets.md` holds the table of all fifteen Datasets warning codes.
 """
 
@@ -14,10 +14,10 @@ from __future__ import annotations
 import pytest
 from dfo_spec_kit.registry import REGISTRY
 
-from assembler.mint.provenance import _WARNING_KIND_BY_CODE
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from materialise.bundle import BUNDLE_CODE_CATALOGUE
-from origin_catalogue.service import get_catalogue_service
+from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
 
 from . import test_manifest_facet_warnings as facet_fixture
 from ._description_doubles import (
@@ -121,7 +121,7 @@ def test_a_rerouted_code_stays_registered_while_stored_manifests_serve_it(code: 
     Datasets warnings."""
     _require_diagnostics()
     assert code in DATASETS_WARNING_CATALOGUE or code in BUNDLE_CODE_CATALOGUE
-    assert code in _WARNING_KIND_BY_CODE
+    assert code in WARNING_KIND_BY_CODE
     (entry,) = [entry for entry in REGISTRY.entries if entry.code == code]
     assert entry.lifecycle == "active"
     assert ("datasets.snapshot", "manifest_warning") in {

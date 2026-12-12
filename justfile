@@ -185,7 +185,7 @@ dev:
     # remaining variables from {{ENV_FILE}} itself at import time.
     export GEMINI_API_KEY="$key"
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
-    # entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
+    # dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
     # environment without a cache dir; default it so a cold `just dev` and
     # `just eval-app` can start.
     if [ -z "${RESOLVEKIT_CACHE_DIR:-}" ]; then
@@ -320,7 +320,7 @@ count-vectors:
         exit 1
     fi
     just _spec-kit-pin-check "$dir"
-    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.assembler.count_vectors
+    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.data_tools.assembler.count_vectors
 
 # Run the whole suite in parallel without testmon's selection.
 test-all:
@@ -332,7 +332,7 @@ test-all:
     fi
     uv run {{SYNC_ARGS}} pytest -q -n auto
 
-# Run the dc_sdmx live suite against a real deployment. Points at the same
+# Run the dfo_data_tools.datacommons.sdmx live suite against a real deployment. Points at the same
 # graph as `just dev` (SEARCH_GRAPH_BASE) plus the Data Commons service's
 # /core/api prefix, since SdmxClient appends its own /sdmx/v3/... paths to the
 # API root. Reads the x-graph-token shared secret from SEARCH_GRAPH_TOKEN in
@@ -351,7 +351,7 @@ sdmx-live *ARGS:
     export DFO_SDMX_LIVE_TOKEN="$token"
     export DFO_SDMX_LIVE_REQUIRED=1
     echo "SDMX live → $DFO_SDMX_LIVE_BASE"
-    uv run {{SYNC_ARGS}} pytest -q tests/dc_sdmx/test_live.py {{ARGS}}
+    uv run {{SYNC_ARGS}} pytest -q tests/data_tools/datacommons/sdmx/test_live.py {{ARGS}}
 
 # Lint and check formatting, exactly as CI does
 lint:
@@ -366,6 +366,10 @@ format:
 # Type-check src/ with ty
 typecheck:
     uv run {{SYNC_ARGS}} ty check
+
+# Check the layer contracts in .importlinter, as CI does
+lint-imports:
+    uv run {{SYNC_ARGS}} lint-imports
 
 # Builds the dfo-data-tools member at HEAD into fresh environments, as an
 # external consumer installs it, and checks which modules it carries
@@ -414,6 +418,7 @@ check:
     just _spec-kit-pin-check "$dir"
     just lint
     just typecheck
+    just lint-imports
     just workflow-lint
     # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
     # it never applies to a targeted `just test`, where it would interleave

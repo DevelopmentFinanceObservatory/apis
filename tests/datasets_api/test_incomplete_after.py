@@ -20,9 +20,6 @@ from typing import cast
 
 import pytest
 
-from assembler.mint.provenance import _partial_period
-from assembler.ports import FrameRef
-from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import ManifestFacts
 from datasets_api import current
 from datasets_api.manifest import (
@@ -33,12 +30,17 @@ from datasets_api.manifest import (
 )
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from materialise import MaterialisationRequest, MaterialisationResult
-from materialise.held_runs import HeldRun
-from materialise.window import RequestedWindow
-from origin_catalogue import UN_SYSTEM, Catalogue, bound_catalogue
-from origin_catalogue.card_facts import source_documentation_of
-from tests.origin_catalogue.fake_catalogue import (
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import partial_period
+from dfo_data_tools.assembler.testing.frames import build_resolved_frame
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_documentation_of
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FAKE_BUILT_AT,
     FakeCatalogue,
     dev_provenance_nodes,
@@ -104,7 +106,7 @@ def _flagged(rig: _Rig, minted: Manifest) -> bool:
         ],
         manifest=_document(rig, minted),
     )
-    return _partial_period(resolved_frame=frame, rows=None)
+    return partial_period(resolved_frame=frame, rows=None)
 
 
 _PARTIAL_2025 = [
@@ -308,7 +310,7 @@ def test_each_source_is_judged_on_its_own() -> None:
             ],
             manifest={"incomplete_after": recorded},
         )
-        return _partial_period(resolved_frame=frame, rows=None)
+        return partial_period(resolved_frame=frame, rows=None)
 
     assert drawn(_CRS, "dcid:X")
     assert not drawn(_UN, "dcid:Y")

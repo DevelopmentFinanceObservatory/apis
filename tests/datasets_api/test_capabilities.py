@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import datasets_api.render as render_module
-from code_index.shared import get_index
-from code_index.types import CodeSystemDeclaration, level_axes, summable_axes
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.capabilities import (
     _LIVE_RENDERING_FORMATS,
@@ -16,11 +14,20 @@ from datasets_api.capabilities import (
 )
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dfo_analysis_engine import execution_identity
-from dfo_platform.build import build_commit
-from graph_release.context import current_release
-from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
-from statvar_members.enumerate import CANDIDATE_CAP
+from dfo_analysis_engine.identity import execution_identity
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    level_axes,
+    summable_axes,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
+from dfo_data_tools.materialise.facets.candidates import (
+    DEPLOYMENT_FACET_POLICY,
+    DEPLOYMENT_FACET_POLICY_VERSION,
+)
+from dfo_data_tools.platform.runtime.build import build_commit
 
 _SETTINGS = DatasetsBuildSettings()
 

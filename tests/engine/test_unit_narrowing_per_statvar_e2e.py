@@ -11,13 +11,20 @@ import asyncio
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._conjoin_fixtures import member_departures
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
@@ -25,19 +32,12 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
@@ -123,16 +123,16 @@ def _decision_and_fetch_sdmx() -> MaterialiseSdmxClient:
     Exchange-rate reads return the full table, including its `CurrencyUSD` anchor rows.
     """
     fetch_bodies = {
-        (_SV_A, _FRA): _csv_header(["creditor"])
-        + _csv_row(
+        (_SV_A, _FRA): csv_header(["creditor"])
+        + csv_row(
             stat_var=_SV_A, role_dcids=[_FRA], fixture=_USD_FIXTURE_A, date_str="2020", value=100.0
         ),
-        (_SV_B, _DEU): _csv_header(["creditor"])
-        + _csv_row(
+        (_SV_B, _DEU): csv_header(["creditor"])
+        + csv_row(
             stat_var=_SV_B, role_dcids=[_DEU], fixture=_GBP_FIXTURE_B, date_str="2023", value=50.0
         ),
-        (_SV_A, _DEU): _csv_header(["creditor"])
-        + _csv_row(
+        (_SV_A, _DEU): csv_header(["creditor"])
+        + csv_row(
             stat_var=_SV_A, role_dcids=[_DEU], fixture=_GBP_FIXTURE_A, date_str="2023", value=80.0
         ),
     }
@@ -144,12 +144,12 @@ def _decision_and_fetch_sdmx() -> MaterialiseSdmxClient:
         creditor_param = params.get("c[creditor]", "")
         creditor_dcids = creditor_param.split(",") if creditor_param else []
         if len(creditor_dcids) == 1:
-            body = fetch_bodies.get((sv, creditor_dcids[0]), _csv_header(["creditor"]))
+            body = fetch_bodies.get((sv, creditor_dcids[0]), csv_header(["creditor"]))
         else:
-            body = decision_bodies.get(sv, _csv_header(["creditor"]))
+            body = decision_bodies.get(sv, csv_header(["creditor"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
-    # load_table (materialise.rate_tables) reads the exchange-rate variable
+    # load_table (dfo_data_tools.materialise.rates.rate_tables) reads the exchange-rate variable
     # unfiltered by entity, where the main stat_vars' own fetch makes one
     # call per pair. Both currencies' own rows always
     # ship together here.
@@ -215,8 +215,8 @@ def _run(monkeypatch):
     )
     materialise_graph = FakeGraphReader(
         facets={
-            (_SV_A, _FRA): [_facet_from_fixture(_USD_FIXTURE_A)],
-            (_SV_B, _DEU): [_facet_from_fixture(_GBP_FIXTURE_B)],
+            (_SV_A, _FRA): [facet_from_fixture(_USD_FIXTURE_A)],
+            (_SV_B, _DEU): [facet_from_fixture(_GBP_FIXTURE_B)],
         }
     )
     materialise_graph._arcs = {

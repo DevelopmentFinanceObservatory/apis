@@ -14,10 +14,13 @@ from typing import Any
 
 import pytest
 
-import graph_release.service as release_service
-from artifact_publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
-from graph_release.context import ReleaseNotBound, current_release
-from graph_release.views import ViewRefused
+import dfo_data_tools.release.serving.service as release_service
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
+from dfo_data_tools.release.serving.views import ViewRefused
 from search.catalogue import job
 from search.catalogue.artifact import (
     FORMAT_ROOT,
@@ -42,11 +45,14 @@ from search.catalogue.job import (
     run,
 )
 from search.engine.errors import EngineInputError
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest
-from series_coverage.shared import CoverageSnapshot
-from tests.graph_release.support import build_fixture_index_release, build_view_release
-from tests.origin_catalogue.support import CENSUS_POVERTY, CRS_VARIABLE, GDP, POPULATION
+from tests.data_tools.indexes.origin_catalogue.support import (
+    CENSUS_POVERTY,
+    CRS_VARIABLE,
+    GDP,
+    POPULATION,
+)
+from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, build_test_index
+from tests.data_tools.release.support import build_fixture_index_release, build_view_release
 from tests.search_catalogue.support import (
     Elected,
     FakeEngine,
@@ -57,7 +63,6 @@ from tests.search_catalogue.support import (
     sample_catalogue,
     timed_out,
 )
-from tests.series_coverage.support import V1, V2, V3, build_test_index
 
 EXAMPLES = f"""
 [[example]]

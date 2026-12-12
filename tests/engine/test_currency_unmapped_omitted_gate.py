@@ -9,9 +9,10 @@ from typing import cast
 
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Admission, EntityResolver
-from materialise import GraphReader
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -27,11 +28,11 @@ from search.engine.unit.bind import BoundUnitRequest
 from search.models import CoverageBare, ResubmitIdentityPayload
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine.test_unit_coverage import (
-    _DONOR,
-    _KEN,
-    _REGIONS,
-    _SV,
+    DONOR,
+    KEN,
+    REGIONS,
     SECOND_FLOW,
+    SV,
     two_flow_bulk_plan,
     two_flow_elected,
     two_flow_graph,
@@ -51,7 +52,7 @@ def _mat_result() -> Materialised:
     return Materialised(sv_dcids=["sv"], has_data=True, coverage=CoverageBare(has_data=True))
 
 
-def _fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> ResolveState:
+def fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> ResolveState:
     return ResolveState(
         variable="aid",
         entities=[],
@@ -82,7 +83,7 @@ def _fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> Reso
 
 
 def _fresh() -> tuple[object, list]:
-    state = _fresh_state()
+    state = fresh_state()
     state.unit_coverage = _OMITTED
     setup = phase_answer._DefiniteSetup(
         available_at_place=None,
@@ -143,19 +144,19 @@ def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_s
     serves Kenya 2020 for each flow."""
     search_settings(obs_preview_max_pairs=1)
     plan, mat = two_flow_bulk_plan(
-        {_SV: {_KEN: (2020,), _REGIONS[0]: (2021,)}, SECOND_FLOW: {_KEN: (2020,)}}
+        {SV: {KEN: (2020,), REGIONS[0]: (2021,)}, SECOND_FLOW: {KEN: (2020,)}}
     )
-    state = _fresh_state(materialise_graph=two_flow_graph())
+    state = fresh_state(materialise_graph=two_flow_graph())
     state.bound_unit_outcome = cast(BoundUnitRequest, object())
     state.unit_elected_selections = two_flow_elected()
     monkeypatch.setattr(phase_answer, "_gate_carve_out", lambda *_args: False)
     monkeypatch.setattr(
         phase_answer,
         "_answer_observation_entities",
-        lambda *_args: ({"financingRecipient": [_KEN], "financingProvider": [_DONOR]}, None),
+        lambda *_args: ({"financingRecipient": [KEN], "financingProvider": [DONOR]}, None),
     )
 
     assert phase_answer._runs_unit_conversion(state, mat, plan) is True
     assert isinstance(state.unit_gate_plan, BulkPlan)
-    assert state.unit_gate_plan.member_years(_SV) == (2020, 2020)
+    assert state.unit_gate_plan.member_years(SV) == (2020, 2020)
     assert state.unit_gate_plan.member_years(SECOND_FLOW) == (2020, 2020)

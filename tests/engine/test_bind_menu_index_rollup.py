@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.bind import SlotBindingDraft, _build_universal_bind_prompt
 from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput
@@ -20,7 +21,7 @@ from search.engine.region import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
 from tests.engine._binders import elected_reply
 from tests.engine._discover_fixtures import PROP_PURPOSE as _DEMO_PROP_PURPOSE
-from tests.engine._discover_fixtures import _fake_graph_with_svs, _three_constraint_arcs
+from tests.engine._discover_fixtures import fake_graph_with_svs, three_constraint_arcs
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
@@ -121,10 +122,10 @@ def test_a_non_index_carried_shape_renders_its_raw_recall_values_unchanged():
     """A shape absent from the index keeps its insertion-ordered recall values."""
     sv_a = "CrsShapedFixture/A"
     sv_b = "CrsShapedFixture/B"
-    graph = _fake_graph_with_svs(
+    graph = fake_graph_with_svs(
         {
-            sv_a: _three_constraint_arcs("PurposeOne", "SchemeOne", "country/AAA"),
-            sv_b: _three_constraint_arcs("PurposeTwo", "SchemeOne", "country/AAA"),
+            sv_a: three_constraint_arcs("PurposeOne", "SchemeOne", "country/AAA"),
+            sv_b: three_constraint_arcs("PurposeTwo", "SchemeOne", "country/AAA"),
         }
     )
     shapes = derive_shapes(confirmed_svs=[sv_a, sv_b], graph=graph)

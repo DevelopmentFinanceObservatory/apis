@@ -16,24 +16,24 @@ import asyncio
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.stated_words_read import StatedWordsOutput
-from series_coverage.schema import RoleNames
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
-from tests.engine.test_candidate_place_roles import _GNI_PPP
-from tests.engine.test_candidate_place_roles import _NODES as _GNI_NODES
+from tests.engine.test_candidate_place_roles import GNI_PPP
+from tests.engine.test_candidate_place_roles import NODES as _GNI_NODES
 from tests.engine.test_role_class_shapes import (
-    _BY_CREDITOR,
-    _BY_CREDITOR_GUARANTEED,
-    _DEBT_NODES,
-    _PLACES,
-    _TOTAL,
-    _node,
+    BY_CREDITOR,
+    BY_CREDITOR_GUARANTEED,
+    DEBT_NODES,
+    PLACES,
+    TOTAL,
+    role_node,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -41,21 +41,21 @@ _KEN = "country/KEN"
 _CHN = "country/CHN"
 _QUERY = "guaranteed debt of Kenya"
 _NODES = {
-    **_PLACES,
-    **{dcid: _DEBT_NODES[dcid] for dcid in (_TOTAL, _BY_CREDITOR, _BY_CREDITOR_GUARANTEED)},
-    _GNI_PPP: _GNI_NODES[_GNI_PPP],
+    **PLACES,
+    **{dcid: DEBT_NODES[dcid] for dcid in (TOTAL, BY_CREDITOR, BY_CREDITOR_GUARANTEED)},
+    GNI_PPP: _GNI_NODES[GNI_PPP],
 }
 _PAIR = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _YEARS = list(range(2015, 2023))
 _COVERAGE_ROWS = [
-    (_TOTAL, "f_total", "", _KEN, _YEARS),
-    (_BY_CREDITOR, "f_by_creditor", _CHN, _KEN, _YEARS),
-    (_BY_CREDITOR_GUARANTEED, "f_by_creditor_guaranteed", _CHN, _KEN, _YEARS),
+    (TOTAL, "f_total", "", _KEN, _YEARS),
+    (BY_CREDITOR, "f_by_creditor", _CHN, _KEN, _YEARS),
+    (BY_CREDITOR_GUARANTEED, "f_by_creditor_guaranteed", _CHN, _KEN, _YEARS),
 ]
 _ROLE_NAMES = {
-    _TOTAL: RoleNames(donor=None, recipient="financingRecipient"),
-    _BY_CREDITOR: _PAIR,
-    _BY_CREDITOR_GUARANTEED: _PAIR,
+    TOTAL: RoleNames(donor=None, recipient="financingRecipient"),
+    BY_CREDITOR: _PAIR,
+    BY_CREDITOR_GUARANTEED: _PAIR,
 }
 _GUARANTEED = SlotBindingDraft(
     axis="how",
@@ -89,9 +89,7 @@ def _resolve(recalled: list[str], *, bind_guarantee: bool):
         nodes=_NODES,
         detect={_QUERY: {"svs": recalled, "cosine_scores": [0.9, 0.89, 0.88, 0.87]}},
         resolve={"Kenya": _KEN, "China": _CHN},
-        obs={
-            f"{_GNI_PPP}|{_KEN}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]
-        },
+        obs={f"{GNI_PPP}|{_KEN}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]},
     )
     return asyncio.run(
         resolve_variable(
@@ -117,23 +115,23 @@ def _resolve(recalled: list[str], *, bind_guarantee: bool):
     ("recalled", "bind_guarantee", "debt_member"),
     [
         pytest.param(
-            [_TOTAL, _BY_CREDITOR, _BY_CREDITOR_GUARANTEED, _GNI_PPP],
+            [TOTAL, BY_CREDITOR, BY_CREDITOR_GUARANTEED, GNI_PPP],
             True,
-            _BY_CREDITOR_GUARANTEED,
+            BY_CREDITOR_GUARANTEED,
             id="the-elected-shape-narrowed-by-a-bound-guarantee",
         ),
         pytest.param(
             # Recall order picks no member: the alternate settles the reply, which drafts
             # no guarantee, on its shape, and reads the total as a question electing it does.
-            [_GNI_PPP, _BY_CREDITOR_GUARANTEED, _BY_CREDITOR, _TOTAL],
+            [GNI_PPP, BY_CREDITOR_GUARANTEED, BY_CREDITOR, TOTAL],
             False,
-            _TOTAL,
+            TOTAL,
             id="an-alternate-recalled-by-a-narrow-member-reads-the-total",
         ),
         pytest.param(
-            [_GNI_PPP, _TOTAL, _BY_CREDITOR, _BY_CREDITOR_GUARANTEED],
+            [GNI_PPP, TOTAL, BY_CREDITOR, BY_CREDITOR_GUARANTEED],
             False,
-            _TOTAL,
+            TOTAL,
             id="an-alternate-the-election-leaves-on-the-total",
         ),
     ],
@@ -150,12 +148,12 @@ def test_a_narrowed_candidate_answers_under_its_admitted_places(
     }
     assert by_member == {
         (debt_member,): {"destination": [_KEN]},
-        (_GNI_PPP,): {"observationAbout": [_KEN]},
+        (GNI_PPP,): {"observationAbout": [_KEN]},
     }
 
 
 _SERVICE = "DebtService_ByCreditor_Guaranteed"
-_SERVICE_NODE = _node(
+_SERVICE_NODE = role_node(
     "Guaranteed debt service, by creditor",
     ["financingProvider", "financingRecipient"],
     population_type="DebtServicePayment",
@@ -169,7 +167,7 @@ def test_a_two_role_alternate_binds_the_place_where_the_elected_shape_bound_it()
     requires both roles. The by-creditor debt-service alternate takes Kenya on the axis the
     elected shape bound it under before the narrowing, the destination, and stays a
     candidate."""
-    recalled = [_TOTAL, _BY_CREDITOR, _BY_CREDITOR_GUARANTEED, _SERVICE]
+    recalled = [TOTAL, BY_CREDITOR, BY_CREDITOR_GUARANTEED, _SERVICE]
     graph = FakeGraph(
         nodes={**_NODES, _SERVICE: _SERVICE_NODE},
         detect={_QUERY: {"svs": recalled, "cosine_scores": [0.9, 0.89, 0.88, 0.87]}},
@@ -206,6 +204,6 @@ def test_a_two_role_alternate_binds_the_place_where_the_elected_shape_bound_it()
         tuple(sv.ref.ref for sv in spec.resolved.members): spec.definition.identity.entities
         for spec in result.specs
     } == {
-        (_BY_CREDITOR_GUARANTEED,): {"destination": [_KEN]},
+        (BY_CREDITOR_GUARANTEED,): {"destination": [_KEN]},
         (_SERVICE,): {"destination": [_KEN]},
     }

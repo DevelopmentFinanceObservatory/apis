@@ -22,8 +22,8 @@ from datasets_api.kinds import spec_id as spec_id_kind
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.versions import NullHeadWriter
-from dc_sdmx import SdmxClient
-from materialise import finish as finish_module
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.materialise.run import finish as finish_module
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
@@ -229,7 +229,7 @@ def _spec_id_mint_client(delay: _Delay):
     thread while the requested rendering runs, and that overlapping `store_frame` span
     would offset an untimed stage in the sum. So is `deferred`, which builds a view of the
     store and calls nothing, and the graph's `generation_stamp`, which reads its stamp without
-    I/O (`materialise.graph.GraphReader.generation_stamp`).
+    I/O (`dfo_data_tools.materialise.reads.graph.GraphReader.generation_stamp`).
     """
     store = FakeDatasetStore()
     reader = FakeSnapshotReader()
@@ -335,8 +335,8 @@ def test_over_budget_spec_id_mint_server_timing_names_every_stage(
 
 _STAGE_DELAY_SECONDS = 0.1
 _UNTIMED_TOLERANCE_MS = 25.0
-# Phases recorded inside another phase: `profile` inside `materialise`
-# (`materialise.finish`), and the connection pool's phases inside whichever
+# Phases recorded inside another phase: `profile` inside `dfo_data_tools.materialise`
+# (`dfo_data_tools.materialise.run.finish`), and the connection pool's phases inside whichever
 # store call borrowed the connection (`dataset_store.pool`).
 _NESTED_PHASES = ("profile", "db_pool_wait", "db_connect", "db_ping")
 

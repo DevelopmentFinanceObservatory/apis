@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
 from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
 from search.engine.extract import DateRequest, ExtractedEntity, Extraction
@@ -37,15 +37,15 @@ from tests.engine._place_set_world import (
     members,
     origin,
 )
-from tests.engine.test_operations_e2e import _OpenFlowAndSectorBindLLM
-from tests.engine.test_qualifier_suppression_and_provenance import _e2e_graph_for
+from tests.engine.test_operations_e2e import OpenFlowAndSectorBindLLM
+from tests.engine.test_qualifier_suppression_and_provenance import e2e_graph_for
 
 _VARIABLE = "aid flows"
 _EMPTY_SDMX = FakeSdmxClient(observations={}, availability={})
 
 
-def _llm() -> _OpenFlowAndSectorBindLLM:
-    return _OpenFlowAndSectorBindLLM(
+def _llm() -> OpenFlowAndSectorBindLLM:
+    return OpenFlowAndSectorBindLLM(
         Extraction(
             kind="resolution",
             variables=[_VARIABLE],
@@ -59,7 +59,7 @@ def _events(request: ResolveRequest) -> list[Any]:
         return [
             event
             async for event in resolve_events(
-                request, graph=_e2e_graph_for(_VARIABLE), llm=_llm(), sdmx=_EMPTY_SDMX
+                request, graph=e2e_graph_for(_VARIABLE), llm=_llm(), sdmx=_EMPTY_SDMX
             )
         ]
 

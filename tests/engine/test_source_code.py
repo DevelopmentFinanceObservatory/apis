@@ -16,15 +16,25 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import shared as code_index_shared
-from code_index.query import CodeIndex, row_five_tuple
-from code_index.ratio_twins import ratio_twins
-from code_index.shared import get_index
-from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from origin_catalogue import DFO, ProvenanceRow, SourceRef, current_catalogue
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.graph import admit_facets
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    NationalCurrency,
+    SourceCodeRow,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import (
@@ -89,9 +99,9 @@ from search.models import (
     SourceMention,
 )
 from search.models.identity import IdentityBindingSet
-from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import MemberEnumerator
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder
@@ -100,8 +110,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import member_walk_reader
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -1372,8 +1380,8 @@ def test_a_code_two_sources_hold_needs_one_named(allowed, outcome):
 
 def _ledger_code_index(rows: list[SourceCodeRow]) -> CodeIndex:
     """`_index` of `rows` declaring the Ledger dataset of its two member provenances
-    (`tests.materialise._ledger`)."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
+    (`tests.data_tools.materialise._ledger`)."""
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
     return CodeIndex(
         stamp=_STAMP,
@@ -1390,7 +1398,7 @@ def test_a_code_both_members_of_a_dataset_hold_is_one_holder_under_the_dataset(m
     """Both Ledger members file `LEDGER.CD`, so the code compiles under the dataset's id
     with both members' StatVars, the wire names the dataset as its holder, and a Spec
     reading the dataset stands for it. A StatVar one member gives another code shares it."""
-    from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH
 
     index = _ledger_code_index(
         [
@@ -2086,7 +2094,7 @@ def _family_id(families: Mapping, row: StatVarRow | None) -> int | None:
 
 def test_every_code_over_role_twin_denominators_derives_one_shape(bind_catalogue):
     """Every source code of the packaged index whose StatVars are classes of one ratio
-    family (`code_index.ratio_twins`: IDS's currency and creditor-type shares of the PPG and
+    family (`dfo_data_tools.indexes.code_index.views.ratio_twins`: IDS's currency and creditor-type shares of the PPG and
     total debt stocks) derives one shape, as a stock code and its by-creditor StatVar do."""
     index = load_index(INDEX_FIXTURE)
     families = ratio_twins(index)
@@ -2296,7 +2304,7 @@ def _named(denominator: str) -> NamedDenominator:
 def test_a_named_denominator_holds_each_ratio_class_to_its_base(
     family, denominator, named, expected, bind_catalogue, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's shares as one ratio family (`code_index.ratio_twins`) divide by one
+    """DT.CUR.USDL.ZS's shares as one ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins`) divide by one
     base, the PPG stock, so that stock named matches either class once the election resolves
     it (`bound_values.on_ratio_class`), and the by-creditor stock named refuses the
     aggregate share, matching only the shape still spanning both classes. An index holding
@@ -2388,7 +2396,7 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
 
 
 # WEO files its GDP StatVar under two codes: NGDPD in US dollars and NGDP in each place's
-# national currency (`code_index.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
+# national currency (`dfo_data_tools.indexes.code_index.model.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
 # dollars everywhere and in national currency where it has one; the graph names Panama's
 # currency the balboa, which WEO does not publish, and no currency names World. Ghana's GDP
 # here is held only in cedis.
@@ -2455,7 +2463,7 @@ def _weo_index() -> CodeIndex:
 
 class _AdmittingGraph(FakeGraph):
     """A `FakeGraph` whose facet reads admit only the facets the bound catalogue admits
-    (`origin_catalogue.graph.admit_facets`), as the deployment's graph client does, so a
+    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`), as the deployment's graph client does, so a
     read under `scoped_reads` sees only its scope's provenances."""
 
     def observation_facets(
@@ -2765,16 +2773,18 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
-    from materialise.facets import NationalCurrency as MintNationalCurrency
-    from materialise.facets import subject_probe
-    from materialise.national_currency import narrow_to_currencies
-    from origin_catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.materialise.facets.candidates import (
+        NationalCurrency as MintNationalCurrency,
+    )
+    from dfo_data_tools.materialise.facets.facets import subject_probe
+    from dfo_data_tools.materialise.facets.national_currency import narrow_to_currencies
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     graph = _weo_graph(others={place: [(_DAC1, "CurrencyKES"), (_DAC1, "CurrencyUSD")]})
     published = FakeGraph.observation_facets(graph, stat_var=_WEO_GDP, entity=place)
@@ -2965,10 +2975,13 @@ def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
     every place it reads (`ResolveState.emptied_by_unit_pin`), and for a candidate those are
     the candidate's places: the hold emptied Ghana and kept Kenya, the elected shape reads
     Kenya, and a candidate reading Ghana alone was emptied."""
-    from origin_catalogue import bound_catalogue, unit_held_reads
-    from origin_catalogue.context import note_unit_emptied
-    from origin_catalogue.unit_hold import UnitRefHold
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from dfo_data_tools.indexes.binding.catalogue import (
+        bound_catalogue,
+        note_unit_emptied,
+        unit_held_reads,
+    )
+    from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     def _place(dcids):
         return SimpleNamespace(

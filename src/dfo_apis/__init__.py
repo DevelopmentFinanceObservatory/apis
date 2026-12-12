@@ -1,4 +1,4 @@
-"""Compose Search, Datasets, Graph, Presentation, and Skills onto `dfo_platform`.
+"""Compose Search, Datasets, Graph, Presentation, and Skills onto `dfo_data_tools.platform`.
 
 The platform imports no API surfaces, so each API can depend on it without
 pulling in a sibling surface.

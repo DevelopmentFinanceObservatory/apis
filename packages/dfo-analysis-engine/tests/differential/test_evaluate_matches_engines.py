@@ -20,12 +20,12 @@ from differential.cases import frame_from_spec
 from differential.harness import IMPLEMENTATIONS, _engine_kwargs, input_frames, load_fixture
 from pydantic import ValidationError
 
-from dfo_analysis_engine.calls import admit
-from dfo_analysis_engine.evaluate import Policy, RootFrame, evaluate
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.identity import OpSpecIdentityError, canonicalize_op_spec
-from dfo_analysis_engine.op_spec import OpSpecAdapter
+from dfo_analysis_engine.identity.identity import OpSpecIdentityError, canonicalize_op_spec
 from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.calls import admit
+from dfo_analysis_engine.run.evaluate import Policy, RootFrame, evaluate
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import OpSpecAdapter
 
 _PARAMETERS = {
     "pinned_unit": "unit",

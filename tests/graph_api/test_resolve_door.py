@@ -12,8 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from entity_resolution import EntityResolutionError, Matched, NotFound, Resolution, Resolved
-from entity_resolution.membership import DEFAULT_PROJECTION
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.entity_resolution.group_wordings import EntityResolutionError
+from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
+from dfo_data_tools.indexes.entity_resolution.types import Matched, NotFound, Resolution, Resolved
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from graph_api.deps import GraphDeps, new_check_executor
 from graph_api.doors import resolve as resolve_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
@@ -21,8 +24,6 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.kinds import KINDS
 from graph_api.resolve_models import ResolveRequest
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from series_coverage.shared import get_coverage_service
 
 from .conftest import (
     FakeGraphNodeReader,

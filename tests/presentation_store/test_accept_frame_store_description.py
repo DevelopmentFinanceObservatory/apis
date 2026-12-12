@@ -18,8 +18,8 @@ from collections.abc import Sequence
 import pytest
 
 from artifact_store.store import Tier
-from assembler.ports import FrameRef
-from description.facts import (
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.description.records.facts import (
     Builds,
     ComputedFacts,
     DescriptionRecord,

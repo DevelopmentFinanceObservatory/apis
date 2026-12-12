@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 
-from code_index.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 
 def carried_values(

@@ -26,7 +26,7 @@ node reference before a literal of the same text. A literal longer than 2,000 ch
 as a geometry, is left out, and a property keeps its first 100 values in that order. A node with
 no other property has `{}`.
 
-`label` is `dc_graph.display_name` over the node's `name` values: the greatest by code point,
+`label` is `dfo_data_tools.datacommons.graph.wire.arcs.display_name` over the node's `name` values: the greatest by code point,
 with a name equal to the dcid counting as no name, so the Graph surface names a node one way.
 A term's `label` follows the same rule over the names its listing entries include.
 `description` is the smallest of the node's `description` values by code point.
@@ -89,9 +89,9 @@ from pydantic import (
     StringConstraints,
 )
 
-from dfo_platform.wire import ResponseModel, is_none
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
+from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 from graph_api.routing import DCID_MAX_LENGTH
-from origin_catalogue import OriginId
 
 CHECK_MAX_ROWS = 2_000
 """The most rows one `POST /api/graph/schema/check` request carries."""

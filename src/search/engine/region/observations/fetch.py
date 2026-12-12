@@ -4,7 +4,7 @@ A pair preview reads the groups served by `read_plan.PairPlan.served`, each keye
 variable and role tuple. Materialise can elect only from the plan's candidates for each
 group. Group reads by member and bound role tuple (`_Dispatch`). Read open roles unfiltered
 and split the rows by role dcid. Under `latest`, use SDMX `LATEST` and read the elected year
-if a group extends past it (`materialise.prepare_materialise_preview`). Prepare rows without
+if a group extends past it (`dfo_data_tools.materialise.run.pipeline.prepare_materialise_preview`). Prepare rows without
 arithmetic. Choose the newest period returned in any member's elected year. If no read
 returns such a period, use the newest overall. Finalise and convert each read for it. With
 no elected year this can serve a period newer than the coverage index. A read that returns
@@ -37,43 +37,61 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dc_sdmx import SdmxClientError
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import bounded_deadline
-from materialise import (
-    DefaultFacetUndefinedError,
-    FacetBinding,
-    FacetNotAvailableError,
-    GraphReader,
+from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
-    MaterialisationRequest,
-    PreparedPreview,
-    PreviewResult,
-    SpanRead,
-    UpstreamResponseError,
-    finish_materialise_preview,
-    materialise_preview,
-    prepare_materialise_preview,
 )
-from materialise.convert import ConversionRecord
-from materialise.facet_collapse import FacetRank, FacetRankStats, facet_rank
-from materialise.facets import FacetSelection, UnitRequest, merge_facets_by_series
-from materialise.member_folds import status_of
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead, series_keys
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.indexes.source_facts.member_folds import status_of
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.facets.candidates import (
+    FacetBinding,
+    UnitRequest,
+    merge_facets_by_series,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
+)
+from dfo_data_tools.materialise.frames.facet_collapse import FacetRank, FacetRankStats, facet_rank
+from dfo_data_tools.materialise.frames.stated_unit import StatedUnit, stated_unit_of
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
-from materialise.series_conversion import SeriesConversion
-from materialise.stated_unit import StatedUnit, stated_unit_of
-from materialise.window import RequestedWindow, latest_period
-from origin_catalogue.graph import is_un_dcid
+from dfo_data_tools.materialise.reads.graph import (
+    GraphReader,
+)
+from dfo_data_tools.materialise.run.pipeline import (
+    finish_materialise_preview,
+    materialise_preview,
+    prepare_materialise_preview,
+)
+from dfo_data_tools.materialise.run.preview_generation import (
+    SpanRead,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+    PreparedPreview,
+    PreviewResult,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    UpstreamResponseError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
@@ -148,13 +166,11 @@ from search.observations import (
     preview_mode,
     shared_reporter,
 )
-from series_coverage.index import LatestRead, series_keys
-from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.retrieval.member_facts import MemberFacts
-    from series_coverage.index import CoverageIndex
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -563,7 +579,7 @@ class _Dispatch:
     rows in, and `elected_year` the year the member elected under `latest`, None when it
     elected none. `span`, set for a plan `read_in_years` narrowed, reads the span of the
     years it serves (`_span_read`). The read elects under `years`, the window the plan
-    elected under, and keeps its rows in the span alone (`materialise.SpanRead`)."""
+    elected under, and keeps its rows in the span alone (`dfo_data_tools.materialise.run.preview_generation.SpanRead`)."""
 
     stat_var: str
     bound: _RoleTuple
@@ -642,14 +658,14 @@ def _dispatches(
 def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[str]) -> SpanRead:
     """How `dispatch` reads `served`, the span of the years its narrowed plan serves inside
     `dispatch.years`, the window the plan elected under, reading as few rows outside the span
-    as the read's decisions allow (`materialise.SpanRead`).
+    as the read's decisions allow (`dfo_data_tools.materialise.run.preview_generation.SpanRead`).
 
     Rows before the span never change one inside it. The member's selected facets
     (`selected`) keep every row, and a facet continuing them keeps its rows after the last
-    selected one in the observation group (`materialise.columnar.continuation_mask`), so only the
+    selected one in the observation group (`dfo_data_tools.materialise.frames.columnar.continuation_mask`), so only the
     selected rows from the span's first year on decide which continuing rows the span keeps.
     A collapse ranks competing facets over the window
-    (`materialise.facet_collapse.facet_rank`).
+    (`dfo_data_tools.materialise.frames.facet_collapse.facet_rank`).
 
     A read is bounded only where it provably keeps the rows a read of the whole window
     keeps in the span. Otherwise it asks for the whole window and keeps the span afterwards.
@@ -702,7 +718,7 @@ def _annual(facet: Facet) -> bool:
     - its dates read annual (`Facet.reads_annual`), or it includes a `P1Y` observation
       period and no merged facet's dates read otherwise (`Facet.annual_evidence` is not
       False). Coverage's years (`Facet.dates_coarsened`) and a merge of coverage facets
-      alone (`materialise.facets.merge_facets`) state no evidence either way."""
+      alone (`dfo_data_tools.materialise.facets.candidates.merge_facets`) state no evidence either way."""
     own = (*facet.dates, facet.earliest_date, facet.latest_date)
     if not all(date is None or (len(date) == 4 and date.isdigit()) for date in own):
         return False
@@ -721,7 +737,7 @@ def _window_ranks(
     """Each facet of the read, `facets` by id, with its collapse rank over the rows a mint
     of the member keeps of it at `series` in `years`, counted from its dates there: a
     selected facet its rows, a facet continuing the selection those after the selected
-    facets' last year (`materialise.columnar.continuation_mask`). The bulk ranking omits facet `series` groups with no rows at a tuple. It also omits coverage
+    facets' last year (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). The bulk ranking omits facet `series` groups with no rows at a tuple. It also omits coverage
     facets with no row for that tuple (`bulk_role_series._series_keep_mask`). A coverage facet dates one row a year, as
     bulk counts coverage (`bulk_role_series._series_ranks`). None when a facet with
     observations has no complete date list.
@@ -833,8 +849,8 @@ def _estimated_dates(
 ) -> frozenset[str]:
     """The dates of the rows of `rows` including a measurement method the measurement-method
     classification classes estimated under the row's provenance
-    (`materialise.member_folds.status_of`), as the rows of a continuation
-    (`materialise.facets.FacetSelection.continued_by`) do."""
+    (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), as the rows of a continuation
+    (`dfo_data_tools.materialise.facets.selection.FacetSelection.continued_by`) do."""
     date = columns.index("time_period")
     method, provenance = columns.index("measurementMethod"), columns.index("provenance")
     return frozenset(
@@ -847,7 +863,7 @@ def _estimated_dates(
 
 def _reporters(rows: Sequence[tuple[object, ...]], *, columns: Sequence[str]) -> dict[str, object]:
     """Each row's `reporting_organisation` cell by its date, none for a frame without the
-    column (`materialise.frame_build.names_reporters`)."""
+    column (`dfo_data_tools.materialise.frames.frame_build.names_reporters`)."""
     if REPORTING_ORGANISATION_COLUMN not in columns:
         return {}
     date, reporter = columns.index("time_period"), columns.index(REPORTING_ORGANISATION_COLUMN)
@@ -858,9 +874,9 @@ def _at_latest_periods(
     reads: Mapping[_SeriesKey, _SeriesRead],
 ) -> tuple[dict[_SeriesKey, _SeriesRead], tuple[_SeriesKey, ...]]:
     """`reads` under a `latest` window, reduced to the read's one period across every read
-    (`materialise.window.latest_period` over their points' dates), as a mint of the answer's
+    (`dfo_data_tools.materialise.vocabulary.window.latest_period` over their points' dates), as a mint of the answer's
     Spec keeps every member's rows at that period alone
-    (`materialise.generation._GroupRowStreamer`). The reads arrive finalised at one period
+    (`dfo_data_tools.materialise.run.group_generation.GroupRowStreamer`). The reads arrive finalised at one period
     (`_collect_pair_results`), the one in the elected year when a read contains it. Keep
     points at that period and return the resulting reads and the keys dropped for having
     no point there."""
@@ -1121,7 +1137,7 @@ def _stated_unit(
     stat_var: str, member_facts: Mapping[str, MemberFacts] | None
 ) -> StatedUnit | None:
     """The unit the rows of `stat_var` (a bare dcid) with none are in, as a mint of the answer
-    states it (`materialise.stated_unit.stated_unit_of`): from the `statType` its graph facts
+    states it (`dfo_data_tools.materialise.frames.stated_unit.stated_unit_of`): from the `statType` its graph facts
     read."""
     facts = (member_facts or {}).get(stat_var)
     return stated_unit_of(None if facts is None else facts.read_five_tuple().stat_type_dcid)
@@ -1292,7 +1308,7 @@ def _collect_pair_results(
 
     Under `latest` every read is prepared first, then every read is finalised at the read's
     one period, as a mint of the answer's Spec serves it
-    (`materialise.generation._GroupRowStreamer`): the newest period returned in any member's
+    (`dfo_data_tools.materialise.run.group_generation.GroupRowStreamer`): the newest period returned in any member's
     elected year (`PreparedPreview.elected_period`) or, if none match, the newest overall
     (`PreparedPreview.latest_period`).
     The second case, for a read that elected, means coverage states a year SDMX has no

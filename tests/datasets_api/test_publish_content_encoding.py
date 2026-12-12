@@ -63,10 +63,14 @@ from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import endpoint_exemplars
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE, write_frame1
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    FRAME1_MEDIA_TYPE,
+    write_frame1,
+)
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._deps_doubles import fake_deps_cell, settings_with

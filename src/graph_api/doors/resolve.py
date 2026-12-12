@@ -1,4 +1,4 @@
-"""Resolve text through `entity_resolution` and map its results to the Graph API.
+"""Resolve text through `dfo_data_tools.indexes.entity_resolution` and map its results to the Graph API.
 
 The shared resolver handles matching, the listed-name gate, the `kinds` filter, codes, group
 membership and graph confirmation. A group comes from the membership registry, which confirms
@@ -24,25 +24,28 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
-from entity_resolution import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.entity_resolution.group_wordings import (
+    EntityResolutionError,
+)
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    DEFAULT_PROJECTION,
+    Membership,
+    MembershipPolicy,
+    NotRecorded,
+)
+from dfo_data_tools.indexes.entity_resolution.types import (
     Ambiguous,
     Entity,
-    EntityResolutionError,
     Group,
     NotFound,
     NotHeld,
     Resolution,
     Resolved,
 )
-from entity_resolution.membership import (
-    DEFAULT_PROJECTION,
-    Membership,
-    MembershipPolicy,
-    NotRecorded,
-)
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from graph_api.deps import GraphDeps, GraphDepsDep
 from graph_api.doors.node import published_membership
@@ -57,7 +60,6 @@ from graph_api.resolve_models import (
     ResolveResponse,
     ResolveResult,
 )
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
 
 # The relation in the link for a known group or region, by the kind the policy gives it.
 _RELATION_BY_KIND: dict[str, LinkRelation] = {

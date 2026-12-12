@@ -25,7 +25,7 @@ Rscript scripts/bundle_round_trip.R <path-to-bundle-directory>
 
 Needs the `frictionless` R package (`install.packages("frictionless")`).
 
-Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touching `packages/dfo-data-tools/src/materialise/**`, this script, or `generate_sample_bundle.py`. Runnable by hand against any bundle `materialise.bundle.assemble_bundle` produces.
+Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touching `packages/dfo-data-tools/src/dfo_data_tools/materialise/**`, this script, or `generate_sample_bundle.py`. Runnable by hand against any bundle `dfo_data_tools.materialise.download.bundle.assemble_bundle` produces.
 
 ## `eval_corpus.py`
 
@@ -69,13 +69,13 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`graph_release.entities`).
+Regenerates `dfo_data_tools.indexes.entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`).
 
 ```bash
 uv run --env-file .env python scripts/export_graph_entities.py regions \
-    --out packages/dfo-data-tools/src/entity_resolution/data/region_ids.json
+    --out packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/region_ids.json
 uv run --env-file .env python scripts/export_graph_entities.py place-types \
-    --out packages/dfo-data-tools/src/entity_resolution/data/place_types.json
+    --out packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/place_types.json
 ```
 
 Needs `SEARCH_GRAPH_BASE`.
@@ -183,7 +183,7 @@ Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=je
 By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
 ## `measure_fold_rss.py`
 
-Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`materialise.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
 
 ```bash
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
@@ -198,7 +198,7 @@ By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP` or the fo
 
 ## `measure_writer_rss.py`
 
-Measures `materialise.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
+Measures `dfo_data_tools.materialise.output.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
 
 ```bash
 uv run python scripts/measure_writer_rss.py
@@ -229,7 +229,7 @@ Writes `tests/fixtures/origin_catalogue/`, the sample origin catalogue build the
 uv run python scripts/record_origin_catalogue_fixture.py
 ```
 
-No credentials needed; the build is `tests.origin_catalogue.support.sample_tables()` with the UN tables of `sample_un_mirror()`.
+No credentials needed; the build is `tests.data_tools.indexes.origin_catalogue.support.sample_tables()` with the UN tables of `sample_un_mirror()`.
 
 With `--eval-from`, it replaces `tests/fixtures/origin_catalogue_eval/` with the build a local catalogue root publishes, once the loader accepts that build under the services' memory budget:
 
@@ -237,11 +237,11 @@ With `--eval-from`, it replaces `tests/fixtures/origin_catalogue_eval/` with the
 uv run python scripts/record_origin_catalogue_fixture.py --eval-from /tmp/catalogue-eval
 ```
 
-By hand, when `tests/origin_catalogue/test_fixture.py` reports that a committed build stopped loading or matching, as after a change to `origin_catalogue.schema.CATALOGUE_FORMAT_VERSION`. The eval build comes from `python -m origin_catalogue.job --local-dir` (see `tests/fixtures/origin_catalogue_eval/README.md`).
+By hand, when `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py` reports that a committed build stopped loading or matching, as after a change to `dfo_data_tools.indexes.origin_catalogue.tables.schema.CATALOGUE_FORMAT_VERSION`. The eval build comes from `python -m dfo_data_tools.indexes.origin_catalogue.build.job --local-dir` (see `tests/fixtures/origin_catalogue_eval/README.md`).
 
 ## `record_per_n_units.py`
 
-Records every unit whose ref or label reads as a value per N of something, from the three unit classes on the dev graph and the UN System Data Commons, to `tests/fixtures/per_n_units.json`. `tests/unit_words/test_per_n_units.py` holds each one to the unit registry, so a new unit needs a registry row or a named exclusion. Needs `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN`, when set, goes as the `x-graph-token` header, and a `*.run.app` base also takes a Cloud Run ID token from Application Default Credentials, so run `gcloud auth application-default login` first. The UN System Data Commons needs neither.
+Records every unit whose ref or label reads as a value per N of something, from the three unit classes on the dev graph and the UN System Data Commons, to `tests/fixtures/per_n_units.json`. `tests/data_tools/indexes/unit_words/test_per_n_units.py` holds each one to the unit registry, so a new unit needs a registry row or a named exclusion. Needs `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN`, when set, goes as the `x-graph-token` header, and a `*.run.app` base also takes a Cloud Run ID token from Application Default Credentials, so run `gcloud auth application-default login` first. The UN System Data Commons needs neither.
 
 ```bash
 uv run --env-file .env python scripts/record_per_n_units.py
@@ -249,7 +249,7 @@ uv run --env-file .env python scripts/record_per_n_units.py
 
 ## `record_rate_tables.py`
 
-Records one whole rate or deflator table for `materialise.rate_tables`, in the wire shapes `dc_sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
+Records one whole rate or deflator table for `dfo_data_tools.materialise.rates.rate_tables`, in the wire shapes `dfo_data_tools.datacommons.sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
 
 ```bash
 uv run --env-file .env python scripts/record_rate_tables.py \
@@ -289,7 +289,7 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `smoke_package_install.sh`
 
-Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_platform.app`, `materialise`, `dc_sdmx` and `materialise.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
+Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `dfo_data_tools.assembler`, `dfo_data_tools.platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `dfo_data_tools.materialise`, `dfo_data_tools.datacommons.sdmx` and `dfo_data_tools.materialise.output.formats`. A second environment with the `sdmx` extra must import `dfo_data_tools.materialise`, `dfo_data_tools.datacommons.sdmx` and `dfo_data_tools.datacommons.graph`.
 
 ```bash
 scripts/smoke_package_install.sh
@@ -301,7 +301,7 @@ Run by `.github/workflows/ci.yml`'s `package-install` job and `just smoke`, whic
 
 ## `stage_eval_data.py`
 
-Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
+Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `dfo_data_tools.release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
 
 ```bash
 uv run python scripts/stage_eval_data.py --head <head-checkout> --base <base-checkout> \
@@ -314,7 +314,7 @@ Run by `.github/workflows/eval-gate.yml` before the apps start.
 
 ## `stage_origin_catalogue_fixture.py`
 
-Links a committed origin catalogue build (`tests/fixtures/origin_catalogue/` or `tests/fixtures/origin_catalogue_eval/`) into a root directory under the name `origin_catalogue.schema.FORMAT_ROOT` carries, and prints the `ORIGIN_CATALOGUE_URI` that reads it.
+Links a committed origin catalogue build (`tests/fixtures/origin_catalogue/` or `tests/fixtures/origin_catalogue_eval/`) into a root directory under the name `dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT` carries, and prints the `ORIGIN_CATALOGUE_URI` that reads it.
 
 ```bash
 export ORIGIN_CATALOGUE_URI="$(uv run python scripts/stage_origin_catalogue_fixture.py \
@@ -323,7 +323,7 @@ export ORIGIN_CATALOGUE_URI="$(uv run python scripts/stage_origin_catalogue_fixt
 
 No credentials needed.
 
-By hand, to serve or score against a committed build. `tests/origin_catalogue/test_fixture.py` and `record_origin_catalogue_fixture.py` call its `stage_fixture`.
+By hand, to serve or score against a committed build. `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py` and `record_origin_catalogue_fixture.py` call its `stage_fixture`.
 
 ## `survey_unresolved_arcs.py`
 

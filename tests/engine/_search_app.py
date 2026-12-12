@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Admission, EntityResolver
-from graph_generation import GenerationProvider
-from materialise import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from search.engine.app import create_app, search_documents
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -18,7 +20,6 @@ from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.response_cache import ResponseCache
-from skills_index import SharedSkillsIndex
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

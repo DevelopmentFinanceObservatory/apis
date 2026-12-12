@@ -8,7 +8,7 @@ its server-side pin call, and nothing in front of this service sets or removes t
 reference and the logs name it by `Principal.label`, a fingerprint of the header value, so the
 secret is never stored or logged. Pinning is irreversible on this surface.
 
-Every other caller is an open caller, named by `dfo_platform.caller.resolve_caller` before the
+Every other caller is an open caller, named by `dfo_data_tools.platform.wire.caller.resolve_caller` before the
 pin runs, and its reference names it by its caller key (`ip:<digest>`, the vouched `user:<digest>` of an account, or the vouched `conversation:<digest>` of a Studio conversation). A new pinned copy for an
 open caller also spends one unit of the open callers' budget (`DATASETS_PIN_OPEN_DAILY_MAX`,
 default 2,000 a UTC day), refusing the daily budget's 503 past it, so open callers
@@ -127,14 +127,14 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, phase, run_with_timings
-from dfo_platform import ProblemSpec
-from dfo_platform.caller import (
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.caller import (
     Caller,
     CallerHeaderInvalid,
     CallerUnresolved,
     resolve_caller,
 )
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 

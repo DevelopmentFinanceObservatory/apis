@@ -11,16 +11,16 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Final
 
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, tokenize
-from entity_resolution import Group, Resolution, Resolved
-from entity_resolution.pack import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     geo_name_forms,
     geo_names,
     longest_geo_name_tokens,
     longest_stored_name_tokens,
     stored_name_forms,
 )
+from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
 from search.engine.extract import _span_occurrences
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import read_qualifiers
@@ -61,7 +61,7 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
     alone.
 
     A stretch is a whole-word occurrence, casing aside (`extract._span_occurrences`), that
-    starts and ends where a token of `text` does (`code_index.tokens.tokenize`), so "US" in
+    starts and ends where a token of `text` does (`dfo_data_tools.indexes.code_index.tokens.tokenize`), so "US" in
     "US-funded" is no stretch, and that may end before a possessive ending its token contains
     ("UK's"), which the range then takes. It writes as the name does each word the name
     writes in capitals, and writes a name of two letters or fewer, a code, in capitals

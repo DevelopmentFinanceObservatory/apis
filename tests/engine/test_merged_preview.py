@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from origin_catalogue import current_catalogue, note_un_blocked_places
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
 from search.engine.concurrency import create_owned_task, scoped_concurrency
 from search.engine.config import settings
@@ -383,8 +383,8 @@ def test_a_degraded_buffered_merged_read_marks_the_leg_degraded(
     request = ResolveRequest(
         input=DatasetResubmitInput(
             entries=[
-                resubmit._gender_entry("Female", resubmit._FEMALE_SV, window=None),
-                resubmit._gender_entry("Male", resubmit._MALE_SV, window=None),
+                resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
+                resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
             ]
         ),
         response_options=ResolveOptions(include_observations=True),
@@ -392,7 +392,7 @@ def test_a_degraded_buffered_merged_read_marks_the_leg_degraded(
 
     events = offline_events(
         request,
-        graph=resubmit._gender_fold_graph(),
+        graph=resubmit.gender_fold_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
@@ -536,8 +536,8 @@ def test_a_buffered_merged_read_after_a_full_read_runs_to_the_extended_deadline(
     request = ResolveRequest(
         input=DatasetResubmitInput(
             entries=[
-                resubmit._gender_entry("Female", resubmit._FEMALE_SV, window=None),
-                resubmit._gender_entry("Male", resubmit._MALE_SV, window=None),
+                resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
+                resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
             ]
         ),
         response_options=ResolveOptions(include_observations=True),
@@ -545,7 +545,7 @@ def test_a_buffered_merged_read_after_a_full_read_runs_to_the_extended_deadline(
 
     events = offline_events(
         request,
-        graph=resubmit._gender_fold_graph(),
+        graph=resubmit.gender_fold_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 

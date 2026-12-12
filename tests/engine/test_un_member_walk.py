@@ -13,13 +13,30 @@ from collections.abc import Iterator, Mapping
 import httpx
 import pytest
 
-from code_index.members import FamilyQuery, absent_readings
-from code_index.shared import get_index
-from origin_catalogue import UN_SYSTEM, CatalogueSnapshot
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, absent_readings
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    DEFAULT_SUBJECT_CEILING,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
+)
 from search.engine.retrieval.bound_values import MembershipAuthority, RoleClassWalks
-from statvar_members import DEFAULT_SUBJECT_CEILING, FiveTuple, MemberEnumerator, SlotBinding
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
@@ -42,7 +59,7 @@ _OCCUPATION = "undataOccupation"
 _TEACHERS = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_23"
 _NURSES = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_222"
 # More siblings lacking the occupation constraint than the walk re-reads for a dropped arc
-# (`statvar_members.enumerate._REPROBE_BUDGET`).
+# (`dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET`).
 _AGE_SIBLINGS = 40
 
 _TOTAL = "undata/who/MORT_U5_RATE"

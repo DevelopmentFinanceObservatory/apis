@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from assembler.reply import WriteReply
-from assembler.rolling import period_fields
+from dfo_data_tools.assembler.intents.reply import WriteReply
+from dfo_data_tools.assembler.intents.rolling import period_fields
 
 __all__ = ["serialize_create_reply", "serialize_read_reply", "serialize_write_reply"]
 
@@ -53,7 +53,7 @@ def serialize_read_reply(
 ) -> dict[str, object]:
     """A rendering of a stored revision as a component read states it: the revision's
     `stored_intent` beside the rendering's summary and envelope, and the period members
-    (`assembler.rolling.period_fields`) of the stored intent and the rendered component."""
+    (`dfo_data_tools.assembler.intents.rolling.period_fields`) of the stored intent and the rendered component."""
     component = cast("Mapping[str, object]", reply.resolved_payload["component"])
     return {
         "component_id": reply.component_id,

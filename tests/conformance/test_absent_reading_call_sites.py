@@ -12,8 +12,8 @@ from collections.abc import Mapping
 
 import pytest
 
-from code_index.shared import get_index
-from statvar_members.types import AbsentReading
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -24,11 +24,20 @@ _SWEEP_ROOTS: tuple[pathlib.Path, ...] = (
 )
 
 # The library relays caller-supplied readings; this sweep checks its callers.
-_EXCLUDED_DIR = _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "statvar_members"
+_EXCLUDED_DIR = (
+    _REPO_ROOT
+    / "packages"
+    / "dfo-data-tools"
+    / "src"
+    / "dfo_data_tools"
+    / "indexes"
+    / "statvar_members"
+)
 
 # Import targets tracked by `_import_bindings` and resolved by `_resolve_dotted`.
-_ENUMERATE_MEMBERS = "statvar_members.enumerate_members"
-_MEMBER_ENUMERATOR = "statvar_members.MemberEnumerator"
+_PACKAGE = "dfo_data_tools.indexes.statvar_members"
+_ENUMERATE_MEMBERS = f"{_PACKAGE}.enumerate_members"
+_MEMBER_ENUMERATOR = f"{_PACKAGE}.MemberEnumerator"
 
 
 def _module_name(path: pathlib.Path, root: pathlib.Path) -> str:
@@ -47,8 +56,8 @@ def _import_bindings(tree: ast.Module) -> dict[str, str] | None:
     bindings: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (
-            node.module == "statvar_members"
-            or (node.module is not None and node.module.startswith("statvar_members."))
+            node.module == _PACKAGE
+            or (node.module is not None and node.module.startswith(f"{_PACKAGE}."))
         ):
             for alias in node.names:
                 if alias.name == "*":
@@ -59,8 +68,11 @@ def _import_bindings(tree: ast.Module) -> dict[str, str] | None:
                     bindings[alias.asname or alias.name] = _MEMBER_ENUMERATOR
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "statvar_members":
-                    bindings[alias.asname or "statvar_members"] = "statvar_members"
+                if alias.name == _PACKAGE:
+                    if alias.asname:
+                        bindings[alias.asname] = _PACKAGE
+                    else:
+                        bindings["dfo_data_tools"] = "dfo_data_tools"
     return bindings
 
 

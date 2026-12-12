@@ -3,8 +3,8 @@
 A bulk preview serves one facet across many observation groups: a scope-defaulted query across every
 place in its scope, or a role-bearing query across more role pairs than the per-pair path
 takes. Both combine observation-group candidates by `facet_id` and rank them with
-`materialise.facets.rank_pool`, the ordering a single member uses, led by how many observation groups each facet covers. A role-bearing read ranks only the facets included by the most of its
-statistical variables, the group a mint of its Spec elects (`materialise.group_facets.rank_group`).
+`dfo_data_tools.materialise.facets.selection.rank_pool`, the ordering a single member uses, led by how many observation groups each facet covers. A role-bearing read ranks only the facets included by the most of its
+statistical variables, the group a mint of its Spec elects (`dfo_data_tools.materialise.facets.group_facets.rank_group`).
 Coverage calls the same elections to date a `latest` answer, so the year it names is the
 year the preview reads.
 """
@@ -15,29 +15,33 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     SeriesCounts,
+    merge_facets,
+    read_as_datasets,
+)
+from dfo_data_tools.materialise.facets.facets import (
     at_cadence,
     cadences_by_member,
     continuation,
     facet_axis_value,
-    merge_facets,
     overlaps_window,
-    rank_pool,
-    read_as_datasets,
 )
-from materialise.group_facets import declared_in_pool, elect_group, rank_group
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.group_facets import declared_in_pool, elect_group, rank_group
+from dfo_data_tools.materialise.facets.selection import (
+    rank_pool,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex, RoleTuple
 from search.engine.retrieval.elected_dataset import provenance_axis
 
 if TYPE_CHECKING:
-    from materialise.graph import FacetDefaultPolicy
+    from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
+    from dfo_data_tools.indexes.series_coverage.coverage_types import FacetSpan
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from search.engine.clients.sdmx import RolePairs
     from search.engine.retrieval.facet_policy import DeclaredPolicies
-    from series_coverage.coverage_types import FacetSpan
-    from series_coverage.schema import FacetMetadata
 
 
 @dataclass
@@ -45,7 +49,7 @@ class ScopeFacetCandidate:
     """A facet's coverage across a defaulted place scope, merged across statistical variables.
 
     `by_entity` has the facet at each place, merged across statistical variables
-    (`materialise.facets.merge_facets`), and `facet` the facet merged across every place.
+    (`dfo_data_tools.materialise.facets.candidates.merge_facets`), and `facet` the facet merged across every place.
     """
 
     facet_id: str
@@ -101,7 +105,7 @@ def rank_scope_candidates(
     policies: Mapping[str, FacetDefaultPolicy] | None = None,
 ) -> list[ScopeFacetCandidate]:
     """Keep the candidates including each declared default of `policies` some candidate
-    includes (`materialise.group_facets.declared_in_pool`), narrow to candidates with a point in
+    includes (`dfo_data_tools.materialise.facets.group_facets.declared_in_pool`), narrow to candidates with a point in
     `window` (`overlaps_window`, over the places' dates when every place's facet includes
     them), then rank by `rank_pool`, led by the
     number of places each facet has a point at inside `window`
@@ -137,10 +141,10 @@ def scope_served(
     """The facet ids a mint of the answer's Spec serves when it elects `lead`, each facet
     merged across every place: its selection, the facets of `candidates` sharing `lead`'s
     provenance axis value (`elected_dataset.provenance_axis`, the declared dataset's id),
-    method and unit at its cadence (`materialise.facets.cadences_by_member`),
-    `lead` first, as `materialise.facets.joint_matches` admits them; then the facets
+    method and unit at its cadence (`dfo_data_tools.materialise.facets.facets.cadences_by_member`),
+    `lead` first, as `dfo_data_tools.materialise.facets.selection.joint_matches` admits them; then the facets
     continuing the selection's observation groups in `window`, each past its place's last year
-    (`materialise.facets.continuation`). Several qualifying methods rank by the places each
+    (`dfo_data_tools.materialise.facets.facets.continuation`). Several qualifying methods rank by the places each
     facet has a point at. The continuation is empty where nothing continues the
     selection."""
     by_id = {facet_id: c.facet for facet_id, c in candidates.items()}
@@ -256,7 +260,7 @@ def with_declared_lifetime(
     the `StatVar` declares (`declared`) and has no pair in those years: a candidate with
     `facet_metadata`'s metadata, no pair and no member.
 
-    A mint elects over every year's facets (`materialise.facets.coverage_probe`), so a facet
+    A mint elects over every year's facets (`dfo_data_tools.materialise.facets.candidates.coverage_probe`), so a facet
     including the declared default wins there even when the window includes few of its points. A
     bulk election given these candidates decides whether a member includes its declared
     default over the same facets, and the window still limits the rows: such a facet serves
@@ -371,7 +375,7 @@ def rank_role_candidates(
     policies: Mapping[str, FacetDefaultPolicy] | None = None,
 ) -> list[RoleBulkCandidate]:
     """The ranking of the one group a mint of `stat_vars` elects from `candidates`
-    (`materialise.group_facets.rank_group`), top first: the facets whose agreement key, the
+    (`dfo_data_tools.materialise.facets.group_facets.rank_group`), top first: the facets whose agreement key, the
     facet id or under `index_sourced` the provenance and unit, included by the most statistical variables, each
     read over every `StatVar`'s copy (`_member_facets`), kept to those including each
     declared default of `policies` they include, narrowed to those reaching `window` and ranked
@@ -383,13 +387,13 @@ def rank_role_candidates(
 
     The span, the observation count and the first observation group's end are the facet's over every
     year (`lifetime`, summed and widened across the statistical variables the candidate keeps), as a mint
-    of the answer's Spec reads them from coverage (`materialise.facets.coverage_probe`), so
+    of the answer's Spec reads them from coverage (`dfo_data_tools.materialise.facets.candidates.coverage_probe`), so
     a bulk answer and its mint rank and continue each key on the same value: an observation group that
     ends before the window opens still marks the end of the facet's first observation group. A candidate built
     outside coverage has no lifetime: it ranks on its count inside the window and its
     latest date, with its covered years running from the window's start.
 
-    A joined candidate (`materialise.facets.union_count`) counts the role tuples any of its
+    A joined candidate (`dfo_data_tools.materialise.facets.candidates.union_count`) counts the role tuples any of its
     facets contains, read from their pairs only when the ranking forms it (`_pair_union`).
     """
     ranked = rank_group(
@@ -437,7 +441,7 @@ def _pair_union(candidates: Sequence[RoleBulkCandidate], *, window: RequestedWin
 
 def ranked_facet(candidate: RoleBulkCandidate, *, window: RequestedWindow | None) -> Facet:
     """`candidate` as the facet `rank_pool` ranks (`rank_role_candidates`), read as a mint
-    reads it (`materialise.facets.read_as_datasets`)."""
+    reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`)."""
     spans = [candidate.lifetime[sv] for sv in candidate.by_sv if sv in candidate.lifetime]
     if spans:
         obs_count = sum(span.n_obs for span in spans)
@@ -472,10 +476,10 @@ def role_continuation(
     window: RequestedWindow | None,
 ) -> tuple[str, ...]:
     """The facet ids of `candidates` continuing `best`'s observation groups in `window`, each past its
-    role tuple's last year (`materialise.facets.continuation`), each read as
+    role tuple's last year (`dfo_data_tools.materialise.facets.facets.continuation`), each read as
     `rank_role_candidates` ranks it, as a mint of the answer's Spec continues the facet it elects. Several qualifying
     methods rank by the role pairs each facet covers. A facet continues only at `best`'s
-    cadence (`materialise.facets.cadences_by_member`), read from the coverage's stated
+    cadence (`dfo_data_tools.materialise.facets.facets.cadences_by_member`), read from the coverage's stated
     `observationPeriod`. Empty where nothing continues `best`."""
     facets = [ranked_facet(c, window=window) for c in candidates.values()]
     (cadence_of,) = cadences_by_member([facets])
@@ -525,7 +529,7 @@ def role_group_selection(
     include: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
     """The one group a mint of `stat_vars` elects from `candidates`
-    (`materialise.group_facets.elect_group`), over `time_period`'s window opting in to
+    (`dfo_data_tools.materialise.facets.group_facets.elect_group`), over `time_period`'s window opting in to
     `include` and ranked as
     `rank_role_candidates` ranks them: each `StatVar`'s facet ids its selection serves
     (`GroupElection.selected`), the facet `lead` first where the `StatVar` contains it, and the

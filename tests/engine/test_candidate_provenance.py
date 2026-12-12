@@ -20,75 +20,73 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_candidates_member_count_ordering import (
-    _EXTRA_SV1,
-    _MEAS_PROP_1,
-    _MEAS_QUAL_1,
-    _POP_TYPE_1,
-    _RECALLED_SV1,
-    _SHAPE1_BOUND_PROPS,
-    _STAT_TYPE_1,
-    _real_row,
-    _sv_node,
+    EXTRA_SV1,
+    MEAS_PROP_1,
+    MEAS_QUAL_1,
+    POP_TYPE_1,
+    RECALLED_SV1,
+    SHAPE1_BOUND_PROPS,
+    STAT_TYPE_1,
+    real_row,
+    sv_node,
 )
 from tests.engine.test_qualifier_suppression_and_provenance import (
-    _E2E_KEN_DCID,
-    _E2E_SV_DCID,
-    _e2e_sv_arcs,
+    E2E_KEN_DCID,
+    E2E_SV_DCID,
+    e2e_sv_arcs,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
-_QUERY = "ODA standard grants"
+QUERY = "ODA standard grants"
 # A noun naming data itself (`function_words.DATA_WORDS`): it registers no code-row
 # synonym in the real index, so match_qualifiers admits nothing for this text -- the same
 # two shapes recalled, with no forced binding -- and every answer reads it.
-_NEUTRAL_QUERY = "indicators"
+NEUTRAL_QUERY = "indicators"
 
-_recalled1_row = _real_row(_RECALLED_SV1)
+_recalled1_row = real_row(RECALLED_SV1)
 
 _NODES = {
-    _E2E_KEN_DCID: {"label": "Kenya", "type": "Country"},
-    _E2E_SV_DCID: {
+    E2E_KEN_DCID: {"label": "Kenya", "type": "Country"},
+    E2E_SV_DCID: {
         "label": "test grant equivalent flow",
         "type": "StatisticalVariable",
-        "arcs": _e2e_sv_arcs(),
+        "arcs": e2e_sv_arcs(),
     },
     "CRSTypeOfFlow10": {"label": "ODA"},
     "CRSTypeOfFinance110": {"label": "standard grant"},
     "CRSCooperationModalityA02": {"label": "test cooperation modality"},
-    _RECALLED_SV1: _sv_node(
-        _RECALLED_SV1,
-        pop_type=_POP_TYPE_1,
-        meas_prop=_MEAS_PROP_1,
-        stat_type=_STAT_TYPE_1,
-        meas_qual=_MEAS_QUAL_1,
-        constraint_props=list(_SHAPE1_BOUND_PROPS),
+    RECALLED_SV1: sv_node(
+        RECALLED_SV1,
+        pop_type=POP_TYPE_1,
+        meas_prop=MEAS_PROP_1,
+        stat_type=STAT_TYPE_1,
+        meas_qual=MEAS_QUAL_1,
+        constraint_props=list(SHAPE1_BOUND_PROPS),
     ),
     # The alternate's ODA member: the query reads CRS flow 10, which the recalled flow-30
     # representative does not state.
-    _EXTRA_SV1: {"label": "test ODA sibling", "type": "StatisticalVariable"},
+    EXTRA_SV1: {"label": "test ODA sibling", "type": "StatisticalVariable"},
     # standard_bindings_from_arcs' own "value" bindings need each bound value
     # dcid to resolve too (build_slot falls back to unbound otherwise).
     **{
         v: {"label": v}
         for p, v in _recalled1_row.constraint_properties.items()
-        if p in _SHAPE1_BOUND_PROPS
+        if p in SHAPE1_BOUND_PROPS
     },
 }
 
 _OBS = {
-    f"{_E2E_SV_DCID}|{_E2E_KEN_DCID}": [
+    f"{E2E_SV_DCID}|{E2E_KEN_DCID}": [
         {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
     ],
-    f"{_RECALLED_SV1}|{_E2E_KEN_DCID}": [
+    f"{RECALLED_SV1}|{E2E_KEN_DCID}": [
         {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
     ],
-    f"{_EXTRA_SV1}|{_E2E_KEN_DCID}": [
-        {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
-    ],
+    f"{EXTRA_SV1}|{E2E_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],
 }
 
 
-class _ElectShape0AlsoPlausibleShape1LLM:
+class ElectShape0AlsoPlausibleShape1LLM:
     """Elect the CRS shape, leave its forced axes to admission, and mark the financial-obligation
     shape as plausible.
     """
@@ -145,11 +143,11 @@ class _ExplicitBindNoAdmissionLLM:
 
 
 def _graph(query: str) -> FakeGraph:
-    detect = {query: {"svs": [_E2E_SV_DCID, _RECALLED_SV1], "cosine_scores": [0.9, 0.85]}}
-    return FakeGraph(nodes=_NODES, detect=detect, resolve={"Kenya": _E2E_KEN_DCID}, obs=_OBS)
+    detect = {query: {"svs": [E2E_SV_DCID, RECALLED_SV1], "cosine_scores": [0.9, 0.85]}}
+    return FakeGraph(nodes=_NODES, detect=detect, resolve={"Kenya": E2E_KEN_DCID}, obs=_OBS)
 
 
-def _run(query: str, llm, *, binder: Binder | None = None):
+def run(query: str, llm, *, binder: Binder | None = None):
     graph = _graph(query)
     return asyncio.run(
         resolve_variable(
@@ -189,12 +187,12 @@ def test_each_candidate_reports_text_recognized_on_the_slots_the_query_reads():
     alternate's slots it binds as the query reads them. Its other bound slots report
     `binder`.
     """
-    result = _run(_QUERY, _ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
+    result = run(QUERY, ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     assert result.status == "candidates"
     assert result.admitted_qualifier_phrases == frozenset({"oda", "standard grants"})
 
-    elected = _spec_for(result.specs, _E2E_SV_DCID)
-    alt = _spec_for(result.specs, _EXTRA_SV1)
+    elected = _spec_for(result.specs, E2E_SV_DCID)
+    alt = _spec_for(result.specs, EXTRA_SV1)
 
     assert _filter_for(elected, "crsTypeOfFlow").provenance == "text_recognized"
     assert _filter_for(elected, "crsTypeOfFinance").provenance == "text_recognized"
@@ -230,14 +228,14 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
         _settle_and_force_election if phase is _orig_settle else phase for phase in _orig_phases
     )
     try:
-        result = _run(_QUERY, _ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
+        result = run(QUERY, ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     finally:
         pipeline_module._PHASES = _orig_phases
 
     assert result.status == "candidates"
 
-    elected = _spec_for(result.specs, _E2E_SV_DCID)
-    alt = _spec_for(result.specs, _EXTRA_SV1)
+    elected = _spec_for(result.specs, E2E_SV_DCID)
+    alt = _spec_for(result.specs, EXTRA_SV1)
 
     assert _filter_for(elected, "financialFlowType").provenance == "measure_elected"
     assert all(f.provenance != "measure_elected" for f in alt.resolved.trace.slot_filters)
@@ -245,8 +243,8 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
 
 def test_spec_id_is_byte_identical_with_and_without_admission_on_this_path():
     """The elected candidate has the same spec identity with or without admission provenance."""
-    forced = _spec_for(_run(_QUERY, _ElectShape0AlsoPlausibleShape1LLM()).specs, _E2E_SV_DCID)
-    drafted = _spec_for(_run(_NEUTRAL_QUERY, _ExplicitBindNoAdmissionLLM()).specs, _E2E_SV_DCID)
+    forced = _spec_for(run(QUERY, ElectShape0AlsoPlausibleShape1LLM()).specs, E2E_SV_DCID)
+    drafted = _spec_for(run(NEUTRAL_QUERY, _ExplicitBindNoAdmissionLLM()).specs, E2E_SV_DCID)
     assert forced.spec_id == drafted.spec_id
     assert forced.definition.identity == drafted.definition.identity
     assert _filter_for(forced, "crsTypeOfFlow").provenance == "text_recognized"

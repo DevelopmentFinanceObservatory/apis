@@ -11,11 +11,17 @@ from types import MappingProxyType
 
 from fastapi.exceptions import RequestValidationError
 
-from assembler.errors import BindingInvalid, FrameUnavailable
-from assembler.ports import FRAME_UNAVAILABLE_OUTCOME
-from dfo_platform import Alternative, Cause, ProblemIssue, ProblemSpec, refused
-from dfo_platform.codes import RetryMode, registered_status
-from dfo_platform.validation import validation_problem
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
+from dfo_data_tools.platform.wire.codes import RetryMode, registered_status
+from dfo_data_tools.platform.wire.problem import (
+    Alternative,
+    Cause,
+    ProblemIssue,
+    ProblemSpec,
+    refused,
+)
+from dfo_data_tools.platform.wire.validation import validation_problem
 from presentation_api.codes import CODE_RETRY_MODE, UNCHANGED_RETRY_MODES, retryable_for
 
 __all__ = [

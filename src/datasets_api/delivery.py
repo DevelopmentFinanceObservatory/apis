@@ -12,8 +12,8 @@ through `DoorCall.delivered` (`datasets_api.timings`), which logs only once a sp
 A mint or definition read that answers 202 logs nothing, and each operations poll that serves
 the done manifest logs a line under its request's identity.
 
-The line includes the request's `dfo_platform.caller.DeliveryIdentity` beside the facts, as
-structured fields (`dfo_platform.cloud_logging.JSON_FIELDS_ATTR`) and a short message:
+The line includes the request's `dfo_data_tools.platform.wire.caller.DeliveryIdentity` beside the facts, as
+structured fields (`dfo_data_tools.platform.telemetry.cloud_logging.JSON_FIELDS_ATTR`) and a short message:
 
 - `door`, `trace_id`, and `admission`, `caller`, `caller_source`, `upstream`, `surface`,
   `client`, `user_agent`, `turn_id`, `mcp_client` from the identity;
@@ -45,10 +45,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from dataset_store.snapshot import ManifestFacts
-from dfo_platform.caller import current_delivery_identity
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.trace import get_trace_id
-from materialise.generation import bare_stat_var_ref
+from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.wire.caller import current_delivery_identity
 
 if TYPE_CHECKING:
     from dataset_store.snapshot import StoredArtifactLocation, StoredVersion

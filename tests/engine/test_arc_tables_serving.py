@@ -21,19 +21,30 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
-from code_index.tokens import tokenize
-from entity_resolution import Admission, EntityResolver
-from graph_release.context import ReleaseNotBound, bound_release
-from graph_release.service import Release, ReleaseService
-from materialise.place_scope import DefaultPlaceScope, DefaultPresence
-from origin_catalogue import BASE, UN_SYSTEM, Catalogue
-from origin_catalogue.arc_tables import ArcTablesBuilder
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.families import FamilyKey, FamilySummary, family_tables, summarise_table
-from origin_catalogue.frozen_arcs import served_arcs
-from origin_catalogue.graph import _table_arcs
-from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnVariable
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
+from dfo_data_tools.indexes.code_index.tokens import tokenize
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import table_arcs
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
+from dfo_data_tools.indexes.origin_catalogue.tables.families import (
+    FamilyKey,
+    FamilySummary,
+    family_tables,
+    summarise_table,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import served_arcs
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
+    EMPTY_UN_MIRROR,
+    UnArc,
+    UnVariable,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import MultiValuedConstraint
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
@@ -114,7 +125,19 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.models import GraphRef
 from search.scope.state import ScopeState
-from statvar_members import MultiValuedConstraint
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+    un_mirror,
+    un_variable,
+)
+from tests.data_tools.indexes.origin_catalogue.support import (
+    JobTables,
+    build_arc_tables,
+    build_labelled,
+)
+from tests.data_tools.release.recorded import recorded_dfo_arcs
+from tests.data_tools.release.support import TEST_REVISION, build_view_release
 from tests.engine._binders import elected_reply
 from tests.engine._builders import subject_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -122,15 +145,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._presence import raw_presence
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.recorded import recorded_dfo_arcs
-from tests.graph_release.support import TEST_REVISION, build_view_release
-from tests.origin_catalogue.fake_catalogue import (
-    provenance_row,
-    restrictive_catalogue,
-    un_mirror,
-    un_variable,
-)
-from tests.origin_catalogue.support import JobTables, build_arc_tables, build_labelled
 
 _OURS_HOST = "ours.example.org"
 _UN_HOST = "un.example.org"
@@ -586,7 +600,7 @@ def test_a_release_s_dfo_half_serves_the_catalogue_s_families_and_arcs(tmp_path:
     def reads(catalogue: Catalogue) -> tuple[dict, dict]:
         return (
             {key: catalogue.held_family(key) for key in keys},
-            {dcid: _table_arcs(catalogue, dcid) for dcid in dcids},
+            {dcid: table_arcs(catalogue, dcid) for dcid in dcids},
         )
 
     served = reads(cast("Catalogue", JobTables(full)))
@@ -638,7 +652,7 @@ def test_a_read_refuses_with_no_release_bound() -> None:
     with pytest.raises(ReleaseNotBound):
         catalogue.held_family(_FLOWS)
     with pytest.raises(ReleaseNotBound):
-        _table_arcs(catalogue, _FLOW_TOTAL)
+        table_arcs(catalogue, _FLOW_TOTAL)
 
 
 def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue) -> None:

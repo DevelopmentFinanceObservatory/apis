@@ -8,8 +8,6 @@ import pyarrow as pa
 import pytest
 
 import datasets_api.groupby as groupby_module
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api.groupby import (
     MemberCoverage,
     ReporterCheck,
@@ -23,12 +21,19 @@ from datasets_api.groupby import (
     refuse_unknown_by_axes,
     yields_grammar_frame,
 )
-from materialise.profile import ColumnProfile, OutputProfile
-from materialise.reshape import RollupNotSummableError, Table
-from materialise.roles import KNOWN_ROLE_NAMES
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from tests.series_coverage.support import coverage_table
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
+from tests.data_tools.indexes.series_coverage.support import coverage_table
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

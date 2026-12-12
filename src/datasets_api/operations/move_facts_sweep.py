@@ -127,12 +127,12 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
-from graph_release.context import bound_served_release
-from series_coverage.index import Estimate
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 if TYPE_CHECKING:
-    from graph_release.service import ReleaseService
+    from dfo_data_tools.release.serving.service import ReleaseService
 
 logger = logging.getLogger(__name__)
 

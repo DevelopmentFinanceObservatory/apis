@@ -18,7 +18,7 @@ before a write. A role-bearing window longer than a role read lists refuses `Win
 (`check_served_window`, the rule Search's role routes read by) before any registry write,
 here and wherever a sidecar is admitted, as does a flow-role entity whose kind its role does
 not take (`check_entity_kinds`, the rule Search's role routes refuse by). The mint then serves the
-identity in canonical form (`code_index.members.canonical_identity`): each slot an invariant
+identity in canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each slot an invariant
 of the dataset the identity names fixes binds the invariant's value, so definitions naming one
 dataset that differ only in whether they bind an invariant or leave it unbound serve and
 report one `spec_id`. An identity that names no dataset keeps the bindings it was posted with. An unchanged identity reuses its record.
@@ -36,10 +36,6 @@ from typing import Protocol, cast
 
 from dfo_spec_kit.identity import IdentityError
 
-from code_index.composites import binds_composite
-from code_index.flow_family import flow_family
-from code_index.members import canonical_identity
-from code_index.query import CodeIndex
 from datasets_api.adapter import (
     MemberReadBounds,
     build_identity_document,
@@ -80,18 +76,22 @@ from datasets_api.render import linked_under
 from datasets_api.shape import StatVarShape
 from datasets_api.surgery import apply_scope_surgery, open_roles_left_open
 from datasets_api.timings import phase
-from dfo_platform.problem import Refusal
-from materialise import MaterialisationRequest
-from materialise.errors import FacetNotAvailableError
-from materialise.graph import GraphReader
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
+from dfo_data_tools.platform.wire.problem import Refusal
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused, check_role_kinds, graph_types
 from search.scope_window import WindowTooLong, role_read_years
-from series_coverage.schema import YearHorizon
-from series_coverage.shared import ServedCoverage
 from spec_registry import RecomputedIdentity, SpecIdMismatch, SpecRegistry, recompute_identity
 from spec_registry.reader import SpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 
 _POINTER = "/input/spec_id"
 _STAT_VAR_PREFIX = "dcid:"
@@ -349,7 +349,7 @@ def check_entity_kinds(
     `/input/scope/entities/<role>`, otherwise the identity's `entities`, refused at
     `entities_pointer`'s `<role>`, or at `/input/spec_id` for a registered identity
     (`entities_pointer` `None`). The refusal identifies the role in the wording of the shapes' flow
-    family (`code_index.flow_family.flow_family`). Raises `EntityKindRefused`."""
+    family (`dfo_data_tools.indexes.code_index.views.flow_family.flow_family`). Raises `EntityKindRefused`."""
     if all(shape.declared_roles == ("observationAbout",) for shape in shapes):
         return
     if scope is not None and scope.entities is not None:
@@ -480,7 +480,7 @@ def _served_identity(
     identity: Mapping[str, object], *, scope: Scope | None, code_index: CodeIndex
 ) -> RecomputedIdentity | None:
     """The identity a mint of `identity` under `scope` serves, recomputed: surgered by `scope`
-    (`apply_scope_surgery`), then in canonical form (`code_index.members.canonical_identity`).
+    (`apply_scope_surgery`), then in canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`).
     `None` when that is `identity` itself."""
     served = identity if scope is None else apply_scope_surgery(identity, scope=scope)
     served = canonical_identity(code_index, served)
@@ -489,7 +489,7 @@ def _served_identity(
 
 def served_spec_id(stored: StoredDefinition, *, code_index: CodeIndex) -> str:
     """The id `resolve_served_definition` resolves the registered definition `stored` to with
-    no scope, under `code_index`, from memory alone: it reads, registers and binds nothing. A
+    no scope, under `dfo_data_tools.indexes.code_index`, from memory alone: it reads, registers and binds nothing. A
     stored read keys the head it serves on this id."""
     served = _served_identity(stored.identity, scope=None, code_index=code_index)
     return stored.spec_id if served is None else served.spec_id

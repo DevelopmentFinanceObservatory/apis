@@ -41,19 +41,19 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve, walk_options
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
-from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
+from tests.engine.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
-_QUERY = "mortality count in Kenya"
+QUERY = "mortality count in Kenya"
 _KEN_NODE = {"country/KEN": {"label": "Kenya", "type": "Country"}}
 
-_ELECTED_SV = "Count_MortalityEventZeroObsGuard"
-_SIBLING_SV = "Count_MortalityEventEstimatedZeroObsGuard"
+ELECTED_SV = "Count_MortalityEventZeroObsGuard"
+SIBLING_SV = "Count_MortalityEventEstimatedZeroObsGuard"
 _SIBLING_SV_2 = "Count_MortalityEventProjectedZeroObsGuard"
 _FAR_SV = "Count_UnrelatedTopicZeroObsGuard"
 
 
-def _arcs(
+def statvar_arcs(
     label: str,
     *,
     pop_type: str,
@@ -78,16 +78,16 @@ def _arcs(
 
 _NODES = {
     **_KEN_NODE,
-    _ELECTED_SV: {
+    ELECTED_SV: {
         "label": "Mortality event count",
         "type": "StatisticalVariable",
-        "arcs": _arcs("Mortality event count", pop_type="MortalityEvent", meas_prop="count"),
+        "arcs": statvar_arcs("Mortality event count", pop_type="MortalityEvent", meas_prop="count"),
     },
     # Same population, property, stat type, and denominator; different qualifier.
-    _SIBLING_SV: {
+    SIBLING_SV: {
         "label": "Estimated mortality event count",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Estimated mortality event count",
             pop_type="MortalityEvent",
             meas_prop="count",
@@ -97,7 +97,7 @@ _NODES = {
     _SIBLING_SV_2: {
         "label": "Projected mortality event count",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Projected mortality event count",
             pop_type="MortalityEvent",
             meas_prop="count",
@@ -107,7 +107,7 @@ _NODES = {
     _FAR_SV: {
         "label": "Unrelated topic count",
         "type": "StatisticalVariable",
-        "arcs": _arcs("Unrelated topic count", pop_type="UnrelatedThing", meas_prop="count"),
+        "arcs": statvar_arcs("Unrelated topic count", pop_type="UnrelatedThing", meas_prop="count"),
     },
 }
 
@@ -123,7 +123,7 @@ _QUALIFIED_NODES = {
     _QUALIFIED_ELECTED_SV: {
         "label": "Gross domestic product growth rate (real value)",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Gross domestic product growth rate (real value)",
             pop_type="EconomicActivity",
             meas_prop="amount",
@@ -134,7 +134,7 @@ _QUALIFIED_NODES = {
     _BARE_STAT_TYPE_SIBLING_SV: {
         "label": "Gross domestic product growth rate",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Gross domestic product growth rate",
             pop_type="EconomicActivity",
             meas_prop="amount",
@@ -144,7 +144,7 @@ _QUALIFIED_NODES = {
     _RURAL_QUALIFIER_SIBLING_SV: {
         "label": "Rural gross domestic product growth rate",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Rural gross domestic product growth rate",
             pop_type="EconomicActivity",
             meas_prop="amount",
@@ -186,7 +186,7 @@ class _RecordingWalkReader(FakeMintGraphReader):
         )
 
 
-def _run(
+def run(
     *,
     binder: Binder | None = None,
     svs: list[str],
@@ -197,15 +197,15 @@ def _run(
     nodes: dict = _NODES,
     also_plausible: list[int] | None = None,
 ):
-    detect = {_QUERY: {"svs": svs, "cosine_scores": scores}}
+    detect = {QUERY: {"svs": svs, "cosine_scores": scores}}
     graph = FakeGraph(nodes=nodes, detect=detect, resolve={"Kenya": "country/KEN"}, obs=obs)
     return asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -223,7 +223,7 @@ def _run(
     )
 
 
-_KEN_OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
+KEN_OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
 
 
 def _walk_reader(readers: list[_RecordingWalkReader]):
@@ -239,15 +239,15 @@ def test_a_reelected_sibling_is_walked_before_it_answers():
     members the mint serves and carries no `membership_unverified`."""
     readers: list[_RecordingWalkReader] = []
 
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
         member_graph=_walk_reader(readers),
     )
 
     assert result.status == "definite"
-    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [SIBLING_SV]
     assert sorted(walk.get("measurementQualifier") or "" for walk in readers[0].walked) == [
         "",
         "Estimated",
@@ -260,12 +260,12 @@ def test_siblings_offered_as_candidates_are_each_walked():
     offered, so each lists the members its own resubmit serves."""
     readers: list[_RecordingWalkReader] = []
 
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV, _SIBLING_SV_2],
         scores=[0.90, 0.85, 0.84],
         obs={
-            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
-            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+            f"{SIBLING_SV}|country/KEN": KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": KEN_OBS,
         },
         member_graph=_walk_reader(readers),
     )
@@ -276,21 +276,21 @@ def test_siblings_offered_as_candidates_are_each_walked():
 
 
 def test_single_sibling_within_margin_reelects_to_definite():
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],  # 0.05 margin, above near margin and within sibling bound
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
     assert result.status == "definite"
     sv_dcids = [sv.ref.ref for sv in result.specs[0].resolved.members]
-    assert sv_dcids == [_SIBLING_SV]
+    assert sv_dcids == [SIBLING_SV]
 
 
 def test_single_sibling_reelection_warns_elected_shape_no_data():
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
     (warning,) = (w for w in result.warnings if w.code == ELECTED_SHAPE_NO_DATA)
     assert warning.params == {
@@ -308,7 +308,7 @@ _FEMALE_SIBLING_NAME = "Estimated female mortality event count"
     [
         pytest.param({}, None, "definite", None, id="stand-in-alone"),
         pytest.param(
-            {f"{_FAR_SV}|country/KEN": _KEN_OBS},
+            {f"{_FAR_SV}|country/KEN": KEN_OBS},
             [2],
             "candidates",
             ReplyBinder(),
@@ -324,7 +324,7 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
     `elected` is the shape label of the Spec built for the stand-in, the served series'
     name, whether the stand-in answers alone or is offered beside an also-plausible
     alternate with data."""
-    female_arcs = _arcs(
+    female_arcs = statvar_arcs(
         _FEMALE_SIBLING_NAME, pop_type="MortalityEvent", meas_prop="count", meas_qual="Estimated"
     )
     female_arcs["gender"] = {"nodes": [{"dcid": "Female"}]}
@@ -337,10 +337,10 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
         },
     }
 
-    result = _run(
-        svs=[_ELECTED_SV, _FEMALE_SIBLING_SV, _SIBLING_SV, _FAR_SV],
+    result = run(
+        svs=[ELECTED_SV, _FEMALE_SIBLING_SV, SIBLING_SV, _FAR_SV],
         scores=[0.90, 0.86, 0.85, 0.84],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS, **far_obs},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS, **far_obs},
         nodes=nodes,
         also_plausible=also_plausible,
         binder=binder,
@@ -350,7 +350,7 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
     (stand_in,) = (
         spec
         for spec in result.specs
-        if [sv.ref.ref for sv in spec.resolved.members] == [_SIBLING_SV]
+        if [sv.ref.ref for sv in spec.resolved.members] == [SIBLING_SV]
     )
     (warning,) = (w for w in result.warnings if w.code == ELECTED_SHAPE_NO_DATA)
     assert warning.params == {
@@ -361,27 +361,27 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
 
 
 def test_two_siblings_within_margin_become_candidates():
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV, _SIBLING_SV_2],
         scores=[0.90, 0.85, 0.82],  # Margins 0.05 and 0.08 are within the sibling bound.
         obs={
-            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
-            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+            f"{SIBLING_SV}|country/KEN": KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": KEN_OBS,
         },
     )
     assert result.status == "candidates"
     assert len(result.specs) == 2
     sv_dcids = {sv.ref.ref for spec in result.specs for sv in spec.resolved.members}
-    assert sv_dcids == {_SIBLING_SV, _SIBLING_SV_2}
+    assert sv_dcids == {SIBLING_SV, _SIBLING_SV_2}
 
 
 def test_two_siblings_candidates_warns_elected_shape_no_data():
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV, _SIBLING_SV_2],
         scores=[0.90, 0.85, 0.82],
         obs={
-            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
-            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+            f"{SIBLING_SV}|country/KEN": KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": KEN_OBS,
         },
     )
     (warning,) = (w for w in result.warnings if w.code == ELECTED_SHAPE_NO_DATA)
@@ -392,8 +392,8 @@ def test_two_siblings_candidates_warns_elected_shape_no_data():
 
 
 def test_no_data_bearing_sibling_stays_no_observations():
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],
         obs={},
     )
@@ -404,10 +404,10 @@ def test_no_data_bearing_sibling_stays_no_observations():
 def test_an_unrelated_reading_with_data_does_not_answer_for_an_empty_election():
     # Status rule 1: only a qualifier variant answers; an unrelated reading nobody
     # nominated takes no part, whatever its score.
-    result = _run(
-        svs=[_ELECTED_SV, _FAR_SV],
+    result = run(
+        svs=[ELECTED_SV, _FAR_SV],
         scores=[0.90, 0.60],  # 0.30 margin exceeds the sibling bound
-        obs={f"{_FAR_SV}|country/KEN": _KEN_OBS},
+        obs={f"{_FAR_SV}|country/KEN": KEN_OBS},
     )
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -416,29 +416,29 @@ def test_an_unrelated_reading_with_data_does_not_answer_for_an_empty_election():
 def test_a_weak_chosen_score_sets_no_status():
     """Status rule 5: a weak retrieval score warns and leaves rule 1 to answer from the
     qualifier sibling with data."""
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.70, 0.66],  # Chosen score is within the weak-score band
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
     assert result.status == "definite"
-    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [SIBLING_SV]
 
 
 _DIFFERENT_MEAS_PROP_SIBLING_SV = "MortalityRateZeroObsGuard"
 _DIFFERENT_MEAS_PROP_GROWTH_SIBLING_SV = "MortalityRateGrowthZeroObsGuard"
 _DIFFERENT_MEAS_PROP_NODES = {
     **_KEN_NODE,
-    _ELECTED_SV: _NODES[_ELECTED_SV],
+    ELECTED_SV: _NODES[ELECTED_SV],
     _DIFFERENT_MEAS_PROP_SIBLING_SV: {
         "label": "Mortality rate",
         "type": "StatisticalVariable",
-        "arcs": _arcs("Mortality rate", pop_type="Person", meas_prop="mortalityRate"),
+        "arcs": statvar_arcs("Mortality rate", pop_type="Person", meas_prop="mortalityRate"),
     },
     _DIFFERENT_MEAS_PROP_GROWTH_SIBLING_SV: {
         "label": "Mortality rate growth",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Mortality rate growth",
             pop_type="Person",
             meas_prop="mortalityRate",
@@ -450,9 +450,9 @@ _DIFFERENT_MEAS_PROP_NODES = {
 
 def test_different_measured_property_siblings_stay_no_observations():
     detect = {
-        _QUERY: {
+        QUERY: {
             "svs": [
-                _ELECTED_SV,
+                ELECTED_SV,
                 _DIFFERENT_MEAS_PROP_SIBLING_SV,
                 _DIFFERENT_MEAS_PROP_GROWTH_SIBLING_SV,
             ],
@@ -464,17 +464,17 @@ def test_different_measured_property_siblings_stay_no_observations():
         detect=detect,
         resolve={"Kenya": "country/KEN"},
         obs={
-            f"{_DIFFERENT_MEAS_PROP_SIBLING_SV}|country/KEN": _KEN_OBS,
-            f"{_DIFFERENT_MEAS_PROP_GROWTH_SIBLING_SV}|country/KEN": _KEN_OBS,
+            f"{_DIFFERENT_MEAS_PROP_SIBLING_SV}|country/KEN": KEN_OBS,
+            f"{_DIFFERENT_MEAS_PROP_GROWTH_SIBLING_SV}|country/KEN": KEN_OBS,
         },
     )
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -493,11 +493,11 @@ def test_different_measured_property_siblings_stay_no_observations():
 _SINGLE_SIBLING_DIFF_MEAS_PROP_SV = "GrowthRateMortalityDifferentPropZeroObsGuard"
 _SINGLE_SIBLING_DIFF_MEAS_PROP_NODES = {
     **_KEN_NODE,
-    _ELECTED_SV: _NODES[_ELECTED_SV],
+    ELECTED_SV: _NODES[ELECTED_SV],
     _SINGLE_SIBLING_DIFF_MEAS_PROP_SV: {
         "label": "Mortality growth rate",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Mortality growth rate",
             pop_type="MortalityEvent",
             meas_prop="mortalityRate",
@@ -509,8 +509,8 @@ _SINGLE_SIBLING_DIFF_MEAS_PROP_NODES = {
 
 def test_single_sibling_different_measured_property_stays_no_observations():
     detect = {
-        _QUERY: {
-            "svs": [_ELECTED_SV, _SINGLE_SIBLING_DIFF_MEAS_PROP_SV],
+        QUERY: {
+            "svs": [ELECTED_SV, _SINGLE_SIBLING_DIFF_MEAS_PROP_SV],
             "cosine_scores": [0.90, 0.85],  # margin 0.05: within the sibling bound
         }
     }
@@ -518,15 +518,15 @@ def test_single_sibling_different_measured_property_stays_no_observations():
         nodes=_SINGLE_SIBLING_DIFF_MEAS_PROP_NODES,
         detect=detect,
         resolve={"Kenya": "country/KEN"},
-        obs={f"{_SINGLE_SIBLING_DIFF_MEAS_PROP_SV}|country/KEN": _KEN_OBS},
+        obs={f"{_SINGLE_SIBLING_DIFF_MEAS_PROP_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -599,7 +599,7 @@ _DIFFERENT_STAT_TYPE_NODES = {
     _DIFFERENT_STAT_TYPE_SIBLING_SV: {
         "label": "Mortality event growth rate",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Mortality event growth rate",
             pop_type="MortalityEvent",
             meas_prop="count",
@@ -611,8 +611,8 @@ _DIFFERENT_STAT_TYPE_NODES = {
 
 def test_stat_type_differing_sibling_is_never_probed():
     detect = {
-        _QUERY: {
-            "svs": [_ELECTED_SV, _DIFFERENT_STAT_TYPE_SIBLING_SV],
+        QUERY: {
+            "svs": [ELECTED_SV, _DIFFERENT_STAT_TYPE_SIBLING_SV],
             "cosine_scores": [0.90, 0.85],  # margin 0.05: within the sibling bound
         }
     }
@@ -620,15 +620,15 @@ def test_stat_type_differing_sibling_is_never_probed():
         nodes=_DIFFERENT_STAT_TYPE_NODES,
         detect=detect,
         resolve={"Kenya": "country/KEN"},
-        obs={f"{_DIFFERENT_STAT_TYPE_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{_DIFFERENT_STAT_TYPE_SIBLING_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -658,7 +658,7 @@ _EXPANSION_NODES = {
     _EXPANDED_SIBLING_SV: {
         "label": "Expanded estimated mortality event count",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Expanded estimated mortality event count",
             pop_type="MortalityEvent",
             meas_prop="count",
@@ -672,8 +672,8 @@ def test_an_unscored_expansion_sibling_answers_for_an_empty_election():
     """Status rule 1 reads no score: a qualifier sibling reached through topic expansion
     answers for the empty elected shape like any other."""
     detect = {
-        _QUERY: {
-            "svs": [_ELECTED_SV, _EXPANSION_TOPIC_ROOT],
+        QUERY: {
+            "svs": [ELECTED_SV, _EXPANSION_TOPIC_ROOT],
             # Equal scores keep the topic root within SEARCH_TOPIC_EXPAND_MARGIN.
             "cosine_scores": [0.90, 0.90],
             "types": {_EXPANSION_TOPIC_ROOT: "Topic"},
@@ -684,15 +684,15 @@ def test_an_unscored_expansion_sibling_answers_for_an_empty_election():
         detect=detect,
         resolve={"Kenya": "country/KEN"},
         # elected SV: no entry, zero obs; the expanded sibling has data.
-        obs={f"{_EXPANDED_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{_EXPANDED_SIBLING_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -722,7 +722,7 @@ _UNSCORED_ELECTED_NODES = {
     _UNSCORED_ELECTED_SV: {
         "label": "Mortality event count (expansion-only)",
         "type": "StatisticalVariable",
-        "arcs": _arcs(
+        "arcs": statvar_arcs(
             "Mortality event count (expansion-only)",
             pop_type="MortalityEvent",
             meas_prop="count",
@@ -735,8 +735,8 @@ def test_an_unscored_empty_election_is_answered_by_its_scored_sibling():
     """Index 1 elects an unscored expansion leaf; index 0 is a data-bearing qualifier variant.
     Status rule 1 reads no score, so the sibling answers for the empty election."""
     detect = {
-        _QUERY: {
-            "svs": [_ELECTED_EXPANSION_TOPIC_ROOT, _SIBLING_SV],
+        QUERY: {
+            "svs": [_ELECTED_EXPANSION_TOPIC_ROOT, SIBLING_SV],
             # Tied scores: the topic root sits within SEARCH_TOPIC_EXPAND_MARGIN
             # of the pool's own best score, so it qualifies as an expansion
             # root without widening any threshold.
@@ -749,15 +749,15 @@ def test_an_unscored_empty_election_is_answered_by_its_scored_sibling():
         detect=detect,
         resolve={"Kenya": "country/KEN"},
         # elected SV: no entry, zero obs; the scored sibling has data.
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -782,7 +782,7 @@ _PPP_GNI_SV = "PppGniZeroObsGuard"
 
 def _activity_arcs(label: str, *, qualifier: str, activity: str) -> dict:
     return {
-        **_arcs(label, pop_type="EconomicActivity", meas_prop="amount", meas_qual=qualifier),
+        **statvar_arcs(label, pop_type="EconomicActivity", meas_prop="amount", meas_qual=qualifier),
         "constraintProperties": {"nodes": [{"dcid": "activitySource"}]},
         "activitySource": {"nodes": [{"dcid": activity}]},
     }
@@ -875,7 +875,7 @@ def test_a_qualifier_variant_of_another_measure_is_not_elected_in_the_empty_shap
     result = _run_measure(
         svs=[_REAL_GDP_SV, _PPP_GNI_SV],
         scores=[0.90, 0.85],
-        obs={f"{_PPP_GNI_SV}|country/KEN": _KEN_OBS},
+        obs={f"{_PPP_GNI_SV}|country/KEN": KEN_OBS},
     )
 
     assert result.status == "no_data"
@@ -890,8 +890,8 @@ def test_a_qualifier_variant_holding_the_bound_values_is_elected():
         svs=[_REAL_GDP_SV, _NOMINAL_GDP_SV, _PPP_GNI_SV],
         scores=[0.90, 0.86, 0.85],
         obs={
-            f"{_NOMINAL_GDP_SV}|country/KEN": _KEN_OBS,
-            f"{_PPP_GNI_SV}|country/KEN": _KEN_OBS,
+            f"{_NOMINAL_GDP_SV}|country/KEN": KEN_OBS,
+            f"{_PPP_GNI_SV}|country/KEN": KEN_OBS,
         },
     )
 
@@ -904,13 +904,13 @@ _PLACELESS_QUERY = "mortality count"
 _GHA_COUNTRY = "country/GHA"
 _EARTH_CHILDREN = {"Earth": {"Country": ["country/KEN", _GHA_COUNTRY, "country/TZA"]}}
 _SIBLING_OBS = {
-    f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
-    f"{_SIBLING_SV}|{_GHA_COUNTRY}": _KEN_OBS,
+    f"{SIBLING_SV}|country/KEN": KEN_OBS,
+    f"{SIBLING_SV}|{_GHA_COUNTRY}": KEN_OBS,
 }
 
 
-_TWO_SIBLINGS = ([_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2], [0.90, 0.85, 0.82])
-_SIBLING_AND_FAR = ([_ELECTED_SV, _SIBLING_SV, _FAR_SV], [0.90, 0.85, 0.84])
+_TWO_SIBLINGS = ([ELECTED_SV, SIBLING_SV, _SIBLING_SV_2], [0.90, 0.85, 0.82])
+_SIBLING_AND_FAR = ([ELECTED_SV, SIBLING_SV, _FAR_SV], [0.90, 0.85, 0.84])
 
 
 class _ReadRecordingGraph(FakeGraph):
@@ -938,7 +938,7 @@ def _placeless_graph(
 ) -> _ReadRecordingGraph:
     detect = {
         _PLACELESS_QUERY: {
-            "svs": svs or [_ELECTED_SV, _SIBLING_SV],
+            "svs": svs or [ELECTED_SV, SIBLING_SV],
             "cosine_scores": scores or [0.90, 0.85],
         }
     }
@@ -982,7 +982,7 @@ def _resubmit_placeless(spec, obs: dict):
     graph = _placeless_graph(obs)
     replay = offline_resolve(
         ResolveRequest(
-            input=DatasetResubmitInput(entries=[_identity_entry_from_spec(spec, _PLACELESS_QUERY)])
+            input=DatasetResubmitInput(entries=[identity_entry_from_spec(spec, _PLACELESS_QUERY)])
         ),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, scope_availability=graph.scope_availability),
@@ -1008,7 +1008,7 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
 
     assert result.status == "definite", result
     (spec,) = result.specs
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_SIBLING_SV]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [SIBLING_SV]
     codes = [w.code for w in result.warnings]
     assert codes.count(PLACE_SCOPE_DEFAULTED) == 1, codes
     assert [w.severity for w in result.warnings if w.code == PLACE_SCOPE_DEFAULTED] == ["warn"]
@@ -1049,7 +1049,7 @@ def test_adopted_placeless_sibling_reads_observations_over_its_own_default_scope
     is two countries. The preview of the adopted sibling takes the one bulk read a defaulted
     country scope allows."""
     facet = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5, "facetId": "F1"}]
-    obs = {f"{_SIBLING_SV}|country/KEN": facet, f"{_SIBLING_SV}|{_GHA_COUNTRY}": facet}
+    obs = {f"{SIBLING_SV}|country/KEN": facet, f"{SIBLING_SV}|{_GHA_COUNTRY}": facet}
     graph = _placeless_graph(obs)
     sdmx = FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
@@ -1059,11 +1059,11 @@ def test_adopted_placeless_sibling_reads_observations_over_its_own_default_scope
     )
 
     assert result.status == "definite", result
-    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [SIBLING_SV]
     assert [
         (call["variables"], call["places"], call["facet_ids"])
         for call in sdmx.subject_observations_calls
-    ] == [([_SIBLING_SV], [_GHA_COUNTRY, "country/KEN"], ["F1"])]
+    ] == [([SIBLING_SV], [_GHA_COUNTRY, "country/KEN"], ["F1"])]
 
 
 def _observation_counts(result) -> dict[str, int]:
@@ -1088,12 +1088,12 @@ def test_two_placeless_siblings_become_candidates_over_their_own_data():
     the default scope of its own StatVar and they answer as candidates: the first over its
     two countries, the second at its one country as a single source. A resubmit of either
     reports the coverage its candidate did."""
-    obs = {**_SIBLING_OBS, f"{_SIBLING_SV_2}|country/TZA": _KEN_OBS}
+    obs = {**_SIBLING_OBS, f"{_SIBLING_SV_2}|country/TZA": KEN_OBS}
     result = _run_placeless(obs, graph=_placeless_graph(obs, *_TWO_SIBLINGS))
 
     assert result.status == "candidates", result
-    assert _observation_counts(result) == {_SIBLING_SV: 10, _SIBLING_SV_2: 5}
-    assert _country_counts(result) == {_SIBLING_SV: 2, _SIBLING_SV_2: None}
+    assert _observation_counts(result) == {SIBLING_SV: 10, _SIBLING_SV_2: 5}
+    assert _country_counts(result) == {SIBLING_SV: 2, _SIBLING_SV_2: None}
     codes = [w.code for w in result.warnings]
     assert codes.count(PLACE_SCOPE_DEFAULTED) == 1, codes
     assert ELECTED_SHAPE_NO_DATA in codes
@@ -1109,20 +1109,20 @@ def test_two_placeless_siblings_share_one_default_scope_read():
     empty scope needs no facet batch; the batches are a prewarm and one per sibling for the
     re-election, whose candidates the menu takes without a second read. Each candidate's
     facet options then read its own StatVar's facets, in either order."""
-    obs = {f"{_SIBLING_SV}|country/KEN": _KEN_OBS, f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS}
+    obs = {f"{SIBLING_SV}|country/KEN": KEN_OBS, f"{_SIBLING_SV_2}|country/KEN": KEN_OBS}
     graph = _placeless_graph(obs, *_TWO_SIBLINGS)
     result = _run_placeless(obs, graph=graph)
 
     assert result.status == "candidates", result
-    both = [_SIBLING_SV, _SIBLING_SV_2]
+    both = [SIBLING_SV, _SIBLING_SV_2]
     assert graph.reads[:4] == [
         ("child_places_batch", ["Earth", "Country"]),
         ("observation_facets_batch", both),
-        ("observation_facets_batch", [_SIBLING_SV]),
+        ("observation_facets_batch", [SIBLING_SV]),
         ("observation_facets_batch", [_SIBLING_SV_2]),
     ]
     assert sorted(graph.reads[4:]) == [
-        ("observation_facets_batch", [_SIBLING_SV]),
+        ("observation_facets_batch", [SIBLING_SV]),
         ("observation_facets_batch", [_SIBLING_SV_2]),
     ]
 
@@ -1143,12 +1143,12 @@ def test_flagged_alternate_beside_an_adopted_placeless_sibling_keeps_its_own_dat
     own countries and a resubmit reports the same coverage."""
     obs = {
         **_SIBLING_OBS,
-        **{f"{_FAR_SV}|country/{country}": _KEN_OBS for country in alternate_countries},
+        **{f"{_FAR_SV}|country/{country}": KEN_OBS for country in alternate_countries},
     }
     result = _run_placeless(obs, graph=_placeless_graph(obs, *_SIBLING_AND_FAR), also_plausible=[2])
 
     assert result.status == "candidates", result
-    assert _observation_counts(result) == {_SIBLING_SV: 10, _FAR_SV: alternate_observations}
+    assert _observation_counts(result) == {SIBLING_SV: 10, _FAR_SV: alternate_observations}
     for spec in result.specs:
         replay = _resubmit_placeless(spec, obs)
         assert replay.status == "definite", replay
@@ -1178,7 +1178,9 @@ def _literacy_arcs(
     meas_prop: str = "count",
 ) -> dict:
     arcs = {
-        **_arcs(label, pop_type="Person", meas_prop=meas_prop, denom=denom, meas_qual=meas_qual),
+        **statvar_arcs(
+            label, pop_type="Person", meas_prop=meas_prop, denom=denom, meas_qual=meas_qual
+        ),
         "constraintProperties": {"nodes": [{"dcid": "literacyStatus"}]},
         "literacyStatus": {"nodes": [{"dcid": "Literate"}]},
     }
@@ -1188,7 +1190,7 @@ def _literacy_arcs(
     return arcs
 
 
-def _literacy_node(
+def literacy_node(
     label: str,
     gender: str | None,
     meas_qual: str | None = None,
@@ -1202,26 +1204,26 @@ def _literacy_node(
     }
 
 
-_LITERACY_NODES = {
+LITERACY_NODES = {
     "country/BGD": {"label": "Bangladesh", "type": "Country"},
     "Female": {"label": "Female", "type": "GenderType"},
     "Male": {"label": "Male", "type": "GenderType"},
     "Literate": {"label": "Literate", "type": "LiteracyStatusEnum"},
-    _FEMALE_LITERACY_SV: _literacy_node("Female literacy rate", "Female"),
-    _MALE_LITERACY_SV: _literacy_node("Male literacy rate", "Male"),
-    _ESTIMATED_FEMALE_LITERACY_SV: _literacy_node(
+    _FEMALE_LITERACY_SV: literacy_node("Female literacy rate", "Female"),
+    _MALE_LITERACY_SV: literacy_node("Male literacy rate", "Male"),
+    _ESTIMATED_FEMALE_LITERACY_SV: literacy_node(
         "Estimated female literacy rate", "Female", "Estimated"
     ),
-    _PROJECTED_FEMALE_LITERACY_SV: _literacy_node(
+    _PROJECTED_FEMALE_LITERACY_SV: literacy_node(
         "Projected female literacy rate", "Female", "Projected"
     ),
     # Another measured property over another denominator, so it is a reading of another
     # measure with no gender slot.
-    _LITERACY_NO_GENDER_SV: _literacy_node(
+    _LITERACY_NO_GENDER_SV: literacy_node(
         "Adult literacy rate", None, denom="Count_Person_15OrMoreYears", meas_prop="literacy"
     ),
     # A female literacy rate whose label does not name the sex.
-    _LITERACY_BY_SEX_SV: _literacy_node("Literacy rate by sex", "Female"),
+    _LITERACY_BY_SEX_SV: literacy_node("Literacy rate by sex", "Female"),
 }
 
 
@@ -1305,10 +1307,10 @@ def test_each_answer_is_judged_on_the_requested_value(
     surviving alternate, and each answer's trace records it when that answer leaves it
     unmet."""
     graph = FakeGraph(
-        nodes=_LITERACY_NODES,
+        nodes=LITERACY_NODES,
         detect={_LITERACY_QUERY: {"svs": svs, "cosine_scores": scores}},
         resolve={"Bangladesh": "country/BGD"},
-        obs={f"{sv}|country/BGD": _KEN_OBS for sv in with_data},
+        obs={f"{sv}|country/BGD": KEN_OBS for sv in with_data},
     )
     result = asyncio.run(
         resolve_variable(
@@ -1333,7 +1335,7 @@ def test_each_answer_is_judged_on_the_requested_value(
     assert _unmet_value_outcome(result) == outcome
 
 
-_LITERACY_UNSEXED_SV = "Count_Person_Literate_UnsexedZeroObsGuard"
+LITERACY_UNSEXED_SV = "Count_Person_Literate_UnsexedZeroObsGuard"
 _ESTIMATED_MALE_LITERACY_SV = "Count_Person_Male_Literate_EstimatedZeroObsGuard"
 
 
@@ -1357,7 +1359,7 @@ class _StrayFemaleBindLLM:
         (_ESTIMATED_FEMALE_LITERACY_SV, ("definite", None, _ESTIMATED_FEMALE_LITERACY_SV, [])),
         (
             _ESTIMATED_MALE_LITERACY_SV,
-            ("no_data", "qualifier_not_bound", _LITERACY_UNSEXED_SV, ["Female"]),
+            ("no_data", "qualifier_not_bound", LITERACY_UNSEXED_SV, ["Female"]),
         ),
     ],
     ids=["sibling-holds-the-stray-value", "sibling-holds-another-value"],
@@ -1369,11 +1371,11 @@ def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
     an estimated sibling holding Female stands in (status rule 1), meets it, and nothing
     refuses or departs for it. A sibling holding Male is pinned out, and the part refuses
     `qualifier_not_bound` on the elected reading, naming exactly its trace's terms."""
-    svs = [_LITERACY_UNSEXED_SV, sibling]
+    svs = [LITERACY_UNSEXED_SV, sibling]
     nodes = {
-        **_LITERACY_NODES,
-        _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
-        _ESTIMATED_MALE_LITERACY_SV: _literacy_node(
+        **LITERACY_NODES,
+        LITERACY_UNSEXED_SV: literacy_node("Literacy rate", None),
+        _ESTIMATED_MALE_LITERACY_SV: literacy_node(
             "Estimated male literacy rate", "Male", "Estimated"
         ),
     }
@@ -1381,7 +1383,7 @@ def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
         nodes=nodes,
         detect={_LITERACY_QUERY: {"svs": svs, "cosine_scores": [0.90, 0.85]}},
         resolve={"Bangladesh": "country/BGD"},
-        obs={f"{sibling}|country/BGD": _KEN_OBS},
+        obs={f"{sibling}|country/BGD": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
@@ -1415,7 +1417,7 @@ def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
     assert result.departure_facts == {}
 
 
-_ADULT_FEMALE_LITERACY_SV = "Literacy_Person_15OrMore_Female_RiderZeroObsGuard"
+ADULT_FEMALE_LITERACY_SV = "Literacy_Person_15OrMore_Female_RiderZeroObsGuard"
 
 
 class _StrayFemaleNominatingLLM:
@@ -1440,11 +1442,11 @@ def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
     meets Female, so its trace is empty and nothing departs. The refusal judged its match,
     so the pipeline's hook for refusals that judged none (`settle_unjudged_refusal`)
     leaves it alone, though the elected answer leaves Female unmet."""
-    svs = [_LITERACY_UNSEXED_SV, _ADULT_FEMALE_LITERACY_SV]
+    svs = [LITERACY_UNSEXED_SV, ADULT_FEMALE_LITERACY_SV]
     nodes = {
-        **_LITERACY_NODES,
-        _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
-        _ADULT_FEMALE_LITERACY_SV: _literacy_node(
+        **LITERACY_NODES,
+        LITERACY_UNSEXED_SV: literacy_node("Literacy rate", None),
+        ADULT_FEMALE_LITERACY_SV: literacy_node(
             "Adult female literacy rate",
             "Female",
             denom="Count_Person_15OrMoreYears",
@@ -1455,7 +1457,7 @@ def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
         nodes=nodes,
         detect={_LITERACY_QUERY: {"svs": svs, "cosine_scores": [0.90, 0.85]}},
         resolve={"Bangladesh": "country/BGD"},
-        obs={f"{_ADULT_FEMALE_LITERACY_SV}|country/BGD": _KEN_OBS},
+        obs={f"{ADULT_FEMALE_LITERACY_SV}|country/BGD": KEN_OBS},
     )
     result = asyncio.run(
         resolve_variable(
@@ -1484,7 +1486,7 @@ def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
     )
     assert result.alternate_match is not None
     assert [m.ref.ref for m in result.alternate_match.resolved.members] == [
-        _ADULT_FEMALE_LITERACY_SV
+        ADULT_FEMALE_LITERACY_SV
     ]
     assert list(result.alternate_match.resolved.trace.query_qualifiers) == []
     assert result.unbound_qualifiers == ()
@@ -1492,8 +1494,8 @@ def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
 
 
 _ADULT_MALE_LITERACY_SV = "Literacy_Person_15OrMore_Male_RiderZeroObsGuard"
-_YOUTH_FEMALE_LITERACY_SV = "LiteracyYouth_Person_15To24_Female_RiderZeroObsGuard"
-_YOUTH_MALE_LITERACY_SV = "LiteracyYouth_Person_15To24_Male_RiderZeroObsGuard"
+YOUTH_FEMALE_LITERACY_SV = "LiteracyYouth_Person_15To24_Female_RiderZeroObsGuard"
+YOUTH_MALE_LITERACY_SV = "LiteracyYouth_Person_15To24_Male_RiderZeroObsGuard"
 _ESTIMATED_LITERACY_UNSEXED_SV = "Count_Person_Literate_EstimatedUnsexedZeroObsGuard"
 
 
@@ -1518,7 +1520,7 @@ class _StrayGenderNominatingTwoLLM:
         return elected_reply(0, bindings=[draft], also_plausible=[1, 2]), None
 
 
-def _resolve_stray_gender(
+def resolve_stray_gender(
     elected: str,
     others: list[str],
     drafted: list[str],
@@ -1533,30 +1535,28 @@ def _resolve_stray_gender(
     literacy StatVar beyond these (`walk_options`), so a family holds the members named
     here and no more."""
     nodes = {
-        **_LITERACY_NODES,
-        _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
-        _ESTIMATED_LITERACY_UNSEXED_SV: _literacy_node(
-            "Estimated literacy rate", None, "Estimated"
-        ),
-        _ADULT_FEMALE_LITERACY_SV: _literacy_node(
+        **LITERACY_NODES,
+        LITERACY_UNSEXED_SV: literacy_node("Literacy rate", None),
+        _ESTIMATED_LITERACY_UNSEXED_SV: literacy_node("Estimated literacy rate", None, "Estimated"),
+        ADULT_FEMALE_LITERACY_SV: literacy_node(
             "Adult female literacy rate",
             "Female",
             denom="Count_Person_15OrMoreYears",
             meas_prop="literacy",
         ),
-        _ADULT_MALE_LITERACY_SV: _literacy_node(
+        _ADULT_MALE_LITERACY_SV: literacy_node(
             "Adult male literacy rate",
             "Male",
             denom="Count_Person_15OrMoreYears",
             meas_prop="literacy",
         ),
-        _YOUTH_FEMALE_LITERACY_SV: _literacy_node(
+        YOUTH_FEMALE_LITERACY_SV: literacy_node(
             "Youth female literacy rate",
             "Female",
             denom="Count_Person_15To24Years",
             meas_prop="youthLiteracy",
         ),
-        _YOUTH_MALE_LITERACY_SV: _literacy_node(
+        YOUTH_MALE_LITERACY_SV: literacy_node(
             "Youth male literacy rate",
             "Male",
             denom="Count_Person_15To24Years",
@@ -1574,7 +1574,7 @@ def _resolve_stray_gender(
         nodes=nodes,
         detect={query: {"svs": svs, "cosine_scores": [0.90, 0.85, 0.84]}},
         resolve={"Bangladesh": "country/BGD"},
-        obs={f"{sv}|country/BGD": _KEN_OBS for sv in svs},
+        obs={f"{sv}|country/BGD": KEN_OBS for sv in svs},
     )
     return asyncio.run(
         resolve_variable(
@@ -1602,24 +1602,24 @@ def _resolve_stray_gender(
     ("elected", "others", "drafted", "outcome"),
     [
         (
-            _LITERACY_UNSEXED_SV,
-            [_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV],
+            LITERACY_UNSEXED_SV,
+            [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV],
             ["Female"],
             (
                 "candidates",
                 None,
-                sorted([_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV]),
+                sorted([ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV]),
                 [],
             ),
         ),
         (
-            _LITERACY_UNSEXED_SV,
-            [_ADULT_FEMALE_LITERACY_SV, _ADULT_MALE_LITERACY_SV],
+            LITERACY_UNSEXED_SV,
+            [ADULT_FEMALE_LITERACY_SV, _ADULT_MALE_LITERACY_SV],
             ["Female"],
             (
                 "no_data",
                 "qualifier_not_bound",
-                [_LITERACY_UNSEXED_SV],
+                [LITERACY_UNSEXED_SV],
                 ["Female"],
             ),
         ),
@@ -1630,30 +1630,30 @@ def _resolve_stray_gender(
             ("definite", None, [_PROJECTED_FEMALE_LITERACY_SV], []),
         ),
         (
-            _LITERACY_UNSEXED_SV,
+            LITERACY_UNSEXED_SV,
             [_ADULT_MALE_LITERACY_SV, _LITERACY_NO_GENDER_SV],
             ["Female"],
-            ("no_data", "qualifier_not_bound", [_LITERACY_UNSEXED_SV], ["Female"]),
+            ("no_data", "qualifier_not_bound", [LITERACY_UNSEXED_SV], ["Female"]),
         ),
         (
-            _LITERACY_UNSEXED_SV,
-            [_ADULT_FEMALE_LITERACY_SV, _YOUTH_MALE_LITERACY_SV],
+            LITERACY_UNSEXED_SV,
+            [ADULT_FEMALE_LITERACY_SV, YOUTH_MALE_LITERACY_SV],
             ["Female", "Male"],
             (
                 "candidates",
                 None,
-                sorted([_ADULT_FEMALE_LITERACY_SV, _YOUTH_MALE_LITERACY_SV]),
+                sorted([ADULT_FEMALE_LITERACY_SV, YOUTH_MALE_LITERACY_SV]),
                 [],
             ),
         ),
         (
-            _LITERACY_UNSEXED_SV,
+            LITERACY_UNSEXED_SV,
             [_LITERACY_NO_GENDER_SV, _ESTIMATED_LITERACY_UNSEXED_SV],
             ["Female", "Male"],
             (
                 "no_data",
                 "qualifier_not_bound",
-                [_LITERACY_UNSEXED_SV],
+                [LITERACY_UNSEXED_SV],
                 ["Female and Male"],
             ),
         ),
@@ -1687,7 +1687,7 @@ def test_a_stray_value_binds_every_candidate_the_elected_reading_included(
     male nominees are the candidates, without the unsexed elected reading, and with no
     reading holding a value of the set the part refuses naming the set."""
     query = _LITERACY_QUERY if drafted == ["Female"] else "male and female literacy rate"
-    result = _resolve_stray_gender(elected, others, drafted, query, walk=True)
+    result = resolve_stray_gender(elected, others, drafted, query, walk=True)
 
     answers = result.flagged_match or () if result.status == "no_data" else result.specs
     assert (
@@ -1728,27 +1728,27 @@ def test_the_measure_fold_reads_only_the_answers_that_meet_a_stray_value(monkeyp
 
     monkeypatch.setattr(candidate_collapse, "_fold_measure_sibling_candidates", _recording)
 
-    _resolve_stray_gender(
-        _LITERACY_UNSEXED_SV, [_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV], ["Female"]
+    resolve_stray_gender(
+        LITERACY_UNSEXED_SV, [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV], ["Female"]
     )
 
-    assert folded == [sorted([_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV])]
+    assert folded == [sorted([ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV])]
 
 
 def test_a_stray_value_holds_the_candidates_of_a_part_with_an_operation():
     """An operation on the part changes nothing of the stray rule: "female literacy rate in
     Bangladesh" asked as a growth over years still offers the two nominees holding Female
     and leaves the unsexed elected reading out."""
-    result = _resolve_stray_gender(
-        _LITERACY_UNSEXED_SV,
-        [_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV],
+    result = resolve_stray_gender(
+        LITERACY_UNSEXED_SV,
+        [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV],
         ["Female"],
         operations=(Operation(verb="growth", phrase="growth in", over="year"),),
     )
 
     assert result.status == "candidates"
     assert sorted(m.ref.ref for spec in result.specs for m in spec.resolved.members) == sorted(
-        [_ADULT_FEMALE_LITERACY_SV, _YOUTH_FEMALE_LITERACY_SV]
+        [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV]
     )
 
 
@@ -1758,7 +1758,7 @@ def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
     sibling of the elected measure on the open price-basis axis, meets the set by
     membership and answers alone; its members hold no Male, so the answer departs "Male"
     (`measure_not_applied`, `query_qualifier_dropped`) and refuses nothing."""
-    result = _resolve_stray_gender(
+    result = resolve_stray_gender(
         _ESTIMATED_LITERACY_UNSEXED_SV,
         [_PROJECTED_FEMALE_LITERACY_SV, _LITERACY_NO_GENDER_SV],
         ["Female", "Male"],
@@ -1781,8 +1781,8 @@ def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_dep
     whose gender slot holds Female alone, and the reply drafts Female and Male there.
     Grounding narrows the set to Female (`bind.grounded_drafts`), so the elected reading
     binds Female, makes no closest match, and departs "Male" (`measure_not_applied`)."""
-    result = _resolve_stray_gender(
-        _ADULT_FEMALE_LITERACY_SV,
+    result = resolve_stray_gender(
+        ADULT_FEMALE_LITERACY_SV,
         [_LITERACY_NO_GENDER_SV, _ESTIMATED_LITERACY_UNSEXED_SV],
         ["Female", "Male"],
         "male and female literacy rate",
@@ -1792,7 +1792,7 @@ def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_dep
     (elected,) = [
         spec
         for spec in result.specs
-        if [m.ref.ref for m in spec.resolved.members] == [_ADULT_FEMALE_LITERACY_SV]
+        if [m.ref.ref for m in spec.resolved.members] == [ADULT_FEMALE_LITERACY_SV]
     ]
     assert {
         slot.property: slot.binding.model_dump(mode="json")
@@ -1827,11 +1827,11 @@ def test_a_lone_survivor_answers_for_the_elected_reading_only_on_its_measure_and
 _ADULT_FEMALE_BY_SEX = "Literacy_Person_15OrMore_Female_BySexZeroObsGuard"
 _ADULT_MALE_BY_SEX = "Literacy_Person_15OrMore_Male_BySexZeroObsGuard"
 _ADULT_TOTAL_BY_SEX = "Literacy_Person_15OrMore_BySexZeroObsGuard_Total"
-_YOUTH_FEMALE_BY_SEX = "LiteracyYouth_Person_15To24_Female_BySexZeroObsGuard"
+YOUTH_FEMALE_BY_SEX = "LiteracyYouth_Person_15To24_Female_BySexZeroObsGuard"
 _YOUTH_MALE_BY_SEX = "LiteracyYouth_Person_15To24_Male_BySexZeroObsGuard"
 _YOUTH_TOTAL_BY_SEX = "LiteracyYouth_Person_15To24_BySexZeroObsGuard_Total"
 _BY_SEX_NODES = {
-    sv: _literacy_node(label, sex, denom=denom, meas_prop=meas_prop)
+    sv: literacy_node(label, sex, denom=denom, meas_prop=meas_prop)
     for sv, label, sex, denom, meas_prop in (
         (
             _ADULT_FEMALE_BY_SEX,
@@ -1855,7 +1855,7 @@ _BY_SEX_NODES = {
             "literacy",
         ),
         (
-            _YOUTH_FEMALE_BY_SEX,
+            YOUTH_FEMALE_BY_SEX,
             "Youth female literacy rate",
             "Female",
             "Count_Person_15To24Years",
@@ -1890,7 +1890,7 @@ class _NoDraftNominatingTwoLLM:
         return elected_reply(0, also_plausible=[1, 2]), None
 
 
-def _resolve_by_sex(
+def resolve_by_sex(
     others: list[str],
     drafted: list[str],
     *,
@@ -1902,16 +1902,16 @@ def _resolve_by_sex(
     by-sex literacy members `others`, with `drafted` drafted on `gender` and the next two
     shapes nominated (nothing drafted when `drafted` is empty). Every StatVar has data
     unless `with_data` names those that do."""
-    svs = [_LITERACY_UNSEXED_SV, *others]
+    svs = [LITERACY_UNSEXED_SV, *others]
     graph = FakeGraph(
         nodes={
-            **_LITERACY_NODES,
-            _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
+            **LITERACY_NODES,
+            LITERACY_UNSEXED_SV: literacy_node("Literacy rate", None),
             **{sv: _BY_SEX_NODES[sv] for sv in others},
         },
         detect={query: {"svs": svs, "cosine_scores": [0.90 - 0.01 * i for i in range(len(svs))]}},
         resolve={"Bangladesh": "country/BGD"},
-        obs={f"{sv}|country/BGD": _KEN_OBS for sv in (svs if with_data is None else with_data)},
+        obs={f"{sv}|country/BGD": KEN_OBS for sv in (svs if with_data is None else with_data)},
     )
     return asyncio.run(
         resolve_variable(
@@ -1939,26 +1939,26 @@ def _members_by_answer(result) -> list[list[str]]:
     return sorted(sorted(m.ref.ref for m in spec.resolved.members) for spec in answers)
 
 
-_ADULT_BY_SEX = [_ADULT_FEMALE_BY_SEX, _ADULT_MALE_BY_SEX]
-_YOUTH_BY_SEX = [_YOUTH_FEMALE_BY_SEX, _YOUTH_MALE_BY_SEX]
+ADULT_BY_SEX = [_ADULT_FEMALE_BY_SEX, _ADULT_MALE_BY_SEX]
+_YOUTH_BY_SEX = [YOUTH_FEMALE_BY_SEX, _YOUTH_MALE_BY_SEX]
 
 
 @pytest.mark.parametrize(
     ("others", "members", "departed"),
     [
         (
-            [*_ADULT_BY_SEX, *_YOUTH_BY_SEX],
-            [sorted(_ADULT_BY_SEX), sorted(_YOUTH_BY_SEX)],
+            [*ADULT_BY_SEX, *_YOUTH_BY_SEX],
+            [sorted(ADULT_BY_SEX), sorted(_YOUTH_BY_SEX)],
             [],
         ),
         (
-            [*_ADULT_BY_SEX, _ADULT_TOTAL_BY_SEX, *_YOUTH_BY_SEX, _YOUTH_TOTAL_BY_SEX],
-            [sorted(_ADULT_BY_SEX), sorted(_YOUTH_BY_SEX)],
+            [*ADULT_BY_SEX, _ADULT_TOTAL_BY_SEX, *_YOUTH_BY_SEX, _YOUTH_TOTAL_BY_SEX],
+            [sorted(ADULT_BY_SEX), sorted(_YOUTH_BY_SEX)],
             [],
         ),
         (
-            [*_ADULT_BY_SEX, _YOUTH_FEMALE_BY_SEX],
-            [sorted(_ADULT_BY_SEX), [_YOUTH_FEMALE_BY_SEX]],
+            [*ADULT_BY_SEX, YOUTH_FEMALE_BY_SEX],
+            [sorted(ADULT_BY_SEX), [YOUTH_FEMALE_BY_SEX]],
             ["Male"],
         ),
     ],
@@ -1972,7 +1972,7 @@ def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, m
     Female and a Male member
     serves both sexes, a family's total, which holds no sex, is pinned out and never read,
     and a family holding only Female serves it and departs "Male" once."""
-    result = _resolve_by_sex(others, ["Female", "Male"], walk=True)
+    result = resolve_by_sex(others, ["Female", "Male"], walk=True)
 
     assert result.status == "candidates"
     assert _members_by_answer(result) == sorted(members)
@@ -1984,8 +1984,7 @@ def test_a_drafted_set_mints_one_identity_whatever_order_it_was_drafted_in():
     candidates' identities are the same."""
     spec_ids = [
         sorted(
-            spec.spec_id
-            for spec in _resolve_by_sex([*_ADULT_BY_SEX, *_YOUTH_BY_SEX], drafted).specs
+            spec.spec_id for spec in resolve_by_sex([*ADULT_BY_SEX, *_YOUTH_BY_SEX], drafted).specs
         )
         for drafted in (["Female", "Male"], ["Male", "Female"])
     ]
@@ -1997,8 +1996,8 @@ def test_a_drafted_set_mints_one_identity_whatever_order_it_was_drafted_in():
     ("others", "outcome"),
     [
         (
-            [*_ADULT_BY_SEX, *_YOUTH_BY_SEX],
-            ("no_data", "no_observations", [], sorted(_ADULT_BY_SEX)),
+            [*ADULT_BY_SEX, *_YOUTH_BY_SEX],
+            ("no_data", "no_observations", [], sorted(ADULT_BY_SEX)),
         ),
         (
             [_ADULT_TOTAL_BY_SEX, _YOUTH_TOTAL_BY_SEX],
@@ -2011,7 +2010,7 @@ def test_a_drafted_set_beside_an_elected_reading_with_no_data(others, outcome):
     """With no data on the unsexed elected reading, a nominee serving both sexes rides on
     the `no_observations` refusal as its alternate match; with nominees that hold no sex,
     the part refuses `qualifier_not_bound` naming the drafted set once."""
-    result = _resolve_by_sex(others, ["Female", "Male"], with_data=others)
+    result = resolve_by_sex(others, ["Female", "Male"], with_data=others)
 
     alternate = result.alternate_match
     assert (
@@ -2027,8 +2026,8 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
     the unsexed reading, nominating the two by-sex totals, offers the three readings with
     the identities the engine minted before stray values were judged. The elected reading
     binds the literacy status every member of its sample asserts as the slot's sole value."""
-    result = _resolve_by_sex(
-        [*_ADULT_BY_SEX, _ADULT_TOTAL_BY_SEX, *_YOUTH_BY_SEX, _YOUTH_TOTAL_BY_SEX],
+    result = resolve_by_sex(
+        [*ADULT_BY_SEX, _ADULT_TOTAL_BY_SEX, *_YOUTH_BY_SEX, _YOUTH_TOTAL_BY_SEX],
         [],
         query="literacy rate",
     )
@@ -2053,14 +2052,14 @@ def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypa
 
     monkeypatch.setattr(phase_place_materialise, "_replayed_election", past_the_deadline)
 
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
 
     assert result.status == "definite"
-    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [SIBLING_SV]
 
 
 def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkeypatch):
@@ -2077,7 +2076,7 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
             candidates=[
                 cand
                 for cand in read.candidates
-                if _SIBLING_SV not in (cand.shape.sv_arc_facts or {})
+                if SIBLING_SV not in (cand.shape.sv_arc_facts or {})
             ]
         )
 
@@ -2093,12 +2092,12 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
 
     monkeypatch.setattr(phase_place_materialise, "_replayed_phases", spying_phases)
 
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV, _SIBLING_SV_2],
         scores=[0.90, 0.85, 0.82],
         obs={
-            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
-            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+            f"{SIBLING_SV}|country/KEN": KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": KEN_OBS,
         },
     )
 
@@ -2202,10 +2201,10 @@ def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
 
     monkeypatch.setattr(phase_place_materialise.ResolveState, "adopt", recording_adopt)
 
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
+    result = run(
+        svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+        obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
 
     assert result.status == "definite"

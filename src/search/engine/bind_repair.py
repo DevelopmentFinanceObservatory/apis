@@ -18,9 +18,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.query import CodeIndex
-from code_index.tokens import tokenize, word_tokens
-from code_index.types import BroadReading, DeclaredDefault, ShapeSlotDefault
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    BroadReading,
+    DeclaredDefault,
+    ShapeSlotDefault,
+)
+from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
 from search.engine.bind import SlotBindingDraft
 from search.engine.function_words import FUNCTION_WORDS, INTERJECTION, NEGATORS
 from search.engine.qualifier_match import (

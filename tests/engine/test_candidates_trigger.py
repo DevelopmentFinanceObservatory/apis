@@ -13,12 +13,12 @@ from search.models import (
     DefinitePart,
     NoDataPart,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._binders import FixedBindReplyLLM, RatingBinder, nominee_ratings
 from tests.engine._harness import make_request as _req
 from tests.engine._harness import offline_resolve
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 # California resolves through State -> AdministrativeArea -> Place.
 # Its offline extraction fixture has a stale prompt hash; the test un-skips once re-recorded.

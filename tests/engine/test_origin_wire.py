@@ -14,21 +14,24 @@ from typing import get_args
 import httpx
 import pytest
 
-from dc_graph import ArcTarget, GraphDeadlineExceededError, GraphReadError
-from dfo_platform.request_deadline import bounded_deadline
-from dfo_platform.single_flight_cache import WaitTimeout
-from materialise.provenance_doc import read_source_citations
-from origin_catalogue import (
-    BASE,
-    UN_SYSTEM,
-    OriginId,
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.binding.catalogue import (
     UnBlockedPlaces,
     UnReadFailure,
     current_catalogue,
     note_un_blocked_places,
     recording_un_blocked_places,
+    un_unavailability_record,
 )
-from origin_catalogue.context import un_unavailability_record
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    UN_SYSTEM,
+    OriginId,
+)
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     UpstreamVariableRoutedToSdmx,
@@ -74,6 +77,13 @@ from search.models import (
     omitted_observations,
 )
 from search.models import SourceRef as WireSourceRef
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    provenance_row,
+    restrictive_catalogue,
+    un_mirror,
+    un_variable,
+)
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import conjoin_spec, gref, shape_five_tuple
 from tests.engine._fail_open_deadline import (
@@ -86,13 +96,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.fixtures import FakeGraph
 from tests.fixtures.provenance import arc_targets
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    provenance_row,
-    restrictive_catalogue,
-    un_mirror,
-    un_variable,
-)
 from tests.render._helpers import _unbound_source_slot
 
 _WDI = "dc/base/WorldDevelopmentIndicators"

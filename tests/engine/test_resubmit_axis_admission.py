@@ -29,7 +29,7 @@ from tests.engine._builders import unbound_slot as _unbound_slot
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_resubmit_standard_widen import _GENDER_FEMALE
+from tests.engine.test_resubmit_standard_widen import GENDER_FEMALE
 from tests.fixtures import FakeGraph, _load_json
 
 _ENTITY_DCID = "country/IND"
@@ -165,10 +165,10 @@ class TestBoundAssertedAxisUnaffected:
     def test_bound_gender_resolves_without_materialise_graph(self):
         entities = [subject_entity(_ENTITY_DCID)]
         base_spec_id, _base_identity = make_base(
-            PERSON_COUNT_SHAPE, slots=[_GENDER_FEMALE], entities=entities
+            PERSON_COUNT_SHAPE, slots=[GENDER_FEMALE], entities=entities
         )
         inp = ResubmitIdentityPayload(
-            identity=make_identity(PERSON_COUNT_SHAPE, [_GENDER_FEMALE], entities=entities),
+            identity=make_identity(PERSON_COUNT_SHAPE, [GENDER_FEMALE], entities=entities),
         )
         region = resolve_spec_resubmit(
             inp=inp,

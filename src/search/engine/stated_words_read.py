@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from code_index.labels import without_property_suffix
-from code_index.scope_conventions import grouping_of
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import grouping_of
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 from search.engine.bind import stated_reading
 from search.engine.clients.llm import SupportsLLM, for_stage, generate_structured_async
 from search.render.labels import _humanize_ref

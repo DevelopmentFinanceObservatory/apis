@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 
 from .conftest import make_client
 

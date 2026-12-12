@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
 from search.catalogue.examples import Example
 from search.models import (
     DefinitePart,
@@ -34,7 +35,6 @@ from search.models import (
     ResolveResponse,
     SpecObservations,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
 
 ROLE_KEYS: Final[Mapping[Role | None, EntityRoleKey]] = {
     None: "observationAbout",

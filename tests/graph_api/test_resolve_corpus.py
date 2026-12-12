@@ -1,4 +1,4 @@
-"""The resolve regression corpus (`tests/entity_resolution/corpus/resolve_cases.yaml`) runs every
+"""The resolve regression corpus (`tests/data_tools/indexes/entity_resolution/corpus/resolve_cases.yaml`) runs every
 case through `POST /api/graph/resolve` over the shared resolver, the real membership
 policy it publishes, and a fake graph, and checks every expectation a case states on the wire.
 The fake graph types each node as the case declares, so a case catches a wrong kind only for
@@ -16,7 +16,14 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 
-_CORPUS = Path(__file__).parents[1] / "entity_resolution" / "corpus" / "resolve_cases.yaml"
+_CORPUS = (
+    Path(__file__).parents[1]
+    / "data_tools"
+    / "indexes"
+    / "entity_resolution"
+    / "corpus"
+    / "resolve_cases.yaml"
+)
 _LAST_RUNG_ARC = "<-description->dcid"
 _EXPECTATION_KEYS = frozenset(
     {"status", "ref", "candidates", "kind", "matched_as", "reading", "member_count", "near_matches"}

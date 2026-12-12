@@ -10,13 +10,13 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from dc_graph import ArcTarget
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
-from graph_generation import FakeGeneration
-from materialise.graph import GraphReadError
-from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 from .test_origin_usage import _serving_releases, _SwappableReleases

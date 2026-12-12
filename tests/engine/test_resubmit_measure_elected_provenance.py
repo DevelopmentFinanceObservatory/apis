@@ -5,7 +5,8 @@ provenance on no-seed, edited, and widened resubmits.
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -21,19 +22,18 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import destination_entity, make_base, make_identity
 from tests.engine._builders import binding_set_slot
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLE_RECIPIENT, _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLE_RECIPIENT, ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _arcs_for_row,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    arcs_for_row,
+    family_graph,
+    sibling_sdmx,
 )
 from tests.fixtures import FakeGraph
 
@@ -45,7 +45,7 @@ _REP_SV = (
 )
 # The family's own declared role names (observationProperties on every
 # member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 
 def _bound_slot(prop: str, value: str) -> Slot:
@@ -113,13 +113,13 @@ def test_named_family_election_reads_measure_elected_on_resubmit(monkeypatch):
         _unbound_slot("crsTypeOfFlow"),
         _unbound_slot("financialFlowType"),
     ]
-    identity = make_identity(_shape(), slots, entities=[destination_entity(_KEN)])
+    identity = make_identity(_shape(), slots, entities=[destination_entity(KEN)])
 
-    graph = _family_graph(member_rows)
-    sdmx = _sibling_sdmx(_REP_SV)
+    graph = family_graph(member_rows)
+    sdmx = sibling_sdmx(_REP_SV)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_REP_SV, "f1", "country/USA", _KEN, [2018, 2019, 2020])],
+        [(_REP_SV, "f1", "country/USA", KEN, [2018, 2019, 2020])],
         role_names={_REP_SV: _ROLE_NAMES},
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
@@ -158,7 +158,7 @@ def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
     seed_dcids = [row.dcid for row in member_rows]
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
+        [(dcid, "f1", "country/USA", KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
         role_names=dict.fromkeys(seed_dcids, _ROLE_NAMES),
     )
 
@@ -169,12 +169,12 @@ def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
         _unbound_slot("crsTypeOfFlow"),
         _unbound_slot("financialFlowType"),
     ]
-    _, narrowed_identity = make_base(_shape(), narrowed_slots, entities=[destination_entity(_KEN)])
+    _, narrowed_identity = make_base(_shape(), narrowed_slots, entities=[destination_entity(KEN)])
 
-    graph = _family_graph(member_rows)
+    graph = family_graph(member_rows)
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -232,13 +232,13 @@ def test_widening_a_base_bound_axis_still_reads_unbound_on_the_no_seed_path(monk
         _unbound_slot("crsTypeOfFlow"),
         _unbound_slot("financialFlowType"),
     ]
-    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(_KEN)])
+    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(KEN)])
 
-    graph = _family_graph(member_rows)
-    sdmx = _sibling_sdmx(_REP_SV)
+    graph = family_graph(member_rows)
+    sdmx = sibling_sdmx(_REP_SV)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_REP_SV, "f1", "country/USA", _KEN, [2018, 2019, 2020])],
+        [(_REP_SV, "f1", "country/USA", KEN, [2018, 2019, 2020])],
         role_names={_REP_SV: _ROLE_NAMES},
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
@@ -273,7 +273,7 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
     seed_dcids = [row.dcid for row in member_rows]
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
+        [(dcid, "f1", "country/USA", KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
         role_names=dict.fromkeys(seed_dcids, _ROLE_NAMES),
     )
     posted_slots = [
@@ -283,12 +283,12 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
         _unbound_slot("crsTypeOfFlow"),
         _unbound_slot("financialFlowType"),
     ]
-    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(_KEN)])
+    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(KEN)])
 
-    nodes: dict = {_KEN: {"label": "Kenya", "type": "Country"}}
+    nodes: dict = {KEN: {"label": "Kenya", "type": "Country"}}
     drifted = 0
     for row in member_rows:
-        arcs = _arcs_for_row(row)
+        arcs = arcs_for_row(row)
         if row.constraint_properties.get("crsCooperationModality") == "CRSCooperationModalityA01":
             arcs["crsCooperationModality"] = {"nodes": [{"dcid": "CRSCooperationModalityC01"}]}
             drifted += 1
@@ -297,7 +297,7 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
     graph = FakeGraph(nodes=nodes, obs={})
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -391,7 +391,7 @@ def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_childr
     seed_dcids = [row.dcid for row in member_rows]
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
+        [(dcid, "f1", "country/USA", KEN, [2018, 2019, 2020]) for dcid in seed_dcids],
         role_names=dict.fromkeys(seed_dcids, _ROLE_NAMES),
     )
     purpose = Slot(
@@ -412,17 +412,17 @@ def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_childr
         _unbound_slot("crsTypeOfFlow"),
         _unbound_slot("financialFlowType"),
     ]
-    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(_KEN)])
-    nodes: dict = {_KEN: {"label": "Kenya", "type": "Country"}}
+    _, posted_identity = make_base(_shape(), posted_slots, entities=[destination_entity(KEN)])
+    nodes: dict = {KEN: {"label": "Kenya", "type": "Country"}}
     for drifted, row in enumerate(member_rows):
-        arcs = _arcs_for_row(row)
+        arcs = arcs_for_row(row)
         if drifted < 3:
             arcs["crsPurpose"] = {"nodes": [{"dcid": _CRS_PURPOSE}]}
         nodes[row.dcid] = {"label": row.dcid, "type": "StatisticalVariable", "arcs": arcs}
     graph = FakeGraph(nodes=nodes, obs={})
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",

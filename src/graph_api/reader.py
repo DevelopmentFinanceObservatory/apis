@@ -1,9 +1,9 @@
 """Narrow DCP read interface for the Graph doors, independent of the Datasets `GraphReader`.
 
-`dc_graph.GraphClient` satisfies it directly. `node_arcs_many` confirms
+`dfo_data_tools.datacommons.graph.client.GraphClient` satisfies it directly. `node_arcs_many` confirms
 nodes. `child_places_batch` expands regions. `resolve_by_arc` and
 `node_names_many` also make the same object satisfy
-`entity_resolution.GraphLookup`. `node_subjects` reads a Dataset's
+`dfo_data_tools.indexes.entity_resolution.types.GraphLookup`. `node_subjects` reads a Dataset's
 Provenance children through the reverse `isPartOf` arc. `node_arc_subjects`,
 `node_arc_subjects_many` and `node_arc_targets_many` read subjects and
 targets with their names, types and the provenances that declared each arc,
@@ -17,8 +17,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from dc_graph import ArcSubject, ArcSubjectPage, ArcTarget, SubjectsCoverageFlag
-from materialise.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    SubjectPage,
+    SubjectsCoverageFlag,
+)
 
 type NodeArcsByDcid = dict[str, dict[str, tuple[str, ...]] | None]
 """`node_arcs_many`'s own return shape: every requested dcid as a key, a
@@ -56,13 +61,13 @@ class GraphNodeReader(Protocol):
     def resolve_by_arc(
         self, names: Sequence[str], *, arc: str, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Support `entity_resolution`'s fallback ladder."""
+        """Support `dfo_data_tools.indexes.entity_resolution`'s fallback ladder."""
         ...
 
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:
-        """Allow `deps.graph` to satisfy `entity_resolution.GraphLookup` structurally."""
+        """Allow `deps.graph` to satisfy `dfo_data_tools.indexes.entity_resolution.types.GraphLookup` structurally."""
         ...
 
     def node_subjects(

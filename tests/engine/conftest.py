@@ -15,8 +15,8 @@ from unittest.mock import patch
 
 import pytest
 
-from code_index import shared as code_index_shared
-from dfo_platform import trace as _trace_mod
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from search.engine.retrieval import bound_values
 from tests import fixtures
@@ -28,10 +28,10 @@ from tests.fixtures import PINNED_DATE
 def _pin_extract_date():
     """Pin the year extract reads, the one its prompt names and relative dates resolve
     against, and the clock a mint's open-ended election ends at
-    (`materialise.window.current_year`) with it."""
+    (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
         patch("search.engine.extract.date") as mock_date,
-        patch("materialise.window.date") as election_date,
+        patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,
     ):
         mock_date.today.return_value = PINNED_DATE
         election_date.today.return_value = PINNED_DATE
@@ -43,11 +43,11 @@ def _pin_extract_date():
 @pytest.fixture(autouse=True)
 def _reset_trace_id():
     """Clear the trace ContextVar before direct-call tests."""
-    token = _trace_mod._current.set(None)
+    token = _trace_mod.current.set(None)
     try:
         yield
     finally:
-        _trace_mod._current.reset(token)
+        _trace_mod.current.reset(token)
 
 
 @pytest.fixture(autouse=True)

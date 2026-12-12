@@ -20,7 +20,7 @@ import pytest
 from datasets_api import maintenance
 from datasets_api.description_record import UnrecordedSets, unrecorded_sets
 from datasets_api.maintenance import run_backfill_within_sets
-from description.facts import SCHEMA_VERSION, DescriptionRecord
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord
 
 from . import test_serve_groupby_collapse as family_fixture
 from ._description_doubles import FAMILY_AXIS, read_record

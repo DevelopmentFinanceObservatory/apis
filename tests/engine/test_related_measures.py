@@ -22,9 +22,10 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.query import CodeIndex
 from datasets_api.adapter import resolve_definition_members
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import related
 from search.engine.clients.graph import SubjectsPage
 from search.engine.concurrency import scoped_concurrency
@@ -53,7 +54,7 @@ from search.models import (
     Spec,
     TimeWindow,
 )
-from statvar_members import MemberEnumerator
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.datasets_api.test_resolve_definition_members_index import _STAMP
@@ -62,22 +63,21 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve, walk_options
 from tests.engine._virtual_clock import VirtualRequests
-from tests.engine.test_facet_unit_gate_multi_statvar import _NODES as _UNIT_GATE_NODES
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_A as _UNIT_GATE_A
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_B as _UNIT_GATE_B
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_C as _UNIT_GATE_ALT
+from tests.engine.test_facet_unit_gate_multi_statvar import NODES as _UNIT_GATE_NODES
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_A as _UNIT_GATE_A
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_B as _UNIT_GATE_B
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_C as _UNIT_GATE_ALT
 from tests.engine.test_facet_unit_gate_multi_statvar import (
-    _obs_facet,
-    _SetPlusAltBindLLM,
+    SetPlusAltBindLLM,
+    obs_facet,
 )
-from tests.engine.test_facet_unit_gate_multi_statvar import _resolution as _unit_gate_resolution
+from tests.engine.test_facet_unit_gate_multi_statvar import resolution as _unit_gate_resolution
 from tests.engine.test_first_answer_place_scenarios import (
-    _EXECUTORS,
-    _FREE_CALLS,
-    _POOL_MODULES,
+    EXECUTORS,
+    FREE_CALLS,
+    POOL_MODULES,
 )
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
-from tests.materialise.conftest import FakeGraphReader
 
 _FIXTURE = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "related_measures_pakistan.json").read_text()
@@ -367,15 +367,15 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     reporting growth in percent keeps its facet at Kenya and is offered."""
     from types import MappingProxyType
 
-    from code_index.types import NationalCurrency
-    from origin_catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
     from search.engine.region import pipeline
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "Growth": _var("g/a", measured="growth")}
     obs = {
@@ -829,7 +829,7 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     table no euro rate, so its conversion refuses, and the alternate answers alone over a
     streamed preview. The alternate belongs to a two-member group whose other member has
     data at Kenya."""
-    usd = [_obs_facet(unit="CurrencyUSD", value=20.0)]
+    usd = [obs_facet(unit="CurrencyUSD", value=20.0)]
     alternate = _UNIT_GATE_NODES[_UNIT_GATE_ALT]
     nodes = {
         **_UNIT_GATE_NODES,
@@ -842,13 +842,13 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     }
     resolution = _unit_gate_resolution(
         obs={
-            f"{_UNIT_GATE_A}|{_KEN}": [_obs_facet(unit="CurrencyEUR", value=10.0)],
-            f"{_UNIT_GATE_B}|{_KEN}": [_obs_facet(unit="CurrencyEUR", value=5.0)],
+            f"{_UNIT_GATE_A}|{_KEN}": [obs_facet(unit="CurrencyEUR", value=10.0)],
+            f"{_UNIT_GATE_B}|{_KEN}": [obs_facet(unit="CurrencyEUR", value=5.0)],
             f"{_UNIT_GATE_ALT}|{_KEN}": usd,
             f"{_ALT_SIBLING}|{_KEN}": usd,
         },
         unit_text="US dollars",
-        llm=_SetPlusAltBindLLM(),
+        llm=SetPlusAltBindLLM(),
         also_plausible_svs=[_UNIT_GATE_ALT],
         stream_observations=True,
         nodes=nodes,
@@ -883,9 +883,9 @@ def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door
             requests.install(
                 patched,
                 doubles=(FakeGraph, FakeSdmxClient, FakeGraphReader, SdmxClient),
-                pools=(*_POOL_MODULES, related, related_read),
-                executors=_EXECUTORS,
-                free=_FREE_CALLS,
+                pools=(*POOL_MODULES, related, related_read),
+                executors=EXECUTORS,
+                free=FREE_CALLS,
             )
             patched.setattr("search.engine.extract.date", _PinnedDate)
             requests.run(door())

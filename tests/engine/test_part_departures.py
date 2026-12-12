@@ -39,7 +39,7 @@ from search.models import (
 from search.render.departures import departure_text
 from search.render.heading import heading_for
 from tests.engine._builders import conjoin_spec as _spec
-from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 
 _SHARE = Operation(verb="share_of", phrase="share of aid going to Kenya")
 _PRICES = Warning(
@@ -112,9 +112,9 @@ def test_a_definite_part_carries_every_departure_its_answer_and_request_raise():
     """A weak reading of "cost of living" answered with a population count, a share not
     run, and Somaliland unserved: three departures, in order. The dropped price basis
     departs not at all, since a population count has no price basis to show."""
-    spec = _unserved(_spec(_PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
+    spec = _unserved(_spec(PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
     region = dataclasses.replace(
-        _region(spec, "cost of living"),
+        region_result(spec, "cost of living"),
         warnings=(_PRICES, _WEAK),
         operations=(_SHARE,),
         departure_facts={
@@ -158,8 +158,8 @@ def test_a_candidates_part_keeps_only_the_departures_every_reading_carries():
     """The price basis was dropped for the whole request; a direction was discarded for
     one reading only, stamped with its spec_id. Neither reaches the part: the readings
     share no byline to state the prices shown, and the direction holds for one reading."""
-    first = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a")
-    second = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b")
+    first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
+    second = _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b")
     one_reading = Warning(
         code="direction_discarded",
         severity="info",
@@ -167,7 +167,7 @@ def test_a_candidates_part_keeps_only_the_departures_every_reading_carries():
         spec_id=second.spec_id,
     )
     region = dataclasses.replace(
-        _region(first, "population", status="candidates", extra_specs=(second,)),
+        region_result(first, "population", status="candidates", extra_specs=(second,)),
         warnings=(_PRICES, one_reading),
         operations=(_SHARE,),
         departure_facts={
@@ -197,9 +197,9 @@ def test_a_candidates_part_keeps_only_the_departures_every_reading_carries():
 
 
 def test_a_no_data_part_carries_its_raised_and_operation_departures():
-    spec = _spec(_PERSON_SHAPE, "ValA")
+    spec = _spec(PERSON_SHAPE, "ValA")
     region = dataclasses.replace(
-        _region(
+        region_result(
             None,
             "val a",
             status="no_data",
@@ -241,7 +241,7 @@ def test_a_no_data_part_that_ran_no_check_departs_only_for_search_itself(reason)
         message='The requested qualifier "financial flows" was not applied.',
     )
     region = dataclasses.replace(
-        _region(None, "financial flows", status="no_data", no_data_reason=reason),
+        region_result(None, "financial flows", status="no_data", no_data_reason=reason),
         warnings=(dropped,),
         operations=(_SHARE,),
         departure_facts={
@@ -269,7 +269,7 @@ def test_a_no_data_part_that_ran_no_check_departs_only_for_search_itself(reason)
 
 def test_a_dropped_price_basis_shows_the_unit_the_byline_states():
     """The raise site does not know the served unit; assembly fills `shown` from it."""
-    spec = _spec(_ECON_SHAPE, "ValA")
+    spec = _spec(ECON_SHAPE, "ValA")
     spec = spec.model_copy(
         update={
             "resolved": spec.resolved.model_copy(
@@ -289,7 +289,7 @@ def test_a_dropped_price_basis_shows_the_unit_the_byline_states():
         }
     )
     region = dataclasses.replace(
-        _region(spec, "val a"),
+        region_result(spec, "val a"),
         warnings=(_PRICES,),
         departure_facts={
             warning_key(_PRICES): price_basis_not_applied(asked="constant 2022 dollars", shown=None)
@@ -309,7 +309,7 @@ def test_a_dropped_price_basis_shows_the_unit_the_byline_states():
 def test_a_qualifier_the_heading_states_does_not_depart():
     """weo-009: "gross" was dropped, but the heading's measure noun ("gross capital
     formation") already states it; a qualifier the noun lacks still departs."""
-    spec = _spec(_ECON_SHAPE, "ValA")
+    spec = _spec(ECON_SHAPE, "ValA")
     noun_word = heading_for(spec).heading.noun.inline_text.split()[0]
     stated = Warning(
         code=QUERY_QUALIFIER_DROPPED,
@@ -317,7 +317,7 @@ def test_a_qualifier_the_heading_states_does_not_depart():
         message=f'The requested qualifier "{noun_word}" was not applied.',
     )
     region = dataclasses.replace(
-        _region(spec, "val a"),
+        region_result(spec, "val a"),
         warnings=(stated, _PRICES),
         departure_facts={
             warning_key(stated): measure_not_applied(
@@ -338,13 +338,13 @@ def test_a_part_states_one_closest_match():
     """An answer on the elected shape's measure sibling raises its `closest_match` beside
     its warning; under a weak score the lexical rule would raise a second, which the part
     does not state."""
-    spec = _spec(_PERSON_SHAPE, "ValA")
+    spec = _spec(PERSON_SHAPE, "ValA")
     sibling = Warning(code="elected_shape_no_data", severity="warn", message="sibling")
     raised = substituted_measure_fact(
         variable_text="cost of living", measure_noun=heading_for(spec).heading.noun.inline_text
     )
     region = dataclasses.replace(
-        _region(spec, "cost of living"),
+        region_result(spec, "cost of living"),
         warnings=(sibling, _WEAK),
         departure_facts={warning_key(sibling): raised},
     )
@@ -369,7 +369,7 @@ def test_a_part_states_one_closest_match():
 def test_a_group_s_departures_ask_in_the_request_s_words(region_words, door_words):
     """Both a group's departures ask for it in the query's own words, and the members
     without values are counted as the heading names the group."""
-    spec = _spec(_PERSON_SHAPE, "ValA", entities=_places())
+    spec = _spec(PERSON_SHAPE, "ValA", entities=_places())
     spec = spec.model_copy(
         update={
             "resolved": spec.resolved.model_copy(
@@ -379,7 +379,7 @@ def test_a_group_s_departures_ask_in_the_request_s_words(region_words, door_word
     )
     region = with_entity_words(
         dataclasses.replace(
-            _region(_unserved(spec, "country/SOM"), "val a"), entity_words=region_words
+            region_result(_unserved(spec, "country/SOM"), "val a"), entity_words=region_words
         ),
         door_words,
     )
@@ -412,7 +412,7 @@ def test_a_resubmit_s_departures_ask_for_nothing():
     request, so every departure's `asked` is null. The group read as members is named as the
     heading names it, the posted value left out by its name, and the members without
     values keep their text, which does not quote `asked`."""
-    spec = _spec(_PERSON_SHAPE, "ValA", entities=_places())
+    spec = _spec(PERSON_SHAPE, "ValA", entities=_places())
     spec = spec.model_copy(
         update={
             "resolved": spec.resolved.model_copy(
@@ -426,7 +426,7 @@ def test_a_resubmit_s_departures_ask_for_nothing():
         message='The requested qualifier "debt instruments" was not applied.',
     )
     region = dataclasses.replace(
-        _region(_unserved(spec, "country/SOM"), "val a"),
+        region_result(_unserved(spec, "country/SOM"), "val a"),
         entity_words=None,
         warnings=(dropped,),
         departure_facts={
@@ -462,7 +462,7 @@ def test_a_role_not_resolved_frame_names_the_place_in_the_query_s_words():
     direction the query does not tell, in the query's own words for it."""
     region = with_entity_words(
         dataclasses.replace(
-            _region(None, "grants", status="no_data", no_data_reason="role_not_resolved"),
+            region_result(None, "grants", status="no_data", no_data_reason="role_not_resolved"),
             unresolved_entity_names=("Bill & Melinda Gates Foundation",),
         ),
         {"Bill & Melinda Gates Foundation": "Gates Foundation", "Nigeria": "Nigeria"},
@@ -481,10 +481,10 @@ def test_a_role_not_resolved_frame_names_the_place_in_the_query_s_words():
 def test_a_role_states_one_entity_unavailable_whichever_reads_raise_it():
     """The read plan serves no point at Somaliland, and the UN front door refused Kenya,
     so one departure on the role names both, the Spec's entity first."""
-    spec = _unserved(_spec(_PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
+    spec = _unserved(_spec(PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
     refused = Warning(code="un_system_unavailable", severity="warn", message="refused")
     region = dataclasses.replace(
-        _region(spec, "val a"),
+        region_result(spec, "val a"),
         warnings=(refused,),
         departure_facts={
             warning_key(refused): DepartureFact(
@@ -519,10 +519,10 @@ def _family_total_absent(spec: Spec) -> Departed:
 
 
 def test_a_definite_part_showing_one_member_of_a_family_states_the_closest_match():
-    spec = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a")
+    spec = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
     warning, fact = _family_total_absent(spec)
     region = dataclasses.replace(
-        _region(spec, "child mortality"),
+        region_result(spec, "child mortality"),
         warnings=(warning,),
         departure_facts={warning_key(warning): fact},
     )
@@ -569,11 +569,11 @@ def test_a_candidates_part_offered_for_an_elected_measure_without_data_states_on
     readings stand in for it, with one plural `closest_match`. One reading shows a member
     of a family without its total. That departure holds for that reading alone, so the part
     leaves it out."""
-    first = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a")
-    second = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b")
+    first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
+    second = _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b")
     family_warning, family_fact = _family_total_absent(first)
     region = dataclasses.replace(
-        _region(first, "child mortality", status="candidates", extra_specs=(second,)),
+        region_result(first, "child mortality", status="candidates", extra_specs=(second,)),
         warnings=(_ELECTED_NO_DATA, family_warning),
         departure_facts={warning_key(family_warning): family_fact},
     )
@@ -599,15 +599,15 @@ def test_a_candidates_part_offered_for_an_elected_measure_without_data_states_on
     [
         # weo-002 "GDP of Kenya in current US dollars": the first reading's measure noun
         # is GDP.
-        pytest.param("GDP", _spec(_ECON_SHAPE, "GDP", sv_dcid="sv_a"), False, id="noun"),
+        pytest.param("GDP", _spec(ECON_SHAPE, "GDP", sv_dcid="sv_a"), False, id="noun"),
         # weo-003 "the economy of Kenya": the first reading's StatVar name holds the words.
         pytest.param(
             "the economy",
-            _labelled(_spec(_ECON_SHAPE, "ValA", sv_dcid="sv_a"), "Size of the economy"),
+            _labelled(_spec(ECON_SHAPE, "ValA", sv_dcid="sv_a"), "Size of the economy"),
             False,
             id="stat-var-name",
         ),
-        pytest.param("GDP", _spec(_ECON_SHAPE, "ValA", sv_dcid="sv_a"), True, id="none"),
+        pytest.param("GDP", _spec(ECON_SHAPE, "ValA", sv_dcid="sv_a"), True, id="none"),
     ],
 )
 def test_a_candidates_part_elected_in_place_of_a_measure_without_data_departs_unless_a_reading_names_it(
@@ -617,9 +617,9 @@ def test_a_candidates_part_elected_in_place_of_a_measure_without_data_departs_un
     elected them raised no departure. The part states the plural `closest_match` only when
     no reading names the measure asked, by the definite rule's test (`closest_match_fact`)
     run on each reading."""
-    second = _spec(_ECON_SHAPE, "ValB", sv_dcid="sv_b")
+    second = _spec(ECON_SHAPE, "ValB", sv_dcid="sv_b")
     region = dataclasses.replace(
-        _region(first, variable_text, status="candidates", extra_specs=(second,)),
+        region_result(first, variable_text, status="candidates", extra_specs=(second,)),
         warnings=(_ELECTED_NO_DATA,),
     )
 

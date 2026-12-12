@@ -187,7 +187,7 @@ class HeadlineYear(StrictModel):
 class MissingYear(StrictModel):
     """The series a `latest` answer reads that its cross-section leaves out of the year its
     headline counts: how many, and the oldest and newest of their own latest years before
-    that year (`series_coverage.index.missing_year`). A series with a gap at that year
+    that year (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). A series with a gap at that year
     counts at its newest year before it, and one whose only values are after it is left
     out, so `end_year` is always before the headline's year."""
 
@@ -205,7 +205,7 @@ class Headline(StrictModel):
     population: the year `CoverageIndex.headline` (series_coverage) heads the
     answer with, whether that year was the one the question named, the exact
     observation and series count in that year alone, and how many distinct dcids
-    each role carries in it. `series_coverage.index.Headline`'s own docstring is
+    each role carries in it. `dfo_data_tools.indexes.series_coverage.index.Headline`'s own docstring is
     the source of truth for why `observations` and `series` are always equal
     under this schema.
 
@@ -218,7 +218,7 @@ class Headline(StrictModel):
 
     Attached to every role-bearing answer (named-destination confirmed and
     open-axis discovered alike), never to a non-role-bearing one: coverage
-    only exists for role-bearing series (series_coverage.schema's own scope
+    only exists for role-bearing series (dfo_data_tools.indexes.series_coverage.schema's own scope
     note), and computing this is a free in-memory bitmask operation, not a
     network read, so there is no population-size reason to withhold it from
     a narrow answer the way the per-series preview stays capped at 20

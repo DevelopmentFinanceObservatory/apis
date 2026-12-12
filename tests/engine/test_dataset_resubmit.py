@@ -14,9 +14,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.scope_conventions import REGION_READINGS
-from code_index.shared import get_index
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.concurrency import create_owned_task
 from search.engine.core import resolve_events
@@ -62,7 +62,8 @@ from search.models import Entry as ScopeEntry
 from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable
-from tests.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -93,7 +94,6 @@ from tests.engine._harness import (
 from tests.engine._refusal_detail import assert_names_plainly
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, fixture_provenance_names, make_resolver
-from tests.origin_catalogue.fake_catalogue import listing
 
 # Most entries here resolve several parts concurrently, so the parts' reads interleave and
 # repeat in an order that varies between runs; the distinct reads are compared.
@@ -164,7 +164,7 @@ def _wire_request(entries: list, *, raw_query: str | None = None) -> dict:
     return {"input": input_body, "response_options": {}}
 
 
-def _gdp_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
+def gdp_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
     """Build a GDP identity entry; its StatVar declares `activitySource`."""
     entities = [subject_entity(entity_dcid)]
     identity = make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
@@ -174,7 +174,7 @@ def _gdp_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
     )
 
 
-def _identity_entry_from_spec(
+def identity_entry_from_spec(
     spec, variable_text: str, *, separate: bool = False
 ) -> ResubmitIdentityEntry:
     """Build an identity entry from a resolved or candidate spec."""
@@ -231,7 +231,7 @@ def test_n_part_envelope_composes_sentence_over_every_part():
     assert birth_rate_part.status == "candidates"
 
     entries = [
-        _gdp_entry(_INDIA, "GDP"),
+        gdp_entry(_INDIA, "GDP"),
         ResubmitPlaceholderEntry(
             variable_text="unemployment rate",
             status="no_data",
@@ -299,7 +299,7 @@ def test_every_entry_kind_echoes_its_posted_operations_onto_its_part():
     explain = Operation(verb="explain", phrase="why did")
     forecast = Operation(verb="forecast", phrase="in 2030", over="year")
 
-    identity = _gdp_entry(_INDIA, "GDP").model_copy(update={"operations": [rank]})
+    identity = gdp_entry(_INDIA, "GDP").model_copy(update={"operations": [rank]})
     placeholder = ResubmitPlaceholderEntry(
         variable_text="unemployment rate",
         status="no_data",
@@ -359,8 +359,8 @@ def test_promoting_a_candidate_hoists_shared_qualifiers_once_both_parts_agree():
 
     request = _wire_request(
         [
-            _identity_entry_from_spec(population.spec, "population"),
-            _identity_entry_from_spec(promoted_birth_rate, "birth rate"),
+            identity_entry_from_spec(population.spec, "population"),
+            identity_entry_from_spec(promoted_birth_rate, "birth rate"),
         ]
     )
     client = _client(materialise_graph=axis_confirming_reader(*TOTAL_POPULATION_INDIA_FAMILY))
@@ -408,18 +408,18 @@ def test_promoting_a_candidate_hoists_shared_qualifiers_once_both_parts_agree():
 # ---------------------------------------------------------------------------
 
 _GENDER_ENTITY = "country/IND"
-_FEMALE_SV = "Count_Person_Female"
-_MALE_SV = "Count_Person_Male"
+FEMALE_SV = "Count_Person_Female"
+MALE_SV = "Count_Person_Male"
 
 
-def _gender_fold_graph() -> FakeGraph:
+def gender_fold_graph() -> FakeGraph:
     """Build female and synthetic male population nodes.
     Both carry India observations for 2001-2021.
     """
     fixtures_dir = Path(__file__).parent.parent / "fixtures"
     nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
     obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
-    nodes[_MALE_SV] = {
+    nodes[MALE_SV] = {
         "label": "Male population",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs(
@@ -438,12 +438,12 @@ def _gender_fold_graph() -> FakeGraph:
             "provenanceId": "dc/base/IndiaCensus",
         }
     ]
-    obs[f"{_FEMALE_SV}|{_GENDER_ENTITY}"] = fixed_obs
-    obs[f"{_MALE_SV}|{_GENDER_ENTITY}"] = fixed_obs
+    obs[f"{FEMALE_SV}|{_GENDER_ENTITY}"] = fixed_obs
+    obs[f"{MALE_SV}|{_GENDER_ENTITY}"] = fixed_obs
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def _gender_entry(gender: str, sv_dcid: str, *, window: TimeWindow | None) -> ResubmitIdentityEntry:
+def gender_entry(gender: str, sv_dcid: str, *, window: TimeWindow | None) -> ResubmitIdentityEntry:
     entities = [subject_entity(_GENDER_ENTITY)]
     gender_slot = _value_slot("how", "gender", "gender", gender, gender)
     _, identity = build_spec_identity(
@@ -460,12 +460,12 @@ def _gender_entry(gender: str, sv_dcid: str, *, window: TimeWindow | None) -> Re
 
 
 def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
-    graph = _gender_fold_graph()
+    graph = gender_fold_graph()
     sdmx = FakeSdmxClient(observations={}, availability={})
-    female_entry = _gender_entry("Female", _FEMALE_SV, window=None)
+    female_entry = gender_entry("Female", FEMALE_SV, window=None)
 
-    misaligned_male = _gender_entry(
-        "Male", _MALE_SV, window=TimeWindow(start_year=2001, end_year=2010)
+    misaligned_male = gender_entry(
+        "Male", MALE_SV, window=TimeWindow(start_year=2001, end_year=2010)
     )
     unfolded = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, misaligned_male])),
@@ -476,7 +476,7 @@ def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     assert unfolded.parts[0].spec.spec_id != unfolded.parts[1].spec.spec_id
     assert not any(w.code == "binding_folded" for p in unfolded.parts for w in p.warnings)
 
-    aligned_male = _gender_entry("Male", _MALE_SV, window=None)
+    aligned_male = gender_entry("Male", MALE_SV, window=None)
     folded = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, aligned_male])),
         graph=graph,
@@ -546,7 +546,7 @@ def test_candidates_entry_preserves_posted_order_even_reversed():
 
 def test_identity_entry_resolves_definite():
     result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[_gdp_entry(_INDIA, "GDP")]))
+        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
     )
     assert result.status == "definite"
     assert result.parts[0].status == "definite"
@@ -631,7 +631,7 @@ def test_collapsed_candidates_entry_carries_the_warning_on_the_wire():
     )
     birth_rate_part = ethiopia.parts[1]
     survivor = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    no_data_entry = _gdp_entry(_USA, "GDP-USA")
+    no_data_entry = gdp_entry(_USA, "GDP-USA")
     entry = ResubmitCandidatesEntry(
         variable_text="birth rate",
         ordering=birth_rate_part.candidates.ordering,
@@ -895,7 +895,7 @@ def test_malformed_entry_fails_whole_request_with_repointed_pointer_and_missing_
         variable_text="GDP2",
         identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
     )
-    entries = [_gdp_entry(_INDIA, "GDP1"), invalid_entry]
+    entries = [gdp_entry(_INDIA, "GDP1"), invalid_entry]
     client = _client()
     resp = client.post("/api/search/resolve", json=_wire_request(entries))
     assert resp.status_code // 100 == 4
@@ -993,7 +993,7 @@ def test_resolution_outcome_is_a_200_part_siblings_unaffected():
     GDP observations in this offline fixture bank) is a resolution outcome,
     not a malformed request: the whole response is 200, and the sibling
     entry's own definite outcome is untouched."""
-    entries = [_gdp_entry(_INDIA, "GDP-India"), _gdp_entry(_USA, "GDP-USA")]
+    entries = [gdp_entry(_INDIA, "GDP-India"), gdp_entry(_USA, "GDP-USA")]
     result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=entries)))
     assert result.status == "mixed"
     india_part, usa_part = result.parts
@@ -1006,7 +1006,7 @@ def test_n_equals_1_resolves_like_a_single_resubmit():
     """A one-entry dataset_resubmit request is routed through the same
     `assemble_region` single-part shortcut a bare identity request hits, and
     must carry the identical posted identity."""
-    entry = _gdp_entry(_INDIA, "GDP")
+    entry = gdp_entry(_INDIA, "GDP")
     dataset_result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
     assert dataset_result.status == "definite"
     assert len(dataset_result.parts) == 1
@@ -1071,7 +1071,7 @@ def test_timeout_mid_request_fails_the_whole_request_with_no_partial_parts(
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _stall_past_deadline)
 
     entries = [
-        _gdp_entry(_INDIA, "GDP"),
+        gdp_entry(_INDIA, "GDP"),
         ResubmitParsedEntry(
             part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
         ),
@@ -1205,7 +1205,7 @@ def test_parsed_timeout_with_completed_identity_refusal_surfaces_4xx_not_504(
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _stall_until_promote_settles)
 
     entries = [
-        _gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP2"),
+        gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP2"),
         ResubmitParsedEntry(
             part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
         ),
@@ -1235,7 +1235,7 @@ def test_parsed_timeout_without_completed_refusal_still_yields_504(monkeypatch, 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _stall_past_deadline)
 
     entries = [
-        _gdp_entry(_INDIA, "GDP"),
+        gdp_entry(_INDIA, "GDP"),
         ResubmitParsedEntry(
             part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
         ),
@@ -1311,7 +1311,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
     )
 
     entries = [
-        _gdp_entry(_INDIA, "GDP"),
+        gdp_entry(_INDIA, "GDP"),
         ResubmitParsedEntry(
             part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
         ),
@@ -1512,7 +1512,7 @@ def test_static_placeholder_code_check_outranks_a_lower_index_dynamic_refusal():
     index: the response must name entry 1's code refusal, not entry 0's
     identity refusal, even though entry 0 sits at the lower index."""
     entries = [
-        _gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP"),
+        gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP"),
         ResubmitPlaceholderEntry(
             variable_text="GDP in PPP dollars", status="unsupported", code="not_a_real_code"
         ),
@@ -1582,7 +1582,7 @@ def test_static_candidates_ceiling_check_outranks_a_lower_index_dynamic_refusal(
     birth_rate_part = ethiopia.parts[1]
     oversized = list(birth_rate_part.candidates.specs) * 4  # 8 candidates
     entries = [
-        _gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP"),
+        gdp_entry("country/ZZZ_NOT_A_PLACE", "GDP"),
         _candidates_entry_from_part(
             birth_rate_part, candidates=oversized, variable_text="birth rate"
         ),
@@ -1632,8 +1632,8 @@ def test_dynamic_refusal_picks_lowest_index_even_when_it_finishes_last(monkeypat
     monkeypatch.setattr("asyncio.to_thread", _to_thread_ordered)
 
     entries = [
-        _gdp_entry("country/ZZZ_NOT_A_PLACE_0", "GDP0"),
-        _gdp_entry("country/ZZZ_NOT_A_PLACE_1", "GDP1"),
+        gdp_entry("country/ZZZ_NOT_A_PLACE_0", "GDP0"),
+        gdp_entry("country/ZZZ_NOT_A_PLACE_1", "GDP1"),
     ]
     client = _client()
     resp = client.post("/api/search/resolve", json=_wire_request(entries))
@@ -1756,7 +1756,7 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
 
     The deadline passes on the fake clock once the completed leg has launched
     both stand-ins, so the leg's own work never races it. The request runs on
-    an empty process code index, as after `tests/code_index/test_shared.py`
+    an empty process code index, as after `tests/data_tools/indexes/code_index/model/test_shared.py`
     reset it, so the leg parses the index (about 0.2 s) before it launches."""
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
@@ -2190,7 +2190,7 @@ def test_identity_resubmit_round_trips_comparison_without_folding():
             ResolveRequest(
                 input=DatasetResubmitInput(
                     entries=[
-                        _identity_entry_from_spec(
+                        identity_entry_from_spec(
                             part.spec, part.variable_text, separate=part.separate
                         )
                         for part in parts
@@ -2261,7 +2261,7 @@ def test_a_served_identity_resubmitted_with_its_own_scope_entries_keeps_its_spec
     if live_axis:
         monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": _activity_source_rule})
     first = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[_gdp_entry(_INDIA, "GDP")]))
+        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
     )
     served = first.parts[0].spec
     entries = [_scope_entry(_SOURCE_A, choice_id=f"{served.spec_id}:sector")] if live_axis else []
@@ -2324,7 +2324,7 @@ def test_scope_entries_a_part_cannot_take_refuse_422_at_the_entry(
     none of (GDP has no provider axis) at `whole`."""
     if live_axis:
         monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": _activity_source_rule})
-    identity = _gdp_entry(_INDIA, "GDP").identity
+    identity = gdp_entry(_INDIA, "GDP").identity
     entry = _scoped_entry(identity, scope_entries)
     if scope_entries is None:
         entry = entry.model_copy(update={"whole": WholeRequest(axis="provider")})

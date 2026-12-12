@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
-from dfo_platform.build import build_commit
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_api import version
 from graph_api.capabilities import Capabilities, DataBuilds, build_capabilities
 from graph_api.config import (
@@ -25,8 +26,7 @@ from graph_api.schema_models import (
     SEARCH_QUERY_MAX_LENGTH,
 )
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation.fake import FakeGeneration
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_app, make_client
 
@@ -68,7 +68,7 @@ class TestDoorLivenessAndOtherFields:
         assert _capabilities().node_shape_gaps == ["stat_var.definition.measure.definition"]
 
     def test_source_document_gaps_match_the_reader_s_own_unconditional_gaps(self):
-        from materialise.provenance_doc import UNCONDITIONAL_GAPS
+        from dfo_data_tools.materialise.reads.provenance_doc import UNCONDITIONAL_GAPS
 
         assert _capabilities().source_document_gaps == list(UNCONDITIONAL_GAPS)
 

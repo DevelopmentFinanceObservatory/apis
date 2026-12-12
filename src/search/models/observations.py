@@ -145,7 +145,7 @@ class SeriesConversionFallbackExample(StrictModel):
 class ObservationSeriesConversion(StrictModel):
     """What produced a converted series' points: the recipe and table
     versions, and the fallback/projected markers a caller reads off them.
-    Modelled on materialise.convert.ConversionRecord, whose own docstring
+    Modelled on dfo_data_tools.materialise.conversion.convert.ConversionRecord, whose own docstring
     this field's members mirror. Omits ConversionRecord.native_currency:
     a caller trusting or reproducing the number needs what recipe and
     tables produced it, not what currency it started from -- facet.unit
@@ -246,7 +246,7 @@ class ObservationSeries(StrictModel):
         ),
     )
     # Whether the observations include a measurement method classed estimated
-    # (`materialise.member_folds.status_of`), such as estimates continuing a reported observation group
+    # (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), such as estimates continuing a reported observation group
     # past its last period. The part states it in a `modelled_values` departure
     # (`engine.departures`), so it reaches the wire there alone, and observations read back from
     # the cache does not contain it. Equality compares the wire state (`__eq__`).
@@ -375,7 +375,7 @@ class ServedLatest:
     (`read_plan.served_latest`). `served` keys every variable and role tuple the preview
     served; `read` keys those it successfully read, or is None when the plan selected them
     but the preview did not read them. The headline's `missing_year` compares the coverage
-    index with these keys (`series_coverage.index.LatestRead`). Keys outside `read` retain
+    index with these keys (`dfo_data_tools.indexes.series_coverage.reads.latest.LatestRead`). Keys outside `read` retain
     the index's dating."""
 
     year: int

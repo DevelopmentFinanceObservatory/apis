@@ -12,8 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureValueRow
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 from search.engine.bind import (
     _MAX_TAXONOMY_VALUES_SHOWN,
     SlotBindingDraft,

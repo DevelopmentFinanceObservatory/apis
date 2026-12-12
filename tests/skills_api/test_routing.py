@@ -7,9 +7,10 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_platform import HealthResponse
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import DoorContribution, combine_classifiers, flatten
+from dfo_data_tools.indexes.skills_index.config import RESERVED_SKILL_IDS
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers, flatten
+from dfo_data_tools.platform.wire.health import HealthResponse
 from skills_api.codes import SKILLS_CODE_CATALOGUE
 from skills_api.deps import SKILLS_DEPS_SLOT, SkillsDeps
 from skills_api.doors._response_cache import GenerationBodyCache
@@ -17,7 +18,6 @@ from skills_api.doors.fetch import build_fetch_door
 from skills_api.doors.health import build_health_door
 from skills_api.routing import SKILL_ID_MAX_LENGTH, SkillIdConvertor
 from skills_api.version import SKILLS_CAPABILITY_VERSION
-from skills_index.config import RESERVED_SKILL_IDS
 
 from .conftest import NoGraphSharedIndex, index_of, skill_entry
 

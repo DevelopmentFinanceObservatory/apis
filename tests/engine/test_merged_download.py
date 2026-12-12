@@ -16,6 +16,7 @@ from typing import Literal
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
@@ -31,7 +32,7 @@ from search.models import (
     Spec,
     SpecObservations,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_dataset_election_grid as grid
 from tests.engine import test_dataset_resubmit as resubmit
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
@@ -44,7 +45,6 @@ from tests.engine._harness import (
 )
 from tests.engine.test_dataset_election_grid import index  # noqa: F401  (fixture)
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 type Mode = Literal["buffered", "streamed"]
 
@@ -110,12 +110,12 @@ def _flow_graph() -> FakeGraph:
     nodes: dict[str, dict] = {
         place: {"label": place, "type": "Country"} for place in (_DEU, _KEN, _UGA)
     }
-    for row in grid._ROWS:
+    for row in grid.ROWS:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
             "arcs": {
-                **grid._arcs(row),
+                **grid.recall_arcs(row),
                 "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
                 "observationProperties": {
                     "nodes": [{"dcid": prop} for prop in row.observation_properties]
@@ -135,7 +135,7 @@ def _flow_reader() -> FakeGraphReader:
                 "constraintProperties": tuple(row.constraint_properties),
                 **{prop: (value,) for prop, value in row.constraint_properties.items()},
             }
-            for row in grid._ROWS
+            for row in grid.ROWS
         }
     )
 
@@ -150,7 +150,7 @@ def _flow_identity(
     """Germany's grant amount to `recipient` for `sector` on the fixture index's `_SOLE`
     five-tuple, which `_BROAD` alone publishes. `include` posts the opt-in of a range over
     2019 to 2021."""
-    identity = grid._first_resolve(grid._SOLE, None, "donor-recipient", {"sector": sector}).identity
+    identity = grid.first_resolve(grid.SOLE, None, "donor-recipient", {"sector": sector}).identity
     assert identity is not None
     return identity.model_validate(
         {
@@ -202,8 +202,8 @@ def test_a_merge_whose_parts_elect_different_facets_counts_the_one_group_it_elec
         ],
         role_names={"sole_a": _FLOW, "sole_b": _FLOW},
         facet_metadata={
-            "usd": FacetMetadata(provenance_id=grid._BROAD, unit="USD", observation_period="P1Y"),
-            "eur": FacetMetadata(provenance_id=grid._BROAD, unit="EUR", observation_period="P1Y"),
+            "usd": FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y"),
+            "eur": FacetMetadata(provenance_id=grid.BROAD, unit="EUR", observation_period="P1Y"),
         },
     )
 
@@ -231,7 +231,7 @@ def test_a_posted_code_and_its_child_answer_and_count_apart(monkeypatch, mode):
     """Sector B sits under sector A, whose rows include B's. Each resubmitted identity is a
     posted Spec answering the figure it names, so the two answer apart, each counting its
     own rows as a resubmit of it alone does: A's three and B's two."""
-    grid._use_index(monkeypatch, grid._index(parents={"B": "A"}, disjoint=False))
+    grid.use_index(monkeypatch, grid.fixture_index(parents={"B": "A"}, disjoint=False))
     patch_coverage(
         monkeypatch,
         [
@@ -240,7 +240,7 @@ def test_a_posted_code_and_its_child_answer_and_count_apart(monkeypatch, mode):
         ],
         role_names={"sole_a": _FLOW, "sole_b": _FLOW},
         facet_metadata={
-            "usd": FacetMetadata(provenance_id=grid._BROAD, unit="USD", observation_period="P1Y")
+            "usd": FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y")
         },
     )
     identities = [_flow_identity("A", _KEN), _flow_identity("B", _KEN)]
@@ -276,7 +276,7 @@ def test_a_latest_merge_across_places_counts_the_year_each_variable_elects_over_
         ],
         role_names={"sole_a": _FLOW},
         facet_metadata={
-            "usd": FacetMetadata(provenance_id=grid._BROAD, unit="USD", observation_period="P1Y")
+            "usd": FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y")
         },
     )
 
@@ -299,10 +299,10 @@ def test_a_standard_merge_at_one_place_counts_both_variables(mode):
     answer reading both variables, whose download counts both series."""
     merged, alone = _merged_and_resubmitted(
         [
-            resubmit._gender_entry("Female", resubmit._FEMALE_SV, window=None).identity,
-            resubmit._gender_entry("Male", resubmit._MALE_SV, window=None).identity,
+            resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
+            resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
         ],
-        graph=resubmit._gender_fold_graph(),
+        graph=resubmit.gender_fold_graph(),
         mode=mode,
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -313,8 +313,8 @@ def test_a_standard_merge_at_one_place_counts_both_variables(mode):
     assert merged.resolved.coverage == alone.resolved.coverage
 
 
-_USD = FacetMetadata(provenance_id=grid._BROAD, unit="USD", observation_period="P1Y")
-_EUR = FacetMetadata(provenance_id=grid._BROAD, unit="EUR", observation_period="P1Y")
+_USD = FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y")
+_EUR = FacetMetadata(provenance_id=grid.BROAD, unit="EUR", observation_period="P1Y")
 
 
 def _flow_sdmx(rows: Sequence[CoverageRow], metadata: dict[str, FacetMetadata]):
@@ -456,11 +456,11 @@ def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identit
     """India's female and male population merge, and the merged answer previews its plan with
     no resolve, as a resubmit of its identity previews it."""
     identities = [
-        resubmit._gender_entry("Female", resubmit._FEMALE_SV, window=None).identity,
-        resubmit._gender_entry("Male", resubmit._MALE_SV, window=None).identity,
+        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
+        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
     ]
     clients = {
-        "graph": resubmit._gender_fold_graph(),
+        "graph": resubmit.gender_fold_graph(),
         "sdmx": FakeSdmxClient(observations={}, availability={}),
     }
     with monkeypatch.context() as patched:

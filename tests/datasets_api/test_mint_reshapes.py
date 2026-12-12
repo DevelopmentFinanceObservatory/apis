@@ -17,10 +17,11 @@ import pytest
 
 import datasets_api.render as render_module
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
-from materialise.graph import Facet
-from materialise.reshape import PivotPlan, ReshapePlan, Table, apply_reshapes
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.pivot import PivotPlan, ReshapePlan, apply_reshapes
+from dfo_data_tools.materialise.output.reshape import Table
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
@@ -468,7 +469,7 @@ _CANONICAL_SELECTION = [
     "provenance",
     "provenance_label",
 ]
-"""`_SELECTION_KEEP` in the long layout's order (`materialise.projection`), each kept code
+"""`_SELECTION_KEEP` in the long layout's order (`dfo_data_tools.materialise.output.projection`), each kept code
 column followed by its name, a party role's by its party kind too, and `unit` by its split."""
 _SELECTION_KEEP = ["value", "time_period", "recipient", "stat_var", "unit", "provenance"]
 """A selection naming its columns out of the frame's order."""

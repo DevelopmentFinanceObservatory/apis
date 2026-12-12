@@ -4,8 +4,8 @@ Skills mirrors the enum because it cannot import `search.*`; coverage comparison
 
 from __future__ import annotations
 
+from dfo_data_tools.indexes.skills_index.graph import SubjectsCoverage as PackageSubjectsCoverage
 from search.engine.clients.graph import SubjectsCoverage as EngineSubjectsCoverage
-from skills_index.graph import SubjectsCoverage as PackageSubjectsCoverage
 
 
 def test_subjects_coverage_members_match_by_name_and_value():

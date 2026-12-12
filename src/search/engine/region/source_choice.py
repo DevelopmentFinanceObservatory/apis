@@ -22,13 +22,15 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.composites import provenance_datasets
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import WholeMarker
-from dfo_platform.roles import RoleNoun, role_key_axis, role_wording
-from materialise.roles import RoleAxis, roles_by_axis
-from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import WholeMarker
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleNoun, role_key_axis, role_wording
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
     organisation_read_as_party,
@@ -268,7 +270,7 @@ def organisation_exclusion_warning(
 
 
 def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
-    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
+    """The noun of each of `axes` in `spec`'s flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`),
     as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
     wording = role_wording(heading_for(spec).heading.family)
     return tuple(wording.noun(axis) for axis in axes)
@@ -305,7 +307,7 @@ def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
     source (`facets.provenance`, `spec_build.with_served_provenance`) and its dataset
     (`CodeIndex.dataset_of`), so a member's pin serves the dataset a mention expands to, and
     for a declared composite its component datasets too
-    (`code_index.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
+    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
     when one binds none, so what served it is unknown."""
     bound: set[str] = set()
     for spec in specs:
@@ -387,7 +389,7 @@ def allows_un_system(scope: SourceScope | None) -> bool:
 class ContestedOrganisation:
     """An organisation a part's query identifies that it may read as its source or as a party to
     the flow (`source_scan.SourceHit.contested`): its words, the dcids the entity pack names
-    it (`entity_resolution.pack.organisations_named`), whether the extraction states its role
+    it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction states its role
     in the part, with a cue the query includes (`role_stated`, `raw_text._role_stated`), the
     position of its mention among the part's source mentions in the reading with it as the
     source (`mention`, from `source_scan.SourceScan.hit_mentions`, `None` where the part's

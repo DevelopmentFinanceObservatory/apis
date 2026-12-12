@@ -9,16 +9,19 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from code_index.donor_classes import exclusions_by_provenance, provenance_exclusions
-from code_index.shared import get_index
-from graph_release.coverage import withheld_rows
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.donor_classes import (
+    exclusions_by_provenance,
+    provenance_exclusions,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.release.parts.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.fixtures.provenance import index_provenance
-from tests.series_coverage.support import coverage_table
 
 # (variable, facet_id, donor, recipient, years)
 CoverageRow = tuple[str, str, str, str, Sequence[int]]
@@ -42,11 +45,11 @@ def build_coverage_index(
     provenance: the one dataset the code index records its variables under
     (`fixtures.provenance.index_provenance`), else `FIXTURE_PROVENANCE`, and the `P1Y` period
     every DFO import states, since a coverage facet stating none is a cadence of its own
-    (`materialise.facets.cadences_by_member`). The loader refuses
+    (`dfo_data_tools.materialise.facets.facets.cadences_by_member`). The loader refuses
     an artifact without an entry for every facet, and the job reads each entry's provenance
     from the facet's time series. As the release's coverage view does, the index leaves out
     the rows of each donor the code index excludes from an official-finance variable
-    (`graph_release.coverage.withheld_rows`) and records them.
+    (`dfo_data_tools.release.parts.coverage.withheld_rows`) and records them.
     """
     table, horizon = coverage_table(rows)
     datasets: dict[str, set[str | None]] = {}

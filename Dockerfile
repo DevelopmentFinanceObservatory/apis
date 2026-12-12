@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Composes resolvekit's bundled geo packs into one store and converts every
 # affected SQLite file to rollback-journal mode (see the script's own
 # docstring for why: Cloud Run's read-only filesystem cannot open a WAL pack).
-# Baking this in means entity_resolution.acquire_shared() hits the cache on
+# Baking this in means dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() hits the cache on
 # every cold start. The dfo_graph pack holds the served graph release's entity
 # records, so the process builds it at startup in the system temp space, which
 # stays writable when the image runs read-only. The venv interpreter is called
@@ -116,6 +116,6 @@ EXPOSE 8080
 # Cloud Run restarts crashed containers, so uvicorn runs in the foreground with
 # no supervisor. exec keeps it as PID 1 so SIGTERM reaches it for graceful drain.
 # The log config writes every log line as JSON for Cloud Logging
-# (dfo_platform.cloud_logging).
+# (dfo_data_tools.platform.telemetry.cloud_logging).
 CMD exec uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port "${PORT}" \
     --log-config /app/log-config.json

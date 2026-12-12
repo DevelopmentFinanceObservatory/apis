@@ -16,7 +16,7 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import compute_spec_id
 from search.models import BindingSet, BindingUnbound, BindingValue
-from tests.dc_graph.lone_name_mixer import lone_name_client
+from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.engine._base_identity import PERSON_COUNT_SHAPE
 from tests.fixtures import FakeGraph
 
@@ -397,7 +397,7 @@ class _FakeCodeRow:
 
 
 class _FakeCodeIndex:
-    """Minimal code_index.query.CodeIndex stand-in: only code_by_dcid, the
+    """Minimal dfo_data_tools.indexes.code_index.model.query.CodeIndex stand-in: only code_by_dcid, the
     one method _ground_answer's node_labels_batch-miss fallback reads."""
 
     def __init__(self, rows: dict[str, str]) -> None:

@@ -6,7 +6,7 @@ slots than any row carries. A slot binds a value, a set, or a set of one ref. Th
 facet binds a value, a set of one ref, a set of two, or a provenance the index does not hold.
 Some identities pin one StatVar. For each, every Search reader of a family agrees with
 `datasets_api.adapter.resolve_definition_members`, or both refuse. An identity that leaves
-unbound an invariant its canonical form binds (`code_index.members.invariant_bindings`)
+unbound an invariant its canonical form binds (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`)
 resolves the family of its canonical form at the mint, and Search states that family for
 both, and the resubmit answers with a canonical identity.
 
@@ -18,7 +18,7 @@ it, and a resubmit's unseeded walk resolves the mint's family. An identity that
 binds no entity on a five-tuple of subject-only and role-bearing members is answered from
 the subject-only shape's sample without a walk, and the mint elects that class too.
 
-A grid over the five-tuples several datasets publish (`tests.code_index.family_grid`) names
+A grid over the five-tuples several datasets publish (`tests.data_tools.indexes.code_index.family_grid`) names
 each dataset under each family's slot keys. For every identity the mint and Search both
 refuse the named dataset, both leave the family to the graph walk, or both read the same
 index rows.
@@ -35,8 +35,13 @@ from typing import override
 
 import pytest
 
-from code_index import shared as shared_module
-from code_index.members import (
+from datasets_api.adapter import resolve_definition_members
+from datasets_api.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import (
     DatasetScope,
     elected_pins,
     index_decides,
@@ -44,12 +49,20 @@ from code_index.members import (
     named_dataset,
     publishers,
 )
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import StatVarRow
-from datasets_api.adapter import resolve_definition_members
-from datasets_api.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
-from materialise.errors import (
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    MemberGroup,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
     OverCeilingError,
@@ -82,27 +95,25 @@ from search.models import (
     IdentityShapeSchema,
     ResubmitIdentityPayload,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import FiveTuple, MemberEnumerator, MemberGroup, member_digest
-from tests.code_index.family_grid import grid_identities
-from tests.code_index.test_elect_dataset import (
-    _PLAIN,
-    _TABLES,
-    _dataset,
-    _index,
-    _not_declared,
-    _row,
+from tests.data_tools.indexes.code_index.family_grid import grid_identities
+from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
+    PLAIN,
+    TABLES,
+    code_index_of,
+    dataset,
+    not_declared,
+    statvar_row,
 )
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    family_graph,
+    sibling_sdmx,
 )
 from tests.fixtures import FakeGraph
 
@@ -118,7 +129,7 @@ _RESUBMITS = 24
 # The resubmit sample of identities that leave unbound an invariant their canonical form binds.
 _RELEASING_RESUBMITS = 10
 _RESUBMIT_FAMILY_CAP = 300
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 # The refusals of an index-resolved identity that leave no family: no matching row, a named
 # dataset that publishes none, and several datasets with no default.
@@ -161,7 +172,7 @@ def _mint_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
         "populationType": (row.population_type,),
         "measuredProperty": (row.measured_property,),
         "statType": (row.stat_type,),
-        "observationProperties": tuple(_ROLES),
+        "observationProperties": tuple(ROLES),
         "constraintProperties": tuple(row.constraint_properties),
         **{prop: (value,) for prop, value in row.constraint_properties.items()},
     }
@@ -313,7 +324,7 @@ def _draw(rng: random.Random) -> list[_Drawn]:
 def _mint(identity: dict, *, pinned: StatVarRow | None = None) -> tuple[frozenset[str], str | None]:
     """The mint's family and elected dataset, or an empty family and no dataset when the
     mint refuses the identity for holding no family. A pinned identity and a family of listed
-    rows (`code_index.members.listed_group`) elect no dataset."""
+    rows (`dfo_data_tools.indexes.code_index.views.members.listed_group`) elect no dataset."""
     graph = FakeMintGraphReader(arcs={pinned.dcid: _mint_arcs(pinned)} if pinned else {})
     try:
         resolved = resolve_definition_members(
@@ -442,7 +453,7 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
 
     facts, index_sourced = shape_member_facts(synthetic, query)
     # A dataset named outside the publishers of the family the slot keys select
-    # (`code_index.members.publishers`) is refused whatever slots the identity declares, by
+    # (`dfo_data_tools.indexes.code_index.views.members.publishers`) is refused whatever slots the identity declares, by
     # the mint and by Search alike, so it is checked as an index election.
     refused = query.source is not None and bool(owners) and query.source not in owners
     if not decided and not refused:
@@ -469,7 +480,7 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
         return found + _first_pass_disagreements(drawn, rng, kinds, family)
 
     # Options does not refuse a named dataset. For an identity the index does not decide it
-    # reads the walk's family, or the listed rows' (`code_index.members.listed_group`), where
+    # reads the walk's family, or the listed rows' (`dfo_data_tools.indexes.code_index.views.members.listed_group`), where
     # the mint refuses the dataset, so only an identity the index decides compares.
     if decided:
         try:
@@ -560,11 +571,11 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
     canonical = canonicalise_identity(identity)
     family, dataset = _mint(canonical.model_dump(mode="json", exclude_none=True))
     rows = [row for row in drawn.rows if row.dcid in family]
-    graph = _family_graph(rows)
+    graph = family_graph(rows)
     # The family's facet carries its dataset's provenance, as the coverage build records it.
     coverage_index = patch_coverage(
         monkeypatch,
-        [(row.dcid, "f1", "country/USA", _KEN, [2020]) for row in rows],
+        [(row.dcid, "f1", "country/USA", KEN, [2020]) for row in rows],
         role_names={row.dcid: _ROLE_NAMES for row in rows},
         facet_metadata={"f1": FacetMetadata(provenance_id=dataset)},
     )
@@ -578,7 +589,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
                 identity=identity,
             ),
             graph=graph,
-            sdmx=_sibling_sdmx(min(family)),
+            sdmx=sibling_sdmx(min(family)),
             coverage=FakeCoverageService(coverage_index).snapshot(),
             options=walk_options(
                 graph,
@@ -613,7 +624,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
         if not served <= returned_family:
             found.append(f"resubmit: {len(served - returned_family)} members outside the mint's")
         where = next(slot for slot in spec.resolved.slots if slot.key.axis == "where")
-        if not isinstance(where.binding, BindingValue) or where.binding.value.ref.ref != _KEN:
+        if not isinstance(where.binding, BindingValue) or where.binding.value.ref.ref != KEN:
             found.append(f"resubmit: the where slot binds {where.binding!r}")
         if named_dataset(get_index(), returned.get("facets", {})) != named_dataset(
             get_index(), drawn.identity.get("facets", {})
@@ -1078,7 +1089,7 @@ def _mint_answer(identity: dict) -> tuple:
     except SpecNotExportable:
         return ("index", frozenset())
     if not any(shape.dataset for shape in resolved.shapes):
-        # A family of listed rows (`code_index.members.listed_group`) is the walk's family.
+        # A family of listed rows (`dfo_data_tools.indexes.code_index.views.members.listed_group`) is the walk's family.
         return ("walk",)
     return ("index", resolved.family)
 
@@ -1103,13 +1114,13 @@ def _overlapping_sparse_index() -> CodeIndex:
     """Two datasets that each publish a `sector` row and a row carrying one more property
     of its own: two families neither of whose properties hold the other's, so the keys
     `{sector}` cover a row of each and select neither."""
-    return _index(
-        _row("plain_health", {"sector": "Health"}, _PLAIN),
-        _row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, _PLAIN),
-        _row("tables_health", {"sector": "Health"}, _TABLES),
-        _row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, _TABLES),
-        datasets=(_dataset(_PLAIN, rank=0), _dataset(_TABLES, rank=1)),
-        declarations=tuple(_not_declared(prop) for prop in ("sector", "channel", "basis")),
+    return code_index_of(
+        statvar_row("plain_health", {"sector": "Health"}, PLAIN),
+        statvar_row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, PLAIN),
+        statvar_row("tables_health", {"sector": "Health"}, TABLES),
+        statvar_row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, TABLES),
+        datasets=(dataset(PLAIN, rank=0), dataset(TABLES, rank=1)),
+        declarations=tuple(not_declared(prop) for prop in ("sector", "channel", "basis")),
     )
 
 

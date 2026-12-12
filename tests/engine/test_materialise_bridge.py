@@ -10,18 +10,18 @@ import time
 import httpx
 import pytest
 
-import dc_graph
 import search.engine.clients.materialise_bridge as materialise_bridge
-from dfo_platform.request_deadline import request_deadline
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import (
     build_materialise_sdmx_client,
     observation_facets_via_materialise,
 )
 from search.engine.errors import GraphInfraError
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 class TestLiveGraphClientFromSearchSettings:
@@ -32,7 +32,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings()
         try:
-            wire_client = client._client._ours._client
+            wire_client = client._client._ours._transport._client
             assert str(wire_client.base_url).rstrip("/") == "https://cfg.example.org/core/api"
             assert wire_client.headers["x-graph-token"] == "cfg-token"
             assert wire_client.timeout.read == 12.5
@@ -44,7 +44,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings()
         try:
-            assert "x-graph-token" not in client._client._ours._client.headers
+            assert "x-graph-token" not in client._client._ours._transport._client.headers
         finally:
             client.close()
 
@@ -57,28 +57,28 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings(explicit)
         try:
-            wire_client = client._client._ours._client
+            wire_client = client._client._ours._transport._client
             assert str(wire_client.base_url).rstrip("/") == "https://override.example.org/core/api"
             assert wire_client.timeout.read == 5.0
         finally:
             client.close()
 
     def test_max_attempts_defaults_to_one_no_retry(self, search_settings):
-        # Search sets one attempt; `dc_graph.GraphClient` defaults to three.
+        # Search sets one attempt; `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to three.
         search_settings(graph_base="http://localhost:9999")
 
         client = LiveGraphClient.from_search_settings()
         try:
-            assert client._client._ours._max_attempts == 1
+            assert client._client._ours._transport._max_attempts == 1
         finally:
             client.close()
 
     def test_a_transport_failure_raises_an_error_in_both_families(self, search_settings):
-        """`dc_graph.GraphClient`'s own read failure, substituted through
+        """`dfo_data_tools.datacommons.graph.client.GraphClient`'s own read failure, substituted through
         `read_error_cls`/`deadline_error_cls` (see `graph_client.py`'s own
         module docstring), must be an instance of Search's own
         `GraphInfraError` (every search fail-open `except GraphInfraError`
-        site) AND `dc_graph.GraphReadError` (every `materialise`-driven
+        site) AND `dfo_data_tools.datacommons.graph.errors.GraphReadError` (every `dfo_data_tools.materialise`-driven
         `except GraphReadError` site sharing this same client), never one
         family at the other's expense."""
         search_settings(graph_base="http://localhost:9999")
@@ -100,7 +100,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         exc = exc_info.value
         assert isinstance(exc, GraphInfraError)
-        assert isinstance(exc, dc_graph.GraphReadError)
+        assert isinstance(exc, errors.GraphReadError)
 
 
 class TestBuildMaterialiseSdmxClient:
@@ -494,7 +494,7 @@ def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_or
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
     the default alike: the cap is reachable, and no GET is admitted past it."""
-    from dc_sdmx import GetClaim, claiming
+    from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
     from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)
@@ -534,8 +534,8 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
 def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
     """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
     free, and a GET a caller waits on still gets a slot."""
-    from dc_sdmx import GetClaim, claiming
-    from materialise.place_scope import AWAITED_RESERVE
+    from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
+    from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
     from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft, entities_by_role
 from search.models import CoverageBare, ResubmitIdentityPayload
-from series_coverage.schema import RoleNames
 from tests.engine._base_identity import (
     PERSON_COUNT_SHAPE,
     destination_entity,

@@ -22,11 +22,16 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import HeadFence, SubjectHead
-from dc_sdmx import SdmxClient
-from materialise.trace import UNKNOWN_FAMILY, RecordedFamily
-from origin_catalogue.context import current_source_scope
-from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    CoverageManifest,
+    FacetMetadata,
+    RoleNames,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import build_coverage_index

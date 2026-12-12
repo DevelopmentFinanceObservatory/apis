@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from code_index.labels import role_class_text, without_property_suffix
-from dfo_platform.roles import role_wording
+from dfo_data_tools.indexes.code_index.views.labels import role_class_text, without_property_suffix
+from dfo_data_tools.platform.vocabulary.roles import role_wording
 from search.render.plan import render_sentence_plan, sentence_from_plan
 from tests.render._helpers import recorded_spec
 

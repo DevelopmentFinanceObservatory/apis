@@ -24,12 +24,12 @@ from search.models import (
     SpecAlternativeMeasure,
 )
 from tests.engine.test_unit_conversion_offer import (
-    _CATALOGUE,
-    _CRS,
-    _NO_RECIPE,
-    _members,
-    _plan,
-    _requested,
+    CATALOGUE,
+    CRS,
+    NO_RECIPE,
+    offer_members,
+    pair_plan,
+    requested,
 )
 from tests.render._helpers import _spec
 
@@ -42,7 +42,7 @@ def _in(
     *,
     prices: _Prices,
     stated: _Prices | Literal["all"] = "all",
-    provenance: str = _CRS,
+    provenance: str = CRS,
 ) -> Spec:
     """A Spec served in `unit`, whose facet states `prices`, of them `stated` as the data
     states them (every one by default), from `provenance`."""
@@ -60,12 +60,12 @@ def _in(
     )
 
 
-def _converted(spec: Spec, *, provenance: str = _CRS) -> Spec:
+def _converted(spec: Spec, *, provenance: str = CRS) -> Spec:
     """`spec` stating its conversions under the test catalogue, over a plan serving Germany
     from 1990 to 2024 under `provenance`."""
-    plan = _plan((1990, 2024), (("observationAbout", "country/DEU"),), provenance=provenance)
-    with bound_conversion_catalogue(_CATALOGUE):
-        return with_unit_conversion(spec, members=_members(), plans=(plan,))
+    plan = pair_plan((1990, 2024), (("observationAbout", "country/DEU"),), provenance=provenance)
+    with bound_conversion_catalogue(CATALOGUE):
+        return with_unit_conversion(spec, members=offer_members(), plans=(plan,))
 
 
 def _with_constant_option(spec: Spec) -> Spec:
@@ -111,8 +111,8 @@ def test_a_part_whose_recipe_deflates_reaches_constant_prices_by_unit_request() 
 
 def test_a_unit_option_reaches_its_basis_without_a_recipe() -> None:
     spec = _converted(
-        _with_constant_option(_in(prices=["current"], provenance=_NO_RECIPE)),
-        provenance=_NO_RECIPE,
+        _with_constant_option(_in(prices=["current"], provenance=NO_RECIPE)),
+        provenance=NO_RECIPE,
     )
 
     assert spec.resolved.price_bases == _routes(("current", "served"), ("constant", "alternative"))
@@ -122,7 +122,7 @@ def test_an_answer_a_unit_request_converts_serves_the_requested_basis() -> None:
     """A Spec bound to constant prices by unit request serves them as built, and reaches
     current prices by a unit request at current prices."""
     request = IdentityUnitRequest(currency="USD", prices="constant", base_year=2020)
-    spec = _converted(_requested(_in(prices=["constant"]), request))
+    spec = _converted(requested(_in(prices=["constant"]), request))
 
     assert spec.resolved.price_bases == _routes(("constant", "served"), ("current", "unit_request"))
 
@@ -150,8 +150,8 @@ def test_a_facet_stating_no_basis_lists_none_and_one_stating_nothing_is_unknown(
 def test_an_answer_with_no_catalogue_leaves_its_price_bases_unstated() -> None:
     """With no conversion catalogue loaded the conversion is unknown, so the list would
     understate a DAC part's constant prices."""
-    plan = _plan((1990, 2024), (("observationAbout", "country/DEU"),))
-    spec = with_unit_conversion(_in(prices=["current"]), members=_members(), plans=(plan,))
+    plan = pair_plan((1990, 2024), (("observationAbout", "country/DEU"),))
+    spec = with_unit_conversion(_in(prices=["current"]), members=offer_members(), plans=(plan,))
 
     assert spec.resolved.price_bases is None
 

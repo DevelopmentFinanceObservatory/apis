@@ -1,6 +1,6 @@
 """Daily limits per caller, kept in `datasets.caller_allowance`.
 
-A caller (`dfo_platform.caller.Caller`) has one limit of each caller kind per UTC day:
+A caller (`dfo_data_tools.platform.wire.caller.Caller`) has one limit of each caller kind per UTC day:
 `share` (`DATASETS_SHARE_DAILY_ALLOWANCE`, default 250) for share writes, `card`
 (`DATASETS_CARD_DAILY_ALLOWANCE`, default 500) for Presentation card creates and revisions, and
 `pin` (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100) for the pins of callers without the pin
@@ -89,9 +89,9 @@ from dataset_store import (
 from dataset_store.clock import Clock
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.caller import Caller
-from dfo_platform.problem import Refusal
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.caller import Caller
+from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
 

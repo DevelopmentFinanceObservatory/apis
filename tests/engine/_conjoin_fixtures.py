@@ -9,7 +9,7 @@ from search.models import Departure, Spec, StatusLiteral
 from tests.engine._builders import shape_five_tuple as _shape
 
 
-def _region(
+def region_result(
     spec,
     variable_text: str,
     *,
@@ -46,8 +46,8 @@ def _region(
 
 
 # Common shapes for reuse across tests
-_PERSON_SHAPE = _shape("Person", "count")
-_ECON_SHAPE = _shape("EconomicActivity", "amount", mq="Nominal")
+PERSON_SHAPE = _shape("Person", "count")
+ECON_SHAPE = _shape("EconomicActivity", "amount", mq="Nominal")
 
 
 def member_departures(region: RegionResult) -> list[tuple[str | None, str | None, str | None]]:

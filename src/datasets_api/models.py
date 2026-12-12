@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 
 def _require_schema_version_int(value: object) -> object:

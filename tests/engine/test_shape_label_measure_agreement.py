@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact, measure_axis_value
 from search.engine.spec_build import build_spec
 from search.models import (

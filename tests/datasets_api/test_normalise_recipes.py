@@ -18,7 +18,6 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
-from code_index.shared import get_index
 from dataset_store.errors import PoolTimeoutError
 from dataset_store.snapshot import EVERY_FACTS_ROW
 from datasets_api import maintenance, recipe_store
@@ -38,17 +37,18 @@ from datasets_api.mint_models import Scope
 from datasets_api.publish_models import recipe_body_bytes
 from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from datasets_api.surgery import apply_scope_surgery
-from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
-from dfo_analysis_engine.recipe import (
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.spec.op_spec import OpSpec, PinnedUnit
+from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
     normal_form,
     normal_form_hash,
     replay_key,
     root_identity,
 )
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import recompute_identity
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
@@ -1343,7 +1343,7 @@ _HASHES = ("normal_form_hash", "replay_key")
 
 def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_reading():
     """The hashes of a rewritten one-root sum, computed here from their literal preimages
-    (`dfo_analysis_engine.recipe`)."""
+    (`dfo_analysis_engine.spec.recipe`)."""
     stores = Stores()
     _store_version(stores, _FLOW, _CV, _roles_coverage(_ROLES[_FLOW]))
     root = _legacy_root(_FLOW, ["kind"])
@@ -4494,7 +4494,7 @@ def test_a_scope_that_is_a_fixed_point_of_its_roots_spec_is_cleared_and_no_hash_
 
 def _posted_aid_identity() -> dict[str, Any]:
     """The fixture aid identity with its type-of-flow and aid-type slots unbound, which the
-    code index's canonical form binds (`code_index.members.canonical_identity`), so its served
+    code index's canonical form binds (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so its served
     id differs from the scope's surgery alone."""
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in identity["slots"]:

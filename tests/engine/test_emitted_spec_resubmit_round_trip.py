@@ -8,7 +8,7 @@ from search.models import ResubmitIdentityPayload
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import _FAKE_GRAPH, make_request, offline_resolve, walk_options
+from tests.engine._harness import FAKE_GRAPH, make_request, offline_resolve, walk_options
 
 
 def test_fresh_definite_posted_back_unedited_stays_definite():
@@ -23,11 +23,11 @@ def test_fresh_definite_posted_back_unedited_stays_definite():
     assert echo.identity.model_dump(mode="json") == spec.definition.identity.model_dump(mode="json")
     region = resolve_spec_resubmit(
         inp=echo,
-        graph=_FAKE_GRAPH,
+        graph=FAKE_GRAPH,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
         options=walk_options(
-            _FAKE_GRAPH,
+            FAKE_GRAPH,
             EngineOptions(materialise_graph=axis_confirming_reader(*TOTAL_POPULATION_INDIA_FAMILY)),
         ),
     )
@@ -49,11 +49,11 @@ def test_resubmitted_definite_keeps_the_fresh_ones_confidence():
     )
     region = resolve_spec_resubmit(
         inp=echo,
-        graph=_FAKE_GRAPH,
+        graph=FAKE_GRAPH,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
         options=walk_options(
-            _FAKE_GRAPH,
+            FAKE_GRAPH,
             EngineOptions(materialise_graph=axis_confirming_reader(*TOTAL_POPULATION_INDIA_FAMILY)),
         ),
     )

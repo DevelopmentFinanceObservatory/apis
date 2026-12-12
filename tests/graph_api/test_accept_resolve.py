@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-import entity_resolution.resolver as resolver_module
-from entity_resolution.membership import DEFAULT_PROJECTION
+import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
+from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
@@ -358,7 +358,7 @@ def test_a_group_resolved_as_a_single_node_carries_its_count_and_link(shared_res
     """A registry group that resolves as a plain node, as a survivor below the top one does
     (`_GateOutcome.group` is `None`), takes its count and link from the policy like a
     `Group` result."""
-    monkeypatch.setattr(resolver_module, "_group_hit", lambda _shared, _candidate: None)
+    monkeypatch.setattr(resolver_module, "group_hit", lambda _shared, _candidate: None)
 
     (result,) = _results(shared_resolver, {"texts": ["OPEC"]}, nodes={})
 

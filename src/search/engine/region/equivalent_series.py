@@ -17,7 +17,7 @@ from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import NoReturn, cast
 
-from unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 
 _PACKAGE = "search.engine.region"
 _DATA_FILENAME = "equivalent_series.json"

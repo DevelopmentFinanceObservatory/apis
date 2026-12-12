@@ -8,15 +8,15 @@ from typing import Literal
 
 import pytest
 
-from code_index.shared import get_index
-from dc_graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
 from search.models import TimeWindow
-from series_coverage.coverage_types import SeriesSelection
-from series_coverage.loader import CoverageArtifactError
-from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
 from tests.eval.checks.conftest import (
     make_case,
@@ -263,9 +263,9 @@ def test_materialisation_exact_counts_the_other_source_when_stated():
 
 def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
     """An answer states a declared dataset's id, and the graph serves its series under the
-    member provenances (`tests.materialise._ledger`), so the count reads each facet as its
+    member provenances (`tests.data_tools.materialise._ledger`), so the count reads each facet as its
     dataset and sums both members."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
         _ETH: [
@@ -451,7 +451,7 @@ def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_se
     `Estimated` facet runs to 2030. Both read as the Ledger dataset, as in a mint, so the
     estimates continue the series: 2015 to 2027 counts ten reported years and three
     estimated ones."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
         _KEN: [
@@ -778,10 +778,14 @@ def _ids_coverage(
     2024, or the `rows` given, each facet of `methods` under its measurement method and
     stating the observation period P1Y, every facet from `provenance` and every StatVar
     naming its donor and recipient roles `roles`."""
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-    from series_coverage.shared import CoverageSnapshot
-    from tests.series_coverage.support import coverage_table
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import (
+        CoverageManifest,
+        FacetMetadata,
+        RoleNames,
+    )
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from tests.data_tools.indexes.series_coverage.support import coverage_table
 
     table, horizon = coverage_table(list(rows))
     index = CoverageIndex(
@@ -939,7 +943,7 @@ def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
 ):
     """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
     2015 to 2026 serves eight reported years and the four estimated years after them. Where
-    the provenance declares `Estimated` a projection (`materialise.member_folds.is_projection`),
+    the provenance declares `Estimated` a projection (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`),
     the estimated years count only under a requested window that opts in to projected years,
     an opt-in coverage states on the identity alone."""
     rows = (

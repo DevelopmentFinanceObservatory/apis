@@ -9,9 +9,10 @@ import dataclasses
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
-from materialise import place_scope
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.reads import default_presence
 from search.engine.region import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
@@ -21,12 +22,12 @@ from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from search.models import BaseIdentity, CoverageExact, IdentityShapeSchema, ResubmitIdentityPayload
-from statvar_members import MemberEnumerator
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     EDUCATION_AID_SPEC_ID,
     IMPUTED_PROVENANCE,
     education_aid_identity,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._base_identity import make_base, make_identity
@@ -40,7 +41,6 @@ from tests.engine._harness import (
     with_member_arcs,
 )
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import listing
 
 pytestmark = pytest.mark.usefixtures("request_log")
 
@@ -52,8 +52,8 @@ _SHAPE: dict = {
     "stat_type": "measuredValue",
 }
 _COUNTRIES = [f"country/RPS{i}" for i in range(1, 6)]  # 5-country default scope
-_EARTH_CHILDREN = {"Earth": {"Country": _COUNTRIES}}
-_NODES: dict = {
+EARTH_CHILDREN = {"Earth": {"Country": _COUNTRIES}}
+NODES: dict = {
     _SV: {
         "label": "Test Resubmit Place Scope Population",
         "type": "StatisticalVariable",
@@ -73,7 +73,7 @@ def _listed_catalogue(bind_catalogue) -> None:
     bind_catalogue(listing({"dc/base/Src": "Src"}))
 
 
-def _entity_less_input() -> ResubmitIdentityPayload:
+def entity_less_input() -> ResubmitIdentityPayload:
     """An unedited resubmit of the SAME identity a fresh unbound query would
     have minted: no where-slot posted at all (BaseIdentity.entities == {}),
     resolved_stat_var_dcids echoing the single confirmed member back."""
@@ -101,7 +101,7 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
             {"earliestDate": "2021", "latestDate": "2021", "obsCount": 1, "facetId": "F1"}
         ],
     }
-    graph = FakeGraph(nodes=_NODES, obs=obs, children=_EARTH_CHILDREN)
+    graph = FakeGraph(nodes=NODES, obs=obs, children=EARTH_CHILDREN)
     sdmx = FakeSdmxClient(
         observations={},
         availability={},
@@ -114,7 +114,7 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
         scope_availability=graph.scope_availability,
     )
     region = resolve_spec_resubmit(
-        inp=_entity_less_input(),
+        inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -152,22 +152,22 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}
         ],
     }
-    graph = FakeGraph(nodes=_NODES, obs=obs, children=_EARTH_CHILDREN)
+    graph = FakeGraph(nodes=NODES, obs=obs, children=EARTH_CHILDREN)
     sdmx = FakeSdmxClient(
         observations={},
         availability={},
         subject_observations={_SV: {_COUNTRIES[0]: []}},
         scope_availability=graph.scope_availability,
     )
-    read = place_scope.read_default_presence
+    read = default_presence.read_default_presence
 
     def _unsettled_read(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=frozenset({_SV}))
 
-    monkeypatch.setattr(place_scope, "read_default_presence", _unsettled_read)
+    monkeypatch.setattr(default_presence, "read_default_presence", _unsettled_read)
 
     region = resolve_spec_resubmit(
-        inp=_entity_less_input(),
+        inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -181,9 +181,9 @@ def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
     """No where-slot posted, the SV re-reads fine, but no default-scope
     country carries any observation: honest no_data (genuine data gap), never
     a fabricated definite from StatVar existence alone."""
-    graph = FakeGraph(nodes=_NODES, obs={}, children=_EARTH_CHILDREN)
+    graph = FakeGraph(nodes=NODES, obs={}, children=EARTH_CHILDREN)
     region = resolve_spec_resubmit(
-        inp=_entity_less_input(),
+        inp=entity_less_input(),
         graph=graph,
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
@@ -220,13 +220,13 @@ def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
             }
         ],
     }
-    graph = FakeGraph(nodes=_NODES, obs=obs, children=_EARTH_CHILDREN)
+    graph = FakeGraph(nodes=NODES, obs=obs, children=EARTH_CHILDREN)
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     sdmx = FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
     region = resolve_spec_resubmit(
-        inp=_entity_less_input(),
+        inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -264,12 +264,12 @@ def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
 
 _SV_FEMALE = "TEST/ResubmitPlaceScopeDefault_PopulationFemale"
 _TOTAL_AND_PART_NODES: dict = {
-    **_NODES,
+    **NODES,
     _SV_FEMALE: {
         "label": "Test Resubmit Place Scope Population, female",
         "type": "StatisticalVariable",
         "arcs": {
-            **_NODES[_SV]["arcs"],
+            **NODES[_SV]["arcs"],
             "name": {"nodes": [{"value": "Test Resubmit Place Scope Population, female"}]},
             "constraintProperties": {"nodes": [{"dcid": "gender"}]},
             "gender": {"nodes": [{"dcid": "Female"}]},
@@ -296,9 +296,7 @@ def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_s
     """The posted total and its female part share the identity, and `gender` reads
     `aggregate`, so the mint serves the total alone. The part's data in the second country
     stays out of the answer's scope, which is the total's own country."""
-    graph = FakeGraph(
-        nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=_EARTH_CHILDREN
-    )
+    graph = FakeGraph(nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=EARTH_CHILDREN)
     base_identity = make_identity(_SHAPE, [unbound_slot("how", "gender", "gender")], entities=[])
 
     region = resolve_spec_resubmit(
@@ -326,9 +324,7 @@ def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
     """The resubmit leaves `gender` unbound. The mint's walk finds the female part and the
     total beside it and serves the total, so the answer lists the total under the posted
     identity and is scoped over the total's own country."""
-    graph = FakeGraph(
-        nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=_EARTH_CHILDREN
-    )
+    graph = FakeGraph(nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=EARTH_CHILDREN)
     member_graph = member_walk_reader(graph)
     base_spec_id, base_identity = make_base(
         _SHAPE, [unbound_slot("how", "gender", "gender")], entities=[]
@@ -403,7 +399,7 @@ _FEMALE_AND_OVER65_NODES: dict = {
         "label": "Test Resubmit Place Scope Population, 65 and over",
         "type": "StatisticalVariable",
         "arcs": {
-            **_NODES[_SV]["arcs"],
+            **NODES[_SV]["arcs"],
             "name": {"nodes": [{"value": "Test Resubmit Place Scope Population, 65 and over"}]},
             "constraintProperties": {"nodes": [{"dcid": "age"}]},
             "age": {"nodes": [{"dcid": "Years65Onwards"}]},
@@ -449,7 +445,7 @@ def test_a_resubmitted_member_is_counted_and_grounded_at_its_own_scope():
             }
         ],
     }
-    graph = _ProbeLogGraph(nodes=_FEMALE_AND_OVER65_NODES, obs=obs, children=_EARTH_CHILDREN)
+    graph = _ProbeLogGraph(nodes=_FEMALE_AND_OVER65_NODES, obs=obs, children=EARTH_CHILDREN)
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     base_identity = make_identity(
         _SHAPE,

@@ -27,13 +27,13 @@ from typing import Any
 
 import pytest
 
-from assembler.ports import FrameRef
 from datasets_api import analysis_roots
 from datasets_api.analysis import DatasetRoot
 from datasets_api.analysis_roots import LiveRootSource, Needs
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.version_store import LiveVersionLister
+from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.newest_frames import DatasetsNewestFrames
 
 from . import test_definition_door as definition_tests

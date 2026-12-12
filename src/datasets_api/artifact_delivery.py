@@ -4,7 +4,7 @@ A manifest identifies each artefact by its stable download link (`artifact_downl
 the files door resolves at the click to a short-lived signed URL.
 
 A Datasets artefact is named from its sources, the date its version was first prepared and a
-short version tag, through `materialise.bundle_naming`. `artifact_file_name` names every media
+short version tag, through `dfo_data_tools.materialise.download.bundle_naming`. `artifact_file_name` names every media
 type a version links, the stored frame1 included, since the files door serves a link to any of
 them. `LISTABLE_MEDIA_TYPES` is the subset a snapshot manifest lists, every type but frame1.
 `STATISTICS_FILE_KIND` and `FRAME_FILE_KIND` name the two Parquet files every version has
@@ -17,8 +17,13 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from urllib.parse import quote
 
-from materialise.bundle_naming import bare_file_name, sources_slug, version_tag, zip_file_name
-from materialise.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.download.bundle_naming import (
+    bare_file_name,
+    sources_slug,
+    version_tag,
+    zip_file_name,
+)
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 
 _LISTABLE_EXTENSIONS: Mapping[str, str] = {
     "text/csv": "csv",

@@ -33,8 +33,8 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine.test_resubmit_standard_widen import (
-    _ACTIVITY_SOURCE_UNBOUND,
-    _GDP_ENTITY_DCID,
+    ACTIVITY_SOURCE_UNBOUND,
+    GDP_ENTITY_DCID,
 )
 from tests.fixtures import FakeGraph
 
@@ -168,9 +168,9 @@ class TestEndToEndResubmit:
     def test_standard_promote_widen_is_not_reported_inapplicable(self):
         """Widened activitySource remains unbound but is not inapplicable
         because the GDP member still asserts it."""
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
-            identity=make_base(GDP_SHAPE, slots=[_ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
+            identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
         region = resolve_spec_resubmit(
             inp=inp,
@@ -230,9 +230,9 @@ class TestHashNeutrality:
         the inapplicable-slots recomputation cannot perturb identity for this
         widen scenario, since inapplicable_slots is excluded from the
         identity projection."""
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
-            identity=make_base(GDP_SHAPE, slots=[_ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
+            identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
         region = resolve_spec_resubmit(
             inp=inp,
@@ -258,7 +258,7 @@ class TestHashNeutrality:
         ]
         reference_entities = [
             Entity(
-                ref=GraphRef(ref=_GDP_ENTITY_DCID, label=_GDP_ENTITY_DCID),
+                ref=GraphRef(ref=GDP_ENTITY_DCID, label=GDP_ENTITY_DCID),
                 entity_type=None,
                 role=EntityRoleSubject(),
             )

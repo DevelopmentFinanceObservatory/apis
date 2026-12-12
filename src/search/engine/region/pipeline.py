@@ -11,23 +11,28 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-import dc_graph
-from code_index.composites import binds_composite
-from code_index.query import IndexFamily
-from code_index.shared import get_index
-from code_index.types import PartyWord
-from dc_sdmx import SdmxCapExceededError
-from entity_resolution import Admission, EntityResolver, Resolution
-from materialise import place_scope
-from materialise.member_conversion import request_conversion_reader
-from origin_catalogue import (
-    UnitHold,
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
     scoped_reads,
     unit_held_reads,
 )
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyWord
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
+    UnitHold,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
+from dfo_data_tools.materialise.reads import place_scope
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
@@ -184,7 +189,6 @@ from search.render.labels import join_labels
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +213,8 @@ _UN_PASS_RESERVE_S: Final = 3.0
 _UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
-    dc_graph.GraphReadError,
-    dc_graph.GraphCapExceededError,
+    errors.GraphReadError,
+    errors.GraphCapExceededError,
     SdmxCapExceededError,
 )
 
@@ -306,7 +310,7 @@ async def resolve_variable(
     response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
     (`search.engine.source_scope`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
-    (`origin_catalogue.Catalogue.scoped`), from the start when it names a source and once
+    (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
     (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code

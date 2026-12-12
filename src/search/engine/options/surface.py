@@ -14,15 +14,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
-from entity_resolution import shared_membership_policy
-from materialise import GraphReader
-from materialise.enrichment import read_party_kinds
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
-from materialise.facets import currency_native_matches
-from materialise.recipes import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+    recording_un_blocked_places,
+    unit_lifted_reads,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.facets import currency_native_matches
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
@@ -30,7 +32,13 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import current_catalogue, recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+)
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -90,13 +98,12 @@ from search.models import (
     TimeWindow,
     Warning,
 )
-from series_coverage.shared import CoverageSnapshot
 
 from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
-    from series_coverage.index import BoundRoles
-    from series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
 
 logger = logging.getLogger(__name__)
 
@@ -660,7 +667,7 @@ def _observation_about_options_set(
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
     # The unit menu lists every currency the scope admits, so the read lifts a variable code's
-    # unit filter (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's unit
+    # unit filter (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`) and narrows by the identity's unit
     # (`_in_national_currency`).
     with unit_lifted_reads():
         facets_batch, warning = _fetch_facets_batch(
@@ -723,7 +730,7 @@ def _observation_about_options_set(
 
 # origin/destination: one coverage group-by on the axis's role
 
-# The fixed flow-axis -> series_coverage.index.Role pairing this module's
+# The fixed flow-axis -> dfo_data_tools.indexes.series_coverage.index.Role pairing this module's
 # coverage lookup keys its `bound`/`axis` arguments by -- must agree with
 # retrieval.role_scope's _COVERAGE_ROLE_FOR_AXIS and retrieval
 # .role_resolve.graph_confirm_resolve's identical mapping (series_coverage
@@ -798,7 +805,7 @@ def _directional_options_set(
     Coverage already contains members with data, so no separate presence
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
-    the datasets of the population's statistical variables (`materialise.enrichment.read_party_kinds`), none
+    the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
     for a party whose kind differs between them. No network cap applies to this local lookup,
     so the set is never truncated.
     """

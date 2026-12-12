@@ -30,13 +30,16 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from code_index.donor_classes import table_exclusions
-from code_index.members import family_declares_roles, reports_overlapping_accounts
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, tokenize, word_tokens
-from code_index.types import PartyRow, PartyWord
-from entity_resolution.types import Group, Kind, Resolved, entity_kind
-from materialise.roles import axis_for_role
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
+from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
+from dfo_data_tools.indexes.code_index.views.donor_classes import table_exclusions
+from dfo_data_tools.indexes.code_index.views.members import (
+    family_declares_roles,
+    reports_overlapping_accounts,
+)
+from dfo_data_tools.indexes.entity_resolution.types import Group, Kind, Resolved, entity_kind
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import word_stated
 from search.engine.function_words import (
@@ -103,7 +106,7 @@ from search.scope.state import AxisRecord
 from search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
     # `ResolveState` has a `PlaceContext`, which has `PlaceRoles`.
     from search.engine.region.state import ResolveState
@@ -180,7 +183,7 @@ class PlaceRoles:
     # Places on each flow axis, in `place_order`. A subject-only shape leaves both empty.
     destination_dcids: list[str]
     origin_dcids: list[str]
-    # Entity dcids by the shape's declared role names, as `materialise` reads them.
+    # Entity dcids by the shape's declared role names, as `dfo_data_tools.materialise` reads them.
     resolved_entities: dict[str, list[str]]
     # Resolved dcid-role pairs on the wire's role keys. A self-flow lists one dcid twice.
     roles: list[tuple[str, EntityRoleKey]]
@@ -412,7 +415,7 @@ def _declares_axes(shape: ShapeDraft, axes: frozenset[RoleAxis]) -> bool:
 
     A shape the index includes declares the axes some dataset the part may answer it from
     (`shape_part_datasets`) declares in its index family (`shape_family`,
-    `code_index.members.family_declares_roles`), the test the dataset election applies,
+    `dfo_data_tools.indexes.code_index.views.members.family_declares_roles`), the test the dataset election applies,
     whichever members recall confirmed: a shape of a part naming a provider-only table lacks
     the recipient though another table of the family contains it. A family no dataset
     publishes declares the axes in its rows. Any other shape declares the axes of its
@@ -745,7 +748,7 @@ def place_set_kinds(
     admits: Callable[[EntityRoleKey, str], bool],
     index: CodeIndex,
 ) -> frozenset[Kind | None]:
-    """The entity kinds (`entity_resolution.types.Entity.kind`) of every reading
+    """The entity kinds (`dfo_data_tools.indexes.entity_resolution.types.Entity.kind`) of every reading
     `place_set` can settle to on `roles` (`choice`, from `set_choices`), `None` for one
     nothing states.
 
@@ -1224,7 +1227,7 @@ def _named_wholes(
 def official_members(dcids: tuple[str, ...], *, datasets: Sequence[str]) -> tuple[str, ...]:
     """`dcids`, a whole population's parties, less each that every one of `datasets`
     publishing it excludes from each of its variables
-    (`code_index.donor_classes.table_exclusions`), where some of the population is left: on
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.table_exclusions`), where some of the population is left: on
     DAC2a the private providers' total leaves `"all donors"`, which then reads the official providers'
     total. A population every party of which is excluded keeps them all, and binds as a named
     party with no data."""

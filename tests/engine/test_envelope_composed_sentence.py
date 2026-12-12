@@ -32,9 +32,9 @@ from tests.engine._harness import (
 )
 from tests.engine._search_app import search_app
 from tests.engine.test_parts_shape import (
-    _MIDDLE_FAILS_QUERY,
-    _MIDDLE_FAILS_VARIABLES,
-    _llm_with_extraction,
+    MIDDLE_FAILS_QUERY,
+    MIDDLE_FAILS_VARIABLES,
+    llm_with_extraction,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -218,11 +218,11 @@ def test_raw_text_three_variable_composed_sentence_names_middle_variable_once():
     repeating the term. The variable appears once.
     The sibling CandidatesPart names its variable once too, as the slot before its
     count of readings."""
-    fake_llm = _llm_with_extraction(
-        _MIDDLE_FAILS_QUERY, variables=_MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
+    fake_llm = llm_with_extraction(
+        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
     )
     result = offline_resolve(
-        make_request(_MIDDLE_FAILS_QUERY),
+        make_request(MIDDLE_FAILS_QUERY),
         llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES, delegate=fake_llm),
     )
     assert result.rendered_sentence is not None

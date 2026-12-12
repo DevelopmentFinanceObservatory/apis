@@ -72,9 +72,8 @@ from datasets_api.recipe_store import (
     ReplayKeyHeld,
 )
 from datasets_api.timings import door_call, run_with_timings
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 
 logger = logging.getLogger(__name__)
 

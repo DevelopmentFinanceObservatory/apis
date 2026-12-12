@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import pytest
 
-from materialise import place_scope
+from dfo_data_tools.materialise.reads import default_presence
 from search.engine.binders import Binder
 from search.engine.config import SearchSettings
 from search.engine.conjoin import assemble_region
@@ -32,12 +32,12 @@ _KEN_NODE = {"country/KEN": {"label": "Kenya", "type": "Country"}}
 
 # The registry's electricity-access cluster (region/equivalent_series.py):
 # exactly two members, used for the plain divert/no-divert scenarios below.
-_ELEC_WB = "worldBank/EG_ELC_ACCS_ZS"
-_ELEC_SDG = "undata/sdg/EG_ACS_ELEC"
+ELEC_WB = "worldBank/EG_ELC_ACCS_ZS"
+ELEC_SDG = "undata/sdg/EG_ACS_ELEC"
 
 # The registry's under-five mortality cluster: its only three-member cluster.
-_MORT_WB = "worldBank/SH_DYN_MORT"
-_MORT_SDG = "undata/sdg/SH_DYN_MORT.AGE--Y0T4"
+MORT_WB = "worldBank/SH_DYN_MORT"
+MORT_SDG = "undata/sdg/SH_DYN_MORT.AGE--Y0T4"
 _MORT_DFO = "MortalityRate_Person_Upto4Years_AsFractionOf_Count_BirthEvent_LiveBirth"
 
 # The registry's maternal mortality cluster: two UN publishers' copies of one series, the
@@ -49,7 +49,7 @@ _MMR_SDG = "undata/sdg/SH_STA_MORT.SEX--F"
 _UNRELATED_SV = "Count_Person_Employed"
 
 
-def _arcs(*, pop_type: str, meas_prop: str) -> dict:
+def arcs(*, pop_type: str, meas_prop: str) -> dict:
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": f"{pop_type}/{meas_prop}"}]},
@@ -59,11 +59,11 @@ def _arcs(*, pop_type: str, meas_prop: str) -> dict:
     }
 
 
-def _node(pop_type: str, meas_prop: str) -> dict:
+def node(pop_type: str, meas_prop: str) -> dict:
     return {
         "label": f"{pop_type} {meas_prop}",
         "type": "StatisticalVariable",
-        "arcs": _arcs(pop_type=pop_type, meas_prop=meas_prop),
+        "arcs": arcs(pop_type=pop_type, meas_prop=meas_prop),
     }
 
 
@@ -73,14 +73,14 @@ def _node(pop_type: str, meas_prop: str) -> dict:
 # assert different five-tuple arcs for the same real-world indicator.
 _NODES = {
     **_KEN_NODE,
-    _ELEC_WB: _node("Household", "electricityAccessWorldBank"),
-    _ELEC_SDG: _node("Household", "electricityAccessSdg"),
-    _MORT_WB: _node("Person", "mortalityWorldBank"),
-    _MORT_SDG: _node("Person", "mortalitySdg"),
-    _MORT_DFO: _node("Person", "mortalityDfo"),
-    _MMR_UNICEF: _node("undata/unicef/SERIES-MNCH_MMR", "value"),
-    _MMR_SDG: _node("undata/sdg/SERIES-SH_STA_MORT", "value"),
-    _UNRELATED_SV: _node("Person", "employedCount"),
+    ELEC_WB: node("Household", "electricityAccessWorldBank"),
+    ELEC_SDG: node("Household", "electricityAccessSdg"),
+    MORT_WB: node("Person", "mortalityWorldBank"),
+    MORT_SDG: node("Person", "mortalitySdg"),
+    _MORT_DFO: node("Person", "mortalityDfo"),
+    _MMR_UNICEF: node("undata/unicef/SERIES-MNCH_MMR", "value"),
+    _MMR_SDG: node("undata/sdg/SERIES-SH_STA_MORT", "value"),
+    _UNRELATED_SV: node("Person", "employedCount"),
 }
 
 
@@ -104,7 +104,7 @@ class _CandidateBindLLM:
         ), None
 
 
-def _facet(*, provenance_id: str | None) -> dict:
+def facet(*, provenance_id: str | None) -> dict:
     return {
         "earliestDate": "2015",
         "latestDate": "2020",
@@ -113,7 +113,7 @@ def _facet(*, provenance_id: str | None) -> dict:
     }
 
 
-def _run(
+def run(
     *,
     binder: Binder | None = None,
     svs: list[str],
@@ -156,7 +156,7 @@ def _run(
     )
 
 
-def _sv_refs(spec) -> set[str]:
+def sv_refs(spec) -> set[str]:
     return {sv.ref.ref for sv in spec.resolved.members}
 
 
@@ -170,12 +170,12 @@ def _placeless(
     """`svs` resolved with no place named, the first elected and the rest nominated, each
     over its own default scope, `unsettled` of them by a countries fallback this request
     alone took."""
-    read = place_scope.read_default_presence
+    read = default_presence.read_default_presence
 
     def reading(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=unsettled)
 
-    monkeypatch.setattr(place_scope, "read_default_presence", reading)
+    monkeypatch.setattr(default_presence, "read_default_presence", reading)
     graph = FakeGraph(
         nodes=_NODES,
         detect={
@@ -216,17 +216,17 @@ def test_a_twin_read_over_an_unsettled_scope_keeps_the_answer_uncached(
     own default scope. A countries fallback there holds for this request only."""
     result = _placeless(
         monkeypatch,
-        [_ELEC_WB, _ELEC_SDG],
+        [ELEC_WB, ELEC_SDG],
         {
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
-        unsettled=frozenset({_ELEC_SDG} if unsettled else ()),
+        unsettled=frozenset({ELEC_SDG} if unsettled else ()),
     )
 
     assert result.status == "definite", result
     [twin] = result.specs[0].resolved.equivalent_readings or []
-    assert _sv_refs(twin) == {_ELEC_SDG}
+    assert sv_refs(twin) == {ELEC_SDG}
     assert result.degraded is unsettled
 
 
@@ -242,66 +242,66 @@ def test_an_equivalent_passed_over_on_an_unsettled_scope_keeps_the_answer_uncach
     with recording_degraded_reads() as lost:
         result = _placeless(
             monkeypatch,
-            [_MORT_WB, _MORT_SDG, _MORT_DFO],
-            {f"{_MORT_DFO}|country/KEN": [_facet(provenance_id="source/DFO")]},
-            unsettled=frozenset({_MORT_SDG} if unsettled else ()),
+            [MORT_WB, MORT_SDG, _MORT_DFO],
+            {f"{_MORT_DFO}|country/KEN": [facet(provenance_id="source/DFO")]},
+            unsettled=frozenset({MORT_SDG} if unsettled else ()),
         )
 
     assert result.status == "definite", result
-    assert _sv_refs(result.specs[0]) == {_MORT_DFO}
-    assert lost.unsettled == ({_MORT_SDG} if unsettled else set())
+    assert sv_refs(result.specs[0]) == {_MORT_DFO}
+    assert lost.unsettled == ({MORT_SDG} if unsettled else set())
 
 
 # A genuine twin diverts: definite, with the twin named in equivalent_readings.
 
 
 def test_genuine_twin_diverts_to_definite():
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
     )
     assert result.status == "definite"
     assert len(result.specs) == 1
     elected = result.specs[0]
-    assert _sv_refs(elected) == {_ELEC_WB}
+    assert sv_refs(elected) == {ELEC_WB}
     twins = elected.resolved.equivalent_readings
     assert twins is not None and len(twins) == 1
-    assert _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert sv_refs(twins[0]) == {ELEC_SDG}
 
 
 def test_same_provenance_split_does_not_divert():
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/Shared")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/Shared")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/Shared")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/Shared")],
         },
     )
     assert result.status == "candidates"
     assert len(result.specs) == 2
-    elected = next(s for s in result.specs if _sv_refs(s) == {_ELEC_WB})
+    elected = next(s for s in result.specs if sv_refs(s) == {ELEC_WB})
     assert elected.resolved.equivalent_readings is None
 
 
 def test_missing_provenance_does_not_divert():
     """The gate requires distinct provenance. Missing ids keep both candidates."""
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id=None)],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id=None)],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id=None)],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id=None)],
         },
     )
     assert result.status == "candidates"
@@ -313,68 +313,68 @@ def test_missing_provenance_does_not_divert():
 
 
 def test_mortality_triplet_diverts_both_twins():
-    result = _run(
-        svs=[_MORT_WB, _MORT_SDG, _MORT_DFO],
+    result = run(
+        svs=[MORT_WB, MORT_SDG, _MORT_DFO],
         scores=[0.90, 0.85, 0.80],
         chosen_shape_index=0,
         also_plausible=[1, 2],
         obs={
-            f"{_MORT_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_MORT_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
-            f"{_MORT_DFO}|country/KEN": [_facet(provenance_id="source/DFO")],
+            f"{MORT_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{MORT_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
+            f"{_MORT_DFO}|country/KEN": [facet(provenance_id="source/DFO")],
         },
     )
     assert result.status == "definite"
     assert len(result.specs) == 1
     elected = result.specs[0]
-    assert _sv_refs(elected) == {_MORT_WB}
+    assert sv_refs(elected) == {MORT_WB}
     twins = elected.resolved.equivalent_readings
     assert twins is not None
-    assert {sv for t in twins for sv in _sv_refs(t)} == {_MORT_SDG, _MORT_DFO}
+    assert {sv for t in twins for sv in sv_refs(t)} == {MORT_SDG, _MORT_DFO}
 
 
 def test_an_elected_publisher_copy_answers_with_the_preferred_series():
     """The model elects UNICEF's maternal mortality ratio and nominates the SDG series, the
     same estimates. The SDG series, the cluster's preferred member, answers, and UNICEF's
     copy is listed as its equivalent reading."""
-    result = _run(
+    result = run(
         svs=[_MMR_UNICEF, _MMR_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_MMR_UNICEF}|country/KEN": [_facet(provenance_id="undata/p/UNICEF")],
-            f"{_MMR_SDG}|country/KEN": [_facet(provenance_id="undata/p/SDG")],
+            f"{_MMR_UNICEF}|country/KEN": [facet(provenance_id="undata/p/UNICEF")],
+            f"{_MMR_SDG}|country/KEN": [facet(provenance_id="undata/p/SDG")],
         },
     )
     assert result.status == "definite"
     (served,) = result.specs
-    assert _sv_refs(served) == {_MMR_SDG}
+    assert sv_refs(served) == {_MMR_SDG}
     twins = served.resolved.equivalent_readings
     assert twins is not None
-    assert [_sv_refs(t) for t in twins] == [{_MMR_UNICEF}]
+    assert [sv_refs(t) for t in twins] == [{_MMR_UNICEF}]
 
 
 # A diverted twin leaves the candidate set and is listed on the elected spec.
 
 
 def test_a_diverted_twin_leaves_the_candidate_set():
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG, _UNRELATED_SV],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG, _UNRELATED_SV],
         scores=[0.90, 0.85, 0.80],
         chosen_shape_index=0,
         also_plausible=[1, 2],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
-            f"{_UNRELATED_SV}|country/KEN": [_facet(provenance_id="source/Other")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
+            f"{_UNRELATED_SV}|country/KEN": [facet(provenance_id="source/Other")],
         },
     )
     assert result.status == "candidates"
     assert len(result.specs) == 2
-    elected = next(s for s in result.specs if _sv_refs(s) == {_ELEC_WB})
+    elected = next(s for s in result.specs if sv_refs(s) == {ELEC_WB})
     twins = elected.resolved.equivalent_readings
-    assert twins is not None and _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert twins is not None and sv_refs(twins[0]) == {ELEC_SDG}
 
 
 # A twin with data answers for an elected shape with no observations.
@@ -384,14 +384,14 @@ def test_a_diverted_twin_leaves_the_candidate_set():
     ("svs", "obs", "status"),
     [
         pytest.param(
-            [_ELEC_WB, _ELEC_SDG],
-            {f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")]},
+            [ELEC_WB, ELEC_SDG],
+            {f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")]},
             "definite",
             id="twin-answers",
         ),
         pytest.param(
-            [_ELEC_WB, _UNRELATED_SV],
-            {f"{_UNRELATED_SV}|country/KEN": [_facet(provenance_id="source/Other")]},
+            [ELEC_WB, _UNRELATED_SV],
+            {f"{_UNRELATED_SV}|country/KEN": [facet(provenance_id="source/Other")]},
             "no_data",
             id="unrelated-alternate-stays-alternate",
         ),
@@ -401,7 +401,7 @@ def test_elected_no_data_twin_answers(svs, obs, status):
     """The twin reads the elected indicator, so it answers definite and names the elected
     shape's empty read in an info warning. It lists nothing, since the elected shape holds
     nothing to read. An unrelated alternate stays the no-data answer's alternate match."""
-    result = _run(
+    result = run(
         svs=svs,
         scores=[0.90, 0.85],
         chosen_shape_index=0,
@@ -413,10 +413,10 @@ def test_elected_no_data_twin_answers(svs, obs, status):
     assert result.status == status
     if status == "no_data":
         assert result.alternate_match is not None
-        assert _sv_refs(result.alternate_match) == {_UNRELATED_SV}
+        assert sv_refs(result.alternate_match) == {_UNRELATED_SV}
         return
     (answer,) = result.specs
-    assert _sv_refs(answer) == {_ELEC_SDG}
+    assert sv_refs(answer) == {ELEC_SDG}
     assert not answer.resolved.equivalent_readings
     assert [(w.code, w.severity) for w in result.warnings if w.code == ELECTED_SHAPE_NO_DATA] == [
         (ELECTED_SHAPE_NO_DATA, "info")
@@ -424,15 +424,15 @@ def test_elected_no_data_twin_answers(svs, obs, status):
 
 
 def test_divert_under_tightest_candidate_budget(search_settings):
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG, _UNRELATED_SV],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG, _UNRELATED_SV],
         scores=[0.90, 0.85, 0.80],
         chosen_shape_index=0,
         also_plausible=[1, 2],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
-            f"{_UNRELATED_SV}|country/KEN": [_facet(provenance_id="source/Other")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
+            f"{_UNRELATED_SV}|country/KEN": [facet(provenance_id="source/Other")],
         },
         search_max_candidates=2,
         search_settings=search_settings,
@@ -440,56 +440,56 @@ def test_divert_under_tightest_candidate_budget(search_settings):
     assert result.status == "definite"
     assert len(result.specs) == 1
     elected = result.specs[0]
-    assert _sv_refs(elected) == {_ELEC_WB}
+    assert sv_refs(elected) == {ELEC_WB}
     twins = elected.resolved.equivalent_readings
     assert twins is not None and len(twins) == 1
-    assert _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert sv_refs(twins[0]) == {ELEC_SDG}
 
 
 # A diverted shape becomes an `equivalent_readings` annotation, so the candidate warning would be inaccurate.
 
 
 def test_gate_fires_on_diverted_shape_suppresses_warning():
-    result = _run(
+    result = run(
         # The 0.01 margin is below the 0.025 threshold. The query names neither label,
         # so the gate fires without a model ambiguity signal.
-        svs=[_ELEC_WB, _ELEC_SDG],
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.89],
         chosen_shape_index=0,
         also_plausible=None,
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
     )
     assert result.status == "definite"
     assert len(result.specs) == 1
     elected = result.specs[0]
-    assert _sv_refs(elected) == {_ELEC_WB}
+    assert sv_refs(elected) == {ELEC_WB}
     twins = elected.resolved.equivalent_readings
     assert twins is not None and len(twins) == 1
-    assert _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert sv_refs(twins[0]) == {ELEC_SDG}
 
 
 def test_diverted_gate_twin_clears_confidence_and_ordering_state():
     """A gated twin leaves elected and unrelated candidate confidence unchanged."""
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG, _UNRELATED_SV],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG, _UNRELATED_SV],
         scores=[0.90, 0.89, 0.85],
         chosen_shape_index=0,
         also_plausible=[2],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
-            f"{_UNRELATED_SV}|country/KEN": [_facet(provenance_id="source/Other")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
+            f"{_UNRELATED_SV}|country/KEN": [facet(provenance_id="source/Other")],
         },
     )
 
     assert result.status == "candidates"
-    assert [_sv_refs(spec) for spec in result.specs] == [{_ELEC_WB}, {_UNRELATED_SV}]
+    assert [sv_refs(spec) for spec in result.specs] == [{ELEC_WB}, {_UNRELATED_SV}]
     elected, unrelated = result.specs
     twins = elected.resolved.equivalent_readings
-    assert twins is not None and _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert twins is not None and sv_refs(twins[0]) == {ELEC_SDG}
     assert elected.resolved.confidence == "high"
     assert twins[0].resolved.confidence == "high"
     assert unrelated.resolved.confidence == "high"
@@ -500,33 +500,33 @@ def test_diverted_gate_twin_clears_confidence_and_ordering_state():
 
 
 def test_an_unnominated_close_scorer_is_no_rival_beside_a_diverted_twin():
-    result = _run(
-        svs=[_ELEC_WB, _UNRELATED_SV, _ELEC_SDG],
+    result = run(
+        svs=[ELEC_WB, _UNRELATED_SV, ELEC_SDG],
         scores=[0.90, 0.89, 0.70],
         chosen_shape_index=0,
         also_plausible=[2],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_UNRELATED_SV}|country/KEN": [_facet(provenance_id="source/Other")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{_UNRELATED_SV}|country/KEN": [facet(provenance_id="source/Other")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
     )
     assert result.status == "definite"
     (elected,) = result.specs
-    assert _sv_refs(elected) == {_ELEC_WB}
+    assert sv_refs(elected) == {ELEC_WB}
     twins = elected.resolved.equivalent_readings
-    assert twins is not None and _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert twins is not None and sv_refs(twins[0]) == {ELEC_SDG}
 
 
 def test_a_nominated_twin_with_data_lists_on_a_definite_answer():
-    result = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    result = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
     )
     assert result.status == "definite"
@@ -542,14 +542,14 @@ def test_a_nominated_twin_with_data_lists_on_a_definite_answer():
 
 
 def test_diverted_twin_carries_no_sentence_or_facet_options_with_both_flags_on():
-    region = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    region = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
         include_option_coverage=True,
     )

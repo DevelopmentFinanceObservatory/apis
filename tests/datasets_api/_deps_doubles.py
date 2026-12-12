@@ -9,7 +9,6 @@ from typing import override
 
 import pytest
 
-from code_index.shared import get_index
 from dataset_store.clock import utc_now
 from datasets_api import deps as deps_module
 from datasets_api.admission import RebuildFlights
@@ -27,9 +26,10 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.versions import NullHeadWriter
-from materialise import EnrichmentLookup
-from materialise.rate_tables import RateTableCache
-from series_coverage.shared import get_coverage_service
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._snapshot_doubles import offline_version_pair
 
@@ -48,7 +48,7 @@ def fake_deps(**overrides: object) -> Deps:
     """A `Deps` of offline doubles. The head store, the operation store and the other writers
     are the null implementations, the version writer and snapshot reader follow
     `offline_version_pair`, the task client is a `FakeTaskClient` whose creates run inline (`InlineTaskCreates`), and every other client or
-    store is `Unwired` unless `overrides` names it. A `code_index` override serves every read,
+    store is `Unwired` unless `overrides` names it. A `dfo_data_tools.indexes.code_index` override serves every read,
     and without one each read takes `get_index()`. No breadth reader is bound, `now` defaults to
     `utc_now`, and the executors and semaphore follow `settings`."""
     settings = overrides.pop("settings", None) or DatasetsBuildSettings.from_env()

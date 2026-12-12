@@ -7,7 +7,7 @@ per cent. A bare `%` raises `InterfaceError`.
 Schema-qualify every dataset table as `datasets.<table>`.
 
 `LiveDatasetStore.transaction` adds one to the call's `db_transactions` count
-(`dfo_platform.timings.count`), so each request's timings line says how many
+(`dfo_data_tools.platform.telemetry.timings.count`), so each request's timings line says how many
 transactions, and so how many pool borrows, that request made.
 """
 
@@ -21,7 +21,7 @@ from typing import Protocol
 from dataset_store.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
 from dataset_store.dbapi import DBAPIConnection
 from dataset_store.errors import DatasetStoreConnectionError, DatasetStoreError
-from dfo_platform.timings import count
+from dfo_data_tools.platform.telemetry.timings import count
 
 
 class Transaction(Protocol):

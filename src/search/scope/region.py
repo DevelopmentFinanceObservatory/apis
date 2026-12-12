@@ -23,16 +23,16 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-from code_index.query import CodeIndex
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
     REGION_NAMES,
     REGION_READINGS,
     RegionReading,
 )
-from code_index.types import PartyRow
-from entity_resolution.membership import COUNTRY_CLASS
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.models import (
     BaseIdentity,
     EntitiesBinding,

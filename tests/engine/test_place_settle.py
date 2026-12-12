@@ -16,11 +16,12 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.loader import parse_index
-from code_index.scope_conventions import REGION_READINGS
-from code_index.shared import get_index
-from entity_resolution import Entity
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.types import Entity
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved
@@ -59,8 +60,7 @@ from search.models import (
     TimeWindow,
 )
 from search.scope.state import ScopeState
-from series_coverage.schema import FacetMetadata
-from tests.code_index.conftest import FIXTURE_PATH
+from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 
 _GHA, _KEN, _TZA = "country/GHA", "country/KEN", "country/TZA"

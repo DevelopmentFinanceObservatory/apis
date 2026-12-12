@@ -19,7 +19,7 @@ from dataset_store.snapshot import ManifestFacts
 from dataset_store.warning_formats import OLD_FORMATS, count_old_format_rows
 from datasets_api.maintenance import run_rewrite_warnings
 from datasets_api.version_store import _fill_year_coverage, _refresh_reporter_verdict
-from dfo_platform.store_errors import extract_sqlstate
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.dataset_store._warning_refs import (
     COVERAGE_DETAIL,
     ONE_WITHHELD,

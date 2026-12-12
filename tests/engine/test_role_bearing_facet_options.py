@@ -13,6 +13,7 @@ import json
 import pytest
 from pydantic import TypeAdapter
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.facet_refusals import candidate_facet_refusal, role_index_facets
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
@@ -23,7 +24,6 @@ from search.models import (
     IdentityFacetValueAbsent,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (
     ObsFacetFixture,

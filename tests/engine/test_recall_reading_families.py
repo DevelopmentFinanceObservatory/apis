@@ -18,40 +18,40 @@ import logging
 
 import pytest
 
-from code_index.declarations import CODE_SYNONYMS
-from code_index.query import CodeIndex
-from code_index.types import (
+from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
     DatasetDeclaration,
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine import qualifier_match
 from search.engine.clients.graph import DetectedSV, with_reading_families
 from search.engine.interpret import _code_phrases, recall
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.support import serving_index
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
-_CRS = "provenance/OECDCreditorReportingSystem"
-_DAC1 = "provenance/OECDDAC1"
-_CLIMATE = "provenance/ONEClimateFinance"
+CRS = "provenance/OECDCreditorReportingSystem"
+DAC1 = "provenance/OECDDAC1"
+CLIMATE = "provenance/ONEClimateFinance"
 
-_TOTAL = "ClimateChangePolicyObjective"
-_ADAPTATION = "AdaptationOnlyClimateChangePolicyObjective"
+TOTAL = "ClimateChangePolicyObjective"
+ADAPTATION = "AdaptationOnlyClimateChangePolicyObjective"
 _MITIGATION = "MitigationOnlyClimateChangePolicyObjective"
 
-_DEU = "country/DEU"
-_KEN = "country/KEN"
+DEU = "country/DEU"
+KEN = "country/KEN"
 _ROLES = ("financingProvider", "financingRecipient")
 
 
@@ -75,7 +75,7 @@ def _row(
     )
 
 
-def _flow(dcid: str, constraint: dict[str, str], provenance: str) -> StatVarRow:
+def flow(dcid: str, constraint: dict[str, str], provenance: str) -> StatVarRow:
     return _row(
         dcid,
         "FinancialFlow",
@@ -85,7 +85,7 @@ def _flow(dcid: str, constraint: dict[str, str], provenance: str) -> StatVarRow:
     )
 
 
-def _obligation(
+def obligation(
     dcid: str, constraint: dict[str, str], provenance: str, roles: tuple[str, ...] = _ROLES
 ) -> StatVarRow:
     return _row(
@@ -97,46 +97,44 @@ def _obligation(
     )
 
 
-_CRS_HEALTH = _flow("TESTFIXTURE/Closure/CrsHealth", {"crsPurpose": "CRSPurposeCode120"}, _CRS)
-_CRS_AGRICULTURE = _flow(
-    "TESTFIXTURE/Closure/CrsAgriculture", {"crsPurpose": "CRSPurposeCode311"}, _CRS
+CRS_HEALTH = flow("TESTFIXTURE/Closure/CrsHealth", {"crsPurpose": "CRSPurposeCode120"}, CRS)
+_CRS_AGRICULTURE = flow(
+    "TESTFIXTURE/Closure/CrsAgriculture", {"crsPurpose": "CRSPurposeCode311"}, CRS
 )
-_CLIMATE_TOTAL = _flow(
-    "TESTFIXTURE/Closure/ClimateTotal", {"climatePolicyObjective": _TOTAL}, _CLIMATE
+CLIMATE_TOTAL = flow("TESTFIXTURE/Closure/ClimateTotal", {"climatePolicyObjective": TOTAL}, CLIMATE)
+CLIMATE_ADAPTATION = flow(
+    "TESTFIXTURE/Closure/ClimateAdaptation", {"climatePolicyObjective": ADAPTATION}, CLIMATE
 )
-_CLIMATE_ADAPTATION = _flow(
-    "TESTFIXTURE/Closure/ClimateAdaptation", {"climatePolicyObjective": _ADAPTATION}, _CLIMATE
+_CLIMATE_MITIGATION = flow(
+    "TESTFIXTURE/Closure/ClimateMitigation", {"climatePolicyObjective": _MITIGATION}, CLIMATE
 )
-_CLIMATE_MITIGATION = _flow(
-    "TESTFIXTURE/Closure/ClimateMitigation", {"climatePolicyObjective": _MITIGATION}, _CLIMATE
-)
-_DAC1_COMMITMENTS = _obligation(
+DAC1_COMMITMENTS = obligation(
     "TESTFIXTURE/Closure/Dac1OdaCommitments",
     {"dac1AidType": "DAC1AidType1010"},
-    _DAC1,
+    DAC1,
     roles=("financingProvider",),
 )
-_CLIMATE_TOTAL_COMMITMENTS = _obligation(
-    "TESTFIXTURE/Closure/ClimateTotalCommitments", {"climatePolicyObjective": _TOTAL}, _CLIMATE
+CLIMATE_TOTAL_COMMITMENTS = obligation(
+    "TESTFIXTURE/Closure/ClimateTotalCommitments", {"climatePolicyObjective": TOTAL}, CLIMATE
 )
-_CLIMATE_ADAPTATION_COMMITMENTS = _obligation(
+_CLIMATE_ADAPTATION_COMMITMENTS = obligation(
     "TESTFIXTURE/Closure/ClimateAdaptationCommitments",
-    {"climatePolicyObjective": _ADAPTATION},
-    _CLIMATE,
+    {"climatePolicyObjective": ADAPTATION},
+    CLIMATE,
 )
-_CLIMATE_MITIGATION_COMMITMENTS = _obligation(
+_CLIMATE_MITIGATION_COMMITMENTS = obligation(
     "TESTFIXTURE/Closure/ClimateMitigationCommitments",
     {"climatePolicyObjective": _MITIGATION},
-    _CLIMATE,
+    CLIMATE,
 )
-_ROWS = (
-    _CRS_HEALTH,
+ROWS = (
+    CRS_HEALTH,
     _CRS_AGRICULTURE,
-    _CLIMATE_TOTAL,
-    _CLIMATE_ADAPTATION,
+    CLIMATE_TOTAL,
+    CLIMATE_ADAPTATION,
     _CLIMATE_MITIGATION,
-    _DAC1_COMMITMENTS,
-    _CLIMATE_TOTAL_COMMITMENTS,
+    DAC1_COMMITMENTS,
+    CLIMATE_TOTAL_COMMITMENTS,
     _CLIMATE_ADAPTATION_COMMITMENTS,
     _CLIMATE_MITIGATION_COMMITMENTS,
 )
@@ -144,7 +142,7 @@ _SDG_CLIMATE = "undata/sdg/series-dc_fin_climt_value_measuredvalue"
 _WB_AGRICULTURE = "TESTFIXTURE/Closure/AgricultureValueAdded"
 
 
-def _code(
+def code(
     dcid: str, system: str, label: str, parent: str | None = None, code: str | None = None
 ) -> CodeRow:
     return CodeRow(
@@ -157,25 +155,25 @@ def _code(
     )
 
 
-_CODES = (
-    _code(_TOTAL, "climatePolicyObjective", "climate change policy objective"),
-    _code(
-        _ADAPTATION,
+CODES = (
+    code(TOTAL, "climatePolicyObjective", "climate change policy objective"),
+    code(
+        ADAPTATION,
         "climatePolicyObjective",
         "adaptation-only climate change policy objective",
-        _TOTAL,
+        TOTAL,
     ),
-    _code(
+    code(
         _MITIGATION,
         "climatePolicyObjective",
         "mitigation-only climate change policy objective",
-        _TOTAL,
+        TOTAL,
     ),
-    _code("CRSPurposeCode120", "crsPurpose", "health", code="120"),
-    _code("CRSPurposeCode311", "crsPurpose", "agriculture", code="311"),
-    _code("DAC1AidType1010", "dac1AidType", "official development assistance", code="1010"),
+    code("CRSPurposeCode120", "crsPurpose", "health", code="120"),
+    code("CRSPurposeCode311", "crsPurpose", "agriculture", code="311"),
+    code("DAC1AidType1010", "dac1AidType", "official development assistance", code="1010"),
 )
-_SYSTEMS = {
+SYSTEMS = {
     "climatePolicyObjective": (True, "climate objective"),
     "crsPurpose": (False, "sector"),
     "dac1AidType": (False, "aid type"),
@@ -183,13 +181,13 @@ _SYSTEMS = {
 
 
 _LABELS = {
-    _CRS: "OECD Creditor Reporting System",
-    _DAC1: "OECD DAC1",
-    _CLIMATE: "ONE Data Climate Finance",
+    CRS: "OECD Creditor Reporting System",
+    DAC1: "OECD DAC1",
+    CLIMATE: "ONE Data Climate Finance",
 }
 
 
-def _dataset(provenance: str, rank: int) -> DatasetDeclaration:
+def dataset(provenance: str, rank: int) -> DatasetDeclaration:
     return DatasetDeclaration(
         id=provenance,
         label=_LABELS[provenance],
@@ -202,12 +200,12 @@ def _dataset(provenance: str, rank: int) -> DatasetDeclaration:
     )
 
 
-def _index(
-    codes: tuple[CodeRow, ...] = _CODES,
+def families_index(
+    codes: tuple[CodeRow, ...] = CODES,
     datasets: tuple[DatasetDeclaration, ...] | None = None,
     *,
-    rows: tuple[StatVarRow, ...] = _ROWS,
-    systems: dict[str, tuple[bool, str]] = _SYSTEMS,
+    rows: tuple[StatVarRow, ...] = ROWS,
+    systems: dict[str, tuple[bool, str]] = SYSTEMS,
 ) -> CodeIndex:
     """The test index, holding `codes` of `systems` and `rows`, and `datasets` in place of
     the three test tables."""
@@ -233,16 +231,16 @@ def _index(
         ),
         codes=codes,
         statvars=rows,
-        datasets=datasets or (_dataset(_CRS, 0), _dataset(_DAC1, 1), _dataset(_CLIMATE, 2)),
+        datasets=datasets or (dataset(CRS, 0), dataset(DAC1, 1), dataset(CLIMATE, 2)),
     )
 
 
-def _graph(
+def families_graph(
     query: str,
     recalled: tuple[tuple[str, float], ...],
     series: dict[str, str] | None = None,
     *,
-    rows: tuple[StatVarRow, ...] = _ROWS,
+    rows: tuple[StatVarRow, ...] = ROWS,
 ) -> FakeGraph:
     """The test graph of index `rows`, recalling `recalled` for `query`, with `series`
     (dcid to label) as further series outside the index."""
@@ -252,8 +250,8 @@ def _graph(
             _SDG_CLIMATE: _series_node("Climate-specific financial support provided"),
             _WB_AGRICULTURE: _series_node("Agriculture, value added (% of GDP)"),
             **{dcid: _series_node(label) for dcid, label in (series or {}).items()},
-            _DEU: {"label": "Germany", "type": "Country"},
-            _KEN: {"label": "Kenya", "type": "Country"},
+            DEU: {"label": "Germany", "type": "Country"},
+            KEN: {"label": "Kenya", "type": "Country"},
         },
         detect={
             query: {
@@ -261,7 +259,7 @@ def _graph(
                 "cosine_scores": [score for _sv, score in recalled],
             }
         },
-        resolve={"Germany": _DEU, "Kenya": _KEN},
+        resolve={"Germany": DEU, "Kenya": KEN},
         obs={},
     )
 
@@ -300,23 +298,23 @@ def _series_node(label: str) -> dict:
     [
         pytest.param(
             "adaptation finance disbursements",
-            ((_CRS_HEALTH.dcid, 0.8),),
-            {_CLIMATE_TOTAL.dcid},
+            ((CRS_HEALTH.dcid, 0.8),),
+            {CLIMATE_TOTAL.dcid},
             id="adaptation-finance-beside-crs",
         ),
         pytest.param(
             "adaptation disbursements",
-            ((_CRS_HEALTH.dcid, 0.8),),
+            ((CRS_HEALTH.dcid, 0.8),),
             set(),
             id="bare-adaptation-beside-crs",
         ),
         pytest.param(
             "climate finance",
-            ((_DAC1_COMMITMENTS.dcid, 0.8), (_SDG_CLIMATE, 0.7)),
-            {_CLIMATE_TOTAL_COMMITMENTS.dcid},
+            ((DAC1_COMMITMENTS.dcid, 0.8), (_SDG_CLIMATE, 0.7)),
+            {CLIMATE_TOTAL_COMMITMENTS.dcid},
             id="climate-finance-beside-dac1-and-sdg",
         ),
-        pytest.param("health aid", ((_CRS_HEALTH.dcid, 0.8),), set(), id="health-read-by-crs"),
+        pytest.param("health aid", ((CRS_HEALTH.dcid, 0.8),), set(), id="health-read-by-crs"),
         pytest.param(
             "agriculture value added",
             ((_WB_AGRICULTURE, 0.8),),
@@ -332,8 +330,8 @@ def test_a_family_reading_an_unread_code_of_a_recalled_five_tuple_joins_the_pool
     controls add nothing, since bare "adaptation" names the objective only on a climate
     shape (`declarations.CODE_SYNONYMS_WITHIN_VOCABULARY`), the CRS reads "health" itself
     and the World Bank series belongs to no five-tuple of the index."""
-    graph = _graph(variable, recalled)
-    with serving_index(_index()):
+    graph = families_graph(variable, recalled)
+    with serving_index(families_index()):
         result = asyncio.run(
             recall(variable, [], graph=graph, resolver=make_resolver(graph), raw_query=variable)
         )
@@ -346,11 +344,11 @@ def test_a_family_reading_an_unread_code_of_a_recalled_five_tuple_joins_the_pool
     assert {c.dcid for c in result.candidates} == recalled_dcids | joined
 
 
-_DISASTER_RISK_REDUCTION = _code(
+_DISASTER_RISK_REDUCTION = code(
     "CRSPurposeCode43060", "crsPurpose", "disaster risk reduction", code="43060"
 )
-_CRS_DISASTER_RISK = _flow(
-    "TESTFIXTURE/Closure/CrsDisasterRisk", {"crsPurpose": _DISASTER_RISK_REDUCTION.dcid}, _CRS
+_CRS_DISASTER_RISK = flow(
+    "TESTFIXTURE/Closure/CrsDisasterRisk", {"crsPurpose": _DISASTER_RISK_REDUCTION.dcid}, CRS
 )
 
 
@@ -361,11 +359,11 @@ _CRS_DISASTER_RISK = _flow(
         pytest.param("aid for disaster risk mitigation", set(), id="bare-mitigation-trailing"),
         pytest.param(
             "climate mitigation aid for disaster risk",
-            {_CLIMATE_TOTAL.dcid},
+            {CLIMATE_TOTAL.dcid},
             id="climate-mitigation",
         ),
         pytest.param(
-            "climate finance for disaster risk", {_CLIMATE_TOTAL.dcid}, id="climate-finance"
+            "climate finance for disaster risk", {CLIMATE_TOTAL.dcid}, id="climate-finance"
         ),
     ],
 )
@@ -374,9 +372,9 @@ def test_a_bare_climate_word_brings_no_climate_family_beside_another_code_system
     row recalled for it gains no climate family through bare "mitigation", which names the
     objective only on a climate shape. "Climate mitigation" and "climate finance" name it
     in every code system and bring the family in."""
-    rows = (*_ROWS, _CRS_DISASTER_RISK)
-    graph = _graph(variable, ((_CRS_DISASTER_RISK.dcid, 0.8),), rows=rows)
-    with serving_index(_index((*_CODES, _DISASTER_RISK_REDUCTION), rows=rows)):
+    rows = (*ROWS, _CRS_DISASTER_RISK)
+    graph = families_graph(variable, ((_CRS_DISASTER_RISK.dcid, 0.8),), rows=rows)
+    with serving_index(families_index((*CODES, _DISASTER_RISK_REDUCTION), rows=rows)):
         result = asyncio.run(
             recall(variable, [], graph=graph, resolver=make_resolver(graph), raw_query=variable)
         )
@@ -394,7 +392,7 @@ _DAC1_DISBURSEMENTS = _row(
         "nettingBasis": "Gross",
         "dac1AidType": "DAC1AidType1010",
     },
-    _DAC1,
+    DAC1,
 )
 
 
@@ -402,13 +400,13 @@ _DAC1_DISBURSEMENTS = _row(
     ("recalled", "joined"),
     [
         pytest.param(
-            (_DAC1_COMMITMENTS, _CLIMATE_TOTAL_COMMITMENTS),
+            (DAC1_COMMITMENTS, CLIMATE_TOTAL_COMMITMENTS),
             set(),
             id="read-on-the-recalled-five-tuple",
         ),
         pytest.param(
-            (_DAC1_COMMITMENTS,),
-            {_CLIMATE_TOTAL.dcid, _CLIMATE_TOTAL_COMMITMENTS.dcid},
+            (DAC1_COMMITMENTS,),
+            {CLIMATE_TOTAL.dcid, CLIMATE_TOTAL_COMMITMENTS.dcid},
             id="read-on-neither",
         ),
     ],
@@ -432,10 +430,10 @@ def test_a_five_tuple_only_a_basis_row_holds_reads_what_its_recalled_five_tuple_
             type_of="StatisticalVariable",
             sentence=None,
             rival=True,
-            basis_of=frozenset({_DAC1_COMMITMENTS.dcid}),
+            basis_of=frozenset({DAC1_COMMITMENTS.dcid}),
         ),
     ]
-    index = _index(rows=(*_ROWS, _DAC1_DISBURSEMENTS))
+    index = families_index(rows=(*ROWS, _DAC1_DISBURSEMENTS))
     widened = with_reading_families(
         hits,
         phrases=_code_phrases("climate finance", index),
@@ -446,7 +444,7 @@ def test_a_five_tuple_only_a_basis_row_holds_reads_what_its_recalled_five_tuple_
     assert {sv.dcid for sv in widened} - {hit.dcid for hit in hits} == joined
 
 
-def _coverage(rows: tuple[StatVarRow, ...] = _ROWS) -> FakeCoverageService:
+def families_coverage(rows: tuple[StatVarRow, ...] = ROWS) -> FakeCoverageService:
     """Each of index `rows`' series from Germany, to Kenya where the row declares a
     recipient, in 2021 and 2022, one facet per dataset."""
     return FakeCoverageService(
@@ -455,8 +453,8 @@ def _coverage(rows: tuple[StatVarRow, ...] = _ROWS) -> FakeCoverageService:
                 (
                     row.dcid,
                     row.datasets[0],
-                    _DEU,
-                    _KEN if "financingRecipient" in row.observation_properties else ABSENT_ENTITY,
+                    DEU,
+                    KEN if "financingRecipient" in row.observation_properties else ABSENT_ENTITY,
                     [2021, 2022],
                 )
                 for row in rows
@@ -490,17 +488,17 @@ class _ElectFirst:
         pytest.param(
             "germany adaptation finance disbursements 2022",
             "adaptation finance disbursements",
-            ((_CRS_HEALTH.dcid, 0.8),),
-            _CLIMATE_TOTAL,
-            _ADAPTATION,
+            ((CRS_HEALTH.dcid, 0.8),),
+            CLIMATE_TOTAL,
+            ADAPTATION,
             id="adaptation-finance-disbursements",
         ),
         pytest.param(
             "climate finance from Germany in 2022",
             "climate finance",
-            ((_DAC1_COMMITMENTS.dcid, 0.8), (_SDG_CLIMATE, 0.7)),
-            _CLIMATE_TOTAL_COMMITMENTS,
-            _TOTAL,
+            ((DAC1_COMMITMENTS.dcid, 0.8), (_SDG_CLIMATE, 0.7)),
+            CLIMATE_TOTAL_COMMITMENTS,
+            TOTAL,
             id="climate-finance",
         ),
     ],
@@ -512,9 +510,9 @@ def test_the_injected_climate_family_is_elected_with_the_objective_the_query_rea
     five-tuple that reads none of the query (`elect_five_tuple_family`), and answers with
     the objective the variable names."""
     binder = MenuRecordingBinder()
-    graph = _graph(query, recalled)
-    with serving_index(_index()), caplog.at_level(logging.INFO):
-        coverage = _coverage()
+    graph = families_graph(query, recalled)
+    with serving_index(families_index()), caplog.at_level(logging.INFO):
+        coverage = families_coverage()
         result = asyncio.run(
             resolve_variable(
                 variable,
@@ -560,9 +558,9 @@ def test_a_part_scans_its_variable_in_every_system_once(monkeypatch):
 
     monkeypatch.setattr(qualifier_match, "_recognise_raw", counting)
     query = "germany adaptation finance disbursements 2022"
-    graph = _graph(query, ((_CRS_HEALTH.dcid, 0.8),))
-    with serving_index(_index()):
-        coverage = _coverage()
+    graph = families_graph(query, ((CRS_HEALTH.dcid, 0.8),))
+    with serving_index(families_index()):
+        coverage = families_coverage()
         result = asyncio.run(
             resolve_variable(
                 "adaptation finance disbursements",

@@ -10,8 +10,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, create_model
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import Surface, _problem_details_component_schemas, create_app
-from dfo_platform.problem import Cause
+from dfo_data_tools.platform.web.app import Surface, create_app, problem_details_component_schemas
+from dfo_data_tools.platform.wire.problem import Cause
 
 
 def _dummy_surface(*, prefix: str, response_model: type[BaseModel]) -> Surface:
@@ -35,7 +35,7 @@ def _different_cause_lookalike() -> type[BaseModel]:
     after the fact -- FastAPI/pydantic bake a model's `$defs` ref into its
     core schema when the class is created, so a post-hoc `__name__`
     reassignment would never actually collide with the real
-    `dfo_platform.problem.Cause` component), with a deliberately different
+    `dfo_data_tools.platform.wire.problem.Cause` component), with a deliberately different
     shape from it.
     """
     return create_model("Cause", only_field=(str, Field()))
@@ -45,10 +45,10 @@ def test_identical_named_component_merges_without_raising():
     # The real `Cause` class, reused as a route's own response_model --
     # exactly the scenario `Unsupported`/`NoData` create for real: the same
     # class reaches the schema through both FastAPI's own route walk and
-    # `_problem_details_component_schemas`'s manual injection.
+    # `problem_details_component_schemas`'s manual injection.
     app = create_app([_dummy_surface(prefix="/api/dummy", response_model=Cause)])
     schema = app.openapi()
-    injected = _problem_details_component_schemas()
+    injected = problem_details_component_schemas()
     assert schema["components"]["schemas"]["Cause"] == injected["Cause"]
 
 
@@ -76,14 +76,14 @@ def composed_schema() -> dict[str, Any]:
 
 class TestProblemDetailsComponentsShareOneCanonicalShape:
     """Whatever surface a `ProblemDetails`-nested component name reaches the
-    merged schema through, its content is exactly `_problem_details_component_schemas`'s
+    merged schema through, its content is exactly `problem_details_component_schemas`'s
     own canonical shape -- never a surface-specific model quietly standing in
     for it. Proves Datasets/Graph (and every other mounted surface) carry the
     unchanged, single-source ProblemDetails vocabulary.
     """
 
     def test_every_injected_name_matches_its_canonical_shape(self, composed_schema):
-        injected = _problem_details_component_schemas()
+        injected = problem_details_component_schemas()
         schemas = composed_schema["components"]["schemas"]
         for name, expected in injected.items():
             assert schemas[name] == expected

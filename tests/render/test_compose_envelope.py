@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from code_index.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from search.models import (
     METHOD_REF,
     UNIT_REF,

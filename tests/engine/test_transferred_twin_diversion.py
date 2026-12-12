@@ -10,22 +10,22 @@ from __future__ import annotations
 
 import asyncio
 
-from origin_catalogue import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import empty_coverage_snapshot
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._quantity import NO_QUANTITY
-from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.engine._binders import elected_reply
+from tests.engine._fake_coverage import empty_coverage_snapshot
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._quantity import NO_QUANTITY
+from tests.fixtures import FakeGraph, make_resolver
 
 _RWA = "country/RWA"
 _QUERY = "access to electricity"

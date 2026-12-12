@@ -1,5 +1,5 @@
 """The members a mint serves for an identity are the ones the rule in
-`tests.statvar_members.role_grid` elects.
+`tests.data_tools.indexes.statvar_members.role_grid` elects.
 
 `POST /api/datasets/{id}/members` serves what `resolve_definition_members` resolves for the
 identity and `check_reproducible` admits. Each cell of the role grid becomes the identity
@@ -20,12 +20,14 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from code_index.query import CodeIndex
 from datasets_api.adapter import check_reproducible, resolve_definition_members
 from datasets_api.codes_materialise import DefinitionNotReproducible, RoleSignatureIncompatible
-from statvar_members import MemberEnumerator, SlotBinding, member_digest
-from statvar_members.types import FiveTuple
-from tests.statvar_members.role_grid import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from tests.data_tools.indexes.statvar_members.role_grid import (
     DATASET_CASES,
     LABELS,
     NESTED,
@@ -51,7 +53,7 @@ from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
 
 if TYPE_CHECKING:
-    from materialise.graph import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
 
 _SPEC_ID = "spec_role_grid"
 _SAMPLED_SLOTS = 4

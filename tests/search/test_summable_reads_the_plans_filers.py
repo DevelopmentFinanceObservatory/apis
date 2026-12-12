@@ -14,10 +14,11 @@ from collections.abc import Sequence
 
 import pytest
 
-from materialise.reshape import RollupNotSummableError
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from search.engine.retrieval.bound_values import apply_slot_summability
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.release.support import serving_index
 from tests.datasets_api.test_render_groupby_declaration import (
     _LEDGER_IDENTITY,
     _NORTH,
@@ -28,7 +29,6 @@ from tests.datasets_api.test_render_groupby_declaration import (
 )
 from tests.engine._builders import unbound_slot
 from tests.engine._fake_coverage import build_coverage_index
-from tests.graph_release.support import serving_index
 
 _WINDOW = range(2021, 2024)
 _KENYA = "country/KEN"

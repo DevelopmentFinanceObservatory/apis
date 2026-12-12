@@ -30,18 +30,25 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
 from dataset_store.snapshot import SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.door_executor import build_door_executor
 from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.principals import Principals
 from datasets_api.recipe_store import RecipeReader
-from dfo_platform.app import Surface
-from dfo_platform.codes import merge_catalogues
-from dfo_platform.config import CallerSettings
-from dfo_platform.doors import (
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import (
+    FrameStore,
+    ReleaseRegistry,
+    RevisionStore,
+    VocabularySource,
+)
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
     classify_by_door,
@@ -49,10 +56,8 @@ from dfo_platform.doors import (
     endpoint_exemplars,
     flatten,
 )
-from graph_release.context import bound_served_release
-from graph_release.service import get_release_service
-from origin_catalogue import bound_catalogue
-from origin_catalogue.service import get_catalogue_service
+from dfo_data_tools.platform.wire.codes import merge_catalogues
+from dfo_data_tools.release.serving.service import get_release_service
 from presentation_api.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 from presentation_api.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
 from presentation_api.doors.components import build_components_door

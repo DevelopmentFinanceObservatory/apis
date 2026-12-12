@@ -17,7 +17,7 @@ from datasets_api.config import (
     DatasetsSettings,
     Frame1DecodeSettings,
 )
-from dfo_platform.config import env_validation_error_message
+from dfo_data_tools.platform.runtime.config import env_validation_error_message
 
 __all__ = [
     "PRESENTATION_COMPONENTS_MAX_CONCURRENCY",
@@ -33,9 +33,9 @@ class _PresentationDefaults(BaseSettings):
     """The safe-default tier: read once at import, each field validated by
     pydantic. An unparseable or below-minimum value raises
     `pydantic.ValidationError`, translated below into a `ValueError` naming
-    the offending `PRESENTATION_*` variable (`dfo_platform.config
+    the offending `PRESENTATION_*` variable (`dfo_data_tools.platform.runtime.config
     .env_validation_error_message`, shared with `datasets_api.config`,
-    `graph_api.config`, and `graph_generation.config`).
+    `graph_api.config`, and `dfo_data_tools.platform.generation.config`).
     """
 
     # Environment variables are read per declared field, so an unknown `PRESENTATION_*`

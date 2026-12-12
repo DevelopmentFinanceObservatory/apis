@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 import pytest
 
-from origin_catalogue import CatalogueSnapshot
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.registry import Alias
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine import source_scope
 from search.engine.errors import EngineInputError

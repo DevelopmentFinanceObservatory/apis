@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-import graph_generation.config as generation_config  # the constructor's unknown-generation TTL default
+import dfo_data_tools.platform.generation.config as generation_config  # the constructor's unknown-generation TTL default
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 
 

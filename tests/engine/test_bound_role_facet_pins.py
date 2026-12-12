@@ -13,6 +13,7 @@ import asyncio
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.quantity_read import QuantityOutput
@@ -25,7 +26,6 @@ from search.models import (
     IdentityFacetValueAbsent,
     ResubmitIdentityPayload,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient

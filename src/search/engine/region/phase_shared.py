@@ -7,16 +7,20 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.shared import get_index, get_measure_index
-from dfo_platform import Cause
-from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
-from materialise.recipes import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
+from dfo_data_tools.materialise.vocabulary.errors import (
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+)
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.bind import SlotBindingDraft
 from search.engine.degraded_reads import carry, recording_degraded_reads
 from search.engine.departures import measure_not_applied, price_basis_not_applied
@@ -84,10 +88,9 @@ from search.models import (
     Warning,
     elect_no_data_reason,
 )
-from unit_words.unit_class import classify_unit
 
 if TYPE_CHECKING:
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
     from search.engine.retrieval.read_plan import ReadPlan
 

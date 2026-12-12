@@ -18,8 +18,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
-from materialise.place_scope import DefaultPlaceScope
-from materialise.roles import axis_noun
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.engine.config import settings
 from search.engine.departures import WarningKey, direction_discarded, warning_key
 from search.engine.errors import DefaultScopeIndexSourcedError
@@ -46,7 +46,7 @@ from search.heading.departure_fact import DepartureFact
 from search.models import EntityRoleKey, Warning
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from search.engine.bind import SlotBindingDraft
 
 # Where a context's probe places come from: the shape's bound places, the members a

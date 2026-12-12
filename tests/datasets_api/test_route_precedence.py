@@ -16,7 +16,7 @@ from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import build_meta_door
 from datasets_api.doors.register import build_register_door
-from dfo_platform.doors import DoorContribution, flatten
+from dfo_data_tools.platform.web.doors import DoorContribution, flatten
 from spec_registry import LiveSpecRegistry
 
 from ._app_factories import make_client

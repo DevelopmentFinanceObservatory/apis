@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import Request, Response
 
-from dfo_platform.static_response import encode_json_body, serve_encoded_json
+from dfo_data_tools.platform.web.static_response import encode_json_body, serve_encoded_json
 
 # Each door retains 8 MiB per generation. Over-budget bodies are encoded per request.
 _MAX_CACHED_BYTES = 8 * 1024 * 1024

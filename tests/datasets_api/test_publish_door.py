@@ -60,9 +60,8 @@ from datasets_api.render import (
 from datasets_api.store_errors import StoredFrameUnreadable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.errors import OverCeilingError
-from materialise.formats import (
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
     canonical_frame_document,
@@ -70,7 +69,8 @@ from materialise.formats import (
     read_canonical_frame_table,
     write_frame1,
 )
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._deps_doubles import fake_deps_cell

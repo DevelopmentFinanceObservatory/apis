@@ -24,16 +24,16 @@ from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.shape import ShapeDraft
 from search.models import CandidateBasis, CoverageBare, Spec
 from search.scope.tables import ScopeFacts
-from tests.engine._assemble_fixtures import _make_spec, _standard_shape_draft
-from tests.engine.test_candidate_grounding_thread import _state
+from tests.engine._assemble_fixtures import make_spec, standard_shape_draft
+from tests.engine.test_candidate_grounding_thread import no_elected_state
 
-_ELECTED_SV = "worldBank/EG_ELC_ACCS_ZS"
-_TWIN_SV = "undata/sdg/EG_ACS_ELEC"
+ELECTED_SV = "worldBank/EG_ELC_ACCS_ZS"
+TWIN_SV = "undata/sdg/EG_ACS_ELEC"
 _STAND_IN_SV = "Test_Stand_In"
 
 
 def _shape(shape_id: str) -> ShapeDraft:
-    return dataclasses.replace(_standard_shape_draft(), shape_id=shape_id, label=shape_id)
+    return dataclasses.replace(standard_shape_draft(), shape_id=shape_id, label=shape_id)
 
 
 def _entry(
@@ -77,14 +77,16 @@ def _entry(
     )
 
 
-def _grounded(*rows: tuple[Spec, str, ShapeDraft, CandidateBasis | None]) -> _GroundedCandidates:
+def grounded_candidates(
+    *rows: tuple[Spec, str, ShapeDraft, CandidateBasis | None],
+) -> _GroundedCandidates:
     """Grounded candidates from (spec, StatVar, shape, basis) rows, in order."""
     return _GroundedCandidates(
         entries={row[0].spec_id: _entry(*row) for row in rows}, answer_t0=0, failed=None
     )
 
 
-def _settle(
+def settle(
     monkeypatch: pytest.MonkeyPatch, state: ResolveState, grounded: _GroundedCandidates
 ) -> tuple[list[Spec], ResolveState]:
     """The specs `assemble_candidates` hands definite assembly for `grounded`."""
@@ -101,9 +103,9 @@ def _settle(
 
 
 def _no_data_state() -> ResolveState:
-    state = _state()
+    state = no_elected_state()
     state.shape_draft = _shape("elected")
-    state.mat_result = NoDataDraft(reason="no_observations", sv_dcids=[_ELECTED_SV])
+    state.mat_result = NoDataDraft(reason="no_observations", sv_dcids=[ELECTED_SV])
     return state
 
 
@@ -113,19 +115,19 @@ def test_a_twin_that_misses_the_named_quantity_is_not_served(monkeypatch) -> Non
     filter drops the twin before the twin diversion, so the stand-in that serves the base
     answers, with no twin among its equivalent readings."""
     twin_shape, stand_in_shape = _shape("twin"), _shape("stand_in")
-    twin = _make_spec(_TWIN_SV, "twin", "country/KEN")
-    stand_in = _make_spec(_STAND_IN_SV, "stand_in", "country/KEN")
+    twin = make_spec(TWIN_SV, "twin", "country/KEN")
+    stand_in = make_spec(_STAND_IN_SV, "stand_in", "country/KEN")
     state = _no_data_state()
     state.quantity_refusal = state.mat_result
     monkeypatch.setattr(
         candidate_collapse, "serves_leg_quantity", lambda _state, shape: shape is stand_in_shape
     )
 
-    specs, state = _settle(
+    specs, state = settle(
         monkeypatch,
         state,
-        _grounded(
-            (twin, _TWIN_SV, twin_shape, "twin"),
+        grounded_candidates(
+            (twin, TWIN_SV, twin_shape, "twin"),
             (stand_in, _STAND_IN_SV, stand_in_shape, "structural"),
         ),
     )
@@ -141,17 +143,17 @@ def test_an_unconfirmed_twin_is_no_stand_in(monkeypatch) -> None:
     structural sibling, so it answers alone with the sibling warning, and the twin is not a
     second stand-in."""
     twin_shape, stand_in_shape = _shape("twin"), _shape("stand_in")
-    twin = _make_spec(_TWIN_SV, "twin", "country/KEN")
+    twin = make_spec(TWIN_SV, "twin", "country/KEN")
     twin = twin.model_copy(
         update={"resolved": twin.resolved.model_copy(update={"available_at_place": False})}
     )
-    stand_in = _make_spec(_STAND_IN_SV, "stand_in", "country/KEN")
+    stand_in = make_spec(_STAND_IN_SV, "stand_in", "country/KEN")
 
-    specs, state = _settle(
+    specs, state = settle(
         monkeypatch,
         _no_data_state(),
-        _grounded(
-            (twin, _TWIN_SV, twin_shape, "twin"),
+        grounded_candidates(
+            (twin, TWIN_SV, twin_shape, "twin"),
             (stand_in, _STAND_IN_SV, stand_in_shape, "structural"),
         ),
     )

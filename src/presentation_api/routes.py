@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 from fastapi import APIRouter
 
-from dfo_platform.doors import RouteKey, route_keys
+from dfo_data_tools.platform.web.doors import RouteKey, route_keys
 
 __all__ = [
     "BARE_FRAME_PATH",

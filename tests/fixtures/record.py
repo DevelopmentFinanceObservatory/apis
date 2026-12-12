@@ -18,20 +18,28 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
-from dc_graph import ArcTarget, FacetDefaultPolicy, display_name
-from dc_graph.client import _dedup_wire_arcs
-from origin_catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    dedup_wire_arcs,
+    display_name,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    FacetDefaultPolicy,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcTarget,
+)
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from search.engine.config import settings
 from search.engine.retrieval.facts import _dcids_for
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_sdmx import filter_text
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 if TYPE_CHECKING:
-    from graph_generation import GenerationStamp
-    from origin_catalogue.graph import UnAvailabilityClient
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
+    from dfo_data_tools.platform.generation.stamp import GenerationStamp
     from search.eval.cases import Case
 
 _FIXTURES_DIR = Path(__file__).parent
@@ -221,7 +229,7 @@ def _merge_arcs(existing: dict, new: dict) -> dict:
     merged = {prop: {"nodes": list(data.get("nodes", []))} for prop, data in existing.items()}
     for prop, data in new.items():
         merged.setdefault(prop, {"nodes": []})["nodes"].extend(data.get("nodes", []))
-    return _dedup_wire_arcs(merged)
+    return dedup_wire_arcs(merged)
 
 
 class _RecordingGraph:

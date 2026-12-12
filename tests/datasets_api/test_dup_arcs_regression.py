@@ -8,8 +8,8 @@ import pytest
 
 from datasets_api.codes_materialise import MemberNotResolvable
 from datasets_api.shape import resolve_shape
-from materialise.graph import parse_arcs
-from tests.materialise._dup_arcs_fixtures import (
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
+from tests.data_tools.materialise._dup_arcs_fixtures import (
     HEALTH_SPENDING_CONTROL_VALUES,
     LIFE_EXPECTANCY_FEMALE_VALUES,
     MORTALITY_INFANT_VALUES,

@@ -21,7 +21,7 @@ from typing import Protocol, cast
 from dataset_store import DatasetStore
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 
 @dataclass(frozen=True, kw_only=True)

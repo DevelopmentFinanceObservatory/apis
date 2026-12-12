@@ -1,6 +1,6 @@
 """Render a door call's phase timings as `Server-Timing` and a log line.
 
-The collector is in `dfo_platform.timings`, so store layers below this
+The collector is in `dfo_data_tools.platform.telemetry.timings`, so store layers below this
 surface can record phases. `door_call` measures the call's total and renders
 the `Server-Timing` header and log line. The header includes each phase as
 `name;dur=ms` and each count, such as `db_transactions` or `sdmx_requests`, as
@@ -19,7 +19,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
 from datasets_api.delivery import Delivery, delivering, log_delivery
-from dfo_platform.timings import (
+from dfo_data_tools.platform.telemetry.timings import (
     PhaseTimings,
     collecting,
     count,
@@ -28,7 +28,7 @@ from dfo_platform.timings import (
     record_elapsed,
     run_with_timings,
 )
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
 
 
 @dataclass

@@ -18,13 +18,13 @@ from search.engine.region import (
     resolve_variable,
 )
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import sdmx_double
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _DETECT_QUERY = "population count"
 _SV_A = "TEST/AvailAtPlaceUnitFilter_PopulationA"

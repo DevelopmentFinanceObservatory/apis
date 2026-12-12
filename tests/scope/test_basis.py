@@ -24,12 +24,13 @@ import httpx
 import pytest
 from dfo_frame_grammar import DeflationBasis
 
-from code_index.declarations import DAC1
-from code_index.scope_conventions import BASIS_MEASURES
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import BASE
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.declarations import DAC1
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.assemble import with_scope_choices
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import JevBinder, StatedWordsRequest
@@ -90,27 +91,26 @@ from search.scope.basis import (
     with_deflation_basis,
 )
 from search.scope.edits import apply_binding
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
     build_materialise_double,
+    csv_header,
     offline_resolve,
 )
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _USA = "country/USA"
 _G7 = "GroupOfSeven"
@@ -1272,7 +1272,7 @@ def _materialise(
     def no_rows(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            text=_csv_header(["financingProvider"]),
+            text=csv_header(["financingProvider"]),
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 

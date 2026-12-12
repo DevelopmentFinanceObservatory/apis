@@ -61,16 +61,16 @@ from typing import Literal, cast
 
 from dfo_spec_kit import identity
 
-from code_index.labels import PricesKind
-from materialise.roles import axis_noun
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.models import (
     EntityRoleKey,
     IdentityCurrency,
     IdentityCurrencyRole,
     Spec,
 )
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
 
 from .lexicon import (
     AMBIGUOUS_CURRENCY_NAMES,
@@ -312,7 +312,7 @@ def _currency_alternative(code: str) -> CurrencyAlternative:
 def _role_alternative(role: EntityRoleKey) -> CurrencyAlternative:
     """One spec role -> a CurrencyAlternative for a role-bearing
     unit_not_resolved refusal. ``currency`` is the role shape a caller resubmits
-    and ``label`` the noun ``materialise.roles.axis_noun`` gives that role."""
+    and ``label`` the noun ``dfo_data_tools.platform.vocabulary.declared_roles.axis_noun`` gives that role."""
     return CurrencyAlternative(currency=IdentityCurrencyRole(role=role), label=axis_noun(role))
 
 

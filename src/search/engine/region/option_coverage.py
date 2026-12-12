@@ -14,18 +14,28 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
-from code_index.members import (
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
     SourceNotInFamily,
     eligible_datasets,
     index_decides,
     option_families,
 )
-from code_index.shared import get_index
-from materialise import GraphReader, facet_axis_value
-from materialise.enrichment import read_party_kinds
-from materialise.facets import currency_native_matches, role_bearing_facet_candidates_of
-from origin_catalogue import recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
+from dfo_data_tools.materialise.facets.candidates import (
+    role_bearing_facet_candidates_of,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    currency_native_matches,
+    facet_axis_value,
+)
+from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -113,10 +123,6 @@ from search.models import (
     Warning,
 )
 from search.observations import facet_value_label
-from series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import RoleNames
-from statvar_members import covers_role_keys
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +234,7 @@ def _enrich_entity_options(
 ) -> list[EntityOptions]:
     """Resolve member labels in one batch, using the dcid when a label lookup misses, and give
     each member the party kind the code index lists for it on its axis in the datasets that
-    publish the Spec's member statistical variables `sv_dcids` (`materialise.enrichment.read_party_kinds`).
+    publish the Spec's member statistical variables `sv_dcids` (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`).
     Without such a dataset every dataset is read, where a party whose kind differs between
     datasets has none.
 
@@ -286,14 +292,14 @@ class RoleServedFilter:
     (`CoverageIndex.served_extent`). It is served when the coverage index has a row of it
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
-    (`materialise.role_bearing_facets`). Use the union of years across those facets. For
+    (`dfo_data_tools.materialise.facets.candidates.role_bearing_facets`). Use the union of years across those facets. For
     `latest`, count groups with data in the shared year elected over all members' rows
     (`CoverageIndex.elected_family_year`, `CoverageIndex.series_years`). `probe_entities` maps each
     declared role name to its bound entities (`coverage_probe_role_entities`). A role it
     omits stays open. No graph or SDMX request is made.
 
     A member's count is exact when its observations fall in one facet collapse group
-    (`series_coverage.index.KeptFacets.groups`). A pair read elects one facet group per
+    (`dfo_data_tools.indexes.series_coverage.reads.series_years.KeptFacets.groups`). A pair read elects one facet group per
     member across role tuples, and may serve fewer observations when several groups exist.
     `bulk_read`, for an
     answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a
@@ -509,7 +515,7 @@ def _index_option_picks(
 ) -> dict[str, _IndexPick] | None:
     """For each of `values`, the members a pick of it on `prop` reads when the code index
     decides the picks: the family the index elects for `query` with `prop` bound to the
-    value (`code_index.members.option_families`), reduced to its antichain-minimal members,
+    value (`dfo_data_tools.indexes.code_index.views.members.option_families`), reduced to its antichain-minimal members,
     as a mint reduces the family that pick resolves. A pick another dataset serves reads
     that dataset's rows. None when the index does not decide the picks, or `query` names a
     dataset that does not publish its five-tuple."""
@@ -674,7 +680,7 @@ def option_axis_facts(
 def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
     """Whether a pick of an option of an answer over `shape` under `bindings` may elect a
     dataset other than the answer's: the code index decides the family and more than one
-    dataset is eligible for it (`code_index.members.eligible_datasets`). The answer's plan
+    dataset is eligible for it (`dfo_data_tools.indexes.code_index.views.members.eligible_datasets`). The answer's plan
     has only its dataset's observations, so it cannot count such an option."""
     query = shape_query(shape, bindings, ())
     index = get_index()
@@ -1344,7 +1350,7 @@ def _observed_facets(
     `facet_refusals.facet_refusal` judges unwindowed. Include a facet in the window if it
     has a point under `years`, and count the points every plan
     election weighs it by (`read_plan.points_in_years`).
-    Role-bearing statistical variables read `materialise.role_bearing_facets` over the coverage index
+    Role-bearing statistical variables read `dfo_data_tools.materialise.facets.candidates.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
     rows the role paths' refusals judge, each containing the points served under `years`
     (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a
@@ -1352,7 +1358,7 @@ def _observed_facets(
     `points_in_years` counts a subject facet. Materialisation selects from the same
     candidates. No graph or SDMX request is made on that path, and a `StatVar` the index does
     not cover is left out. With no range, or `latest`, every observation counts. The one
-    period a `latest` read serves each `StatVar` (`materialise.window.latest_period`) does not
+    period a `latest` read serves each `StatVar` (`dfo_data_tools.materialise.vocabulary.window.latest_period`) does not
     narrow a facet's weight.
     """
     year_window = years if isinstance(years, TimeWindow) else None
@@ -1361,7 +1367,7 @@ def _observed_facets(
     windowed: list[tuple[str, Facet, int]] = []
     if subject:
         # The unit menu lists every currency the scope admits. Lift the publisher code's
-        # unit filter (`origin_catalogue.unit_lifted_reads`) and apply the identity's unit below.
+        # unit filter (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`) and apply the identity's unit below.
         with unit_lifted_reads():
             facets_batch = graph.observation_facets_batch(list(sv_dcids), subject, needs_dates=True)
         for sv in sv_dcids:
@@ -1436,7 +1442,7 @@ def _facet_options(
     including it that honours those other pins has an observation inside `years`: binding a
     value with no point in the window returns `no_data` with reason `no_observations`. A
     value only some statistical variables include is withheld, since its pin is refused. The value
-    replaces the existing pin on its axis, so a pinned axis lists its alternatives. Values come from `materialise.facet_axis_value`, the rule a pinned ref
+    replaces the existing pin on its axis, so a pinned axis lists its alternatives. Values come from `dfo_data_tools.materialise.facets.facets.facet_axis_value`, the rule a pinned ref
     matches. On a `NULL_REF_FACET_AXES` axis, facets that declare no value form one more
     option, with no `ref`, which a null identity ref pins. It is listed only beside a
     declared value, so an axis no facet declares stays omitted. Rank by summed in-window

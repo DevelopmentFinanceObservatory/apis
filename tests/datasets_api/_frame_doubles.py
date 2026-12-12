@@ -17,9 +17,13 @@ from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import ArtifactRecord
-from materialise.formats import FRAME1_MEDIA_TYPE, read_canonical_frame, write_frame1
-from materialise.graph import Facet
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.formats import (
+    FRAME1_MEDIA_TYPE,
+    read_canonical_frame,
+    write_frame1,
+)
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._graph_doubles import FakeMintGraphReader

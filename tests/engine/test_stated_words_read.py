@@ -27,12 +27,12 @@ from search.engine.stated_words_read import (
 )
 from tests.engine._binders import FakeAsk, FixedBinder
 from tests.engine._harness import make_request, offline_resolve
-from tests.engine.test_bind import _shape
-from tests.engine.test_qualifier_guard import _READER_PERSONS, _run, _served, _state
+from tests.engine.test_bind import shape_draft
+from tests.engine.test_qualifier_guard import READER_PERSONS, qualifier_state, run, served_read
 from tests.fixtures import FakeLLM
 
 _PERSONS = replace(
-    _shape("Total population"),
+    shape_draft("Total population"),
     pop_type_dcid="Person",
     meas_prop_dcid="count",
     stat_type_dcid="measuredValue",
@@ -41,7 +41,7 @@ _PERSONS = replace(
 
 _SEX = SlotKeyDraft(axis="how", property_dcid="undataSex", label="Sex")
 _AGE = SlotKeyDraft(axis="how", property_dcid="undataAge", label="Age")
-_COMPLETION = replace(
+COMPLETION = replace(
     _PERSONS,
     label="School completion rate",
     slot_keys=(_SEX, _AGE),
@@ -52,12 +52,12 @@ _COMPLETION = replace(
         "undata/AGE-Y20T24": "20 to 24 years",
     },
 )
-_FEMALE = SlotBindingDraft(
+FEMALE = SlotBindingDraft(
     axis="how", property_dcid="undataSex", kind="value", value_dcids=["undata/SEX-F"]
 )
 # The code index declares the measure's headline series to mean age 0
 # (`CodeIndex.implied_values_of`).
-_LIFE_EXPECTANCY = replace(
+LIFE_EXPECTANCY = replace(
     _PERSONS,
     label="Life Expectancy",
     meas_prop_dcid="lifeExpectancy",
@@ -71,12 +71,12 @@ _LIFE_EXPECTANCY = replace(
     [
         (_PERSONS, (), ""),
         (
-            _COMPLETION,
-            (_FEMALE, SlotBindingDraft(axis="how", property_dcid="undataAge", kind="unbound")),
+            COMPLETION,
+            (FEMALE, SlotBindingDraft(axis="how", property_dcid="undataAge", kind="unbound")),
             "  restricted to, on its breakdowns: Sex=Female\n",
         ),
         (
-            _COMPLETION,
+            COMPLETION,
             (
                 SlotBindingDraft(
                     axis="how",
@@ -84,12 +84,12 @@ _LIFE_EXPECTANCY = replace(
                     kind="set",
                     value_dcids=["undata/AGE-Y15T19", "undata/AGE-Y20T24"],
                 ),
-                _FEMALE,
+                FEMALE,
             ),
             "  restricted to, on its breakdowns: Age=15 to 19 years or 20 to 24 years; Sex=Female\n",
         ),
         (
-            _COMPLETION,
+            COMPLETION,
             (
                 SlotBindingDraft(
                     axis="source",
@@ -97,13 +97,13 @@ _LIFE_EXPECTANCY = replace(
                     kind="value",
                     value_dcids=["dc/base/UNESCO"],
                 ),
-                _FEMALE,
+                FEMALE,
             ),
             "  restricted to, on its breakdowns: Sex=Female\n",
         ),
-        (_LIFE_EXPECTANCY, (), "  fixed by the measure's definition: Age=years 0\n"),
+        (LIFE_EXPECTANCY, (), "  fixed by the measure's definition: Age=years 0\n"),
         (
-            _LIFE_EXPECTANCY,
+            LIFE_EXPECTANCY,
             (
                 SlotBindingDraft(
                     axis="how", property_dcid="age", kind="value", value_dcids=["Years60"]
@@ -112,7 +112,7 @@ _LIFE_EXPECTANCY = replace(
             "  restricted to, on its breakdowns: Age=Years 60\n",
         ),
         (
-            _LIFE_EXPECTANCY,
+            LIFE_EXPECTANCY,
             (
                 SlotBindingDraft(
                     axis="how",
@@ -270,10 +270,10 @@ class _StatedLLM:
 def _request(words: tuple[str, ...]) -> StatedWordsRequest:
     return StatedWordsRequest(
         variable="stateless refugee population",
-        shape=_COMPLETION,
+        shape=COMPLETION,
         shape_index=0,
         words=words,
-        bindings=(_FEMALE,),
+        bindings=(FEMALE,),
         decision=None,
     )
 
@@ -290,9 +290,9 @@ def test_gemini_rates_the_words_in_one_call_of_its_own():
         (
             build_stated_words_prompt(
                 "stateless refugee population",
-                _COMPLETION,
+                COMPLETION,
                 ("stateless", "refugee"),
-                bindings=(_FEMALE,),
+                bindings=(FEMALE,),
             ),
             STATED_WORDS_SYSTEM_PROMPT,
             StatedWordsOutput,
@@ -319,14 +319,14 @@ def test_binding_repair_reads_gemini_s_rating(
     `phase_election._rate_unread_words` notes it as lost once, as it notes a read that
     leaves the word unrated."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
-        variable="refugee population", shape_draft=_READER_PERSONS, bindings=[], unplaced=[]
+    state = qualifier_state(
+        variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
     )
-    state.capped_shapes = [_READER_PERSONS]
+    state.capped_shapes = [READER_PERSONS]
     state.binder = GeminiBinder()
     state.llm = llm = _StatedLLM(answers, fail)
     with recording_degraded_reads() as lost:
-        qualifiers = _run(state)
+        qualifiers = run(state)
 
     assert len(llm.calls) == 1
     assert llm.calls[0][0].endswith("  0: refugee\n")
@@ -339,9 +339,9 @@ def test_binding_repair_reads_gemini_s_rating(
 @pytest.mark.parametrize(
     ("rated", "menu", "records", "degraded"),
     [
-        ({"refugee": 0.1}, [_READER_PERSONS], ["refugee"], []),
-        ({"refugee": 0.9}, [_READER_PERSONS], [], []),
-        ({}, [_READER_PERSONS], [], ["stated words unrated"]),
+        ({"refugee": 0.1}, [READER_PERSONS], ["refugee"], []),
+        ({"refugee": 0.9}, [READER_PERSONS], [], []),
+        ({}, [READER_PERSONS], [], ["stated words unrated"]),
         ({"refugee": 0.1}, [], [], ["stated words unrated"]),
     ],
     ids=["not-stated", "stated", "unanswered", "off-menu"],
@@ -352,8 +352,8 @@ def test_binding_repair_reads_jev_s_rating(search_settings, rated, menu, records
     question unanswered, or an elected shape outside the menu, leaves it unrated: it reads
     as stated and the read is noted as lost once."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
-        variable="refugee population", shape_draft=_READER_PERSONS, bindings=[], unplaced=[]
+    state = qualifier_state(
+        variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
     )
     state.capped_shapes = menu
     state.binder = JevBinder(ask=(ask := FakeAsk({})))
@@ -363,7 +363,7 @@ def test_binding_repair_reads_jev_s_rating(search_settings, rated, menu, records
         stated_words={(0, word): rating for word, rating in rated.items()},
     )
     with recording_degraded_reads() as lost:
-        qualifiers = _run(state)
+        qualifiers = run(state)
 
     assert ask.requests == []
     assert [q.text for q in qualifiers if q.evidence == "uncovered"] == records
@@ -402,8 +402,8 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     words in a request of its own; an answer on the menu shape reads the bind's rating and
     sends none."""
     search_settings(qualifier_coverage="refuse")
-    shapes = [replace(_READER_PERSONS, shape_id=f"shape{i}") for i in range(3)]
-    state = _state(
+    shapes = [replace(READER_PERSONS, shape_id=f"shape{i}") for i in range(3)]
+    state = qualifier_state(
         variable="refugee population", shape_draft=shapes[seat], bindings=[], unplaced=[]
     )
     state.capped_shapes = shapes[:1]
@@ -428,7 +428,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     assert state.capped_shapes == shapes
     state.binder = binder = _RecordingJev(ask := FakeAsk({}))
 
-    _run(state)
+    run(state)
 
     assert [request.on_bind_menu for request in binder.rated] == [on_bind_menu]
     assert len(ask.requests) == requests
@@ -440,19 +440,19 @@ def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_sett
     none of the stand-in's words, so Jev rates "refugee" on it in a request of its own,
     and its answer leaves no read lost."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
-        variable="refugee population", shape_draft=_READER_PERSONS, bindings=[], unplaced=[]
+    state = qualifier_state(
+        variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
     )
-    state.capped_shapes = [replace(_READER_PERSONS, shape_id="menu")]
+    state.capped_shapes = [replace(READER_PERSONS, shape_id="menu")]
     # The bind call keeps its decision and the size of the menu it read (`_phase_bind`).
     state.bind_menu_size = 1
     state.bind_result = _UniversalBindOutput(chosen_shape_index=0)
     state.bind_decision = BindResult(output=state.bind_result, binder="jev")
-    _stand_in_declined(state, Interpretation(shape=_READER_PERSONS, reason="variable_not_resolved"))
+    _stand_in_declined(state, Interpretation(shape=READER_PERSONS, reason="variable_not_resolved"))
     state.binder = binder = _RecordingJev(ask := FakeAsk({}, stated={"refugee": 0.1}))
 
     with recording_degraded_reads() as lost:
-        _run(state)
+        run(state)
 
     assert [(r.shape_index, r.on_bind_menu) for r in binder.rated] == [(1, False)]
     assert len(ask.requests) == 1
@@ -461,7 +461,7 @@ def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_sett
 
 # The bind elects "Refugee population", and the read serves the total population alone.
 _REFUGEES_SERVING_PERSONS = replace(
-    _READER_PERSONS,
+    READER_PERSONS,
     label="Refugee population",
     sv_arc_facts={
         "refugees": {"name": {"nodes": [{"value": "Refugee population"}]}},
@@ -473,7 +473,7 @@ _REFUGEES_SERVING_PERSONS = replace(
 def _serving_persons(binder: GeminiBinder | JevBinder, served: str = "persons") -> ResolveState:
     """The part "refugee population" electing `_REFUGEES_SERVING_PERSONS`, whose read
     served `served` alone, the total population unless named, rated by `binder`."""
-    state = _state(
+    state = qualifier_state(
         variable="refugee population",
         shape_draft=_REFUGEES_SERVING_PERSONS,
         bindings=[],
@@ -481,7 +481,7 @@ def _serving_persons(binder: GeminiBinder | JevBinder, served: str = "persons") 
     )
     state.capped_shapes = [_REFUGEES_SERVING_PERSONS]
     state.binder = binder
-    state.mat_result = _served(served)
+    state.mat_result = served_read(served)
     return state
 
 
@@ -492,7 +492,7 @@ def test_gemini_rates_the_words_on_the_one_series_the_read_served(search_setting
     state = _serving_persons(GeminiBinder())
     state.llm = llm = _StatedLLM([(0, False)])
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     ((prompt, _system, _schema),) = llm.calls
     assert "  the answer serves the series 'Total population'\n" in prompt
@@ -501,7 +501,7 @@ def test_gemini_rates_the_words_on_the_one_series_the_read_served(search_setting
 
 # The shape holds one series, labelled by the family read and named otherwise in the graph.
 _LONE_SERIES = replace(
-    _READER_PERSONS,
+    READER_PERSONS,
     label="Refugee population (female)",
     sv_arc_facts={"women": {"name": {"nodes": [{"value": "Women"}]}}},
 )
@@ -517,13 +517,15 @@ def test_a_read_serving_the_labelled_series_names_no_series(search_settings, sha
     prompt rates the words on the label alone though the series' own name differs. A shape
     that also holds the series the label names serves another, which the prompt names."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(variable="refugee population", shape_draft=shape, bindings=[], unplaced=[])
+    state = qualifier_state(
+        variable="refugee population", shape_draft=shape, bindings=[], unplaced=[]
+    )
     state.capped_shapes = [shape]
     state.binder = GeminiBinder()
-    state.mat_result = _served(served)
+    state.mat_result = served_read(served)
     state.llm = llm = _StatedLLM([(0, True), (1, True)])
 
-    _run(state)
+    run(state)
 
     ((prompt, _system, _schema),) = llm.calls
     assert ("the answer serves" in prompt) == named
@@ -549,7 +551,7 @@ def test_jev_rates_its_words_again_on_the_one_series_the_read_served(
         stated_words={(0, "refugee"): 0.9},
     )
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [
         f"served as {quoted}" in questions["unread|0|0"]["instructions"]

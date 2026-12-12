@@ -1,7 +1,7 @@
 """An index member recorded under two datasets is read from its elected one on every door.
 
 The answer-invariants world's `overlap` rows hold a broad `Ids` source and a narrower `Alt`
-one for one flow variable. `code_index.members.index_family` is replaced where Search calls
+one for one flow variable. `dfo_data_tools.indexes.code_index.views.members.index_family` is replaced where Search calls
 it, so the family elects `Alt` for a row recorded under both and `shape_member_facts` runs
 as written, on the first answer's recall and on a resubmit's posted member alike. Ranking
 alone would serve `Ids`.
@@ -13,14 +13,15 @@ import dataclasses
 
 import pytest
 
-from code_index.members import DatasetFamily
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, StatVarRow
-from materialise import MaterialisationRequest, materialise_preview
-from materialise.errors import MaterialisationError
-from materialise.facets import ElectedDataset, FacetBinding
-from materialise.rate_tables import RateTableCache
-from materialise.window import RequestedWindow
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.run.pipeline import materialise_preview
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import source_scope, spec_build
 from search.engine.region.option_coverage import _maybe_build_facet_options
 from search.engine.retrieval import bound_values
@@ -240,8 +241,8 @@ def test_a_member_only_unrecorded_datasets_publish_is_refused_as_the_mint_refuse
     it with the platform's catch-all, the status, code and retry advice the mint's door
     gives it."""
     from datasets_api.doors.mint_errors import classify_mint_exception
-    from dfo_platform import refusal
-    from materialise.errors import DatasetDisagreementError
+    from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
+    from dfo_data_tools.platform.web import refusal
     from search.engine.app import classify_search_exception
 
     world = _electing(monkeypatch, search_settings, route, provenance=_STALE, recorded=(_STALE,))
@@ -271,7 +272,7 @@ def test_a_window_holding_only_unrecorded_points_is_no_disagreement(
     the member in other years, so the mint, whose candidates span every year, serves `Ids`.
     The answer raises no disagreement either, and as `Ids` holds no point in those years it
     answers `no_observations`."""
-    from materialise.window import RequestedWindow
+    from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from search.engine.extract import DateRequest
     from search.models import TimeWindow
 

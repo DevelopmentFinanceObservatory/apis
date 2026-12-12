@@ -1,5 +1,5 @@
 """A render's collapse of frame slices, folded over integer codes
-(`materialise.groupby_codes.collapse_codes`), answers and refuses as the whole-table row engine
+(`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), answers and refuses as the whole-table row engine
 does, through `render._reshape`.
 
 Each seed draws an index, a frame and a groupby: which StatVars hold rows and in which cells,
@@ -24,28 +24,35 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, FrameError
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.declarations import CRS, DATASETS
-from code_index.types import PartyRow, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
-from dfo_analysis_engine import sums
-from dfo_analysis_engine.engine import aggregate, two_sided
-from dfo_analysis_engine.engine import common as engine_common
-from dfo_analysis_engine.engine.aggregate import run_aggregate
-from dfo_analysis_engine.engine.common import pooled_parties
-from dfo_analysis_engine.engine.two_sided import sum_side
-from materialise import groupby_codes
-from materialise import reshape as reshape_module
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import (
+from dfo_analysis_engine.kernel import common as engine_common
+from dfo_analysis_engine.kernel.common import pooled_parties
+from dfo_analysis_engine.paired_verbs import two_sided
+from dfo_analysis_engine.paired_verbs.two_sided import sum_side
+from dfo_analysis_engine.verbs import aggregate
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
+from dfo_analysis_engine.vocabulary import sums
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.output import reshape as reshape_module
+from dfo_data_tools.materialise.output.formats import Table, canonical_frame_rows
+from dfo_data_tools.materialise.output.reshape import ExpectedPopulation
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
     OverCeilingError,
 )
-from materialise.formats import Table, canonical_frame_rows
-from materialise.reshape import ExpectedPopulation
-from materialise.reshape import Table as ReshapeTable
 
 from ._graph_doubles import FakeMintGraphReader
 
@@ -807,9 +814,9 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
     """Two groups, the first in the later year and holding the smaller value. Sorted on the
     group key first, the years order them and `value` is never turned into a sort key; with
     `value` first, it orders them."""
-    codes = groupby_codes._Codes(
+    codes = groupby_codes.Codes(
         columns={
-            "time_period": groupby_codes._Column(
+            "time_period": groupby_codes.Column(
                 codes=pa.array([0, 1], pa.int32()), cells=pa.array(["2021", "2020"])
             )
         },
@@ -822,9 +829,9 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         attribute_columns=(),
         facet_order={},
         methods=(None,),
-        rows=cast(groupby_codes._Rows, None),
+        rows=cast(groupby_codes.Rows, None),
     )
-    rows = groupby_codes._Rows(
+    rows = groupby_codes.Rows(
         origin=pa.array([0, 1], pa.int32()),
         stat_var=pa.array([0, 0], pa.int32()),
         value=pa.array([1.0, 9.0]),
@@ -833,15 +840,15 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         attributes=(),
     )
     texts: list[pa.Array] = []
-    value_texts = groupby_codes._value_texts
+    value_texts = groupby_codes.value_texts
 
     def spy(array: pa.Array) -> pa.Array:
         texts.append(array)
         return value_texts(array)
 
-    monkeypatch.setattr(groupby_codes, "_value_texts", spy)
+    monkeypatch.setattr(groupby_codes, "value_texts", spy)
 
-    table = groupby_codes._output_table(codes, rows, columns=columns)
+    table = groupby_codes.output_table(codes, rows, columns=columns)
 
     assert table.column("value").to_pylist() == values
     assert bool(texts) is reads_value

@@ -12,11 +12,16 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from code_index import shared as code_index_shared
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
-from origin_catalogue.families import FamilyKey
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureValueRow,
+    PartlyStatedValue,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,
@@ -57,16 +62,16 @@ def _run(coro):
 
 
 # Minimal recall data for resolve_variable's failed-bind cases.
-_RESOLVE_SV = "Count_Person"
-_RESOLVE_DETECT_QUERY = "population"
+RESOLVE_SV = "Count_Person"
+RESOLVE_DETECT_QUERY = "population"
 
-_RESOLVE_NODES: dict = {
+RESOLVE_NODES: dict = {
     "Person": {"label": "Person"},
     "count": {"label": "count"},
     "measuredValue": {"label": "Measured Value"},
     "observationAbout": {"label": "observation about"},
     "country/KEN": {"label": "Kenya", "type": "Country"},
-    _RESOLVE_SV: {
+    RESOLVE_SV: {
         "label": "Population",
         "type": "StatisticalVariable",
         "arcs": {
@@ -77,11 +82,11 @@ _RESOLVE_NODES: dict = {
         },
     },
 }
-_RESOLVE_DETECT: dict = {_RESOLVE_DETECT_QUERY: {"svs": [_RESOLVE_SV], "entities": []}}
-_RESOLVE_RESOLVE: dict = {"Kenya": "country/KEN"}
+_RESOLVE_DETECT: dict = {RESOLVE_DETECT_QUERY: {"svs": [RESOLVE_SV], "entities": []}}
+RESOLVE_RESOLVE: dict = {"Kenya": "country/KEN"}
 
 
-def _shape(
+def shape_draft(
     shape_id: str,
     *,
     slot_keys: tuple[SlotKeyDraft, ...] = (),
@@ -145,12 +150,12 @@ def test_split_stray_bindings_drops_drafts_on_another_shapes_slots():
     elected shape holds and splits off the rest; the same bindings on the shape that holds
     the slot are all kept."""
     shapes = [
-        _shape(
+        shape_draft(
             "count_person_by_gender",
             slot_keys=(_GENDER_SLOT,),
             slot_taxonomy={"how:gender": ["Male", "Female"]},
         ),
-        _shape("count_person"),
+        shape_draft("count_person"),
     ]
     gender = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
@@ -168,7 +173,7 @@ def test_split_stray_bindings_drops_drafts_on_another_shapes_slots():
 
 def test_bind_universal_chooses_shape_and_binds_slots(bind):
     shapes = [
-        _shape(
+        shape_draft(
             "count_person_female",
             slot_keys=(_GENDER_SLOT,),
             slot_taxonomy={"how:gender": ["Male", "Female"]},
@@ -195,7 +200,7 @@ def test_bind_universal_unbinds_a_source_draft_the_model_writes(bind):
     """Only the engine names a dataset, so a source-axis value from the model comes back
     unbound, the engine's draft, and every other draft comes back as written, stamped as
     the reply's."""
-    shapes = [_shape("count_person_gender", slot_keys=(_GENDER_SLOT,), score=0.9)]
+    shapes = [shape_draft("count_person_gender", slot_keys=(_GENDER_SLOT,), score=0.9)]
     gender = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
     )
@@ -298,7 +303,7 @@ def _debt_shape(*members: str) -> ShapeDraft:
     population_type = "DebtCommitment" if _COMMITMENT in members else "DebtFlow"
     lender = {"financialFlowType": "ServicingPayment", "financingResource": "DebtInstrument"}
     return dataclasses.replace(
-        _shape(
+        shape_draft(
             "debt",
             slot_keys=(_RESOURCE_SLOT,),
             slot_taxonomy={
@@ -505,9 +510,11 @@ def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
         bind_module, "held_family_exact", lambda shape: shape.held_family == _UNDER5_FAMILY
     )
     shapes = [
-        _shape("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
+        shape_draft("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
         dataclasses.replace(
-            _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+            shape_draft(
+                "under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}
+            ),
             held_family=_UNDER5_FAMILY,
         ),
     ]
@@ -545,8 +552,8 @@ def test_who_drafted_a_binding_stays_out_of_the_schema_the_model_fills_and_of_du
 
 def test_bind_universal_picks_non_first_shape(bind):
     shapes = [
-        _shape("wrong_shape", score=0.9),
-        _shape("right_shape", score=0.6),
+        shape_draft("wrong_shape", score=0.9),
+        shape_draft("right_shape", score=0.6),
     ]
     output = elected_reply(1, bindings=[], also_plausible=None)
     result, _ = _run(bind("some variable", shapes, llm=_StubLLM(output)))
@@ -554,7 +561,7 @@ def test_bind_universal_picks_non_first_shape(bind):
 
 
 def test_bind_universal_also_plausible_ranked(bind):
-    shapes = [_shape("a"), _shape("b"), _shape("c")]
+    shapes = [shape_draft("a"), shape_draft("b"), shape_draft("c")]
     output = elected_reply(0, bindings=[], also_plausible=[2, 1])
     result, _ = _run(bind("ambiguous variable", shapes, llm=_StubLLM(output)))
     assert result.also_plausible == [2, 1]
@@ -564,7 +571,7 @@ def test_bind_universal_also_plausible_ranked(bind):
 
 
 def test_bind_universal_off_topic_sets_ask(bind):
-    shapes = [_shape("unrelated_shape")]
+    shapes = [shape_draft("unrelated_shape")]
     output = _UniversalBindOutput(
         chosen_shape_index=0,
         bindings=[],
@@ -596,9 +603,7 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
                 return NO_QUANTITY
             raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
-    graph = FakeGraph(
-        nodes=_RESOLVE_NODES, detect=_RESOLVE_DETECT, resolve=_RESOLVE_RESOLVE, obs={}
-    )
+    graph = FakeGraph(nodes=RESOLVE_NODES, detect=_RESOLVE_DETECT, resolve=RESOLVE_RESOLVE, obs={})
 
     result = asyncio.run(
         resolve_variable(
@@ -661,11 +666,11 @@ def _resolve_population(llm, *, query_text=None, dropped_qualifier_phrases=()):
     from tests.fixtures import FakeGraph, make_resolver
 
     graph = FakeGraph(
-        nodes=_RESOLVE_NODES,
+        nodes=RESOLVE_NODES,
         detect=_RESOLVE_DETECT,
-        resolve=_RESOLVE_RESOLVE,
+        resolve=RESOLVE_RESOLVE,
         obs={
-            f"{_RESOLVE_SV}|country/KEN": [
+            f"{RESOLVE_SV}|country/KEN": [
                 {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}
             ]
         },
@@ -733,7 +738,7 @@ def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
     recall sample may lack a value a member holds, and the set stays as written."""
     monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
     shape = dataclasses.replace(
-        _shape("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
+        shape_draft("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
         slot_taxonomy_index_sourced=index_sourced_taxonomy,
     )
     drafted = SlotBindingDraft(
@@ -766,7 +771,7 @@ def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
 
     assert result.status == "definite"
     (spec,) = result.specs
-    assert [m.ref.ref for m in spec.resolved.members] == [_RESOLVE_SV]
+    assert [m.ref.ref for m in spec.resolved.members] == [RESOLVE_SV]
     assert [fact.asked for fact in result.departure_facts.values()] == [
         value for draft in drafts for value in draft.value_dcids
     ]
@@ -806,7 +811,7 @@ def test_a_stray_value_named_outside_the_variable_refuses(query_text, dropped):
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
     assert [q.text for q in result.unbound_qualifiers] == ["Female"]
     assert result.flagged_match is not None
-    assert [m.ref.ref for m in result.flagged_match[0].resolved.members] == [_RESOLVE_SV]
+    assert [m.ref.ref for m in result.flagged_match[0].resolved.members] == [RESOLVE_SV]
 
 
 @pytest.mark.parametrize("phrase", ["female population", "population of women"])
@@ -830,7 +835,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         "get_measure_index",
         lambda: dataclasses.replace(measure_index, values=(*measure_index.values, female)),
     )
-    population, by_sex = _shape("population"), _shape("by_sex", slot_keys=(_GENDER_SLOT,))
+    population, by_sex = shape_draft("population"), shape_draft("by_sex", slot_keys=(_GENDER_SLOT,))
     state = SimpleNamespace(
         capped_shapes=[population],
         label_dcids=lambda values: values,
@@ -992,7 +997,7 @@ _HEAD_WIDGET_PROMPT = (
 
 def test_no_dropped_phrases_keeps_a_recall_sourced_prompt_byte_identical_to_head():
     """An empty dropped-phrase list preserves the prompt bytes."""
-    shape = _shape(
+    shape = shape_draft(
         "widget",
         slot_keys=(_MATERIAL_SLOT, _FINISH_SLOT),
         slot_taxonomy={"what:material": ["Plastic", "Metal"], "how:finish": ["Matte", "Glossy"]},
@@ -1009,7 +1014,7 @@ def test_a_recall_sourced_shapes_slot_shows_its_value_labels():
     """A walked or held-family shape labels its values from `value_labels`, as an
     index-sourced shape does from its code rows; a label repeating its dcid is left out."""
     shape = dataclasses.replace(
-        _shape(
+        shape_draft(
             "widget",
             slot_keys=(_MATERIAL_SLOT,),
             slot_taxonomy={"what:material": ["undata/MAT-P", "undata/MAT-M"]},
@@ -1027,7 +1032,7 @@ def test_a_recall_sourced_shapes_slot_shows_its_value_labels():
 def test_each_menu_shape_states_whether_it_has_data_at_the_named_places():
     """One line per shape, after its origin: yes, no, or unknown where no read settled it.
     A part naming no place passes no availability, and the shapes carry no such line."""
-    shapes = [_shape("a"), _shape("b"), _shape("c")]
+    shapes = [shape_draft("a"), shape_draft("b"), shape_draft("c")]
     prompt = _build_universal_bind_prompt("widget", shapes, availability=[True, False, None])
 
     assert [
@@ -1095,7 +1100,7 @@ def test_a_schema_term_denominator_shows_its_meaning(denominator, unresolved, da
     whose total it divides by (`DatasetDeclaration.ratio_base_axis`) names that party, so
     DAC1's share of the donor's GNI and DAC2a's share of the recipient's read apart."""
     shape = dataclasses.replace(
-        _shape("gdp"),
+        shape_draft("gdp"),
         meas_qual_dcid="Nominal",
         meas_denom_dcid=denominator,
         meas_denom_unresolved=unresolved,
@@ -1115,16 +1120,16 @@ _GDP_VALUE = "GrossDomesticProduction"
 # The education codes of the code index's CRS amount and grant-equivalent families: the
 # amount family lists the rollups 110 to 114 beside the leaves, the grant-equivalent family
 # the leaves alone.
-_EDUCATION_LEAVES = [
+EDUCATION_LEAVES = [
     f"CRSPurposeCode{code}"
     for code in (
         *(11110, 11120, 11130, 11182, 11220, 11230, 11231, 11232),
         *(11240, 11250, 11260, 11320, 11321, 11322, 11330, 11420, 11430),
     )
 ]
-_EDUCATION_AMOUNT = [
+EDUCATION_AMOUNT = [
     *(f"CRSPurposeCode{code}" for code in (110, 111, 112, 113, 114)),
-    *_EDUCATION_LEAVES,
+    *EDUCATION_LEAVES,
 ]
 
 
@@ -1174,16 +1179,16 @@ _EDUCATION_AMOUNT = [
             id="bound-parent-it-holds-only-a-child-of",
         ),
         pytest.param(
-            {"slot_taxonomy": {"how:activitySource": _EDUCATION_LEAVES}},
-            {"slot_taxonomy": {"how:activitySource": _EDUCATION_AMOUNT}},
+            {"slot_taxonomy": {"how:activitySource": EDUCATION_LEAVES}},
+            {"slot_taxonomy": {"how:activitySource": EDUCATION_AMOUNT}},
             "CRSPurposeCode110",
             (),
             0,
             id="bound-parent-one-lists-beside-the-leaves-both-hold",
         ),
         pytest.param(
-            {"slot_taxonomy": {"how:activitySource": _EDUCATION_LEAVES[1:]}},
-            {"slot_taxonomy": {"how:activitySource": _EDUCATION_AMOUNT}},
+            {"slot_taxonomy": {"how:activitySource": EDUCATION_LEAVES[1:]}},
+            {"slot_taxonomy": {"how:activitySource": EDUCATION_AMOUNT}},
             "CRSPurposeCode110",
             (),
             1,
@@ -1217,7 +1222,7 @@ def test_the_rank_elects_among_shapes_the_menu_states_alike(
     only as the same arc. A bound parent the second shape lists beside its leaves reads
     alike on a first shape listing the leaves alone."""
     chosen = dataclasses.replace(
-        _shape(
+        shape_draft(
             "gdp-per-capita",
             slot_keys=(_SOURCE_SLOT,),
             slot_taxonomy={"how:activitySource": [_GDP_VALUE, "NetDomesticProduction"]},
@@ -1271,7 +1276,7 @@ def test_a_bound_parent_reads_alike_whatever_leaves_only_another_datasets_rows_h
     an IATI shape passes over 12320, which only CRS rows hold: a shape listing the parent
     beside its leaves reads it as one listing the leaves alone."""
     listing = dataclasses.replace(
-        _shape("parent", slot_taxonomy={"how:crsPurpose": [parent, *leaves]}),
+        shape_draft("parent", slot_taxonomy={"how:crsPurpose": [parent, *leaves]}),
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
         meas_qual_dcid="Nominal",
@@ -1288,7 +1293,7 @@ def _flow_listing(dataset: str, codes: list[str]) -> ShapeDraft:
     """A shape of nominal financial-flow amounts built from the family `dataset` publishes,
     whose purpose slot lists `codes`."""
     return dataclasses.replace(
-        _shape(f"{dataset}-{'-'.join(codes)}", slot_taxonomy={"how:crsPurpose": codes}),
+        shape_draft(f"{dataset}-{'-'.join(codes)}", slot_taxonomy={"how:crsPurpose": codes}),
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
         meas_qual_dcid="Nominal",
@@ -1347,7 +1352,7 @@ def test_a_parent_none_of_whose_leaves_the_rows_hold_covers_itself():
     within the IATI dataset the parent covers itself, and a shape listing only its sibling
     421 does not read it alike."""
     listing = dataclasses.replace(
-        _shape("parent", slot_taxonomy={"how:crsTypeOfFinance": ["CRSTypeOfFinance422"]}),
+        shape_draft("parent", slot_taxonomy={"how:crsTypeOfFinance": ["CRSTypeOfFinance422"]}),
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
         meas_qual_dcid="Nominal",
@@ -1364,7 +1369,7 @@ def test_a_parent_none_of_whose_leaves_the_rows_hold_covers_itself():
 
 
 def test_dropped_qualifiers_block_renders_only_when_phrases_exist():
-    shape = _shape("widget")
+    shape = shape_draft("widget")
     without = _build_universal_bind_prompt("widget variable", [shape])
     assert "DROPPED QUALIFIERS" not in without
 
@@ -1379,7 +1384,7 @@ def test_dropped_qualifiers_block_renders_only_when_phrases_exist():
 
 def test_withheld_measure_axes_drop_an_index_sourced_shapes_slots_and_keep_the_default():
     shape = dataclasses.replace(
-        _shape(
+        shape_draft(
             "widget",
             slot_keys=(_MATERIAL_SLOT, _FINISH_SLOT),
             slot_taxonomy={
@@ -1407,7 +1412,7 @@ def test_withheld_measure_axes_drop_an_index_sourced_shapes_slots_and_keep_the_d
 
 def test_withheld_measure_axes_leave_a_recall_sourced_shapes_slots_for_the_binder():
     """No election reads a recall-sourced shape's members, so the binder binds the axis."""
-    shape = _shape(
+    shape = shape_draft(
         "widget",
         slot_keys=(_MATERIAL_SLOT, _FINISH_SLOT),
         slot_taxonomy={"what:material": ["Plastic", "Metal"], "how:finish": ["Matte", "Glossy"]},
@@ -1532,7 +1537,7 @@ def test_the_frame_opens_the_prompt_as_fixed_context(
     frame = _ghana_debt_frame(
         variable, stated_form=stated_form, named_denominator=named_denominator
     )
-    prompt = _build_universal_bind_prompt(variable, [_shape("widget")], frame=frame)
+    prompt = _build_universal_bind_prompt(variable, [shape_draft("widget")], frame=frame)
 
     assert prompt.startswith(
         f"Variable phrase: {variable}\n\n"
@@ -1564,7 +1569,9 @@ def test_a_stated_direction_and_a_rank_operation_reach_the_frame_block():
         open_axes=frozenset({"origin"}),
     )
 
-    prompt = _build_universal_bind_prompt("external debt by creditor", [_shape("w")], frame=frame)
+    prompt = _build_universal_bind_prompt(
+        "external debt by creditor", [shape_draft("w")], frame=frame
+    )
 
     assert "  place: Kenya (direction destination, stated)\n" in prompt
     assert "  years: all [default]\n" in prompt
@@ -1624,7 +1631,7 @@ def test_a_frame_place_shows_a_set_by_its_name_and_count_and_one_place_by_its_dc
         slot_defaults=(),
     )
 
-    prompt = _build_universal_bind_prompt("aid", [_shape("w")], frame=frame)
+    prompt = _build_universal_bind_prompt("aid", [shape_draft("w")], frame=frame)
 
     assert line in prompt
     assert "country/A00" not in prompt
@@ -1632,10 +1639,10 @@ def test_a_frame_place_shows_a_set_by_its_name_and_count_and_one_place_by_its_dc
 
 def test_a_role_bearing_shape_shows_its_roles_and_no_shape_shows_a_score():
     flows = dataclasses.replace(
-        _shape("crs-oda"), declared_roles=("financingProvider", "financingRecipient")
+        shape_draft("crs-oda"), declared_roles=("financingProvider", "financingRecipient")
     )
 
-    prompt = _build_universal_bind_prompt("aid to Kenya", [flows, _shape("population")])
+    prompt = _build_universal_bind_prompt("aid to Kenya", [flows, shape_draft("population")])
 
     assert "  family: flow with roles financingProvider, financingRecipient\n" in prompt
     assert prompt.count("  family: standard Data Commons\n") == 1
@@ -1646,7 +1653,7 @@ def test_readings_refused_on_a_pinned_part_follow_the_menu_as_not_electable():
     """The Ghana debt-to-GDP menu: the dollar level fails the rate form "ratio" names."""
     prompt = _build_universal_bind_prompt(
         "debt to GDP ratio",
-        [_shape("widget")],
+        [shape_draft("widget")],
         refused=[
             Interpretation(
                 shape=_GHANA_DEBT_LEVEL,

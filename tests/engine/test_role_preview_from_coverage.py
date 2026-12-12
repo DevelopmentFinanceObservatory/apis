@@ -4,7 +4,8 @@ Tests pin antichain reduction and avoid member enumeration."""
 from __future__ import annotations
 
 import search.engine.retrieval.read_plan as read_plan
-import statvar_members
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -14,19 +15,18 @@ from search.engine.region.codes import (
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import minimal_constraint_svs
 from search.observations import observation_settings
-from series_coverage.schema import RoleNames
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import build_observations_planned
 from tests.fixtures import FakeGraph
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 # _minimal_constraint_svs reduction tests use fixed, empty absent-reading facts.
 
 
 def test_minimal_constraint_svs_uses_the_shared_package_reduction():
     # Both modules must expose the same reduction function.
-    assert read_plan.antichain_minimal_ids is statvar_members.antichain_minimal_ids
+    assert read_plan.antichain_minimal_ids is role_elections.antichain_minimal_ids
 
 
 def test_minimal_constraint_svs_drops_the_dominated_part(monkeypatch):
@@ -159,7 +159,11 @@ def _unreachable_enumerate_members(*args: object, **kwargs: object) -> None:
 
 def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(monkeypatch):
     """Bulk preview caps series and warns when recipients exceed the cap."""
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable_enumerate_members)
+    monkeypatch.setattr(
+        enumerate,
+        "enumerate_members",
+        _unreachable_enumerate_members,
+    )
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_TOTAL_SV, "F1", _DONOR, r, [2020]) for r in _RECIPIENTS],
@@ -189,7 +193,11 @@ def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(mon
 
 def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(monkeypatch):
     """Small role-bearing previews also skip member enumeration."""
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable_enumerate_members)
+    monkeypatch.setattr(
+        enumerate,
+        "enumerate_members",
+        _unreachable_enumerate_members,
+    )
     small_recipients = _RECIPIENTS[:3]
     sdmx = FakeSdmxClient(
         observations={
@@ -268,14 +276,14 @@ def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeyp
 def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
     """A dateless bulk read of CRS flows to 2025, which the dev catalogue marks partial from
     2025, previews 2023 and 2024 alone, as a mint of the same identity cuts its 2025 rows
-    (`materialise.columnar.selected_mask`)."""
+    (`dfo_data_tools.materialise.frames.columnar.selected_mask`)."""
     from dataclasses import replace
 
-    from origin_catalogue import bound_catalogue
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from tests.engine import test_held_back_answer as held_back_answer
 
-    crs = held_back_answer._CRS
+    crs = held_back_answer.CRS
     years = ["2023", "2024", "2025"]
     index = patch_coverage(
         monkeypatch,
@@ -291,7 +299,7 @@ def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
             }
         }
     )
-    with bound_catalogue(held_back_answer._catalogue()):
+    with bound_catalogue(held_back_answer.catalogue()):
         observations, _warn = build_observations_planned(
             [_TOTAL_SV],
             _obs_entities(_RECIPIENTS),

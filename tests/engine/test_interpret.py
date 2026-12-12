@@ -7,8 +7,8 @@ from concurrent.futures import Future
 
 import pytest
 
-from code_index.shared import get_index
-from entity_resolution import Resolved
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.errors import GraphInfraError
 from search.engine.interpret import (
@@ -20,8 +20,8 @@ from search.engine.interpret import (
     detect_measure,
     recall,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 def run(coro):

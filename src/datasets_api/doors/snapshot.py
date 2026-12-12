@@ -48,7 +48,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from artifact_store import Tier
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -107,9 +106,10 @@ from datasets_api.retention import with_retention
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dfo_platform.build import build_commit
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
@@ -128,7 +128,7 @@ def _stored_snapshot_manifest(
     stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
 ) -> Manifest:
     """The stored version's manifest with no artefacts, its `output_options` derived from its
-    stored profile and the current capabilities of the serving `code_index`."""
+    stored profile and the current capabilities of the serving `dfo_data_tools.indexes.code_index`."""
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
@@ -408,7 +408,7 @@ def read_snapshot_manifest(
     `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). Each
     file states the move facts stored for it under that stamp and the version's judged digest
     (`move_facts.stored_judged`, `render.stored_artifact_entry`).
-    `code_index` is the serving code index, whose declarations and parties derive the
+    `dfo_data_tools.indexes.code_index` is the serving code index, whose declarations and parties derive the
     manifest's `output_options`.
     """
     read_at = now()
@@ -490,7 +490,7 @@ def read_snapshot_currency(
     revoked_under: Sequence[str] = (),
 ) -> Manifest:
     """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    and `code_index` are `read_snapshot_manifest`'s.
+    and `dfo_data_tools.indexes.code_index` are `read_snapshot_manifest`'s.
 
     Check spec, version, and revocation once, then return an empty artefact list.
     """

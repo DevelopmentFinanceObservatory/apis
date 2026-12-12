@@ -11,13 +11,18 @@ from collections import Counter
 import pytest
 from fastapi import APIRouter
 
-from assembler.errors import FrameUnavailable, WriteRefused
-from assembler.fakes import FakeReleaseRegistry
-from assembler.ports import FrameUnavailableReason
-from dfo_platform import Alternative, ProblemSpec, codes
-from dfo_platform import refusal as platform_refusal
-from dfo_platform.codes import bound_registry_endpoint
-from dfo_platform.doors import DoorContribution, check_endpoint_exemplars, combine_classifiers
+from dfo_data_tools.assembler.core.errors import WriteRefused
+from dfo_data_tools.assembler.core.ports import FrameUnavailable, FrameUnavailableReason
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
+from dfo_data_tools.platform.web import refusal as platform_refusal
+from dfo_data_tools.platform.web.doors import (
+    DoorContribution,
+    check_endpoint_exemplars,
+    combine_classifiers,
+)
+from dfo_data_tools.platform.wire import codes
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
 from presentation_api import refusals
 from presentation_api.app import presentation_surface
 from presentation_api.codes import (
@@ -93,9 +98,9 @@ def test_every_presentation_refusal_goes_out_at_its_registered_status(
 def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
     monkeypatch: pytest.MonkeyPatch, release_registry: FakeReleaseRegistry
 ):
-    real = codes._problem_statuses
+    real = codes.problem_statuses
     monkeypatch.setattr(
-        codes, "_problem_statuses", lambda code: {} if code == "write_refused" else real(code)
+        codes, "problem_statuses", lambda code: {} if code == "write_refused" else real(code)
     )
 
     with pytest.raises(LookupError):

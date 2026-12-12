@@ -16,11 +16,14 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Admission, EntityResolver, Resolution
-from materialise import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -72,7 +75,6 @@ from search.models import (
     asked_open_axes,
 )
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions
@@ -110,7 +112,7 @@ class PartyReading:
 # The directional role axes ParsedPart's role_text-less generic echo cannot
 # express, derived from `RoleAxis` ("origin"/"destination")
 # rather than hardcoded, so a sibling axis added to that vocabulary is picked
-# up here automatically. RoleAxis is a PEP 695 `type` alias (dfo_platform),
+# up here automatically. RoleAxis is a PEP 695 `type` alias (dfo_data_tools.platform),
 # so its Literal members sit behind __value__ -- get_args(RoleAxis) itself
 # returns (). See _leg_restatement.
 _DIRECTIONAL_ROLES: frozenset[str] = frozenset(get_args(RoleAxis.__value__))

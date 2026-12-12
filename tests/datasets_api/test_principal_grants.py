@@ -13,7 +13,7 @@ from starlette.types import Message
 
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.principals import Grant, Principals
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import LiveSpecRegistry
 
 from ._app_factories import make_app

@@ -9,16 +9,16 @@ Two readers supply the facets, each admitted per facet by the request's catalogu
   entities are parties per graph role, split into parties, totals and residual entries
   (`VariableSummary.party_counts`).
 - Every other variable, base, UN and the roleless DFO variables, reads its facet profile
-  (`materialise.facet_profile.FacetProfile`): the facets the graph admitted at its default place
+  (`dfo_data_tools.materialise.facets.facet_profile.FacetProfile`): the facets the graph admitted at its default place
   scope and the places each was admitted at. Its entities are places counted by kind.
 
-The default is the profile's `default`, the facets `materialise.group_facets.group_served`
+The default is the profile's `default`, the facets `dfo_data_tools.materialise.facets.group_facets.group_served`
 elects for a request naming no place, years or facet, so the card and that request cannot
 disagree. For a role-bearing variable it is the coverage election the same probe gives.
 
 Within a source, facets group by measurement method, period and scaling. A unit
 folds into the group's `national_currency` when it is a currency and the graph's
-`nationalCurrencyOf` (`materialise.national_currency.read_national_currencies`) names it for
+`nationalCurrencyOf` (`dfo_data_tools.materialise.facets.national_currency.read_national_currencies`) names it for
 every place its facet covers. A place with no mapping keeps the facet in the plain fold. Spans
 are unions over places and claim no continuity at any one place.
 
@@ -40,21 +40,21 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, Field
 
-from code_index.types import PartyRow
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.facets.candidates import unit_currency_code
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef
-from materialise.facet_profile import FacetProfile
-from materialise.facets import unit_currency_code
-from origin_catalogue import Catalogue
-from unit_words.currency_nouns import currency_noun
-from unit_words.price_basis import price_basis, price_basis_phrase
-from unit_words.unit_class import classify_unit
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the graph install.
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import RoleNames
-    from series_coverage.summary import PartyCounts, VariableSummary
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+    from dfo_data_tools.indexes.series_coverage.summary import PartyCounts, VariableSummary
 
 AVAILABILITY_GAP = "stat_var.availability"
 """The gap of a card whose availability could not be read. It is transient."""
@@ -380,7 +380,7 @@ def build_availability(
     (`read_national_currencies`; an empty map folds nothing), `place_kind` a place's wire kind,
     `None` while the kinds are unread, which leaves `summary.places` and each
     `sources[].places` null, and `labels` the graph names of units and methods. A currency unit
-    reads as its noun with the price basis its unit states (`unit_words.price_basis_phrase`):
+    reads as its noun with the price basis its unit states (`dfo_data_tools.indexes.unit_words.price_basis.price_basis_phrase`):
     "US dollars", "current US dollars", "chained 2017 US dollars"."""
     profile = held.profile
     fold = _counted(held, parties=parties, place_kind=place_kind)

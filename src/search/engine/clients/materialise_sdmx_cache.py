@@ -1,7 +1,7 @@
 """Generation-keyed cache for the materialise SDMX client's ``stream_data_batches`` reads.
 
-Search reads observations through the shared ``materialise`` core, which streams Arrow batches
-from ``dc_sdmx.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`` records the
+Search reads observations through the shared ``dfo_data_tools.materialise`` core, which streams Arrow batches
+from ``dfo_data_tools.datacommons.sdmx.client.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`` records the
 batches a read yields and stores them once the consumer exhausts the stream, so every entry is
 a complete read. A read the consumer leaves early, or that raises, stores nothing. A hit replays
 the stored roles and batches without a request. Each entry is weighed once, when it is stored,
@@ -24,9 +24,11 @@ import cachetools
 import httpx
 import pyarrow as pa
 
-from dc_sdmx import Among, ContainedIn, EntityFilter, SdmxClient
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.heap_weight import heap_bytes
 
 type _EntitiesKey = tuple[tuple[str, tuple[str, ...] | ContainedIn], ...]

@@ -10,7 +10,7 @@ it, and the code registry the app serves:
   validates against that route's request schema, and its response body against the route's
   schema for that status, or the route's default response when it lists none for the status;
 - every problem code a recorded response carries is active, and its status is the one the server
-  would serve (`dfo_platform.codes.registered_status`): the one status the registry gives the code
+  would serve (`dfo_data_tools.platform.wire.codes.registered_status`): the one status the registry gives the code
   on the route's registry endpoint, or across every endpoint when the route's surface maps the
   route to none in `Surface.registry_endpoints`;
 - every strict required member stays required and admits no null, and every strict enum value
@@ -47,8 +47,8 @@ import dfo_apis.app as dfo_apis_app
 from datasets_api.analysis import _RefRendering
 from datasets_api.mint_models import MintOptions
 from datasets_api.root_options import RootRendering
-from dfo_platform.app import Surface
-from dfo_platform.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
+from dfo_data_tools.platform.web.app import Surface
 
 # The deployed composition's surface flags, as the capture tool sets them.
 _DEPLOYED_FLAGS = {
@@ -198,7 +198,7 @@ def _media_type(response: Mapping[str, Any]) -> str:
 
 def _problem_statuses(code: str, endpoint: str | None) -> frozenset[int]:
     """The statuses the registry gives `code`'s problem details on `endpoint`, or on every
-    endpoint when `endpoint` is `None`, as `dfo_platform.codes.registered_status` reads them.
+    endpoint when `endpoint` is `None`, as `dfo_data_tools.platform.wire.codes.registered_status` reads them.
 
     The server answers with the status only when this set holds exactly one."""
     statuses = (

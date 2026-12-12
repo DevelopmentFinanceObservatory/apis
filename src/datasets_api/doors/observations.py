@@ -56,8 +56,6 @@ from fastapi.responses import JSONResponse
 
 from artifact_store import Tier
 from artifact_store.errors import ArtifactNotFoundError
-from code_index.labels import normalize_label
-from code_index.query import CodeIndex
 from dataset_store.snapshot import (
     SnapshotNotFound,
     SnapshotRevoked,
@@ -100,16 +98,20 @@ from datasets_api.render import (
 )
 from datasets_api.store_errors import stored_frame_rows
 from datasets_api.timings import door_call, phase, run_with_timings
-from dfo_platform import ProblemSpec
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
-from materialise.errors import OverCeilingError
-from materialise.formats import (
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.labels import normalize_label
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.output.formats import (
     frame_entity_columns,
 )
-from materialise.graph import UNRESOLVED_NODE, ArcTarget, GraphReader, GraphReadError
-from materialise.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from search.models import SpecObservations
 from search.observations import (
     PreviewMode,
@@ -178,7 +180,7 @@ def classify_observations_exception(exc: BaseException) -> ProblemSpec | None:
 @dataclass(frozen=True)
 class _IndexLabels:
     """A `search.observations.LabelSource` over the graph's labels, each passed through the
-    code index (`code_index.labels.normalize_label`) as live labels are, and its node reads."""
+    code index (`dfo_data_tools.indexes.code_index.views.labels.normalize_label`) as live labels are, and its node reads."""
 
     graph: GraphReader
     index: CodeIndex
@@ -216,7 +218,7 @@ class _StoredPreview:
 
         `native_unit_ref` is the traced unit selection's ref when the version requests a unit
         and converts no member (`trace.conversion` absent), so the request named the native currency of each group. A definition's members share one unit selection
-        (`materialise.generation._plan_group_members`), so the request is natively satisfied
+        (`dfo_data_tools.materialise.run.group_generation._plan_group_members`), so the request is natively satisfied
         for every member or for none."""
         assert manifest.definition is not None  # A `spec_` id identifies a definition.
         identity = manifest.definition.identity
@@ -268,7 +270,7 @@ def _series_reads(
     id: str,
     content_version: str,
 ) -> dict[SeriesKey, SeriesRead]:
-    """Group stored frame rows using the keys from `materialise.series_conversion.series_key`
+    """Group stored frame rows using the keys from `dfo_data_tools.materialise.conversion.series_conversion.series_key`
     them: the bare `StatVar` and its `(role, entity)` pairs sorted by role.
 
     Each group's facet refs come from its rows' `provenance`, `measurementMethod` and `unit`

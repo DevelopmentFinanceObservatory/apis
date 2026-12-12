@@ -12,8 +12,6 @@ from typing import Any, Literal
 from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index import CodeIndex
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
@@ -37,9 +35,11 @@ from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.frame_ref import FrameRef
-from materialise.frame_build import build_frame
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
@@ -146,7 +146,7 @@ class FakeRootSource:
     """Frames by `(spec_id, content_version)`, the newest version of each dataset, and the
     recipes of the stores' derived frames. `pending` names datasets whose newest version is
     still building. A root's version records its frame's rows unless `recorded_rows` is false.
-    Breakdown filter values resolve through `code_index` when it is given. Under `latest:
+    Breakdown filter values resolve through `dfo_data_tools.indexes.code_index` when it is given. Under `latest:
     "stored"` a root reads its dataset's newest version and names it as its head, with the
     dataset's `freshness`, `current` by default. A root names the datasets its rows come from
     as `datasets` lists them for its spec, and none known without `datasets`. Every resolve is

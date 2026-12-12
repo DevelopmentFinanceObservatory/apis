@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datasets_api.serve as serve_module
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 
 from ._artifact_doubles import FakeArtifactStore
 from .conftest import FakeDatasetStore

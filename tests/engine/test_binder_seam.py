@@ -12,8 +12,9 @@ from typing import cast
 
 import pytest
 
-from code_index.types import BroadReading
-from entity_resolution import Admission, EntityResolver
+from dfo_data_tools.indexes.code_index.model.types import BroadReading
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.bind import (
     ShapeRating,
     SlotBindingDraft,
@@ -63,7 +64,7 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.source_code import SeriesCodeMembers
 from search.models import GraphRef, Operation, ResolvedQualifier
 from tests.engine import test_candidates_measure_partition_absent as measure_partition_absent
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 from tests.engine._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import NO_QUANTITY
@@ -821,7 +822,7 @@ def test_a_lone_nominated_reading_answering_alone_departs_a_typed_value_it_canno
     and have no debtor-type slot. The quantity filter leaves commitments to answer alone,
     and the definite answer departs "Public sector" (`candidate_collapse.assemble_candidates`)."""
     # Imported here: the rule-one module builds its grounded doubles at import.
-    from tests.engine.test_candidate_collapse_rule_one import _grounded, _settle
+    from tests.engine.test_candidate_collapse_rule_one import grounded_candidates, settle
 
     state = _state(llm=llm, binder=binder)
     state.variable = state.detect_query = "public sector PPG debt"
@@ -835,14 +836,14 @@ def test_a_lone_nominated_reading_answering_alone_departs_a_typed_value_it_canno
     monkeypatch.setattr(
         candidate_collapse, "serves_leg_quantity", lambda _state, shape: shape is _DEBT_MENU[1]
     )
-    elected = _make_spec("sv_stock", "stock", "country/KEN")
-    commitments = _make_spec("sv_commitments", "commitments", "country/KEN")
+    elected = make_spec("sv_stock", "stock", "country/KEN")
+    commitments = make_spec("sv_commitments", "commitments", "country/KEN")
     nominee = [b for b in state.bindings if b.property_dcid == "guaranteeStatus"]
 
-    specs, state = _settle(
+    specs, state = settle(
         monkeypatch,
         state,
-        _grounded(
+        grounded_candidates(
             (elected, "sv_stock", _DEBT_MENU[0], None),
             (commitments, "sv_commitments", _DEBT_MENU[1], "nominated"),
         ),
@@ -879,10 +880,10 @@ def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
     judged as every answering reading is: a twin whose shape cannot hold "Public sector"
     departs it, and one holding every typed value records nothing."""
     from tests.engine.test_candidate_collapse_rule_one import (
-        _ELECTED_SV,
-        _TWIN_SV,
-        _grounded,
-        _settle,
+        ELECTED_SV,
+        TWIN_SV,
+        grounded_candidates,
+        settle,
     )
 
     state = _state(llm=llm, binder=binder)
@@ -890,12 +891,12 @@ def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
     state.capped_shapes = list(_DEBT_MENU)
     assert asyncio.run(_phase_bind(state)) is None
     state.shape_draft, state.bindings = _DEBT_MENU[0], list(state.bind_result.bindings)
-    state.mat_result = NoDataDraft(reason="no_observations", sv_dcids=[_ELECTED_SV])
-    twin_spec = _make_spec(_TWIN_SV, "twin", "country/KEN")
+    state.mat_result = NoDataDraft(reason="no_observations", sv_dcids=[ELECTED_SV])
+    twin_spec = make_spec(TWIN_SV, "twin", "country/KEN")
     slots = {slot.property_dcid for slot in twin.slot_keys}
     held = [b for b in state.bindings if b.property_dcid in slots]
 
-    grounded = _grounded((twin_spec, _TWIN_SV, twin, "twin"))
+    grounded = grounded_candidates((twin_spec, TWIN_SV, twin, "twin"))
     # The twin answers on the drafts its slots hold, as grounding binds them.
     entry = grounded[twin_spec.spec_id]
     grounded = dataclasses.replace(
@@ -907,7 +908,7 @@ def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
         },
     )
 
-    specs, state = _settle(monkeypatch, state, grounded)
+    specs, state = settle(monkeypatch, state, grounded)
 
     assert [spec.spec_id for spec in specs] == [twin_spec.spec_id]
     assert [r.term.text for r in state.requirements if r.origin == "unheld"] == departed
@@ -1104,7 +1105,7 @@ def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch,
 
     monkeypatch.setattr(pipeline, "_phase_recall", recalling)
 
-    measure_partition_absent._run(monkeypatch, binder=binder)
+    measure_partition_absent.run(monkeypatch, binder=binder)
 
     assert at_recall_end == [1]
     assert sum(_is_quantity(questions) for _state, questions in ask.requests) == 1

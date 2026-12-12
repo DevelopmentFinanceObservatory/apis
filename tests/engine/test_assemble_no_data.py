@@ -22,9 +22,9 @@ from search.models import (
 )
 from search.render.plan import render_sentence
 from tests.engine._assemble_fixtures import (
-    _directional_entity,
-    _make_promoting_spec,
-    _make_spec,
+    directional_entity,
+    make_promoting_spec,
+    make_spec,
 )
 
 # nearest_real suggestions carry their own sentences.
@@ -46,8 +46,8 @@ def test_build_no_data_part_keeps_how_property_that_distinguishes_nearest_real_s
     clamped list can. _suggest_nearest_real relaxes one binding at a time
     to unbound, so a bound-vs-unbound pair between two suggestions is exactly
     the shape the guard exists to keep distinct."""
-    spec_bound = _make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
-    spec_unbound = _make_promoting_spec(purpose_dcid=None, place_dcid="country/ETH")
+    spec_bound = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
+    spec_unbound = make_promoting_spec(purpose_dcid=None, place_dcid="country/ETH")
     nearest_real = [
         _to_nearest_real(spec_bound, dropped_property="TestPlaceProp"),
         _to_nearest_real(spec_unbound, dropped_property="TestPurposeProp"),
@@ -85,7 +85,7 @@ def test_build_no_data_part_composes_no_member_has_data_at_place_gate():
     """The claim states the checked series, then the sentence naming the flow type the
     engine filled by its declared default, which the request never named."""
     spec = _with_slot_filter(
-        _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH"),
+        make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH"),
         ResolvedFilter(
             key=SlotKey(
                 axis="how",
@@ -119,13 +119,13 @@ def test_build_no_data_part_composes_no_member_has_data_at_place_gate():
 
 def test_build_no_data_part_no_member_has_data_at_place_names_recipient_not_donor():
     """The claim names the donor and the recipient the availability gate checked."""
-    spec = _make_spec(
+    spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         entities=[
-            _directional_entity("country/USA", "origin", "United States"),
-            _directional_entity("country/ETH", "destination", "Ethiopia"),
+            directional_entity("country/USA", "origin", "United States"),
+            directional_entity("country/ETH", "destination", "Ethiopia"),
         ],
     )
     part = build_no_data_part(
@@ -141,11 +141,11 @@ def test_build_no_data_part_no_member_has_data_at_place_names_recipient_not_dono
 
 def test_build_no_data_part_no_member_has_data_at_place_donor_only_falls_back():
     """Without a recipient, the claim names the donor and the checked place."""
-    spec = _make_spec(
+    spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
-        entities=[_directional_entity("country/USA", "origin", "United States")],
+        entities=[directional_entity("country/USA", "origin", "United States")],
     )
     part = build_no_data_part(
         "no_observations",
@@ -170,7 +170,7 @@ def test_build_no_data_part_composes_only_alternate_has_data_gate(
 ):
     """The alternate's sentence follows the verdict. It departs as `closest_match` only
     when the closest-match rule fires on its reading; no note token is written."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     near_sentence = render_sentence(spec)
 
     part = build_no_data_part(
@@ -209,7 +209,7 @@ def test_build_no_data_part_composes_only_alternate_has_data_gate(
 
 def test_build_no_data_part_calls_elected_kenya_debt_match_matching_series():
     """A bound-property refusal keeps the elected debt series as the match."""
-    spec = _make_promoting_spec(purpose_dcid="Debt", place_dcid="country/KEN")
+    spec = make_promoting_spec(purpose_dcid="Debt", place_dcid="country/KEN")
     spec.resolved.members[0].ref.label = "External debt stocks"
 
     part = build_no_data_part(
@@ -229,7 +229,7 @@ def test_build_no_data_part_calls_elected_kenya_debt_match_matching_series():
 
 def test_build_no_data_part_counts_the_elected_stat_vars_on_the_wire():
     """Count the elected StatVars beside the alternate match."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     elected = [GraphRef(ref="Count_MedicalConditionIncident_ConditionHIVAIDS", label="HIV cases")]
 
     part = build_no_data_part(
@@ -246,7 +246,7 @@ def test_build_no_data_part_counts_the_elected_stat_vars_on_the_wire():
 
 def test_build_no_data_part_carries_gate_and_alternate_match_onto_the_wire():
     """Carry the gate and render the alternate match's own sentence."""
-    alternate = _make_spec(
+    alternate = make_spec(
         sv_dcid="sdg/SH_HIV_INCD", purpose_dcid="DAC/Health", place_dcid="country/ETH"
     )
     near_sentence = render_sentence(alternate)
@@ -267,7 +267,7 @@ def test_build_no_data_part_carries_gate_and_alternate_match_onto_the_wire():
 
 def test_build_no_data_part_composes_no_member_asserts_bound_properties_gate():
     """This gate uses the no_matching_slice reason."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     near_sentence = render_sentence(spec)
 
     part = build_no_data_part(
@@ -289,7 +289,7 @@ def test_build_no_data_part_composes_no_member_asserts_bound_properties_gate():
 
 
 def test_build_no_data_part_composes_nearest_real_lead_in_when_no_flagged_match():
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     nearest_real = [_to_nearest_real(spec, dropped_property="TestPurposeProp")]
 
     part = build_no_data_part(
@@ -362,7 +362,7 @@ def test_build_no_data_part_variable_text(
 
 def test_no_data_alternate_match_requires_explicit_gate():
     """An alternate match requires an explicit gate."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(
         reason="no_matching_slice",
@@ -377,7 +377,7 @@ def test_no_data_alternate_match_requires_explicit_gate():
 
 def test_no_data_flagged_match_requires_explicit_gate():
     """A flagged match requires an explicit gate."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(
         reason="no_observations",
@@ -391,7 +391,7 @@ def test_no_data_flagged_match_requires_explicit_gate():
 
 
 def test_no_data_flagged_match_and_alternate_match_never_both_present():
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     with pytest.raises(ValidationError):
         NoData(
@@ -408,14 +408,14 @@ def test_no_data_gate_present_without_either_spec_is_rejected():
 
 
 def test_no_data_spec_present_without_gate_is_rejected():
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     with pytest.raises(ValidationError):
         NoData(reason="no_matching_slice", alternate_match=spec)
 
 
 def test_no_data_role_incompatible_allows_its_pre_materialise_flagged_match():
     """A role-incompatible refusal can carry a match without a gate."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(reason="role_incompatible", flagged_match=spec)
 
@@ -424,7 +424,7 @@ def test_no_data_role_incompatible_allows_its_pre_materialise_flagged_match():
 
 
 def test_no_data_other_flagged_match_without_gate_is_rejected():
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     with pytest.raises(ValidationError):
         NoData(reason="no_observations", flagged_match=spec)
@@ -439,14 +439,14 @@ def test_no_data_other_flagged_match_without_gate_is_rejected():
     ],
 )
 def test_no_data_gate_requires_its_matching_carrier(gate: str, carrier: str):
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     with pytest.raises(ValidationError):
         NoData(reason="no_observations", gate=gate, **{carrier: spec})
 
 
 def test_no_data_rejects_unknown_gate():
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     with pytest.raises(ValidationError):
         NoData(reason="no_observations", gate="unknown_gate", flagged_match=spec)

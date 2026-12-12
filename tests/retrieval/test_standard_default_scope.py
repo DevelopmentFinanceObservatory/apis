@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from materialise.place_scope import (
+from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,
     scope_of_places,

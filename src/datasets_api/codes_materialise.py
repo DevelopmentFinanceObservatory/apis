@@ -20,13 +20,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from dfo_platform.named import named_capped
-from dfo_platform.problem import Alternative, ProblemIssue, Refusal
-from dfo_platform.roles import axis_for_role, declared_role_for
-from materialise.codes import MATERIALISE_CODE_CATALOGUE
-from materialise.errors import MaterialisationError
-from materialise.formats import FORMATS_CODE_CATALOGUE
-from materialise.recipes import RecipeNotDeclaredError, SpecRole, graph_role_for_spec_role
+from dfo_data_tools.materialise.output.formats import FORMATS_CODE_CATALOGUE
+from dfo_data_tools.materialise.rates.recipes import (
+    RecipeNotDeclaredError,
+    SpecRole,
+    graph_role_for_spec_role,
+)
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
+from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 
 MATERIALISE_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "excluded_by_registry": (
@@ -346,7 +350,7 @@ class CurrencyRoleUndeclared(Refusal):
 
 class CompositeUnservable(Refusal):
     """A composite identity whose components cannot be served
-    (`code_index.composites.CompositeNotServable`), because it binds a slot a component's rows
+    (`dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable`), because it binds a slot a component's rows
     do not declare, pins a `StatVar`, names its composite in a provenance set, or has a
     component that resolves off the code index or from another table than its recipe names.
     Wire mapping:

@@ -22,8 +22,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from code_index.composites import provenance_datasets
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.deadline import _await_bounded
 from search.engine.envelope import now_ms, with_step_timing
@@ -60,7 +61,6 @@ from search.models import (
     Warning,
 )
 from search.scope.composite import composite_exclusions
-from series_coverage.shared import CoverageSnapshot
 
 from .mint import GreyedSource, MintedSource, mint_sources, with_offers
 

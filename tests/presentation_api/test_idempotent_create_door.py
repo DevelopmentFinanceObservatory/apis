@@ -10,7 +10,7 @@ import secrets
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_platform import ProblemDetails
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 
 from .test_write_token_door import _LINE_CHART_INTENT
 

@@ -21,18 +21,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import Tier
-from assembler.mint.provenance import _partial_period
-from assembler.ports import FrameRef
-from assembler.testing import build_resolved_frame
-from code_index.composites import (
-    DECLARED_COMPOSITES,
-    CompositeNotServable,
-    component_identities,
-)
-from code_index.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import serve
 from datasets_api.adapter import resolve_definition_members
@@ -40,27 +30,42 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
-from materialise.reshape import RollupNotSummableError, Table
-from materialise.trace import RecordedFamily, StatedFamily, recorded_family_json
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import partial_period
+from dfo_data_tools.assembler.testing.frames import build_resolved_frame
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    CompositeNotServable,
+    component_identities,
+)
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.vocabulary.trace import (
+    RecordedFamily,
+    StatedFamily,
+    recorded_family_json,
+)
 from spec_registry import recompute_identity
 from spec_registry.reader import StoredDefinition
-from statvar_members import MemberEnumerator, MemberFamily
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,
     education_aid_identity,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise import test_composite as composite_test
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     fake_catalogue_service,
 )
+from tests.data_tools.materialise.run import test_composite as composite_test
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import settings_with
@@ -619,14 +624,14 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
         for year in years
     ]
     results = {
-        "bilateral": composite_test._component(
+        "bilateral": composite_test.component(
             _STACKED,
             "bilateral",
             crs_rows,
             provenance=CRS_PROVENANCE,
             members=sorted({row[0] for row in crs_rows}),
         ),
-        "imputed": composite_test._component(
+        "imputed": composite_test.component(
             _STACKED,
             "imputed",
             imputed_rows,
@@ -821,7 +826,7 @@ def test_a_default_composite_mint_holds_back_a_component_s_partial_year():
     2025 row of it, neither its own rows nor zero rows filling its cells, and the stacked
     composite, which serves the years every component's table covers, ends in 2024."""
     catalogue, _bilateral, imputed, populated = _imputed_partial_2025()
-    with catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
+    with catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
         artifacts, client = _composite_client(populated=populated)
         minted = _mint(client)
 
@@ -845,7 +850,7 @@ def test_a_composite_records_only_the_component_its_source_marks_partial():
     identity = _identity()
     identity["requested_window"] = {"kind": "all", "include": ["partial"]}
     store = FakeVersionRecordDatasetStore()
-    with catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
+    with catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
         _artifacts, client = _composite_client(store, populated=populated)
         minted = _mint(client, identity=identity)
 
@@ -882,7 +887,7 @@ def test_a_composite_records_only_the_component_its_source_marks_partial():
             ],
             manifest=document,
         )
-        return _partial_period(resolved_frame=frame, rows=None)
+        return partial_period(resolved_frame=frame, rows=None)
 
     assert drawn(imputed)
     assert not drawn(bilateral)

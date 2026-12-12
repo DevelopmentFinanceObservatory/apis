@@ -6,7 +6,7 @@ statistical variables, the disbursements of capital subscriptions on an encashme
 
 from __future__ import annotations
 
-from dfo_platform.examples import openapi_example
+from dfo_data_tools.platform.web.examples import openapi_example
 
 _DAC2A_VARIABLE = "Amount_FinancialFlow_Disbursement_DAC2aAidType211_Nominal"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"

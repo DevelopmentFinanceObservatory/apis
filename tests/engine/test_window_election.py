@@ -1,6 +1,6 @@
 """One election under a year range, whoever runs it.
 
-`materialise.facets.rank_candidates` ranks a candidate by the places it holds a point at in
+`dfo_data_tools.materialise.facets.facets.rank_candidates` ranks a candidate by the places it holds a point at in
 the window, then by the window years its span covers, from `earliest_date` and
 `latest_date`, which a dated facet read, an undated probe and a coverage candidate all
 carry, then by its count. So the search answer, a mint of its unpinned Spec, a datasets read
@@ -18,12 +18,14 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
-from materialise import MaterialisationRequest, RequestedWindow, materialise_preview
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.run.pipeline import materialise_preview
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.convertibility import decide_spec_unit
@@ -32,14 +34,17 @@ from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import facets_served, plan_standard
 from search.models import IdentityUnitRequest, Spec, TimeWindow
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    conversion_arcs,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS, conversion_arcs
-from tests.materialise.conftest import FakeGraphReader
 
 _PERSON, _ZETA = "Count_Person", "country/ZZZ"
 _LONG, _SHORT = "dc/base/WindowElectionLong", "dc/base/WindowElectionShort"

@@ -16,6 +16,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -34,7 +35,6 @@ from search.models import (
     SlotOptions,
     Spec,
 )
-from series_coverage.shared import CoverageSnapshot
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

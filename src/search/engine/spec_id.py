@@ -36,7 +36,7 @@ A missing requested window maps to ``{"kind": "all"}``, ``"latest"`` maps to tha
 kind, and a ``TimeWindow`` maps to a range with its bounds. Empty ranges raise
 ``ValueError``.
 
-Every identity built here is canonical (`code_index.members.canonical_identity`): each
+Every identity built here is canonical (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each
 slot an invariant of the dataset the identity names fixes binds the invariant's value, so an
 answer, an alternate candidate and a suggestion naming one dataset mint one spec_id regardless of which invariants their bindings include. The module
 reads the release's code index for that election and is otherwise pure apart from the
@@ -51,8 +51,8 @@ from collections.abc import Collection, Mapping
 
 from dfo_spec_kit import identity
 
-from code_index.members import canonical_identity
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from search.models import (
     BaseIdentity,
     BindingSet,
@@ -237,7 +237,7 @@ def build_identity_projection(
     by member, written sorted and omitted when empty. ``explicit_facets`` adds posted
     measurementMethod/unit bindings beside source-slot provenance. Each slot an invariant of
     the dataset the identity names fixes, left unbound, binds the invariant's value
-    (`code_index.members.canonical_identity`). The
+    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`). The
     caller validates the completed projection when it becomes a document.
     """
     projection: dict = {

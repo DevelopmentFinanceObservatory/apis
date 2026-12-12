@@ -7,7 +7,7 @@ the index names it. The index keys datasets (a plain table's provenance or a dec
 dataset's id), so a dataset of several member provenances appears once, under its id. Its
 `label` and `description` come from the Provenance's graph node, read for
 `PROVENANCE_NODE_PROPERTIES`: the label is the node's display name
-(`dc_graph.display_name`) and the description the least of its `description` values, as the
+(`dfo_data_tools.datacommons.graph.wire.arcs.display_name`) and the description the least of its `description` values, as the
 schema document labels its nodes. A Provenance the graph does not have, or whose node includes no
 name or no description, gets null for that field.
 
@@ -29,9 +29,12 @@ from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from typing import NamedTuple, Protocol
 
-from code_index import CodeIndex, StatVarRow
-from code_index.query import row_five_tuple
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from graph_api.schema_models import (
     DatasetUsage,
     ProvenanceUsage,
@@ -41,8 +44,6 @@ from graph_api.schema_models import (
     SchemaValueCount,
     ShapeField,
 )
-from series_coverage.schema import FacetMetadata
-from statvar_members import FiveTuple
 
 EXAMPLES_PER_PATTERN = 3
 """How many StatVar dcids a pattern lists as examples."""
@@ -56,7 +57,7 @@ hold, as `GraphNodeReader.node_arcs_many` answers them."""
 
 
 class ProvenanceCoverage(Protocol):
-    """The two coverage-index reads the build uses, as `series_coverage.CoverageIndex` serves
+    """The two coverage-index reads the build uses, as `dfo_data_tools.indexes.series_coverage.index.CoverageIndex` serves
     them."""
 
     @property
@@ -196,7 +197,7 @@ def empty_facets() -> SchemaFacets:
 def build_usage(
     *, code_index: CodeIndex, coverage: ProvenanceCoverage, nodes: ProvenanceNodes
 ) -> DatasetUsage:
-    """How each Provenance of `code_index` uses the model, with facet facts from `coverage` and
+    """How each Provenance of `dfo_data_tools.indexes.code_index` uses the model, with facet facts from `coverage` and
     the label and description of its node in `nodes`."""
     facets = _facets_by_dataset(coverage, dataset_of=code_index.dataset_of)
     provenances: list[ProvenanceUsage] = []

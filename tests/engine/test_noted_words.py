@@ -20,8 +20,9 @@ from typing import cast
 
 import pytest
 
-from code_index.declarations import DATASETS
-from code_index.types import CodeRow, NotedWord, StatedWord
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.asked import (
     QuestionInputs,
     asked_question,
@@ -55,46 +56,45 @@ from search.models import (
     TimeWindow,
     Warning,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_recall_reading_families import (
-    _ADAPTATION,
-    _CLIMATE,
-    _CLIMATE_ADAPTATION,
-    _CLIMATE_TOTAL,
-    _CODES,
-    _CRS,
-    _CRS_HEALTH,
-    _DAC1,
-    _DAC1_COMMITMENTS,
-    _DEU,
-    _KEN,
-    _ROWS,
-    _SYSTEMS,
-    _TOTAL,
-    _coverage,
-    _dataset,
-    _flow,
-    _graph,
-    _index,
-    _obligation,
+    ADAPTATION,
+    CLIMATE,
+    CLIMATE_ADAPTATION,
+    CLIMATE_TOTAL,
+    CODES,
+    CRS,
+    CRS_HEALTH,
+    DAC1,
+    DAC1_COMMITMENTS,
+    DEU,
+    KEN,
+    ROWS,
+    SYSTEMS,
+    TOTAL,
+    dataset,
+    families_coverage,
+    families_graph,
+    families_index,
+    flow,
+    obligation,
 )
-from tests.engine.test_rival_held_qualifiers import _Reply
-from tests.engine.test_same_shape import _role_bound_region
+from tests.engine.test_rival_held_qualifiers import Reply
+from tests.engine.test_same_shape import role_bound_region
 from tests.fixtures import make_resolver
-from tests.graph_release.support import serving_index
 
 _NOTE = "The figure counts other official flows as well as ODA."
 _NOTED = ("aid", "oda", "official development assistance")
 _DATASETS = (
-    dataclasses.replace(_dataset(_CRS, 0), house_default_for=("recipient",)),
-    _dataset(_DAC1, 1),
+    dataclasses.replace(dataset(CRS, 0), house_default_for=("recipient",)),
+    dataset(DAC1, 1),
     dataclasses.replace(
-        _dataset(_CLIMATE, 2),
+        dataset(CLIMATE, 2),
         noted_words=tuple(NotedWord(word=word, note=_NOTE) for word in _NOTED),
     ),
 )
@@ -109,12 +109,12 @@ _ODA_FLOW = CodeRow(
     synonyms=("ODA",),
     parent=None,
 )
-_CRS_ODA_AGRICULTURE = _flow(
+_CRS_ODA_AGRICULTURE = flow(
     "TESTFIXTURE/Noted/CrsOdaAgriculture",
     {"crsPurpose": "CRSPurposeCode311", "crsTypeOfFlow": _ODA_FLOW.dcid},
-    _CRS,
+    CRS,
 )
-_ROWS_WITH_ODA = (*_ROWS, _CRS_ODA_AGRICULTURE)
+_ROWS_WITH_ODA = (*ROWS, _CRS_ODA_AGRICULTURE)
 
 
 class _ElectNominating(GeminiBinder):
@@ -148,15 +148,15 @@ class _Fixed:
 
 
 def _resolve(query, variable, recalled, elect, entities):
-    graph = _graph(query, recalled, rows=_ROWS_WITH_ODA)
-    index = _index(
-        (*_CODES, _ODA_FLOW),
+    graph = families_graph(query, recalled, rows=_ROWS_WITH_ODA)
+    index = families_index(
+        (*CODES, _ODA_FLOW),
         datasets=_DATASETS,
         rows=_ROWS_WITH_ODA,
-        systems={**_SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
+        systems={**SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
     )
     with serving_index(index):
-        coverage = _coverage(_ROWS_WITH_ODA)
+        coverage = families_coverage(_ROWS_WITH_ODA)
         return asyncio.run(
             resolve_variable(
                 variable,
@@ -168,7 +168,7 @@ def _resolve(query, variable, recalled, elect, entities):
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=_Reply(0),
+                llm=Reply(0),
                 binder=_ElectNominating(elect),
                 sdmx=FakeSdmxClient(observations={}),
                 base_timing={},
@@ -195,24 +195,24 @@ def _notes(result) -> list[str]:
             "adaptation aid from Germany in 2022",
             "adaptation aid",
             ["Germany"],
-            _CLIMATE_ADAPTATION.dcid,
+            CLIMATE_ADAPTATION.dcid,
             id="adaptation-aid",
         ),
         pytest.param(
-            "climate aid to Kenya", "climate aid", ["Kenya"], _CLIMATE_TOTAL.dcid, id="climate-aid"
+            "climate aid to Kenya", "climate aid", ["Kenya"], CLIMATE_TOTAL.dcid, id="climate-aid"
         ),
         pytest.param(
             "climate ODA from Germany to Kenya",
             "climate ODA",
             ["Germany", "Kenya"],
-            _CLIMATE_TOTAL.dcid,
+            CLIMATE_TOTAL.dcid,
             id="climate-oda",
         ),
         pytest.param(
             "climate official development assistance from Germany to Kenya",
             "climate official development assistance",
             ["Germany", "Kenya"],
-            _CLIMATE_TOTAL.dcid,
+            CLIMATE_TOTAL.dcid,
             id="climate-official-development-assistance",
         ),
     ],
@@ -226,8 +226,8 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
     alone, leaves at the family election and the recipient house default never reaches it
     (`phase_rank_bind._phrases_reader`), and the CRS family's record of the flow type
     refuses nothing (`phase_rank_bind._rival_held_qualifiers`)."""
-    recalled = ((_CRS_HEALTH.dcid, 0.8), (_CLIMATE_TOTAL.dcid, 0.7))
-    result = _resolve(query, variable, recalled, _CLIMATE_TOTAL.dcid, entities)
+    recalled = ((CRS_HEALTH.dcid, 0.8), (CLIMATE_TOTAL.dcid, 0.7))
+    result = _resolve(query, variable, recalled, CLIMATE_TOTAL.dcid, entities)
 
     assert result.status == "definite", result
     assert result.unbound_qualifiers == ()
@@ -241,7 +241,7 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
         pytest.param(
             "ODA from Germany in 2022",
             "ODA",
-            _DAC1_COMMITMENTS.dcid,
+            DAC1_COMMITMENTS.dcid,
             ["Germany"],
             "definite",
             id="oda-on-dac1",
@@ -249,7 +249,7 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
         pytest.param(
             "health aid to Kenya",
             "health aid",
-            _CRS_HEALTH.dcid,
+            CRS_HEALTH.dcid,
             ["Kenya"],
             "no_data",
             id="health-aid-on-the-crs",
@@ -300,7 +300,7 @@ def _attributed(row):
     return dataclasses.replace(row, measured_property="attributedAmount")
 
 
-_CLIMATE_OBJECTIVE = {"climatePolicyObjective": _TOTAL}
+_CLIMATE_OBJECTIVE = {"climatePolicyObjective": TOTAL}
 _IMPUTED = {"dac2aAidType": _IMPUTED_AID_TYPE.dcid}
 _HEALTH = {"crsPurpose": _BASIC_HEALTH.dcid}
 
@@ -310,26 +310,26 @@ _HEALTH = {"crsPurpose": _BASIC_HEALTH.dcid}
     [
         pytest.param(
             "aid attributed to donors",
-            _attributed(_flow("TESTFIXTURE/Noted/ClimateAttributed", _CLIMATE_OBJECTIVE, _CLIMATE)),
-            _attributed(_flow("TESTFIXTURE/Noted/Dac2aImputed", _IMPUTED, _DAC2A)),
+            _attributed(flow("TESTFIXTURE/Noted/ClimateAttributed", _CLIMATE_OBJECTIVE, CLIMATE)),
+            _attributed(flow("TESTFIXTURE/Noted/Dac2aImputed", _IMPUTED, _DAC2A)),
             id="shared-measure",
         ),
         pytest.param(
             "aid commitments attributed to donors",
             _attributed(
-                _obligation(
-                    "TESTFIXTURE/Noted/ClimateAttributedCommitments", _CLIMATE_OBJECTIVE, _CLIMATE
+                obligation(
+                    "TESTFIXTURE/Noted/ClimateAttributedCommitments", _CLIMATE_OBJECTIVE, CLIMATE
                 )
             ),
-            _attributed(_obligation("TESTFIXTURE/Noted/Dac2aImputedCommitments", _IMPUTED, _DAC2A)),
+            _attributed(obligation("TESTFIXTURE/Noted/Dac2aImputedCommitments", _IMPUTED, _DAC2A)),
             id="shared-constraint-measure-word",
         ),
         pytest.param(
             "aid for basic health",
-            _flow(
-                "TESTFIXTURE/Noted/ClimateBasicHealth", {**_CLIMATE_OBJECTIVE, **_HEALTH}, _CLIMATE
+            flow(
+                "TESTFIXTURE/Noted/ClimateBasicHealth", {**_CLIMATE_OBJECTIVE, **_HEALTH}, CLIMATE
             ),
-            _flow("TESTFIXTURE/Noted/CrsBasicHealth", _HEALTH, _CRS),
+            flow("TESTFIXTURE/Noted/CrsBasicHealth", _HEALTH, CRS),
             id="shared-purpose",
         ),
     ],
@@ -340,21 +340,21 @@ def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, cli
     "attributed to donors", or the purpose "basic health". Its noted "aid" then reads
     nothing beside that rival, so the family election keeps both on the bind menu
     (`bound_values.elect_five_tuple_family`)."""
-    rows = (*_ROWS, climate, rival)
+    rows = (*ROWS, climate, rival)
     recalled = ((climate.dcid, 0.8), (rival.dcid, 0.8))
-    index = _index(
-        (*_CODES, _IMPUTED_AID_TYPE, _BASIC_HEALTH),
+    index = families_index(
+        (*CODES, _IMPUTED_AID_TYPE, _BASIC_HEALTH),
         datasets=(
             *_DATASETS,
-            dataclasses.replace(_dataset(_CRS, 3), id=_DAC2A, label="OECD DAC2a"),
+            dataclasses.replace(dataset(CRS, 3), id=_DAC2A, label="OECD DAC2a"),
         ),
         rows=rows,
-        systems={**_SYSTEMS, "dac2aAidType": (False, "aid type")},
+        systems={**SYSTEMS, "dac2aAidType": (False, "aid type")},
     )
     binder = MenuRecordingBinder()
-    graph = _graph(query, recalled, rows=rows)
+    graph = families_graph(query, recalled, rows=rows)
     with serving_index(index):
-        coverage = _coverage(rows)
+        coverage = families_coverage(rows)
         asyncio.run(
             resolve_variable(
                 query,
@@ -366,7 +366,7 @@ def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, cli
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=_Reply(0),
+                llm=Reply(0),
                 binder=binder,
                 sdmx=FakeSdmxClient(observations={}),
                 base_timing={},
@@ -397,10 +397,10 @@ def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True, oecd_notes
     and the coverage records of each row's every dataset, from Germany, to Kenya where the
     row declares a recipient, in 2021. Unless `one_notes`, ONE's table states "aid" of its
     rows and notes no word; unless `oecd_notes`, the OECD's table notes no word."""
-    shared = dataclasses.replace(_CLIMATE_TOTAL, datasets=(_CLIMATE, _OECD_CLIMATE))
-    rows = tuple(shared if row is _CLIMATE_TOTAL else row for row in _ROWS_WITH_ODA)
+    shared = dataclasses.replace(CLIMATE_TOTAL, datasets=(CLIMATE, _OECD_CLIMATE))
+    rows = tuple(shared if row is CLIMATE_TOTAL else row for row in _ROWS_WITH_ODA)
     oecd = dataclasses.replace(
-        _dataset(_CLIMATE, 3),
+        dataset(CLIMATE, 3),
         id=_OECD_CLIMATE,
         label="OECD Climate-related Development Finance",
         opt_in=oecd_opt_in,
@@ -420,15 +420,15 @@ def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True, oecd_notes
             ),
         )
     )
-    index = _index(
-        (*_CODES, _ODA_FLOW),
+    index = families_index(
+        (*CODES, _ODA_FLOW),
         datasets=(*datasets, oecd),
         rows=rows,
-        systems={**_SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
+        systems={**SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
     )
     recipient = {row.dcid: "financingRecipient" in row.observation_properties for row in rows}
     records = [
-        (row.dcid, dataset, _DEU, _KEN if recipient[row.dcid] else ABSENT_ENTITY, [2021])
+        (row.dcid, dataset, DEU, KEN if recipient[row.dcid] else ABSENT_ENTITY, [2021])
         for row in rows
         for dataset in row.datasets
     ]
@@ -442,7 +442,7 @@ def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True, oecd_notes
 
 
 def _first_answer(shared, rows, coverage, *, date_request=None):
-    graph = _graph(_CLIMATE_AID, ((_CRS_HEALTH.dcid, 0.8), (shared.dcid, 0.7)), rows=rows)
+    graph = families_graph(_CLIMATE_AID, ((CRS_HEALTH.dcid, 0.8), (shared.dcid, 0.7)), rows=rows)
     first = asyncio.run(
         resolve_variable(
             "climate aid",
@@ -454,7 +454,7 @@ def _first_answer(shared, rows, coverage, *, date_request=None):
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_Reply(0),
+            llm=Reply(0),
             binder=_ElectNominating(shared.dcid),
             sdmx=FakeSdmxClient(observations={}),
             base_timing={},
@@ -524,7 +524,7 @@ def _legacy(asked: PartAsked, identity) -> PartAsked:
         pytest.param(
             _provenance_click(_OECD_CLIMATE), False, True, [_OECD_NOTE], True, id="to-the-oecd"
         ),
-        pytest.param(_provenance_click(_CLIMATE), False, True, [_NOTE], True, id="to-one"),
+        pytest.param(_provenance_click(CLIMATE), False, True, [_NOTE], True, id="to-one"),
         pytest.param(
             _provenance_click(_OECD_CLIMATE),
             True,
@@ -534,7 +534,7 @@ def _legacy(asked: PartAsked, identity) -> PartAsked:
             id="legacy-origin-replays",
         ),
         pytest.param(
-            lambda identity: _with_slot(identity, "climatePolicyObjective", _ADAPTATION),
+            lambda identity: _with_slot(identity, "climatePolicyObjective", ADAPTATION),
             False,
             False,
             [_NOTE],
@@ -573,7 +573,7 @@ def test_a_source_click_states_the_note_of_the_publisher_it_reads(
             role_names=role_names,
             facet_metadata={
                 dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (_CRS, _DAC1, _CLIMATE, _OECD_CLIMATE)
+                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
             },
         )
         first, graph = _first_answer(shared, rows, coverage)
@@ -628,7 +628,7 @@ def test_a_click_from_a_table_noting_no_word_states_the_publishers_note(
             role_names=role_names,
             facet_metadata={
                 dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (_CRS, _DAC1, _CLIMATE, _OECD_CLIMATE)
+                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
             },
         )
         first, graph = _first_answer(shared, rows, coverage)
@@ -706,7 +706,7 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
             role_names=role_names,
             facet_metadata={
                 dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (_CRS, _DAC1, _CLIMATE, _OECD_CLIMATE)
+                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
             },
         )
         first, _ = _first_answer(shared, rows, coverage, date_request=date_request)
@@ -743,7 +743,7 @@ def test_a_record_logs_each_field_it_leaves_out_once_per_request(
             role_names=role_names,
             facet_metadata={
                 dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (_CRS, _DAC1, _CLIMATE, _OECD_CLIMATE)
+                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
             },
         )
         first, _ = _first_answer(shared, rows, coverage)
@@ -762,7 +762,7 @@ _OTHER_CLIMATE = "provenance/OtherClimateFinance"
 # Another publisher's climate finance on its own population type, a reading beside ONE's
 # that the binder nominates. It reads "aid" as a word its rows state, with no note.
 _OTHER_CLIMATE_TOTAL = dataclasses.replace(
-    _flow("TESTFIXTURE/Noted/OtherClimateTotal", {"climatePolicyObjective": _TOTAL}, _CLIMATE),
+    flow("TESTFIXTURE/Noted/OtherClimateTotal", {"climatePolicyObjective": TOTAL}, CLIMATE),
     population_type="ClimateFinancePledge",
     datasets=(_OTHER_CLIMATE,),
 )
@@ -774,26 +774,26 @@ def _noted_word_candidates(other_notes: tuple[NotedWord, ...] = ()):
     was answered over. The caller serves the index for the door's own reads."""
     rows = (*_ROWS_WITH_ODA, _OTHER_CLIMATE_TOTAL)
     other = dataclasses.replace(
-        _dataset(_CLIMATE, 3),
+        dataset(CLIMATE, 3),
         id=_OTHER_CLIMATE,
         label="Other climate finance",
         stated_words=(StatedWord(word="aid", measured_property="amount"),),
         noted_words=other_notes,
     )
-    index = _index(
-        (*_CODES, _ODA_FLOW),
+    index = families_index(
+        (*CODES, _ODA_FLOW),
         datasets=(*_DATASETS, other),
         rows=rows,
-        systems={**_SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
+        systems={**SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
     )
     recipient = {row.dcid: "financingRecipient" in row.observation_properties for row in rows}
     records = [
-        (row.dcid, dataset, _DEU, _KEN if recipient[row.dcid] else ABSENT_ENTITY, [2021])
+        (row.dcid, dataset, DEU, KEN if recipient[row.dcid] else ABSENT_ENTITY, [2021])
         for row in rows
         for dataset in row.datasets
     ]
-    graph = _graph(
-        _CLIMATE_AID, ((_CLIMATE_TOTAL.dcid, 0.8), (_OTHER_CLIMATE_TOTAL.dcid, 0.79)), rows=rows
+    graph = families_graph(
+        _CLIMATE_AID, ((CLIMATE_TOTAL.dcid, 0.8), (_OTHER_CLIMATE_TOTAL.dcid, 0.79)), rows=rows
     )
     return index, records, recipient, graph
 
@@ -845,7 +845,7 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
             },
             facet_metadata={
                 dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (_CRS, _DAC1, _CLIMATE, _OTHER_CLIMATE)
+                for dataset in (CRS, DAC1, CLIMATE, _OTHER_CLIMATE)
             },
         )
         first = asyncio.run(
@@ -859,8 +859,8 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=_Reply(0),
-                binder=_ElectNominating(_CLIMATE_TOTAL.dcid),
+                llm=Reply(0),
+                binder=_ElectNominating(CLIMATE_TOTAL.dcid),
                 sdmx=FakeSdmxClient(observations={}),
                 base_timing={},
                 coverage=FakeCoverageService(coverage).snapshot(),
@@ -868,7 +868,7 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
             )
         )
         assert first.status == "candidates", first
-        one = _reading_of(first, _CLIMATE_TOTAL.dcid)
+        one = _reading_of(first, CLIMATE_TOTAL.dcid)
         noted = [(_NOTE, one)]
         if other_notes:
             noted.append((_OTHER_NOTE, _reading_of(first, _OTHER_CLIMATE_TOTAL.dcid)))
@@ -910,10 +910,10 @@ def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
     note = Warning(code=SLOT_DEFAULTED, severity="warn", message="Counts OOF as well as ODA.")
     monkeypatch.setattr(pipeline, "question_noted_words", lambda _state: ("aid",))
     monkeypatch.setattr(pipeline, "noted_warnings", lambda _spec, _words, spec_id: [note])
-    region = _role_bound_region(
+    region = role_bound_region(
         "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
-    other = _role_bound_region(
+    other = role_bound_region(
         "country/UGA", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
     region = dataclasses.replace(region, specs=(region.spec, other.spec))

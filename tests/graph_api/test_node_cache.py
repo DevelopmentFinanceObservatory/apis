@@ -8,11 +8,11 @@ import time
 
 from pydantic import TypeAdapter
 
+from dfo_data_tools.platform.generation.config import GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from graph_api.node_cache import NodeEntryCache, NodeKey
 from graph_api.node_models import NodeResponse
-from graph_generation.config import GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS
-from graph_generation.fake import FakeGeneration
-from graph_generation.stamp import UNKNOWN_KEY
 
 _KEY = NodeKey(
     stamp="rev-1",

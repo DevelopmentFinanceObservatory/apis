@@ -1,13 +1,13 @@
 """Search adapter over the origin graph client, which routes each read between our mixer and the
 UN System Data Commons and admits every facet against the request's origin catalogue.
 
-The shared client supplies primitive, observation-facet and `materialise.graph` reads. This adapter
+The shared client supplies primitive, observation-facet and `dfo_data_tools.materialise.reads.graph` reads. This adapter
 adds Search's recall over our resolve and the UN's (`detect_svs`), the `force_full_facets` upgrade
 on observation reads, observation counts, subject-page coverage, and the release's code index's
 label override. Search uses one attempt by default and substitutes `GraphReadFailure`,
-`GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dc_graph` errors.
+`GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dfo_data_tools.datacommons.graph` errors.
 
-The adapter also satisfies `materialise.graph.GraphReader`. Separate node-arc pools keep role
+The adapter also satisfies `dfo_data_tools.materialise.reads.graph.GraphReader`. Separate node-arc pools keep role
 refresh capacity free during large options enumerations. `node_arc_total_concurrency`, configured
 by `SEARCH_NODE_ARC_TOTAL_CONCURRENCY`, bounds role refreshes and `node_arcs_batch`.
 `node_arc_many_total_concurrency` bounds `node_arcs_many` and `node_names_many` at the graph
@@ -27,25 +27,37 @@ from typing import Final, Self
 import cachetools
 import pydantic
 
-import dc_graph
-from code_index.labels import normalize_label
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient
-from dfo_platform.request_deadline import submit_detached
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, GenerationStamp
-from graph_generation.stamp import ttu_from_stamp_key
-from origin_catalogue.context import current_catalogue
-from origin_catalogue.graph import (
+from dfo_data_tools.datacommons.graph.wire import facets, records
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import normalize_label
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
-    OriginGraphClient,
-    UnAvailabilityClient,
     build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UnAvailabilityClient,
     parse_indicator_candidates,
 )
+from dfo_data_tools.platform.generation.protocol import (
+    GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.stamp import (
+    GenerationStamp,
+    ttu_from_stamp_key,
+)
+from dfo_data_tools.platform.runtime.request_deadline import submit_detached
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -98,7 +110,7 @@ def _log_un_leg(done: Future[tuple[DetectedSV, ...] | None], started: float) -> 
 
 
 def _parse_detect_candidates(body: dict) -> list[DetectedSV]:
-    """`origin_catalogue.graph.parse_indicator_candidates` as `DetectedSV`s, a malformed body
+    """`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates` as `DetectedSV`s, a malformed body
     raised as `GraphInfraError`."""
     try:
         return [
@@ -173,9 +185,9 @@ def _build_dc_graph_client(
 class LiveGraphClient:
     """Synchronous Search graph client. Async callers use `asyncio.to_thread`. Appends `/core/api`
     to `base`, while `un_base_url` is already an API root. `max_attempts` defaults to 1, while
-    `dc_graph.GraphClient` defaults to 3. The UN backend's caches key on the request's bound
+    `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to 3. The UN backend's caches key on the request's bound
     catalogue build. `observation_properties_flight_timeout_s` set to `None` keeps
-    `dc_graph.GraphClient`'s default.
+    `dfo_data_tools.datacommons.graph.client.GraphClient`'s default.
     """
 
     def __init__(
@@ -310,7 +322,7 @@ class LiveGraphClient:
 
     def node_arc_targets_many(
         self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
-    ) -> dict[str, dict[str, tuple[dc_graph.ArcTarget, ...]] | None]:
+    ) -> dict[str, dict[str, tuple[records.ArcTarget, ...]] | None]:
         return self._client.node_arc_targets_many(dcids, properties=properties, deadline=deadline)
 
     def node_names_many(
@@ -365,7 +377,7 @@ class LiveGraphClient:
         entities: Sequence[str],
         needs_dates: bool = False,
         deadline: float | None = None,
-    ) -> dict[str, list[dc_graph.Facet]]:
+    ) -> dict[str, list[facets.Facet]]:
         return self._client.variable_facets_batch(
             stat_var=stat_var, entities=entities, needs_dates=needs_dates, deadline=deadline
         )
@@ -378,7 +390,7 @@ class LiveGraphClient:
         needs_dates: bool = False,
         deadline: float | None = None,
         max_bytes: int | None = None,
-    ) -> dict[str, dict[str, list[dc_graph.Facet]]]:
+    ) -> dict[str, dict[str, list[facets.Facet]]]:
         return self._client.observation_facets_batch_many(
             stat_vars=stat_vars,
             entities=entities,
@@ -403,14 +415,12 @@ class LiveGraphClient:
         """The wrapped origin client's backends."""
         return self._client.source_key()
 
-    def default_facet_policy(
-        self, *, stat_var: str, axis: str
-    ) -> dc_graph.FacetDefaultPolicy | None:
+    def default_facet_policy(self, *, stat_var: str, axis: str) -> facets.FacetDefaultPolicy | None:
         return self._client.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
-    ) -> dict[str, dict[str, dc_graph.FacetDefaultPolicy]]:
+    ) -> dict[str, dict[str, facets.FacetDefaultPolicy]]:
         return self._client.default_facet_policies(stat_vars, deadline=deadline)
 
     def node_arc_values(
@@ -426,7 +436,7 @@ class LiveGraphClient:
         filters: Mapping[str, str] | None = None,
         max_results: int,
         deadline: float | None = None,
-    ) -> dc_graph.SubjectPage:
+    ) -> records.SubjectPage:
         return self._client.node_subjects(
             dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
         )
@@ -636,7 +646,7 @@ class LiveGraphClient:
         return {**cached, **read}
 
     # -- stats/clear: this instance's detect cache, merged with
-    # dc_graph.GraphClient's (label, type, arcs, observations, observation
+    # dfo_data_tools.datacommons.graph.client.GraphClient's (label, type, arcs, observations, observation
     # properties, single-value memos). --
 
     def stats(self) -> Mapping[str, int]:

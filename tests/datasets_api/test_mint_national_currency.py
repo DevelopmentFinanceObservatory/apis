@@ -1,7 +1,7 @@
 """Tests a unit bound to each place's national currency through `POST /api/datasets` (#1273).
 
 The mint door, the identity core and materialisation are real; the graph and SDMX serve the
-recorded WEO nominal GDP fixture (`tests.materialise._weo_recorded`).
+recorded WEO nominal GDP fixture (`tests.data_tools.materialise._weo_recorded`).
 """
 
 from __future__ import annotations
@@ -9,8 +9,7 @@ from __future__ import annotations
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._weo_recorded import (
+from tests.data_tools.materialise._weo_recorded import (
     FRANCE,
     GDP,
     KENYA,
@@ -20,6 +19,7 @@ from tests.materialise._weo_recorded import (
     recorded_values,
     sdmx,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

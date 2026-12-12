@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from materialise.place_scope import DefaultPlaceScope
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import DegradedReads
 from search.engine.place import default_place_scope_message

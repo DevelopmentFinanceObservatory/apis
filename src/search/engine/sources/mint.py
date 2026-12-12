@@ -22,13 +22,24 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
-from code_index.composites import composite_ref
-from code_index.measure_basis import edit_basis
-from code_index.members import canonical_identity
-from code_index.query import CodeIndex, IndexFamily
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, Quantity, StatVarRow
-from dfo_platform.roles import axis_for_role, role_key_axis
+from dfo_data_tools.indexes.code_index.model.composites import composite_ref
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureAxis, Quantity, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.series_coverage.coverage_types import Role, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    DegenerateObservationProperties,
+    MemberEnumerationTooLarge,
+    MemberRoleDisagreement,
+    five_tuple_from_identity,
+)
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, role_key_axis
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity
 from search.engine.region.facets import facet_admitted
@@ -70,16 +81,6 @@ from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.coverage_types import Role, SeriesSelection
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata
-from series_coverage.shared import CoverageSnapshot
-from statvar_members import (
-    DegenerateObservationProperties,
-    MemberEnumerationTooLarge,
-    MemberRoleDisagreement,
-)
-from statvar_members.enumerate import five_tuple_from_identity
 
 logger = logging.getLogger(__name__)
 

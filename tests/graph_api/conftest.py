@@ -13,21 +13,26 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
-from dc_graph import ArcSubject, ArcSubjectPage, ArcTarget, SubjectsCoverageFlag
-from dfo_platform.app import create_app
-from entity_resolution import EntityResolver
-from entity_resolution.shared import SharedResolver
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    SubjectPage,
+    SubjectsCoverageFlag,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
+from dfo_data_tools.materialise.facets.facet_profile import ProfileGraphReader
+from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.web.app import create_app
 from graph_api.app import graph_surface
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.doors.schema_search import IndicatorResolver
 from graph_api.node_view import NodeViewReader
 from graph_api.reader import NodeArcsByDcid
 from graph_api.un_terms import UnTermsReader
-from graph_generation import GenerationProvider
-from materialise.facet_profile import ProfileGraphReader
-from materialise.graph import SubjectPage
-from materialise.place_scope import AvailabilityReader
 
 
 @pytest.fixture(scope="session", autouse=True)

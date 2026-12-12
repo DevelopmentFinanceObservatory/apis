@@ -18,13 +18,13 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
-from materialise import GraphReader
-from materialise.errors import (
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
 )
-from origin_catalogue import current_catalogue
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import EngineInfraError
 from search.engine.region.arcs import (

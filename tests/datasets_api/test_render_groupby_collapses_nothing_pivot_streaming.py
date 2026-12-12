@@ -8,16 +8,20 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api import render as render_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import _RenderReads, _reshape, _stream_bare_pivot, render_and_store
-from materialise.enrichment import EnrichmentLookup
-from materialise.pipeline import ConcatenatedFrameChunks
-from materialise.profile import OutputProfile, PivotFeasibility
-from materialise.reshape import PivotNotUniqueError, RollupNotSummableError, Table
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.materialise.output.profile import OutputProfile, PivotFeasibility
+from dfo_data_tools.materialise.output.reshape import (
+    PivotNotUniqueError,
+    RollupNotSummableError,
+    Table,
+)
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

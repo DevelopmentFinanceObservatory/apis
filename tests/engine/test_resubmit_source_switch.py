@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import EngineInputError
 from search.engine.region import resolve_spec_resubmit

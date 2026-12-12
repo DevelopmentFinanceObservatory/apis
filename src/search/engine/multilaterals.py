@@ -8,7 +8,7 @@ and whether a provider population can have one (`EntityGroup.holds_multilaterals
 `RoleAxisFact.holds_multilaterals`). Each bound party's kind and class come with its marker
 (`party_facts`).
 
-The classifier itself (`party_facts`, `is_multilateral`) is in `code_index.multilaterals`,
+The classifier itself (`party_facts`, `is_multilateral`) is in `dfo_data_tools.indexes.code_index.model.multilaterals`,
 where the mint reads it too.
 """
 
@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 
-from code_index.multilaterals import is_multilateral, party_facts
-from code_index.query import CodeIndex
-from code_index.shared import per_index
-from code_index.types import PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.multilaterals import is_multilateral, party_facts
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import per_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 
 def holds_multilaterals(

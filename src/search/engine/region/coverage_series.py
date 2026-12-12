@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.extract import DateRequest
 from search.engine.region.place_set import PlaceSet
 from search.engine.retrieval.bound_values import (
@@ -35,10 +35,10 @@ from search.engine.shape import ShapeDraft
 from search.models import EntityRoleKey, RoleAxis, TimeWindow
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.bind import SlotBindingDraft
     from search.engine.region.state import ResolveState
-    from series_coverage.coverage_types import BoundRoles
-    from series_coverage.index import CoverageIndex
 
 
 def requested_window(date_request: DateRequest | None) -> TimeWindow | None:

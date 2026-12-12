@@ -8,13 +8,13 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.types import MeasurePartitionLabel
+from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import NamedMeasure
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _with_named_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from tests.engine.test_qualifier_guard import _state
+from tests.engine.test_qualifier_guard import qualifier_state
 
 _GAS = SlotKeyDraft(axis="how", property_dcid="emittedThing", label="emittedThing")
 _SOURCE = SlotKeyDraft(axis="how", property_dcid="emissionSource", label="emissionSource")
@@ -205,7 +205,7 @@ def test_settlement_binds_the_gas_a_reply_left_open():
     ``emittedThing`` unbound, so the answer read every gas with data there, the OECD's
     carbon dioxide, and never handed the part to the UN SDG series. Settlement binds the
     gas the phrase names, as text-recognised, so the part asks for greenhouse gas alone."""
-    state = _state(
+    state = qualifier_state(
         variable="greenhouse gas emissions",
         shape_draft=_EMISSIONS,
         bindings=[_open(_GAS, evidence="mentioned"), _open(_SOURCE, evidence="mentioned")],

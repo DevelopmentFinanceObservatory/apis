@@ -29,14 +29,14 @@ from search.scope.state import ScopeState
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.engine.test_iati_dataset import (
-    _DAC2A_NET_ODA,
-    _IATI_DISBURSEMENTS,
+    DAC2A_NET_ODA,
+    IATI_DISBURSEMENTS,
+    DefaultSeatLLM,
     _coverage,  # noqa: F401  # autouse fixture
-    _DefaultSeatLLM,
     _extender_release,  # noqa: F401  # autouse fixture
-    _graph,
-    _resolve,
+    iati_graph,
     listing,  # noqa: F401  # fixture
+    resolve,
 )
 from tests.scope._axes import carried
 
@@ -49,9 +49,9 @@ _LATEST = ExtractedDate(kind="latest")
 
 def _answer(variable: str, date: ExtractedDate) -> DefinitePart:
     """The one part answering "`variable` to Kenya" over `date`."""
-    llm = _DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
-    response = _resolve(
-        f"{variable} to Kenya", llm, _graph(variable, _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
+    llm = DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
+    response = resolve(
+        f"{variable} to Kenya", llm, iati_graph(variable, DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     )
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
@@ -109,8 +109,8 @@ def _switched(entry: ResubmitIdentityEntry) -> DefinitePart:
         ResolveRequest(
             input=DatasetResubmitInput(entries=[entry]), response_options=ResolveOptions()
         ),
-        graph=_graph("ODA", _DAC2A_NET_ODA, _IATI_DISBURSEMENTS),
-        llm=_DefaultSeatLLM("ODA", date=_LATEST, entities=(_TO_KENYA,)),
+        graph=iati_graph("ODA", DAC2A_NET_ODA, IATI_DISBURSEMENTS),
+        llm=DefaultSeatLLM("ODA", date=_LATEST, entities=(_TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     (part,) = response.parts

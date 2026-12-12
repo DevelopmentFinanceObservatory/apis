@@ -1,5 +1,5 @@
 """A resubmit of an identity that binds measure axes serves the family a Datasets mint of it
-serves (`code_index.members.index_family`): members asserting a slot the identity omits stay
+serves (`dfo_data_tools.indexes.code_index.views.members.index_family`): members asserting a slot the identity omits stay
 out (conformance-search C184, conformance-datasets C157), and a measure axis bound to a set
 serves every value of the set.
 
@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 
-from code_index import CodeIndex
-from code_index.members import index_family
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import index_family
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -41,11 +41,11 @@ from tests.engine._builders import binding_set_slot
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLE_NAMES, _ROLE_RECIPIENT
+from tests.engine.test_candidates_measure_alternatives import ROLE_NAMES, ROLE_RECIPIENT
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _arcs_for_row,
-    _sibling_sdmx,
+    KEN,
+    arcs_for_row,
+    sibling_sdmx,
 )
 from tests.fixtures import FakeGraph
 
@@ -89,7 +89,7 @@ def _elected_identity():
         _bound_slot("financialFlowType", "Disbursement"),
         _bound_slot("nettingBasis", "Gross"),
     ]
-    return make_base(_NOMINAL_FLOW_SHAPE, slots, entities=[destination_entity(_KEN)])
+    return make_base(_NOMINAL_FLOW_SHAPE, slots, entities=[destination_entity(KEN)])
 
 
 def _real_election():
@@ -134,7 +134,7 @@ def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
     """Gives every sibling member an observation so it remains in the served set."""
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -153,8 +153,8 @@ def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
 def _coverage_for_svs(monkeypatch, svs):
     """Adds a recipient=Kenya row for each member; the donor remains unbound."""
     svs = list(svs)
-    rows = [(sv, "f1", "country/USA", _KEN, [2020]) for sv in svs]
-    index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(svs, _ROLE_NAMES))
+    rows = [(sv, "f1", "country/USA", KEN, [2020]) for sv in svs]
+    index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(svs, ROLE_NAMES))
     return FakeCoverageService(index).snapshot()
 
 
@@ -186,15 +186,15 @@ def _family_members(identity) -> frozenset[str]:
     return frozenset(row.dcid for row in family.rows)
 
 
-def _resubmit_over_rows(monkeypatch, identity, rows):
+def resubmit_over_rows(monkeypatch, identity, rows):
     """Resubmit `identity` with no seed over a graph, observations and coverage holding every
     row of `rows`, so only the member election decides which of them the answer serves."""
-    nodes = {_KEN: {"label": "Kenya", "type": "Country"}}
+    nodes = {KEN: {"label": "Kenya", "type": "Country"}}
     for row in rows:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     graph = FakeGraph(nodes=nodes, obs={})
     dcids = [row.dcid for row in rows]
@@ -242,7 +242,7 @@ def _net_rows_of_the_purpose() -> list:
     ]
 
 
-def _five_slot_crs_resubmit():
+def five_slot_crs_resubmit():
     """Sixteen CRS rows share the identity's five bound values. Fifteen also assert
     crsCooperationModality, which the identity omits, so its family is the one row
     asserting no other slot."""
@@ -256,7 +256,7 @@ def _five_slot_crs_resubmit():
     _, identity = make_base(
         _NOMINAL_FLOW_SHAPE,
         [_bound_slot(prop, value) for prop, value in bound.items()],
-        entities=[destination_entity(_KEN)],
+        entities=[destination_entity(KEN)],
     )
     rows = [
         row
@@ -268,7 +268,7 @@ def _five_slot_crs_resubmit():
     return identity, rows
 
 
-def _measure_axis_set_resubmit():
+def measure_axis_set_resubmit():
     """nettingBasis bound to {Gross, Net}: the family holds a member of each value, beside
     rows asserting slots the identity omits."""
     _, identity = make_base(
@@ -279,7 +279,7 @@ def _measure_axis_set_resubmit():
             _bound_slot("financialFlowType", "Disbursement"),
             binding_set_slot("how", "nettingBasis", "nettingBasis", ["Gross", "Net"]),
         ],
-        entities=[destination_entity(_KEN)],
+        entities=[destination_entity(KEN)],
     )
     rows = [
         row
@@ -311,7 +311,7 @@ def test_no_seed_resubmit_of_the_net_alternative_serves_its_identitys_family(mon
     family = _family_members(identity)
     assert family < {row.dcid for row in rows}  # fixture guard: the rows are wider
 
-    region = _resubmit_over_rows(monkeypatch, identity, rows)
+    region = resubmit_over_rows(monkeypatch, identity, rows)
 
     assert region.status == "definite", region.no_data_reason
     assert region.specs[0].resolved.measure_label == net_alt.label
@@ -324,11 +324,11 @@ def test_resubmit_of_a_five_slot_crs_identity_serves_the_member_asserting_no_oth
     """Sixteen rows share the identity's five bound values and fifteen of them also assert
     crsCooperationModality, a slot the identity omits; the answer serves the one row the
     mint serves."""
-    identity, rows = _five_slot_crs_resubmit()
+    identity, rows = five_slot_crs_resubmit()
     family = _family_members(identity)
     assert (len(rows), len(family)) == (16, 1)  # fixture guard
 
-    region = _resubmit_over_rows(monkeypatch, identity, rows)
+    region = resubmit_over_rows(monkeypatch, identity, rows)
 
     assert region.status == "definite", region.no_data_reason
     assert region.specs[0].resolved.stat_vars.member_count == 1
@@ -351,7 +351,7 @@ def test_resubmit_with_an_unbound_measure_axis_elects_a_value_its_family_holds(m
             *(_bound_slot(prop, value) for prop, value in bound.items()),
             _unbound_slot("nettingBasis"),
         ],
-        entities=[destination_entity(_KEN)],
+        entities=[destination_entity(KEN)],
     )
     rows = [
         row
@@ -365,13 +365,13 @@ def test_resubmit_with_an_unbound_measure_axis_elects_a_value_its_family_holds(m
             *(_bound_slot(prop, value) for prop, value in bound.items()),
             _bound_slot("nettingBasis", "Net"),
         ],
-        entities=[destination_entity(_KEN)],
+        entities=[destination_entity(KEN)],
     )
     family = _family_members(net_identity)
     assert len(family) == 1  # fixture guard
     assert any(row.constraint_properties.get("nettingBasis") == "Gross" for row in rows)
 
-    region = _resubmit_over_rows(monkeypatch, identity, rows)
+    region = resubmit_over_rows(monkeypatch, identity, rows)
 
     assert region.status == "definite", region.no_data_reason
     netting = next(
@@ -389,11 +389,11 @@ def test_resubmit_with_an_unbound_measure_axis_elects_a_value_its_family_holds(m
 def test_resubmit_of_a_measure_axis_set_binding_serves_every_value_of_the_set(monkeypatch):
     """An identity binding nettingBasis to {Gross, Net} serves a member of each value, as
     the mint does, where one measure partition holds only one."""
-    identity, rows = _measure_axis_set_resubmit()
+    identity, rows = measure_axis_set_resubmit()
     family = _family_members(identity)
     assert len(family) == 2  # fixture guard: one Gross and one Net member
 
-    region = _resubmit_over_rows(monkeypatch, identity, rows)
+    region = resubmit_over_rows(monkeypatch, identity, rows)
 
     assert region.status == "definite", region.no_data_reason
     assert region.specs[0].resolved.stat_vars.member_count == 2
@@ -444,15 +444,15 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
         for row in member_rows
     ]
 
-    nodes = {_KEN: {"label": "Kenya", "type": "Country"}}
+    nodes = {KEN: {"label": "Kenya", "type": "Country"}}
     for row in augmented:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     graph = FakeGraph(nodes=nodes, obs={})
-    sdmx = _sibling_sdmx(augmented[0].dcid)
+    sdmx = sibling_sdmx(augmented[0].dcid)
     materialise_graph = axis_confirming_reader(*(row.dcid for row in augmented), graph=graph)
 
     identity = net_alt.definition.identity

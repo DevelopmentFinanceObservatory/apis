@@ -13,7 +13,7 @@ from search.models import (
 )
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import build_observations_planned, dimensions_of
-from tests.engine._observations_doubles import _MULTI_AXIS_SV, _facet_axis_materialise_double
+from tests.engine._observations_doubles import MULTI_AXIS_SV, facet_axis_materialise_double
 from tests.fixtures import FakeGraph
 
 # ---------------------------------------------------------------------------
@@ -121,7 +121,7 @@ def test_facet_map_labels_share_the_existing_label_batch_zero_new_round_trips():
         detect={},
         resolve={},
     )
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     calls: list[list[str]] = []
     original = graph.node_labels_batch
 
@@ -132,7 +132,7 @@ def test_facet_map_labels_share_the_existing_label_batch_zero_new_round_trips():
     graph.node_labels_batch = _counting  # type: ignore[method-assign]
 
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=graph,
         materialise_graph=materialise_graph,

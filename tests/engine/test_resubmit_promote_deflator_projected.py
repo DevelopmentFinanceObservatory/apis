@@ -6,32 +6,32 @@ from __future__ import annotations
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.state import EngineOptions
 from search.models import IdentityFacetValueRequest, IdentityUnitRequest, ResubmitIdentityPayload
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     walk_options,
     with_member_arcs,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _ENTITY = "country/KEN"
 _SHAPE: dict = {
@@ -110,12 +110,12 @@ def _run(*, eur_projected: bool):
     arcs[_PROVENANCE]["isPartOf"] = ()
     materialise_graph = FakeGraphReader(
         arcs={_SV: dict(CONVERTIBLE_STAT_VAR_ARCS), **arcs},
-        facets={(_SV, _ENTITY): [_facet_from_fixture(_EUR_FIXTURE)]},
+        facets={(_SV, _ENTITY): [facet_from_fixture(_EUR_FIXTURE)]},
     )
     materialise_sdmx = _sdmx_router(
         eur_projected=eur_projected,
-        main_body=_csv_header(["observationAbout"])
-        + _csv_row(
+        main_body=csv_header(["observationAbout"])
+        + csv_row(
             stat_var=_SV,
             role_dcids=[_ENTITY],
             fixture=_EUR_FIXTURE,

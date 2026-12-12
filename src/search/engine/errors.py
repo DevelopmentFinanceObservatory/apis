@@ -6,7 +6,7 @@ Role-compatibility errors are separate from graph errors. Semantic outcomes retu
 `NoDataPart` or `UnsupportedPart`.
 
 HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
-`dfo_platform.problem`.
+`dfo_data_tools.platform.wire.problem`.
 """
 
 from __future__ import annotations
@@ -15,12 +15,20 @@ import logging
 
 from fastapi.exceptions import RequestValidationError
 
-import dc_graph
-from dc_sdmx import SdmxClientError
-from dfo_platform import Alternative, Cause, ProblemSpec, refusal
-from dfo_platform.validation import error_field_loc, pointer_for_error, validation_problem
-from materialise.errors import UpstreamResponseError, UpstreamVersionChangedError
-from materialise.rate_tables import RateTableInvalidError
+from dfo_data_tools.datacommons.graph import errors as graph_errors
+from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.vocabulary.errors import (
+    UpstreamResponseError,
+    UpstreamVersionChangedError,
+)
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
+from dfo_data_tools.platform.wire.validation import (
+    error_field_loc,
+    pointer_for_error,
+    validation_problem,
+)
 
 
 class EngineInputError(Exception):
@@ -33,7 +41,7 @@ class EngineInputError(Exception):
     HTTP status. Optional `pointer`, `alternatives`, and `cause` map to problem-detail
     extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk
     that left a candidate a later walk can settle
-    (`statvar_members.MemberGroup.undismissed_rereadable`).
+    (`dfo_data_tools.indexes.statvar_members.member_groups.MemberGroup.undismissed_rereadable`).
     """
 
     def __init__(
@@ -79,7 +87,7 @@ degrading fan-out re-raises them as it does `EngineInfraError`."""
 
 UPSTREAM_READ_ERRORS = (
     UpstreamResponseError,
-    dc_graph.GraphReadError,
+    graph_errors.GraphReadError,
     SdmxClientError,
 )
 """Upstream failures of a materialise read, graph or SDMX, past its own retries: a
@@ -92,7 +100,7 @@ SDMX deadline (`observations.fetch`, `observations.bulk_conversion`)."""
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:
     """Search's one dispatch over `exc`, or `None` to defer to the platform. It logs nothing:
     a refusal that wants a line names it (`ProblemSpec.log`), which its reader logs
-    (`dfo_platform.problem.log_problem`)."""
+    (`dfo_data_tools.platform.wire.problem.log_problem`)."""
     if isinstance(exc, EngineInputError):
         # Code-less routing failures keep generic code and detail to prevent ID probing.
         code = exc.code if exc.code is not None else "request_invalid"
@@ -196,7 +204,7 @@ class GraphInfraError(EngineInfraError):
         self.upstream_status = upstream_status
 
 
-class GraphReadFailure(GraphInfraError, dc_graph.GraphReadError):
+class GraphReadFailure(GraphInfraError, graph_errors.GraphReadError):
     """Graph failure caught as both `GraphInfraError` and `GraphReadError`.
 
     `upstream_status` is `None` for transport failures.
@@ -207,7 +215,7 @@ class GraphReadFailure(GraphInfraError, dc_graph.GraphReadError):
         self.upstream_status = upstream_status
 
 
-class GraphDeadlineFailure(GraphInfraError, dc_graph.GraphDeadlineExceededError):
+class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededError):
     """Deadline failure caught as both `GraphInfraError` and `GraphReadError`.
 
     The timeout has no upstream response status.
@@ -277,7 +285,7 @@ class RoleEntityUnplaced(Exception):
     """
 
 
-class GraphCapExceededError(dc_graph.GraphCapExceededError):
+class GraphCapExceededError(graph_errors.GraphCapExceededError):
     """Decoded bytes exceeded `max_bytes` while reading, before facet parsing.
 
     `cap_kind` is `bytes`. `cap` is the configured limit, and `observed` is the

@@ -90,9 +90,9 @@ from langfuse.api import DatasetStatus
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_platform.app import COMMIT_HEADER
-from graph_release.context import bound_release, release_uri
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.indexes.binding.release import bound_release, release_uri
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
+from dfo_data_tools.release.serving.service import Release, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
@@ -625,8 +625,8 @@ def _run_nightly(
     release: Release,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
-    from origin_catalogue import bound_catalogue
-    from origin_catalogue.service import get_catalogue_service
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
 
     # The graph client reads under a bound origin catalogue and graph release. The tasks, the

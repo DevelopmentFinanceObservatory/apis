@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from code_index.flow_family import flow_family
-from code_index.shared import get_index
-from dfo_platform.named import named_capped
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInputError, RoleEntityUnplaced
 from search.engine.place import read_default_presence
@@ -107,7 +107,7 @@ def _posted_place_roles(
 
 
 def _shape_family(shape: ShapeDraft) -> FlowFamily | None:
-    """The flow family of `shape`'s members (`code_index.flow_family.flow_family`), read from
+    """The flow family of `shape`'s members (`dfo_data_tools.indexes.code_index.views.flow_family.flow_family`), read from
     their recalled arcs, which a refusal's role wording reads."""
     arcs = shape.sv_arc_facts or {}
     return flow_family(

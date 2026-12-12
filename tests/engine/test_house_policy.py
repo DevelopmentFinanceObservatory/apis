@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from code_index.scope_conventions import PartShape
-from code_index.shared import get_index
-from code_index.types import HouseDefaultCase
+from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from search.engine.binders.house_policy import (
     Context,
     PolicyName,

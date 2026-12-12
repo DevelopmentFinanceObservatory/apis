@@ -55,8 +55,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from search.engine.quantity import denominator_meaning
 from search.engine.shape import ShapeDraft, is_role_bearing, is_un_shape, role_class
 from search.models import CandidateBasis

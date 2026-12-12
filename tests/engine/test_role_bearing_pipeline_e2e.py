@@ -8,6 +8,8 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
@@ -29,8 +31,7 @@ from search.models import (
     SpecObservations,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -41,18 +42,17 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
     build_materialise_double,
     build_materialise_double_union_candidates,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
     sdmx_double,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
-_SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/Flow"
+SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/Flow"
 _UNPLACEABLE_SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/UnplaceableFlow"
 _ALT_SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/FlowAlt"
 _NOR = "country/NOR"
@@ -108,7 +108,7 @@ def _materialise_points(dates: list[str]) -> tuple[tuple[str, float], ...]:
     return tuple((d, float(i)) for i, d in enumerate(dates))
 
 
-def _declaring_arcs(*, observation_properties: list[str]) -> dict:
+def declaring_arcs(*, observation_properties: list[str]) -> dict:
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -137,7 +137,7 @@ class _CandidatesBindLLM:
         return elected_reply(0, also_plausible=[1]), None
 
 
-def _run(
+def run(
     *,
     entities: list[str],
     sv_dcid: str,
@@ -208,14 +208,14 @@ def test_destination_wording_resolves_on_the_destination_axis(monkeypatch):
 
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN},
         sv_score=0.9,
         role_query="aid to Kenya",
@@ -234,16 +234,16 @@ def test_origin_wording_resolves_on_the_origin_axis(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _NOR, _KEN, _years(3)),
-            (_SV_DCID, "f2", _NOR, _NOR, _years(50, start=1973)),
+            (SV_DCID, "f1", _NOR, _KEN, _years(3)),
+            (SV_DCID, "f2", _NOR, _NOR, _years(50, start=1973)),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Norway", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
         role_query="aid from Norway to Kenya",
@@ -274,10 +274,10 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _NOR, _KEN, _years(3)),
-            (_SV_DCID, "f2", _USA, _KEN, _years(3)),
+            (SV_DCID, "f1", _NOR, _KEN, _years(3)),
+            (SV_DCID, "f2", _USA, _KEN, _years(3)),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
         # f2 sorts first and carries USD. The matching facet belongs to provider two.
         facet_metadata={
             "f1": FacetMetadata(provenance_id="dc/base/RBSrcOther", unit="CurrencyEUR"),
@@ -293,7 +293,7 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
             SpecObservations(
                 series=[
                     ObservationSeries(
-                        stat_var=SeriesStatVarRef(ref=_SV_DCID),
+                        stat_var=SeriesStatVarRef(ref=SV_DCID),
                         entities=[],
                         points=[ObservationPoint(date="2020", value=0.0)],
                         total_obs=1,
@@ -308,8 +308,8 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
     monkeypatch.setattr(preview_dispatch, "_build_observations", _unit_match)
     # Conversion uses a separate materialise client.
     # This test checks the entity list in the fetch.
-    materialise_body = _csv_header(["creditor", "debtor"]) + _csv_row(
-        stat_var=_SV_DCID,
+    materialise_body = csv_header(["creditor", "debtor"]) + csv_row(
+        stat_var=SV_DCID,
         role_dcids=[_USA, _KEN],
         fixture=ObsFacetFixture(
             facet_id="f1",
@@ -322,15 +322,15 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
     )
     materialise_graph = FakeGraphReader(
         arcs={
-            _SV_DCID: {"measurementQualifier": ("Nominal",)},
+            SV_DCID: {"measurementQualifier": ("Nominal",)},
             "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
         }
     )
     materialise_sdmx = sdmx_double(csv_body=materialise_body)
-    result = _run(
+    result = run(
         entities=["Norway", "USA", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "USA": _USA, "Kenya": _KEN},
         sv_score=0.9,
         role_query="aid from Norway and USA to Kenya",
@@ -359,22 +359,22 @@ def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
     monkeypatch.setattr(
         candidate_grounding_module, "_observation_entities", _record_observation_entities
     )
-    alt_arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    alt_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     alt_arcs["measuredProperty"] = {"nodes": [{"dcid": "amountAlt"}]}
     graph = FakeGraph(
         nodes={
             _NOR: {"label": "Norway", "type": "Country"},
             _USA: {"label": "USA", "type": "Country"},
             _KEN: {"label": "Kenya", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
             _ALT_SV_DCID: {"label": "Alternate flow", "arcs": alt_arcs},
         },
         detect={
             "aid from Norway and USA to Kenya": {
-                "svs": [_SV_DCID, _ALT_SV_DCID],
+                "svs": [SV_DCID, _ALT_SV_DCID],
                 "cosine_scores": [0.9, 0.85],
             }
         },
@@ -384,11 +384,11 @@ def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _USA, _KEN, _years(3)),
+            (SV_DCID, "f1", _USA, _KEN, _years(3)),
             (_ALT_SV_DCID, "f1", _USA, _KEN, _years(3)),
         ],
         role_names={
-            _SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
+            SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
             _ALT_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
         },
     )
@@ -423,14 +423,14 @@ def test_self_flow_preserves_both_directional_roles(monkeypatch):
     """One resolved DCID can occupy both ends of a fresh role-bearing flow."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _NOR, _NOR, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _NOR, _NOR, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Norway", "Norwegian recipient"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "Norwegian recipient": _NOR},
         sv_score=0.9,
         role_query="aid from Norway to Norwegian recipient",
@@ -454,10 +454,10 @@ def test_origin_wording_observation_series_excludes_the_origin_self_flow(monkeyp
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
-            (_SV_DCID, "f2", _NOR, _NOR, [2010, 2011, 2012, 2013, 2014]),
+            (SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
+            (SV_DCID, "f2", _NOR, _NOR, [2010, 2011, 2012, 2013, 2014]),
         ],
-        role_names={_SV_DCID: _PROVIDER_RECIPIENT_ROLE_NAMES},
+        role_names={SV_DCID: _PROVIDER_RECIPIENT_ROLE_NAMES},
         # Facet provenance must match the materialisation fixture for selection.
         facet_metadata={
             "f1": FacetMetadata(provenance_id="dc/base/RoleBearingE2E"),
@@ -467,14 +467,14 @@ def test_origin_wording_observation_series_excludes_the_origin_self_flow(monkeyp
     sdmx = FakeSdmxClient(observations={})
     materialise_graph, materialise_sdmx, _requests = build_materialise_double_union_candidates(
         {
-            (_SV_DCID, (("provider", _NOR), ("recipient", _KEN))): [
+            (SV_DCID, (("provider", _NOR), ("recipient", _KEN))): [
                 ObsFacetFixture(
                     facet_id="f1",
                     points=_materialise_points(["2018", "2019", "2020"]),
                     provenance_id="dc/base/RoleBearingE2E",
                 )
             ],
-            (_SV_DCID, (("provider", _NOR), ("recipient", _NOR))): [
+            (SV_DCID, (("provider", _NOR), ("recipient", _NOR))): [
                 ObsFacetFixture(
                     facet_id="f2",
                     points=_materialise_points(["2010", "2011", "2012", "2013", "2014"]),
@@ -483,10 +483,10 @@ def test_origin_wording_observation_series_excludes_the_origin_self_flow(monkeyp
             ],
         }
     )
-    result = _run(
+    result = run(
         entities=["Norway", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["provider", "recipient"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["provider", "recipient"]),
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
         role_query="aid from Norway to Kenya",
@@ -513,12 +513,12 @@ def test_no_directional_wording_refuses_role_not_resolved():
     No observation read runs.
     """
     sdmx = FakeSdmxClient(
-        observations={_SV_DCID: {(("debtor", _KEN),): [_facet()]}},
+        observations={SV_DCID: {(("debtor", _KEN),): [_facet()]}},
     )
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN},
         sv_score=0.9,
         role_query="aid Kenya",
@@ -536,10 +536,10 @@ def test_unplaceable_declared_role_refuses_role_incompatible_before_bind():
     to Kenya" asks for, so no reading is admissible: the part refuses role_incompatible
     without a bind call and flags nothing, on the region result and on the wire part."""
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Kenya"],
         sv_dcid=_UNPLACEABLE_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["contributor"]),
+        sv_arcs=declaring_arcs(observation_properties=["contributor"]),
         resolve={"Kenya": _KEN},
         sv_score=0.9,
         role_query="aid to Kenya",
@@ -571,10 +571,10 @@ def test_unresolved_second_entity_refuses_role_not_resolved_instead_of_guessing(
 
     Return role_not_resolved for this ambiguity. role_incompatible would misstate the schema."""
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Taiwan", "Marshall Islands"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Taiwan": _TWN, "Marshall Islands": _MHL},
         sv_score=0.9,
         role_query="Taiwan ODA to the Marshall Islands",
@@ -596,14 +596,14 @@ def test_role_bearing_shape_the_index_does_not_carry_is_held_to_the_unknown_scor
     variable is not resolved. The exemption belongs to shapes the index carries."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN},
         sv_score=0.5,
         role_query="aid to Kenya",
@@ -626,13 +626,13 @@ def test_role_axis_placement_binds_every_named_place(monkeypatch):
 
     index = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", donor_dcids[0], _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", donor_dcids[0], _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
-    result = _run(
+    result = run(
         entities=entities,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve=resolve,
         sv_score=0.9,
         role_query=role_query,
@@ -835,14 +835,14 @@ def test_resolved_entities_carry_their_directional_role(monkeypatch):
     This holds when the shape declares creditor/debtor."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _NOR, _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _NOR, _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Norway", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
         role_query="aid from Norway to Kenya",
@@ -863,8 +863,8 @@ def test_declared_role_outside_the_wire_vocabulary_still_names_the_entity_via_it
     EntityRoleKey exposes observationAbout, origin, and destination."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", "country/FRA", _KEN, [2018, 2019, 2020])],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", "country/FRA", _KEN, [2018, 2019, 2020])],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
         # Match facet provenance to the materialisation fixture for selection.
         facet_metadata={"f1": FacetMetadata(provenance_id="dc/base/RoleBearingE2EDebtor")},
     )
@@ -872,7 +872,7 @@ def test_declared_role_outside_the_wire_vocabulary_still_names_the_entity_via_it
     # The open origin reads one series per creditor, binding both roles.
     materialise_graph, materialise_sdmx, _requests = build_materialise_double(
         {
-            (_SV_DCID, (("creditor", "country/FRA"), ("debtor", _KEN))): [
+            (SV_DCID, (("creditor", "country/FRA"), ("debtor", _KEN))): [
                 ObsFacetFixture(
                     facet_id="f1",
                     points=_materialise_points(["2018", "2019", "2020"]),
@@ -880,12 +880,12 @@ def test_declared_role_outside_the_wire_vocabulary_still_names_the_entity_via_it
                 )
             ],
         },
-        declared_roles={_SV_DCID: ("creditor", "debtor")},
+        declared_roles={SV_DCID: ("creditor", "debtor")},
     )
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN},
         sv_score=0.9,
         role_query="aid to Kenya",
@@ -910,27 +910,27 @@ def test_origin_only_data_never_confirms_as_a_definite_destination_answer(monkey
     Coverage binds both roles, so the request returns no_observations.
     """
     origin_only_rows = [
-        (_SV_DCID, "f1", _NOR, "country/OTHER_A", [2018, 2019, 2020, 2021, 2022]),
-        (_SV_DCID, "f2", _NOR, "country/OTHER_B", [2015, 2016, 2017]),
+        (SV_DCID, "f1", _NOR, "country/OTHER_A", [2018, 2019, 2020, 2021, 2022]),
+        (SV_DCID, "f2", _NOR, "country/OTHER_B", [2015, 2016, 2017]),
     ]
 
     # With the recipient unbound, Norway has 8 observations.
     origin_only_index = build_coverage_index(
-        origin_only_rows, role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES}
+        origin_only_rows, role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES}
     )
     origin_only_candidates = origin_only_index.filter_candidates(
-        variables=[_SV_DCID], bound={"donor": frozenset({_NOR})}
+        variables=[SV_DCID], bound={"donor": frozenset({_NOR})}
     )
     assert sum(c.n_obs for c in origin_only_candidates) == 8
 
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, origin_only_rows, role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES}
+        monkeypatch, origin_only_rows, role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES}
     )
     sdmx = FakeSdmxClient(observations={})
-    result = _run(
+    result = run(
         entities=["Norway", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
         role_query="aid from Norway to Kenya",
@@ -953,20 +953,20 @@ def test_a_named_source_removes_a_broader_role_coverage_series(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f-source-a", _NOR, _KEN, _years(8)),
-            (_SV_DCID, "f-source-b", _USA, _KEN, _years(1)),
+            (SV_DCID, "f-source-a", _NOR, _KEN, _years(8)),
+            (SV_DCID, "f-source-b", _USA, _KEN, _years(1)),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
         facet_metadata={
             "f-source-a": FacetMetadata(provenance_id="source/A"),
             "f-source-b": FacetMetadata(provenance_id="source/B"),
         },
     )
 
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR, "USA": _USA},
         sv_score=0.9,
         role_query="aid to Kenya",
@@ -988,10 +988,10 @@ def test_discovered_scope_cites_the_one_source_its_variable_serves(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "fA", "TESTFIXTURE/RoleBearingPipelineE2E/UnboundDonor", _KEN, [2020]),
-            (_SV_DCID, "fB", "TESTFIXTURE/RoleBearingPipelineE2E/UnboundDonor", _NOR, [2020]),
+            (SV_DCID, "fA", "TESTFIXTURE/RoleBearingPipelineE2E/UnboundDonor", _KEN, [2020]),
+            (SV_DCID, "fB", "TESTFIXTURE/RoleBearingPipelineE2E/UnboundDonor", _NOR, [2020]),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
         facet_metadata={
             "fA": FacetMetadata(provenance_id="source/A"),
             "fB": FacetMetadata(provenance_id="source/B"),
@@ -999,10 +999,10 @@ def test_discovered_scope_cites_the_one_source_its_variable_serves(monkeypatch):
     )
     sdmx = FakeSdmxClient(observations={}, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1030,17 +1030,17 @@ def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "fA", _donor, _KEN, [2020]),
-            (_SV_DCID, "fB", _donor, _NOR, [2020]),
+            (SV_DCID, "fA", _donor, _KEN, [2020]),
+            (SV_DCID, "fB", _donor, _NOR, [2020]),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
         facet_metadata={
             "fA": FacetMetadata(provenance_id="source/A", unit="CurrencyUSD"),
             "fB": FacetMetadata(provenance_id="source/B", unit="CurrencyEUR"),
         },
     )
     observations = {
-        _SV_DCID: {
+        SV_DCID: {
             (("creditor", _donor), ("debtor", _KEN)): [
                 _facet(facet_id="fA", provenance_id="source/A", unit="CurrencyUSD")
             ],
@@ -1053,8 +1053,8 @@ def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
 
     # Conversion uses a separate materialise client with a fixed native-USD response.
     # This test measures source narrowing.
-    materialise_body = _csv_header(["debtor"]) + _csv_row(
-        stat_var=_SV_DCID,
+    materialise_body = csv_header(["debtor"]) + csv_row(
+        stat_var=SV_DCID,
         role_dcids=[_KEN],
         fixture=ObsFacetFixture(
             facet_id="fA", points=(("2020", 1.0),), provenance_id="source/A", unit="CurrencyUSD"
@@ -1064,15 +1064,15 @@ def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
     )
     materialise_graph = FakeGraphReader(
         arcs={
-            _SV_DCID: {"measurementQualifier": ("Nominal",)},
+            SV_DCID: {"measurementQualifier": ("Nominal",)},
             "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
         }
     )
     materialise_sdmx = sdmx_double(csv_body=materialise_body)
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1100,16 +1100,16 @@ def test_zero_observation_resolve_returns_an_editable_flagged_carrier(monkeypatc
     A stocked control confirms the lookup succeeds for the same shape.
     """
     entities = ["Norway", "Kenya"]
-    arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
 
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _NOR, _KEN, [2020])],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _NOR, _KEN, [2020])],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
-    control = _run(
+    control = run(
         entities=entities,
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=arcs,
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
@@ -1120,9 +1120,9 @@ def test_zero_observation_resolve_returns_an_editable_flagged_carrier(monkeypatc
     assert control.status == "definite", control.no_data_reason
 
     _auto_coverage_index_2 = patch_coverage(monkeypatch, [], role_names={})
-    result = _run(
+    result = run(
         entities=entities,
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=arcs,
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
@@ -1138,9 +1138,9 @@ def test_zero_observation_resolve_returns_an_editable_flagged_carrier(monkeypatc
     assert len(result.flagged_match) == 1
     flagged = result.flagged_match[0]
     assert flagged.resolved.available_at_place is False
-    assert [sv.ref.ref for sv in flagged.resolved.members] == [_SV_DCID]
+    assert [sv.ref.ref for sv in flagged.resolved.members] == [SV_DCID]
     assert result.elected_stat_vars is not None
-    assert [ref.ref for ref in result.elected_stat_vars] == [_SV_DCID]
+    assert [ref.ref for ref in result.elected_stat_vars] == [SV_DCID]
 
 
 def test_bound_destination_open_origin_warns_about_the_open_origin_axis(monkeypatch):
@@ -1150,15 +1150,15 @@ def test_bound_destination_open_origin_warns_about_the_open_origin_axis(monkeypa
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", "country/FRA", _KEN, _years(3)),
-            (_SV_DCID, "f2", "country/DEU", _KEN, _years(3)),
+            (SV_DCID, "f1", "country/FRA", _KEN, _years(3)),
+            (SV_DCID, "f2", "country/DEU", _KEN, _years(3)),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "France": "country/FRA", "Germany": "country/DEU"},
         sv_score=0.9,
         role_query=role_query,
@@ -1190,30 +1190,30 @@ def _candidates_with_flagged_alt(
 ):
     """Run two candidate shapes and set flags on the alternate's materialisation."""
     role_query = "aid from Norway to Kenya"
-    alt_arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    alt_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     alt_arcs["measuredProperty"] = {"nodes": [{"dcid": "amountAlt"}]}
     graph = FakeGraph(
         nodes={
             _NOR: {"label": "Norway", "type": "Country"},
             _KEN: {"label": "Kenya", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
             _ALT_SV_DCID: {"label": "Alternate flow", "arcs": alt_arcs},
         },
-        detect={role_query: {"svs": [_SV_DCID, _ALT_SV_DCID], "cosine_scores": [0.9, 0.85]}},
+        detect={role_query: {"svs": [SV_DCID, _ALT_SV_DCID], "cosine_scores": [0.9, 0.85]}},
         resolve={"Norway": _NOR, "Kenya": _KEN},
         obs={},
     )
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _NOR, _KEN, _years(3)),
+            (SV_DCID, "f1", _NOR, _KEN, _years(3)),
             (_ALT_SV_DCID, "f1", _NOR, _KEN, _years(3)),
         ],
         role_names={
-            _SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
+            SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
             _ALT_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES,
         },
     )
@@ -1293,16 +1293,16 @@ def test_zero_observation_bound_destination_open_origin_still_warns(monkeypatch)
     The stocked control emits the same warning.
     """
     role_query = "aid to Kenya"
-    arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
 
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
-    control = _run(
+    control = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=arcs,
         resolve={"Kenya": _KEN, "France": "country/FRA"},
         sv_score=0.9,
@@ -1316,9 +1316,9 @@ def test_zero_observation_bound_destination_open_origin_still_warns(monkeypatch)
     ]
 
     _auto_coverage_index_2 = patch_coverage(monkeypatch, [], role_names={})
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=arcs,
         resolve={"Kenya": _KEN},
         sv_score=0.9,
@@ -1342,13 +1342,13 @@ def test_both_axes_bound_emits_no_role_scope_defaulted_warning(monkeypatch):
 
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _NOR, _KEN, _years(3))],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _NOR, _KEN, _years(3))],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
-    result = _run(
+    result = run(
         entities=["Norway", "Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Norway": _NOR, "Kenya": _KEN},
         sv_score=0.9,
         role_query=role_query,

@@ -25,27 +25,27 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine.test_path_c import (
-    _PERSON_FEMALE_SV,
-    _PERSON_MALE_SV,
-    _PERSON_URBAN_FEMALE_SV,
-    _REFINE_ENTITY_DCID,
-    _standard_refine_graph,
+    PERSON_FEMALE_SV,
+    PERSON_MALE_SV,
+    PERSON_URBAN_FEMALE_SV,
+    REFINE_ENTITY_DCID,
+    standard_refine_graph,
 )
 from tests.fixtures import FakeGraph
 
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-_GDP_ENTITY_DCID = "country/IND"
+GDP_ENTITY_DCID = "country/IND"
 
-_ACTIVITY_SOURCE_BOUND = _value_slot(
+ACTIVITY_SOURCE_BOUND = _value_slot(
     "how",
     "activitySource",
     "activity source",
     "GrossDomesticProduction",
     "Gross Domestic Production",
 )
-_ACTIVITY_SOURCE_UNBOUND = _unbound_slot("how", "activitySource", "activity source")
+ACTIVITY_SOURCE_UNBOUND = _unbound_slot("how", "activitySource", "activity source")
 
-_GENDER_FEMALE = _value_slot("how", "gender", "gender", "Female", "Female")
+GENDER_FEMALE = _value_slot("how", "gender", "gender", "Female", "Female")
 _PLACE_URBAN = _value_slot(
     "how", "placeOfResidenceClassification", "place of residence", "Urban", "Urban"
 )
@@ -59,10 +59,10 @@ class TestWidening:
     """An unbound posted axis binds no value."""
 
     def test_an_unbound_axis_widens(self):
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
-                GDP_SHAPE, [_ACTIVITY_SOURCE_UNBOUND, *where_slots_for(entities)], entities
+                GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND, *where_slots_for(entities)], entities
             ),
         )
         region = resolve_spec_resubmit(
@@ -81,10 +81,10 @@ class TestWidening:
         assert activity_slot.binding.kind == "unbound"
 
     def test_a_bound_axis_promotes_its_member(self):
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
-                GDP_SHAPE, [_ACTIVITY_SOURCE_BOUND, *where_slots_for(entities)], entities
+                GDP_SHAPE, [ACTIVITY_SOURCE_BOUND, *where_slots_for(entities)], entities
             ),
         )
         region = resolve_spec_resubmit(
@@ -108,23 +108,23 @@ class TestBoundAxes:
     """Bound axes elect the members asserting every bound value."""
 
     def test_two_bound_axes_promote_the_member_asserting_both(self):
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
-                [_GENDER_FEMALE, _PLACE_URBAN, *where_slots_for(entities)],
+                [GENDER_FEMALE, _PLACE_URBAN, *where_slots_for(entities)],
                 entities,
             ),
         )
         region = resolve_spec_resubmit(
             inp=inp,
-            graph=_standard_refine_graph(),
+            graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
-            options=walk_options(_standard_refine_graph()),
+            options=walk_options(standard_refine_graph()),
         )
         assert region.status == "definite"
-        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_PERSON_URBAN_FEMALE_SV]
+        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [PERSON_URBAN_FEMALE_SV]
 
 
 class TestMixedPresenceAndPlurality:
@@ -132,23 +132,23 @@ class TestMixedPresenceAndPlurality:
     member."""
 
     def test_a_bound_gender_promotes_beside_a_folded_total(self):
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
-                PERSON_COUNT_SHAPE, [_GENDER_FEMALE, *where_slots_for(entities)], entities
+                PERSON_COUNT_SHAPE, [GENDER_FEMALE, *where_slots_for(entities)], entities
             ),
         )
         region = resolve_spec_resubmit(
             inp=inp,
-            graph=_standard_refine_graph(),
+            graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
-            options=walk_options(_standard_refine_graph()),
+            options=walk_options(standard_refine_graph()),
         )
         assert region.status == "definite"
 
     def test_a_gender_set_promotes_both_members(self):
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         gender_set_slot = _set_slot("how", "gender", "gender", ["Female", "Male"])
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
@@ -157,11 +157,11 @@ class TestMixedPresenceAndPlurality:
         )
         region = resolve_spec_resubmit(
             inp=inp,
-            graph=_standard_refine_graph(),
+            graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
-            options=walk_options(_standard_refine_graph()),
+            options=walk_options(standard_refine_graph()),
         )
         assert region.status == "definite"
         dcids = {sv.ref.ref for sv in region.specs[0].resolved.members}
-        assert dcids == {_PERSON_FEMALE_SV, _PERSON_MALE_SV}
+        assert dcids == {PERSON_FEMALE_SV, PERSON_MALE_SV}

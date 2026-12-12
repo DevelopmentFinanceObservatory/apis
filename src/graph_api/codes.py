@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_platform.codes import PLATFORM_CODE_CATALOGUE
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
 
 GRAPH_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "node_not_held": (

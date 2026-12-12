@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_platform.named import MAX_VALUE_CHARS
+from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.app import create_app
 from search.models import ResolveRequest, ResolveResponse
 from tests.engine._harness import EMPTY_SDMX

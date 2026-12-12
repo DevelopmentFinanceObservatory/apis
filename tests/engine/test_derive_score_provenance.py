@@ -9,7 +9,7 @@ import pytest
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 _TOPIC = "dc/topic/GDP"
@@ -23,11 +23,11 @@ def _graph() -> FakeGraph:
         _TOPIC: {"arcs": {"relevantVariable": {"nodes": [{"dcid": _EXPANDED}]}}},
         _EXPANDED: {
             "label": "expanded member",
-            "arcs": _std_sv_arcs("Country", "expandedMetric", "Expanded Metric"),
+            "arcs": std_sv_arcs("Country", "expandedMetric", "Expanded Metric"),
         },
         _RECALLED: {
             "label": "recalled",
-            "arcs": _std_sv_arcs("Household", "recalledMetric", "Recalled Metric"),
+            "arcs": std_sv_arcs("Household", "recalledMetric", "Recalled Metric"),
         },
     }
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
@@ -69,11 +69,11 @@ def test_mixed_group_takes_its_scored_members_score():
             _TOPIC: {"arcs": {"relevantVariable": {"nodes": [{"dcid": _EXPANDED}]}}},
             _EXPANDED: {
                 "label": "expanded member",
-                "arcs": _std_sv_arcs("Household", "sharedMetric"),
+                "arcs": std_sv_arcs("Household", "sharedMetric"),
             },
             _RECALLED: {
                 "label": "recalled",
-                "arcs": _std_sv_arcs("Household", "sharedMetric", "Shared Metric"),
+                "arcs": std_sv_arcs("Household", "sharedMetric", "Shared Metric"),
             },
         },
         obs={},
@@ -127,7 +127,8 @@ def _family_shape(shape_id: str, *, score: float | None) -> ShapeDraft:
 
 
 def _family_index():
-    from code_index import CodeIndex, IndexStamp, StatVarRow
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 
     def row(dcid: str, qualifier: str) -> StatVarRow:
         return StatVarRow(
@@ -158,7 +159,7 @@ def _family_index():
 
 
 def _family_axis():
-    from code_index.types import MeasureAxis
+    from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 
     return MeasureAxis(
         axis="measurementQualifier",

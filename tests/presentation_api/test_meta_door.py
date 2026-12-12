@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from presentation_api.version import compute_presentation_capability_version
 
 

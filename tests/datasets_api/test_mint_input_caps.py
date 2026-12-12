@@ -7,12 +7,12 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import StatVarSetInput
 from datasets_api.schema import build_schema_document
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -40,7 +40,7 @@ def _refusing_transport() -> httpx.MockTransport:
 
 
 def _client(*, graph_arcs: dict | None = None) -> object:
-    from dc_sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 
     store = FakeDatasetStore()
     return make_client(

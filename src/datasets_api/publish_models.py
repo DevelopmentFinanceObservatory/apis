@@ -38,7 +38,7 @@ the limit `doors.publish.MAX_PUBLISH_BODY_BYTES` adds to its row bytes for every
 publish body other than rows and steps, so a recipe never needs more room than the publish body
 already gives it. The same cap applies on the recipe write route.
 
-`steps` are the frame's step records (`description.steps.Step`), one per operation that computed
+`steps` are the frame's step records (`dfo_data_tools.description.records.steps.Step`), one per operation that computed
 it, in order. A step's shape is the kit's step schema, and its `op` is any bounded name, so an
 operation `spec-kit` has not listed yet still publishes. The list meets the `spec-kit`
 repository's structure rules (`dfo_descriptions.check_steps`), checked in the kit's order:
@@ -54,7 +54,7 @@ different list for a chained derivation, so the steps are not checked against it
 continuation supplies. A step's `reporters_combined` is dropped, since a read states it
 from the frame's serving run row. The door refuses a posted `reporters_summed` its record would
 store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
-is the kit's limit. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
+is the kit's limit. The count bound is `dfo_data_tools.description.records.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
 analysis operations plausibly produce is 17 steps and 42,343 bytes: eight labelled retrievals,
@@ -96,7 +96,12 @@ from pydantic import (
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from datasets_api.models import _require_schema_version_int
-from description.steps import CONTINUE_SERIES_OP, MAX_COMPUTED_STEPS, Step, VersionRef
+from dfo_data_tools.description.records.steps import (
+    CONTINUE_SERIES_OP,
+    MAX_COMPUTED_STEPS,
+    Step,
+    VersionRef,
+)
 
 _OPS_SPEC_ID_PATTERN = r"^ops_[0-9a-f]{6,64}$"
 _OCV_CONTENT_VERSION_PATTERN = r"^ocv_[0-9a-f]{6,64}$"
@@ -122,7 +127,7 @@ _NORMAL_FORM_HASH_PATTERN = r"^rnf_[0-9a-f]{32}$"
 _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 
 # Columns that name no observation groups. A left-out observation group's coordinates must have `stat_var` or a column
-# outside these, the columns `assembler.bind.series_label` labels an observation group by.
+# outside these, the columns `dfo_data_tools.assembler.intents.bind.series_label` labels an observation group by.
 _UNNAMING_COLUMNS = frozenset(
     {
         TIME_PERIOD_COLUMN,

@@ -18,12 +18,14 @@ from unittest.mock import patch
 
 import pytest
 
-from code_index.shared import get_index
-from entity_resolution import Admission, Entity, EntityResolver
-from entity_resolution.types import Ambiguous
-from materialise.roles import RoleAxis
-from origin_catalogue import CatalogueSnapshot, bound_catalogue, current_catalogue
-from origin_catalogue.artifact import load_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine import config, source_scan, studio_router
 from search.engine.binders import GeminiBinder
@@ -118,21 +120,21 @@ from search.models import (
 )
 from tests.engine._binders import as_bound, elected_reply
 from tests.engine._builders import conjoin_spec, shape_five_tuple
-from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX
-from tests.engine.test_bind_slot_reserve import _shape as _bare_shape
-from tests.engine.test_bind_slot_reserve import _state as _bare_state
-from tests.engine.test_dispositions import _events as _disposition_events
-from tests.engine.test_dispositions import _extraction as _disposition_extraction
-from tests.engine.test_dispositions import _ExtractOnlyLLM, _StubResolver
-from tests.engine.test_dispositions import _response as _disposition_answer
-from tests.engine.test_dispositions import _shape as _disposition_shape
-from tests.engine.test_measure_query_collapse_pipeline import _state as _election_state
-from tests.engine.test_raw_text_handle_close_order import _params, _stub_region
-from tests.engine.test_response_cache_flow import _make_scope
-from tests.engine.test_studio_router import _RouterAsk
+from tests.engine.test_bind_slot_reserve import reserve_state as _bare_state
+from tests.engine.test_bind_slot_reserve import shape as _bare_shape
+from tests.engine.test_dispositions import ExtractOnlyLLM, StubResolver
+from tests.engine.test_dispositions import extraction as _disposition_extraction
+from tests.engine.test_dispositions import raw_text_events as _disposition_events
+from tests.engine.test_dispositions import response_of as _disposition_answer
+from tests.engine.test_dispositions import shape as _disposition_shape
+from tests.engine.test_measure_query_collapse_pipeline import collapse_state as _election_state
+from tests.engine.test_raw_text_handle_close_order import params, stub_region
+from tests.engine.test_response_cache_flow import make_scope
+from tests.engine.test_studio_router import RouterAsk
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "origin_catalogue_eval"
@@ -920,9 +922,9 @@ def test_a_catalogue_answer_scopes_to_no_place_a_source_name_holds(
 ):
     """A place whose every occurrence lies inside a source's name is that source's, so the
     catalogue answer's `scope.place` leaves it out, and a place standing on its own stays."""
-    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
     with bound_catalogue(catalogue):
-        response = _disposition_answer(_disposition_events(query, llm, _StubResolver()))
+        response = _disposition_answer(_disposition_events(query, llm, StubResolver()))
 
     assert response.scope.place == place
 
@@ -1008,10 +1010,10 @@ def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_t
     """A catalogue answer carries the sources the question names as `scope.sources`, and a
     resolution whose text names sources alone and whose parts find no measure is that
     catalogue answer."""
-    llm = _ExtractOnlyLLM(_disposition_extraction(kind, entities=entities, variables=variables))
+    llm = ExtractOnlyLLM(_disposition_extraction(kind, entities=entities, variables=variables))
     with bound_catalogue(catalogue):
         response = _disposition_answer(
-            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+            _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
         )
 
     assert response.kind == "catalogue"
@@ -1060,11 +1062,11 @@ def test_a_resolution_answering_catalogue_streams_its_recall_then_the_answer(
     the per-part step events it streamed, and the answer that follows has no parts, with
     the recall's step timings on its diagnostics. The parts' legs run side by side, so
     their step events interleave in any order and each part's own steps keep theirs."""
-    llm = _ExtractOnlyLLM(
+    llm = ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
     )
     with bound_catalogue(catalogue):
-        events = _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+        events = _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
 
     seen = _disposition_shape(events)
     assert seen[:2] == shape[:2]
@@ -1277,13 +1279,13 @@ async def _elected_region(
             else _CENSUS_MENU[:2]
         )
         first, *others = (_offered_spec(shape, variable) for shape in offered)
-        region = _region(first, variable, status="candidates", extra_specs=tuple(others))
+        region = region_result(first, variable, status="candidates", extra_specs=tuple(others))
     elif recall.endswith("-standin-definite"):
         stand_in = _ADOLESCENT_BIRTH_RATE if elected is _PERSON_COUNT else _PERSON_COUNT
         assert state.shape_draft.shape_id != stand_in.shape_id
-        region = _region(_offered_spec(stand_in, variable), variable)
+        region = region_result(_offered_spec(stand_in, variable), variable)
     elif recall.endswith("-definite"):
-        region = _region(_offered_spec(state.shape_draft, variable), variable)
+        region = region_result(_offered_spec(state.shape_draft, variable), variable)
     else:
         region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
     return _with_pass_facts(region, state)
@@ -1305,7 +1307,7 @@ _GEORGIA = Ambiguous(
 )
 
 
-class _GateResolver(_StubResolver):
+class _GateResolver(StubResolver):
     """`_StubResolver` that also resolves "Georgia" to the country and the US state."""
 
     async def resolve(self, texts: list[str], *, deadline: float | None = None):
@@ -1589,7 +1591,7 @@ def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_a
         if recall != "search":
             stack.enter_context(patch("search.engine.fanout.resolve_variable", _refused))
         response = _disposition_answer(
-            _door_events(query, _ExtractOnlyLLM(extraction), _GateResolver(), graph=FakeGraph())
+            _door_events(query, ExtractOnlyLLM(extraction), _GateResolver(), graph=FakeGraph())
         )
 
     assert response.kind == kind
@@ -1794,7 +1796,7 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
             )
         return region
 
-    llm = _ExtractOnlyLLM(
+    llm = ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
     )
     with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
@@ -1821,10 +1823,10 @@ def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot
     async def _recalled(variable, **kwargs):
         if variable == "Kenya census":
             raise RuntimeError("recall failed")
-        return _stub_region(variable)
+        return stub_region(variable)
 
     query = "Kenya census and adolescent birth rate data"
-    llm = _ExtractOnlyLLM(
+    llm = ExtractOnlyLLM(
         _disposition_extraction(
             "resolution",
             entities=["Kenya"],
@@ -1833,7 +1835,7 @@ def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot
     )
     with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _recalled):
         response = _disposition_answer(
-            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+            _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
         )
 
     assert response.kind == "resolution"
@@ -1844,13 +1846,13 @@ def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
 ):
     """The scan only scopes the answer, so one that fails leaves every entity a place
     candidate and names no source. The run is not marked degraded."""
-    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
 
     def _fails(*args, **kwargs):
         raise RuntimeError("code index unreadable")
 
     with bound_catalogue(catalogue), patch.object(raw_text, "scan_sources", _fails):
-        events = _disposition_events("Kenya Census data", llm, _StubResolver())
+        events = _disposition_events("Kenya Census data", llm, StubResolver())
 
     response = _disposition_answer(events)
     assert response.kind == "catalogue"
@@ -1871,13 +1873,13 @@ def test_a_source_hit_naming_no_reference_takes_no_place(catalogue: CatalogueSna
             return named
         return (*named, publisher)
 
-    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
     with (
         bound_catalogue(catalogue),
         patch("search.engine.source_scan.match_source_words", _with_publisher),
     ):
         response = _disposition_answer(
-            _disposition_events("what Kenya Census data do you hold", llm, _StubResolver())
+            _disposition_events("what Kenya Census data do you hold", llm, StubResolver())
         )
 
     assert response.scope.sources == []
@@ -1958,8 +1960,8 @@ def test_a_wording_naming_sources_alone_shares_no_layer2_entry_with_one_that_doe
             response = _disposition_answer(
                 _door_events(
                     query,
-                    _ExtractOnlyLLM(extraction),
-                    _StubResolver(),
+                    ExtractOnlyLLM(extraction),
+                    StubResolver(),
                     graph=FakeGraph(),
                     response_cache=cache,
                 )
@@ -1996,7 +1998,7 @@ def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_ent
             _disposition_answer(
                 _door_events(
                     query,
-                    _ExtractOnlyLLM(extraction),
+                    ExtractOnlyLLM(extraction),
                     _GateResolver(),
                     graph=FakeGraph(),
                     response_cache=cache,
@@ -2046,11 +2048,11 @@ def test_a_resolution_moved_to_studio_reads_its_sources_against_its_measures(
     stays a place, and an organisation that may be a party names no source."""
     studio_router.clear_memo()
     monkeypatch.setattr(studio_router, "_LANE", studio_router.router_lane())
-    monkeypatch.setattr(studio_router, "_ask", _RouterAsk(0.75))
-    llm = _ExtractOnlyLLM(
+    monkeypatch.setattr(studio_router, "_ask", RouterAsk(0.75))
+    llm = ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=entities, variables=variables)
     )
-    resolver = _StubResolver()
+    resolver = StubResolver()
     request = ResolveRequest(input=RawTextInput(query=query, studio_routing=True))
 
     async def _collect() -> list[Event]:
@@ -2586,7 +2588,7 @@ class _KeyingScope:
         self.key: str | None = None
 
     async def lookup_parsed(self, **kwargs):
-        scope = _make_scope(ResponseCache(max_bytes=10_000_000, max_entry_bytes=10_000_000))
+        scope = make_scope(ResponseCache(max_bytes=10_000_000, max_entry_bytes=10_000_000))
         await scope.lookup_parsed(**kwargs)
         self.key = scope._layer2_key
         await scope.release()
@@ -2623,7 +2625,7 @@ def _layer2_key(
         return ExtractionResult(extraction=extraction, qualifiers={}), None
 
     async def _resolve_variable(variable, **kwargs):
-        return _stub_region(variable)
+        return stub_region(variable)
 
     async def _combiner(regions, **kwargs):
         yield None
@@ -2644,7 +2646,7 @@ def _layer2_key(
                 materialise_graph=None,
                 materialise_sdmx=None,
                 start_ms=0,
-                params=_params(),
+                params=params(),
                 scope=scope,  # ty: ignore[invalid-argument-type]
             ):
                 pass
@@ -5087,7 +5089,7 @@ _OFFICIAL_DONORS = "DACOfficialDonors"
 def _reading(index: int, table: str, donor: str | None) -> tuple[Spec, str]:
     """A reading of ODA to Nigeria from `table` with `donor` bound as its origin, else with
     the origin left open ("by donor"), and the table, which serves it."""
-    spec = conjoin_spec(_PERSON_SHAPE, f"reading{index}", sv_dcid=f"sv{index}")
+    spec = conjoin_spec(PERSON_SHAPE, f"reading{index}", sv_dcid=f"sv{index}")
     entities = [
         ResolvedEntity(ref="country/NGA", role="destination"),
         *([ResolvedEntity(ref=donor, role="origin")] if donor is not None else []),
@@ -5480,7 +5482,7 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
     shows that reading, so an organisation exclusion warns on it."""
     alternate, _ = _reading(0, _DAC2A_TABLE, _OFFICIAL_DONORS)
     region = dataclasses.replace(
-        _region(alternate, "ODA"),
+        region_result(alternate, "ODA"),
         status="no_data",
         specs=(),
         gate="only_alternate_has_data",
@@ -5620,7 +5622,7 @@ def _answer_through_raw_door(
         first, *rest = [spec for spec, _ in specs]
         status = "candidates" if rest else "definite"
         region = dataclasses.replace(
-            _region(first, "ODA", status=status, extra_specs=tuple(rest)), source_scope=scope
+            region_result(first, "ODA", status=status, extra_specs=tuple(rest)), source_scope=scope
         )
         answered = prep.onto(region, 0, max_candidates=shown)
         response, _ = combine_regions(
@@ -5698,7 +5700,7 @@ def _answer_two_parts(
         answered = [
             prep.onto(
                 dataclasses.replace(
-                    _region(_reading(i, _DAC2A_TABLE, _OFFICIAL_DONORS)[0], variable),
+                    region_result(_reading(i, _DAC2A_TABLE, _OFFICIAL_DONORS)[0], variable),
                     source_scope=scope,
                 ),
                 i,
@@ -6101,8 +6103,8 @@ def test_a_stretch_departs_only_on_the_part_it_qualifies(catalogue: CatalogueSna
             left_out=reading.left_out,
         )
     regions = [
-        prep.onto(_region(conjoin_spec(shape, "x"), variable), i, max_candidates=10)
-        for i, (shape, variable) in enumerate(((_PERSON_SHAPE, "ODA"), (_ECON_SHAPE, "GDP")))
+        prep.onto(region_result(conjoin_spec(shape, "x"), variable), i, max_candidates=10)
+        for i, (shape, variable) in enumerate(((PERSON_SHAPE, "ODA"), (ECON_SHAPE, "GDP")))
     ]
 
     response, _ = combine_regions(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,

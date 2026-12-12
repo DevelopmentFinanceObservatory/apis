@@ -10,11 +10,11 @@ availability is `availability.NOT_SERVED`.
 Two caches on `GraphDeps.card_reads` supply the rest, each keyed by graph generation, with one
 read in flight per key, and each running its reads on the DCP-read executor:
 
-- each place's national currency (`materialise.national_currency.read_national_currencies`),
+- each place's national currency (`dfo_data_tools.materialise.facets.national_currency.read_national_currencies`),
   read once per generation.
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
   variable, and per bound release's content key too, as the release answers a DFO variable's
-  (`graph_release.context.served_content_key`). A place counts under the kind its
+  (`dfo_data_tools.indexes.binding.release.served_content_key`). A place counts under the kind its
   node reports (`graph_api.kinds.classify`).
 
 Both reads outlive the request that starts them. The request waits until its deadline. The
@@ -53,11 +53,19 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.query import CodeIndex
-from dc_graph import display_name
-from dfo_platform.executor import submit_with_context
-from dfo_platform.single_flight_cache import SingleFlightCache
-from entity_resolution.membership import MembershipPolicy
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, ProfileOutcome
+from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     UNAVAILABLE,
@@ -73,17 +81,10 @@ from graph_api.availability import (
 from graph_api.deps import DcpExecutorSaturated, DcpExecutorShutDown
 from graph_api.kinds import Kind, classify
 from graph_api.reader import GraphNodeReader
-from graph_generation import GenerationProvider
-from graph_release.context import served_content_key
-from materialise.errors import UpstreamResponseError
-from materialise.facet_profile import FacetProfile, ProfileOutcome
-from materialise.graph import GraphReadError
-from materialise.national_currency import read_national_currencies
-from origin_catalogue import Catalogue, current_catalogue
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from graph_api.deps import GraphDeps
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ _READ_FAILURES = (
 
 @dataclass(frozen=True, slots=True)
 class NodeFacts:
-    """A node's `dc_graph.display_name`, and its types. A node the graph does not have
+    """A node's `dfo_data_tools.datacommons.graph.wire.arcs.display_name`, and its types. A node the graph does not have
     has neither."""
 
     name: str | None

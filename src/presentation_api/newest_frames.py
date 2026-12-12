@@ -54,7 +54,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Protocol
 
-from assembler.ports import FrameRef, FrameUnavailable
 from datasets_api.analysis import (
     AnalysisPending,
     AnalysisRequest,
@@ -87,10 +86,10 @@ from datasets_api.doors.refresh import (
 from datasets_api.exports import resolve_endpoint
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.renewal import renew_on_hit
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.codes import bound_registry_endpoint
-from dfo_platform.problem import log_problem
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem, refused
 from presentation_api.refusals import NEWEST_NOT_READY_OUTCOME, retry_after_headers
 
 __all__ = [

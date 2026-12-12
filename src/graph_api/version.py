@@ -27,9 +27,10 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from dfo_platform import Alternative, CodeCatalogue, Envelope, ProblemIssue
-from dfo_platform.schema_annotations import strip_schema_annotations
-from dfo_platform.trace import set_trace_id
+from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
+from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemIssue
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from graph_api.capabilities import DataBuilds, build_capabilities
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.doors.json_schema import served_wire_schemas
@@ -122,5 +123,5 @@ def _compute_graph_capability_version(
 
 
 # This surface's `capability_version`, stamped on every graph_api
-# response (see `dfo_platform.app.create_app`'s per-surface envelope).
+# response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
 GRAPH_CAPABILITY_VERSION: str = _compute_graph_capability_version()

@@ -28,9 +28,8 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typing` in 3.15
 
-from dfo_platform.roles import RoleAxis
-from dfo_platform.wire import optional_in_schema
-from materialise.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
+from dfo_data_tools.platform.wire.response_model import optional_in_schema
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +50,7 @@ class CoverageDimension(BaseModel):
     """One coverage dimension. `axis` is `axis_for_role(label)`: the flow axis of a dimension
     labelled by a declared role, and `None` for `years` and unmapped roles. Validation derives
     it, so a stored body written without it carries it once loaded. `noun` is set at the mint
-    from the version's flow family (`dfo_platform.roles.role_wording`), which the label and
+    from the version's flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`), which the label and
     axis do not fix, so a body stored without it carries none (`year_coverage_counted`): a
     `None` noun is left out of every dump."""
 
@@ -110,7 +109,7 @@ class YearCoverage(BaseModel):
 class MissingYearCoverage(BaseModel):
     """The series a `latest` frame's requests read that its rows leave out of the year it
     serves: how many, and the oldest and newest of their own latest years before that year,
-    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
+    as the coverage index dates them (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). A series with a
     gap at that year counts at its newest year before it, and one whose only values are
     after it is left out."""
 
@@ -144,7 +143,7 @@ class IncompleteAfter(BaseModel):
     serving those variables. `unknown`: no catalogue documented `source` (`None` when the rows
     name no provenance) or the frame grammar could not read the mark, so nothing says.
     `projected`: the rows include rows under a method `source` uses only for years after its
-    last actual year (`materialise.member_folds.projection_methods`), served because the
+    last actual year (`dfo_data_tools.indexes.source_facts.member_folds.projection_methods`), served because the
     request's window opted in to them; `partial_period` holds the first period they start.
     `unmarked`: the pipeline marks no partial period the rows reach, listed only in a computed
     version's record, which names every cell of its rows. `partial_period` is set
@@ -290,7 +289,7 @@ class ReleaseModel(BaseModel):
 
 class CitedDocumentation(BaseModel):
     """A cited source's documentation at first mint, read by
-    `materialise.provenance_doc.read_provenance_doc`, the reader behind
+    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, the reader behind
     `GET /api/graph/documentation/{ref}`. Each member is `None` or empty where the graph
     documents nothing."""
 
@@ -335,7 +334,7 @@ older spelling that holds its value. A stored citation holds the older spelling 
 
 class CitationSource(BaseModel):
     """One cited source, named through
-    `materialise.provenance_doc.read_source_citations`. `label`, `url`,
+    `dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`. `label`, `url`,
     `source`, `data_commons`, the licence fields and `documentation` come
     from the origin catalogue where it lists `ref`, and from the graph
     otherwise: `licence` is the licence's label, `licence_type` its
@@ -444,7 +443,7 @@ class CitationModel(BaseModel):
 class CountedRefsModel(BaseModel):
     """The things of one kind a warning counts: how many, and the `dcid:` refs of the first
     five of them (the first ten for a conversion's left-out `omitted_entities`;
-    `materialise.codes.CountedRefs`). A message states the count and may name none, so a
+    `dfo_data_tools.materialise.vocabulary.codes.CountedRefs`). A message states the count and may name none, so a
     reader labels the refs. A group's members come in request order and entities sorted;
     for `withheld_by_registry`, `unserved_entities` come in the order the request names them
     and `withheld_provenances` in the order they first occur across those places; for
@@ -462,7 +461,7 @@ class CountedRefsModel(BaseModel):
 
 class EntityYearsModel(BaseModel):
     """One entity a conversion left rows out of, and the years of those rows
-    (`materialise.codes.EntityYears`)."""
+    (`dfo_data_tools.materialise.vocabulary.codes.EntityYears`)."""
 
     model_config = ConfigDict(extra="forbid")
     ref: str = Field(description="the entity's `dcid:` ref")
@@ -473,7 +472,7 @@ class EntityYearsModel(BaseModel):
 
 class CountedEntityYearsModel(BaseModel):
     """The entities a conversion left rows out of, each with its years: how many, and the
-    first ten, sorted (`materialise.codes.CountedEntityYears`). The message states the count
+    first ten, sorted (`dfo_data_tools.materialise.vocabulary.codes.CountedEntityYears`). The message states the count
     and names none, so a reader labels the refs."""
 
     model_config = ConfigDict(extra="forbid")
@@ -482,7 +481,7 @@ class CountedEntityYearsModel(BaseModel):
 
 
 class YearRangeModel(BaseModel):
-    """A run of years, both bounds included (`materialise.codes.YearRange`)."""
+    """A run of years, both bounds included (`dfo_data_tools.materialise.vocabulary.codes.YearRange`)."""
 
     model_config = ConfigDict(extra="forbid")
     start: int | None = Field(
@@ -672,7 +671,7 @@ _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaul
 
 
 class PeriodFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.PeriodFacts` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.PeriodFacts` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsPeriodFacts")
     count: int = Field(description="the distinct periods the frame holds")
@@ -692,7 +691,7 @@ class PeriodFactsModel(BaseModel):
 
 
 class RoleMoveFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.RoleMoveFacts` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.RoleMoveFacts` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsRoleMoveFacts")
     column: str = Field(description="the entity role column")
@@ -706,7 +705,7 @@ class RoleMoveFactsModel(BaseModel):
 
 
 class StatedCallModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.StatedCall` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.StatedCall` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsStatedCall")
     verb: Literal["rank", "growth"] = Field(description="the analysis verb")
@@ -723,7 +722,7 @@ class StatedCallModel(BaseModel):
 
 
 class SummedReadModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.SummedRead` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.SummedRead` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsSummedRead")
     refusal: str | None = Field(
@@ -739,7 +738,7 @@ class SummedReadModel(BaseModel):
 
 
 class MoveFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.MoveFacts` on the wire, field by field, over
+    """`dfo_analysis_engine.run.move_facts.MoveFacts` on the wire, field by field, over
     the frame an analysis root reads of a frame-layout file (`datasets_api.move_facts`): the
     file's frame, or its summed read when the root reads it summed. A test holds the two
     field sets equal."""
@@ -1067,7 +1066,7 @@ def derived_frame_facts(
 
 
 class ColumnOptionModel(BaseModel):
-    """One frame column, verbatim from `materialise.profile.ColumnProfile`."""
+    """One frame column, verbatim from `dfo_data_tools.materialise.output.profile.ColumnProfile`."""
 
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -1173,7 +1172,7 @@ class GroupbyOptionsModel(BaseModel):
 
 class OutputOptionsModel(BaseModel):
     """The reshape options this frame supports, joined from its stored
-    `materialise.profile.OutputProfile` and the current capability
+    `dfo_data_tools.materialise.output.profile.OutputProfile` and the current capability
     document.
     """
 
@@ -1310,7 +1309,7 @@ class PartyTotalsLeftOutModel(TypedDict):
 # Set here so the enclosing model's `extra="forbid"` does not reach the open keys.
 @with_config(ConfigDict(extra="allow"))
 class TraceModel(TypedDict, extra_items=object):
-    """A manifest's `trace` (`materialise.trace.ManifestTrace.to_dict()`, plus the keys each
+    """A manifest's `trace` (`dfo_data_tools.materialise.vocabulary.trace.ManifestTrace.to_dict()`, plus the keys each
     door attaches). It types `party_totals_left_out` and keeps every other key open."""
 
     party_totals_left_out: NotRequired[
@@ -1337,7 +1336,7 @@ Trace = Annotated[TraceModel, PlainSerializer(lambda trace: trace)]
 
 
 class Manifest(BaseModel):
-    """`trace` is a plain dict at run time, since `materialise.trace.ManifestTrace.to_dict()`
+    """`trace` is a plain dict at run time, since `dfo_data_tools.materialise.vocabulary.trace.ManifestTrace.to_dict()`
     is already this field's wire shape. Its type (`TraceModel`) fixes the shape of
     `party_totals_left_out` and leaves every other key open.
 

@@ -34,11 +34,11 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.region.related_read import RELATED_THREAD_PREFIX
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _RECORD_ENV = "SEARCH_RECORD_REQUESTS"
 _REQUESTS_DIR = Path(__file__).parent.parent / "fixtures" / "requests"
@@ -46,28 +46,28 @@ _RECORDED_CLASSES: tuple[type, ...] = (FakeGraph, FakeSdmxClient, FakeGraphReade
 # Methods that make no request. `FakeGraph.member_arcs` is a test-side builder no engine code
 # calls: it builds the member walk's reader (`_harness.member_walk_reader`).
 # `FakeGraph.observation_read_groups` plans a facet read; the read itself is recorded.
-_UNRECORDED_METHODS = frozenset({"member_arcs", "observation_read_groups"})
+UNRECORDED_METHODS = frozenset({"member_arcs", "observation_read_groups"})
 # Each related read ends by its deadline, at most `SEARCH_RELATED_MEASURES_TIMEOUT_S` (1 s).
 _RELATED_JOIN_TIMEOUT_S = 10.0
 
 
-def _plain(value: object) -> Any:
+def plain(value: object) -> Any:
     """A JSON value for a request argument, with every collection in sorted order."""
     if value is None or isinstance(value, bool | int | float | str):
         return value
     if isinstance(value, enum.Enum):
-        return _plain(value.value)
+        return plain(value.value)
     if isinstance(value, BaseModel):
-        return _plain(value.model_dump(mode="json"))
+        return plain(value.model_dump(mode="json"))
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             "__type__": type(value).__qualname__,
-            **{f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)},
+            **{f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)},
         }
     if isinstance(value, Mapping):
-        return {str(key): _plain(item) for key, item in sorted(value.items(), key=_key_text)}
+        return {str(key): plain(item) for key, item in sorted(value.items(), key=_key_text)}
     if isinstance(value, set | frozenset | list | tuple):
-        return sorted((_plain(item) for item in value), key=json.dumps)
+        return sorted((plain(item) for item in value), key=json.dumps)
     return f"<{type(value).__qualname__}>"
 
 
@@ -75,7 +75,7 @@ def _key_text(item: tuple[object, object]) -> str:
     return str(item[0])
 
 
-class _RequestLog:
+class RequestLog:
     """The outermost calls made on the recorded doubles, in call order."""
 
     def __init__(self) -> None:
@@ -97,7 +97,7 @@ class _RequestLog:
                 arguments = {
                     key: ("set" if bounded_deadline(value) is not None else None)
                     if key == "deadline"
-                    else _plain(value)
+                    else plain(value)
                     for key, value in list(bound.items())[1:]
                 }
                 with self._lock:
@@ -153,12 +153,12 @@ def checked_requests(
     if request.node.get_closest_marker("unrecorded_requests") is not None:
         yield
         return
-    log = _RequestLog()
+    log = RequestLog()
     for owner in _RECORDED_CLASSES:
         for name, method in list(vars(owner).items()):
             if (
                 not name.startswith("_")
-                and name not in _UNRECORDED_METHODS
+                and name not in UNRECORDED_METHODS
                 and inspect.isfunction(method)
             ):
                 monkeypatch.setattr(owner, name, log.wrap(owner, name, method))
