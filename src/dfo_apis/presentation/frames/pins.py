@@ -1,3 +1,16 @@
+"""The pins a presentation component's frame takes, and the roots its recipe names, for
+`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin` and `release_pin`.
+
+`pin()` records a presentation reference and promotes working artefacts to pinned. A derived
+frame pins with the root versions its recipe names, and theirs in turn, by the rule
+`pin` states: the frame itself must pin, and each root pins while it is still available. A
+derived frame with no recipe that a reference already names pins alone, and once a recipe
+is written for it a pin names the roots again (`recipe_roots`).
+Each new pinned copy, the frame's or a root's, is admitted by
+`dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
+copy skipped because its frame is pinned already spends nothing.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -69,7 +82,7 @@ def pin(deps, *, frame_ref: FrameRef, component_id: str, caller: Caller | None =
     derived frame, or a derived root, whose recipe is not written yet refuses
     `recipe_pending`, since the recipe a publish writes after its frame, or a later recipe
     write, makes a retry pin the roots. A derived frame with no recipe that a reference
-    already names pins with no roots (`_recipe_roots`). A store with no recipe reader, and
+    already names pins with no roots (`recipe_roots`). A store with no recipe reader, and
     a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
     fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,
     and a refusal there pins nothing either. Then each root pins while it is still available: a

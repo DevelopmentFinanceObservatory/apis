@@ -1,3 +1,19 @@
+"""A version's stored frame decoded into the document the assembler reads, for
+`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
+
+`load()` reads a version's stored frame (`dfo_apis.datasets.render.renditions.servable_frame_location`): its
+canonical frame, Parquet, built into the parsed frame1 document the assembler reads
+(`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
+document, that document. Distinct cells of the built document are shared objects, so a
+250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
+frame of more rows than `dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
+version, whose facts record `coverage.rows`, refuses on that count before its object is
+fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
+whose lineage records no count, is fetched whole and refuses on its Parquet footer's count
+before its rows are decoded, which bounds the document; the publish door bounds its rows at
+the write.
+"""
+
 from __future__ import annotations
 
 import logging

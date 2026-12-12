@@ -1,20 +1,11 @@
 """`LiveFrameStore` resolves frames from dataset snapshots and digest-verified artefacts.
 It resolves best-effort labels for frames.
 
-A published `ops_` frame's version stores only its lineage, so `load()` adds a citation as
-`manifest["citation"]`. A frame whose recipe names roots that cite sources is cited as the
-derived manifest cites it, its roots' citations merged (`dfo_apis.datasets.analysis.derived.recipe_citation`),
-and those are filled as a dataset version's stored citation is. A frame with no recipe, or
-whose roots cite nothing, is cited with the sources its `provenance` column names, read from
-the graph. That read covers the first 300 distinct refs in row order. Later refs are cited by
-their ref alone. A dataset version's stored citation is served with its empty documentation and licence fields
-filled from a live read of the sources with an empty field
-(`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
-citation with every field set reads nothing. A frame that has a description record reads
-every cited source, since its card words what each source's document says. Either citation
-read documents each source it reads, one read per load, and the frame includes what each
-source's document says, its publisher, last download and next release, as
-`ResolvedFrame.source_documents`.
+The citation read, the label reads, the decoding of a stored frame, the cache and the pins
+are in the modules beside this one (`dfo_apis.presentation.frames.citations`,
+`dfo_apis.presentation.frames.labels`, `dfo_apis.presentation.frames.decode`,
+`dfo_apis.presentation.frames.cache` and `dfo_apis.presentation.frames.pins`), each with the
+rules it follows.
 
 The label and citation graph reads stop at the earlier of two deadlines: the store's
 `read_budget_seconds` from the start of `load()`, and the deadline a door sets with
@@ -62,32 +53,6 @@ is left out, and an input record with `steps: null` is stored, and either leaves
 record not final, so a later load reads the inputs again. A
 failed input read raises as a failed record read does.
 
-The other refs a card's description of the version labels, such as the variables a step summed
-or chose between (`dfo_apis.datasets.versions.manifests.description_steps.graph_named_refs`, without dimension
-values), are read in a separate label read, beside the frame's, in step order and under
-their cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
-(`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
-theirs. A failure or deadline in that read, or an answer that leaves refs unread past its probe
-budget, costs only the refs it left unread: the frame keeps its labels and is cached, a load
-once `_RECHECK` has passed reads only those refs again and names the computed variables afresh
-from them, and a refresh keeps the labels the cached frame had for those refs alone. A ref the
-read confirms the graph names nothing for is final: it is not read again, and loses any label a
-refresh kept for it. A card words a ref no read labelled with the label its record kept at
-mint.
-
-A version's warnings identify the bound entities and group members with no data,
-the entities omitted during conversion, and the observation groups and provenances
-the registry withheld. A stored warning's message may name
-none of them (`dfo_data_tools.assembler.mint.provenance.warned_refs`, `dfo_data_tools.assembler.mint.provenance.warned_provenance_refs`). The
-entities, members and observation groups have no row, so their refs join the frame's label read ahead of
-its refs. A provenance is named as a source citation names it (`read_source_citations`):
-use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
-label.
-
-A decoded `stat_var_<code_system>` column has code dcids (`dfo_apis.datasets.frames.decode`). Each is
-labelled from the code index (`_code_labels`), with no graph read and outside the label read's
-caps, so an observation group split by a breakdown is named by the code's label.
-
 A frame's continuation (`ResolvedFrame.continuation`, `dfo_data_tools.assembler.core.frame_view.frame_continuation`)
 comes from its stored version alone: a dataset version's `trace.continuations`, or the
 `continuations` a computed version stored when it was published, inherited from the versions it
@@ -101,69 +66,12 @@ structural view again. A computed version published before continuation storage 
 `backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
 final, so it is read again at most once per `_RECHECK` and groups once the backfill lands.
 
-A computed version's rows sit under variables the graph does not have, which its record names
-(`_computed_labels`). A step that writes a new variable names it in `stat_var`, and the variable
-takes the name of that step's output (`dfo_data_tools.description.text.steps_text.step_output_names`), each input
-named by its title (`dfo_data_tools.description.text.compose.version_title`) as the card's description names it. A
-variable no step names takes the name `dfo_data_tools.description.text.steps_text.composed_names` words from the
-record's `computed.composed` entry, a body stored before steps named their variables. A
-version with no record, before the backfill describes it or after its publish could not,
-words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
-variable named by neither keeps its ref. The graph read leaves out the variables the record
-names and reads the variables of composed entries' sides first, so the entries' sides are
-labelled in the same read. A record that arrives or changes after the first load re-reads all
-the frame's labels as the first load reads them, under a fresh generation stamp. That load
-re-reads the frame's other words too, so a record arriving on a frame cached without one
-widens its citation read to every cited source. When its label read fails, the new record is
-cached with its names over the labels the frame had, under the old stamps, and both the
-record and the words are read again once `_RECHECK` has passed. A name of two sides keeps both
-sides and the word between them within `LABEL_MAX` characters
-(`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
-characters.
-
-`load()` reads a version's stored frame (`dfo_apis.datasets.render.renditions.servable_frame_location`): its
-canonical frame, Parquet, built into the parsed frame1 document the assembler reads
-(`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
-document, that document. Distinct cells of the built document are shared objects, so a
-250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
-frame of more rows than `PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
-version, whose facts record `coverage.rows`, refuses on that count before its object is
-fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
-whose lineage records no count, is fetched whole and refuses on its Parquet footer's count
-before its rows are decoded, which bounds the document; the publish door bounds its rows at
-the write.
-
-`load()` caches resolved frames by `(spec_id, content_version)` up to 64 MiB, a canonical frame
-counted at its estimated resident size (`_document_bytes`) and a frame1 document at its byte
-length. A pair keeps
-its first recipe, so the anchor is cached with the frame. A derived frame cached before it had a
-recipe is marked so, and each later load reads the recipe again until one exists. A load whose
-citation or documentation read failed is cached too, with the citation that read left, and a
-load once `_RECHECK` has passed re-runs only the citation read, until one completes, so a
-failing read costs at most one read a minute and never refetches the frame bytes. A cached
-frame without a final description record is read the same way, at most once
-per `_RECHECK`: a load that late reads only the record, and the labels it names,
-until the record is final. One load at a time refreshes a cached frame. A load that finds it
-refreshing waits for that load and serves what it cached, or, once its deadline passes,
-the words the cache has. A load caches its result only over the entry it read, so it never
-replaces a newer entry another load cached meanwhile. `load()` re-checks revocation and working-tier servability on every
-call, cache hit or not, so a later takedown refuses the next load.
-
 `load()` states the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's is read
 on every load from the version record and the files linked under it, the read the revocation
 check makes (`dfo_apis.datasets.render.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
 records do not say has none. A derived frame has none: its recipe row in the recipe store has
 its identity, which the render routes read there (`dfo_apis.presentation.doors.render`).
-
-`pin()` records a presentation reference and promotes working artefacts to pinned. A derived
-frame pins with the root versions its recipe names, and theirs in turn, by the rule
-`LiveFrameStore.pin` states: the frame itself must pin, and each root pins while it is still available. A
-derived frame with no recipe that a reference already names pins alone, and once a recipe
-is written for it a pin names the roots again (`LiveFrameStore._recipe_roots`).
-Each new pinned copy, the frame's or a root's, is admitted by
-`dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
-copy skipped because its frame is pinned already spends nothing.
 """
 
 from __future__ import annotations
@@ -902,7 +810,7 @@ class LiveFrameStore:
         A frame that is not derived, and any frame of a store with no recipe reader, has no
         recipe and no anchor, finally. A derived frame with no recipe has none yet, since a recipe can be
         written after the frame is published. Each left-out observation group is labelled from its
-        coordinates (`_left_out_label`), over the frame's labels plus one `_label_refs` read of
+        coordinates (`_left_out_label`), over the frame's labels plus one `dfo_apis.presentation.frames.labels.label_refs` read of
         the refs the frame does not label. A label the recipe states is kept."""
         spec_id = frame.frame_ref.spec_id
         if self._deps.recipe_reader is None or not spec_id.startswith(_DERIVED_SPEC_PREFIX):
@@ -964,7 +872,7 @@ class LiveFrameStore:
         derived frame, or a derived root, whose recipe is not written yet refuses
         `recipe_pending`, since the recipe a publish writes after its frame, or a later recipe
         write, makes a retry pin the roots. A derived frame with no recipe that a reference
-        already names pins with no roots (`_recipe_roots`). A store with no recipe reader, and
+        already names pins with no roots (`dfo_apis.presentation.frames.pins.recipe_roots`). A store with no recipe reader, and
         a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
         fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,
         and a refusal there pins nothing either. Then each root pins while it is still available: a

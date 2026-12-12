@@ -24,7 +24,7 @@ from dfo_data_tools.platform.vocabulary.columns import (
 logger = logging.getLogger(__name__)
 
 _LABEL_RESOLUTION_CAP = 300
-"""Distinct stat_var/entity/provenance refs `_resolve_labels` sends to
+"""Distinct stat_var/entity/provenance refs `dfo_apis.presentation.frames.labels.resolve_labels` sends to
 `GraphReader.node_arcs_many` in one `load()` call. A ref beyond this cap
 keeps its raw-ref fallback rather than growing the batch further -- label
 resolution's own contract already allows a partial map
@@ -35,7 +35,7 @@ default 30s)."""
 
 
 _UNIT_LABEL_CAP = 100
-"""Distinct unit dcid refs `_resolve_labels` adds to the same batch, after the
+"""Distinct unit dcid refs `dfo_apis.presentation.frames.labels.resolve_labels` adds to the same batch, after the
 `_LABEL_RESOLUTION_CAP` dimension refs, so unit refs cannot crowd out stat_var, entity, or
 provenance labels. A unit ref is a string `unit` cell or a string side of a composed unit. A
 unit ref beyond this cap keeps its raw ref."""
@@ -43,7 +43,7 @@ unit ref beyond this cap keeps its raw ref."""
 
 _DESCRIPTION_LABEL_CAP = 300
 """Distinct refs a card's description labels (`graph_named_refs`), such as the variables a
-step summed or chose between, that `_resolve_labels` reads in their own label read beside
+step summed or chose between, that `dfo_apis.presentation.frames.labels.resolve_labels` reads in their own label read beside
 the frame's, in step order (`step_named_refs`). A ref beyond this cap is worded by the label
 its record kept at mint."""
 
@@ -52,7 +52,7 @@ its record kept at mint."""
 _AXIS_COLUMN_PREFIX = f"{STAT_VAR_COLUMN}_"
 
 
-# Route `spec_` family refs to `_resolve_family_labels`.
+# Route `spec_` family refs to `dfo_apis.presentation.frames.labels.resolve_family_labels`.
 # Graph refs use other prefixes.
 _FAMILY_REF_PREFIX = "spec_"
 

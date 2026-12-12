@@ -1,3 +1,22 @@
+"""The citation a frame loads with, and what each source it cites documents, read for
+`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
+
+A published `ops_` frame's version stores only its lineage, so `load()` adds a citation as
+`manifest["citation"]`. A frame whose recipe names roots that cite sources is cited as the
+derived manifest cites it, its roots' citations merged (`dfo_apis.datasets.analysis.derived.recipe_citation`),
+and those are filled as a dataset version's stored citation is. A frame with no recipe, or
+whose roots cite nothing, is cited with the sources its `provenance` column names, read from
+the graph. That read covers the first 300 distinct refs in row order. Later refs are cited by
+their ref alone. A dataset version's stored citation is served with its empty documentation and licence fields
+filled from a live read of the sources with an empty field
+(`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
+citation with every field set reads nothing. A frame that has a description record reads
+every cited source, since its card words what each source's document says. Either citation
+read documents each source it reads, one read per load, and the frame includes what each
+source's document says, its publisher, last download and next release, as
+`ResolvedFrame.source_documents`.
+"""
+
 from __future__ import annotations
 
 import datetime
@@ -27,7 +46,7 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 logger = logging.getLogger(__name__)
 
 _CITATION_READ_CAP = 300
-"""Distinct source refs `_cited_manifest` sends to `read_source_citations` in one `load()` call:
+"""Distinct source refs `cited_manifest` sends to `read_source_citations` in one `load()` call:
 a derived frame's provenance refs in row order, a root frame's stored citation sources in their
 order. On a derived frame a ref beyond the cap is cited by its ref alone, as a ref the graph does
 not hold is. On a root frame a source beyond the cap keeps its stored fields and documents
@@ -58,8 +77,8 @@ def cited_manifest(
 ) -> tuple[Mapping[str, object], dict[str, SourceDocumentFacts], bool]:
     """The manifest with its live citation, what each cited source's document says, and
     whether every citation read completed. One documented citation read
-    (`_source_citations`) serves both. A derived frame whose recipe roots cite sources
-    (`_roots_citation`) is cited with them, filled as a root frame's stored citation is.
+    (`source_citations`) serves both. A derived frame whose recipe roots cite sources
+    (`roots_citation`) is cited with them, filled as a root frame's stored citation is.
     Any other derived frame cites its provenance refs from the graph. A root frame's stored
     citation has its empty fields filled
     (`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`) from a read of its distinct sources with

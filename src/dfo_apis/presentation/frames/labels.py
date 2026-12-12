@@ -1,3 +1,53 @@
+"""The labels a frame loads with, read from the code index, the family definitions and the graph
+for `dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
+
+The other refs a card's description of the version labels, such as the variables a step summed
+or chose between (`dfo_apis.datasets.versions.manifests.description_steps.graph_named_refs`, without dimension
+values), are read in a separate label read, beside the frame's, in step order and under
+their cap (`dfo_apis.presentation.frames.refs._DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
+(`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
+theirs. A failure or deadline in that read, or an answer that leaves refs unread past its probe
+budget, costs only the refs it left unread: the frame keeps its labels and is cached, a load
+once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed reads only those refs again and names the computed variables afresh
+from them, and a refresh keeps the labels the cached frame had for those refs alone. A ref the
+read confirms the graph names nothing for is final: it is not read again, and loses any label a
+refresh kept for it. A card words a ref no read labelled with the label its record kept at
+mint.
+
+A version's warnings identify the bound entities and group members with no data,
+the entities omitted during conversion, and the observation groups and provenances
+the registry withheld. A stored warning's message may name
+none of them (`dfo_data_tools.assembler.mint.provenance.warned_refs`, `dfo_data_tools.assembler.mint.provenance.warned_provenance_refs`). The
+entities, members and observation groups have no row, so their refs join the frame's label read ahead of
+its refs. A provenance is named as a source citation names it (`dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`):
+use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
+label.
+
+A decoded `stat_var_<code_system>` column has code dcids (`dfo_apis.datasets.frames.decode`). Each is
+labelled from the code index (`_code_labels`), with no graph read and outside the label read's
+caps, so an observation group split by a breakdown is named by the code's label.
+
+A computed version's rows sit under variables the graph does not have, which its record names
+(`computed_labels`). A step that writes a new variable names it in `stat_var`, and the variable
+takes the name of that step's output (`dfo_data_tools.description.text.steps_text.step_output_names`), each input
+named by its title (`dfo_data_tools.description.text.compose.version_title`) as the card's description names it. A
+variable no step names takes the name `dfo_data_tools.description.text.steps_text.composed_names` words from the
+record's `computed.composed` entry, a body stored before steps named their variables. A
+version with no record, before the backfill describes it or after its publish could not,
+words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
+variable named by neither keeps its ref. The graph read leaves out the variables the record
+names and reads the variables of composed entries' sides first, so the entries' sides are
+labelled in the same read. A record that arrives or changes after the first load re-reads all
+the frame's labels as the first load reads them, under a fresh generation stamp. That load
+re-reads the frame's other words too, so a record arriving on a frame cached without one
+widens its citation read to every cited source. When its label read fails, the new record is
+cached with its names over the labels the frame had, under the old stamps, and both the
+record and the words are read again once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed. A name of two sides keeps both
+sides and the word between them within `LABEL_MAX` characters
+(`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
+characters.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -55,7 +105,7 @@ _DESCRIPTION_READ_SECONDS = 10.0
 
 
 _DESCRIPTION_READ_SHARE = 1 / 3
-"""The description label read (`_described_labels`) stops at whichever comes first: the
+"""The description label read (`described_labels`) stops at whichever comes first: the
 load's deadline, `_DESCRIPTION_READ_SECONDS` after it starts, or `_DESCRIPTION_READ_SHARE` of
 the load's time left when it starts. On the default 30 s load budget (29 s after the grace)
 that is 9.7 s. The Datasets description door bounds the same label read, with its source
@@ -91,7 +141,7 @@ class _ProbeSlots:
         """The `individual_probe_budget` a read takes: the free slots divided among
         `_GRAPH_BACKENDS`, reserved for the block. If the result is zero, skip group
         retries and individual probes. The read fails with every empty dcid marked
-        unread (`LiveFrameStore._described_labels`)."""
+        unread (`described_labels`)."""
         with self._lock:
             budget = self._free // _GRAPH_BACKENDS
             self._free -= budget * _GRAPH_BACKENDS
@@ -109,7 +159,7 @@ _DESCRIPTION_LABEL_POOL = ThreadPoolExecutor(
     max_workers=8, thread_name_prefix="frame-description-labels"
 )
 """Threads, process-wide, that run a load's description label read beside the frame's own
-label read (`_label_refs`). A description read still queued when the frame's read ends is
+label read (`label_refs`). A description read still queued when the frame's read ends is
 cancelled and made on the load's own thread, so a busy pool delays no load beyond a serial
 read."""
 
@@ -118,7 +168,7 @@ _PROVENANCE_NAME_POOL = ThreadPoolExecutor(
     max_workers=8, thread_name_prefix="frame-provenance-names"
 )
 """Threads, process-wide, that read a load's provenance names beside its label read
-(`_label_refs`). A name read still queued when the label read ends is cancelled and made on
+(`label_refs`). A name read still queued when the label read ends is cancelled and made on
 the load's own thread, so a busy pool delays no load beyond a serial read."""
 
 
@@ -154,7 +204,7 @@ def _joined_within_label_max(first: str, joiner: str, second: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _Words:
-    """A frame's labels as `LiveFrameStore._resolve_labels` reads them: every label, the ref
+    """A frame's labels as `resolve_labels` reads them: every label, the ref
     labels the computed variables' names were worded from, the World Development Indicators
     descriptions, whether the frame's reads succeeded, and the refs a card's description labels
     that their read left unread."""
@@ -177,7 +227,7 @@ def resolve_labels(
     warned_provenances: Sequence[str],
     deadline: float,
 ) -> _Words:
-    """Resolve the frame's ref labels (`_resolve_ref_labels`), with the entities, group
+    """Resolve the frame's ref labels (`resolve_ref_labels`), with the entities, group
     members and observation groups counted in its version's warnings (`warned`, `dfo_data_tools.assembler.mint.provenance.warned_refs`)
     under their `dcid:` refs, since what served nothing, was left out or was withheld has no
     row, the provenances they count (`warned_provenances`), and the refs
@@ -186,9 +236,9 @@ def resolve_labels(
     and in a label read of their the other refs a card's description of `record`
     labels (`graph_named_refs` without dimension values), in step order
     (`step_named_refs`) and then by dcid, then add the name of each variable
-    `record` and `composed` name (`_computed_labels`), under the ref in its `stat_var` cells,
+    `record` and `composed` name (`computed_labels`), under the ref in its `stat_var` cells,
     and read the description of the World Development Indicators variable `record`
-    resolved to (`_world_bank_descriptions`). `_Words.resolved` says the frame's label
+    resolved to (`world_bank_descriptions`). `_Words.resolved` says the frame's label
     reads and the World Development Indicators description read succeeded, and
     `_Words.unread` names the refs the description label read left unread."""
     worded = set(_step_entities(record))
@@ -279,14 +329,14 @@ def resolve_ref_labels(
     order, with each code dcid a decoded axis column has labelled from the code index outside
     the caps (`_code_labels`), then unit dcid refs, capped at 100 in row order, with the `dcid:`
     refs of `warned_provenances` past both caps, and say whether the graph read succeeded. The
-    provenance cells and `warned_provenances` are named as `_label_refs` names a provenance.
+    provenance cells and `warned_provenances` are named as `label_refs` names a provenance.
     `leading_refs`, then a composed unit's `StatVar` sides, count as stat_var refs ahead of the
     columns' refs, and a composed unit's string sides as unit refs. A ref in `named` is left
     out of the read. Each bare dcid in `worded` counts under the first cap after `leading_refs`.
     A ref in `described` that is a provenance cell past the cap joins the frame's read.
     The other bare dcids in `described` that no frame ref reads and `named` omits
     are read in their order, up to `_DESCRIPTION_LABEL_CAP`, in a separate label read
-    (`_read_described`), whose failure leaves the frame's labels and flag as they are and
+    (`read_described`), whose failure leaves the frame's labels and flag as they are and
     returns the refs it left unread.
     `dcid:spec_...` family refs use stored definitions and `CodeIndex`. Other refs use one graph
     batch that stops at the absolute monotonic `deadline`. Missing readers, lookup/store
@@ -332,7 +382,7 @@ def computed_labels(
     """The label of each variable a computed version names, by `dcid:` ref: the name of
     the output of the step of its record whose `stat_var` it is, else the name its
     `composed` entry (`_composed`) words from the sides' `labels`. The step names read a
-    vocabulary of `labels` and this store's indexes (`_vocabulary`), in which each of
+    vocabulary of `labels` and this store's indexes (`indexed_vocabulary`), in which each of
     `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
     description names it. A name of two sides fits them within `LABEL_MAX` characters
     (`_joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
@@ -385,12 +435,12 @@ def label_refs(
 ) -> tuple[dict[str, str], bool, tuple[str, ...]]:
     """Label `refs`, a map from each ref to its bare dcid, and `described`, bare dcids a
     card's description labels, and say whether every read of `refs` succeeded, as
-    `_resolve_labels` describes, and which refs of `described` the reads of them left
-    unread (`_read_described`), all of them when a read of `refs` failed. A ref whose bare
+    `resolve_labels` describes, and which refs of `described` the reads of them left
+    unread (`read_described`), all of them when a read of `refs` failed. A ref whose bare
     dcid is in `provenances` is named by `dfo_data_tools.materialise.reads.provenance_doc.provenance_names`,
     timed as the call's `provenance_names` phase, and a family ref by its stored
     definition. Every other graph ref of `refs` is labelled by one `node_arcs_many` of
-    `name`. `described` uses separate label reads (`_read_described`), which stop
+    `name`. `described` uses separate label reads (`read_described`), which stop
     at a share of the time left when they start, so they leave the load's later reads
     their time. When several read the graph, the name read and the
     description reads run beside the label read, so neither adds a serial step. When a
@@ -474,8 +524,8 @@ def read_described(
     deps, described: Sequence[str], *, deadline: float
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """Label `described`, refs a card's description labels: its family refs from one
-    definition read (`_resolve_family_labels`) and its other refs by their bare dcids
-    (`_described_labels`), a read that stops at `_description_deadline` of the load's
+    definition read (`resolve_family_labels`) and its other refs by their bare dcids
+    (`described_labels`), a read that stops at `_description_deadline` of the load's
     `deadline`, taken when this read starts. Returns the labels and, in `described`'s
     order, the refs left unread: every family ref when the definition read failed, every
     graph ref when the graph read failed, and else each graph ref the graph read answered
