@@ -99,3 +99,12 @@ Effect on the design: retention is temporary by default and permanent only after
 Verbatim: "do you have access to the ponytail skills? if not could you have an agent go fetch them (i don't necessarily want you to have them in your context) and then use them to run a couple of additional reviews based on how they work. We don't need to install everything, their contents are available via github"
 
 Done as: public repo `DietrichGebert/ponytail` cloned read-only into the scratchpad, nothing installed or run. Two Opus agents read the skill files themselves and apply them: `ponytail-review` to the target contract, architecture and migration; `ponytail-audit` and `ponytail-debt` to the current codebase, scored against the target design. Both blind to the run notes, proposals and earlier reviews.
+
+## Owner decisions at handback (2026-12-12)
+
+Asked four questions with a recommendation first. Answers verbatim:
+
+- Public host as the last core step, or defer: "I don't have enough context so happy to go with your rec". Recorded as: last core step, light form, behind the go or no-go check.
+- `dataset` and `ds_`, or keep `spec_`: "Keep spec_". The design documents use `ds_` and have not been revised. Open point for the revision: whether the concept keeps the name "dataset", and how version 1 and version 2 `spec_` ids are told apart.
+- Keeping needs a signed-in caller: "Sign-in to keep (Recommended)". Periods stay at 30 days and 12 months.
+- Next step: "Stop here for now (Recommended)". No pull request, no execution plan, no further changes to the design documents.

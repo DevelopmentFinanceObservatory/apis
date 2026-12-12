@@ -76,17 +76,20 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-`07-migration.md` section 14 argues all nine, and the section named adds detail.
+Three are decided, on 12 December 2026:
 
-1. **The public host.** Open `api.developmentfinance.org` as the last core step, in a light form (anonymous callers, website-issued tokens for writes, no keys), or defer it until an outside caller appears. With it, the agent tools move into the API and about 20,000 lines leave `ai`. Without it, the API stays private behind the website. (`06-target-architecture.md` section 9)
-2. **The name.** `dataset` with a `ds_` prefix, or keep `spec_` with a new identity version. Recommendation: `ds_`. Every id changes with the identity fix, and a new prefix makes old and new ids impossible to confuse. Data Commons uses "dataset" for a different thing. (`05-target-contract.md` section 11)
-3. **Retention.** The periods (30 days for versions, 12 months for definitions) and whether keeping needs a signed-in caller. Recommendation: it does. (`05-target-contract.md`, Retention)
-4. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
-5. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
-6. **Postgres.** Whether to pay for high availability (about double the instance) before the memo sits on the answer path, and the recovery targets.
-7. **The v1 freeze date**, once the day-one queries are in.
-8. **The Graph Explorer's model and checks.** Whether they are ever public.
-9. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
+- **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, no keys. A go or no-go check sits in front of it.
+- **The id prefix stays `spec_`**, with a new identity version. `05-target-contract.md`, `06-target-architecture.md`, `07-migration.md` and the appendices were written with `ds_` and have not been revised, so read `ds_` there as a version 2 `spec_` id. The revision has to say how a caller tells a version 1 id from a version 2 id, and whether the concept keeps the name "dataset".
+- **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
+
+Six are open. `07-migration.md` section 14 says which step needs each one.
+
+1. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
+2. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
+3. **Postgres.** Whether to pay for high availability (about double the instance) before the memo sits on the answer path, and the recovery targets.
+4. **The v1 freeze date**, once the day-one queries are in.
+5. **The Graph Explorer's model and checks.** Whether they are ever public.
+6. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
 
 ## The first four weeks
 
