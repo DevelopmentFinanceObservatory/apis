@@ -195,7 +195,7 @@ Three classes, set by route in one place and checked by a CI test per route clas
 
 Any response built from a cut read, such as options or nodes after a Data Commons read hit its cap, is `no-store` whatever its route. A stored-class response stays in any cache for one day, so an expired or withdrawn version leaves every cache within a day and expiry does not need a purge. Every `GET` answers `304` on `If-None-Match`.
 
-The edge cache rule excludes every request that has `Authorization` or `x-api-key`, so a signed-in read always reaches `api`, which authenticates and counts it. A public cached response is therefore never filled from a request with a token. A takedown purges by Cache-Tag, because the edge keeps one entry per `Origin` for the same URL, and a test checks that every `Origin` variant misses afterwards.
+The edge serves a cached response to every caller, with or without a token. A route in the stored or short class therefore returns the same body to every caller, and a response that depends on the caller is `no-store`. An edge hit is neither authenticated nor counted against a limit. The `/v2` cache rule drops today's exclusion of requests that have `Authorization` or `x-api-key` (`infra`, `cloudflare_rules.tf:209`). A takedown purges by Cache-Tag, because the edge keeps one entry per `Origin` for the same URL, and a test checks that every `Origin` variant misses afterwards.
 
 ### MCP tools
 
@@ -744,19 +744,19 @@ Every line names something today's API offers that v2 does not, and why.
 
 ## 12. Decisions for the owner
 
-Three are decided, on 12 December 2026.
+Six are decided, on 12 December 2026.
 
 - **The public host** opens `api.developmentfinance.org` as the last step of the core programme, behind a go or no-go check.
 - **The id prefix stays `spec_`**, with identity version 2 named in the definition.
 - **Keeping a version needs a signed-in caller.** A version lasts 30 days and a definition 12 months, so cards made by MCP callers without a token keep nothing.
+- **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
+- **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after a build. A DFO dataset goes stale after 7 days.
+- **The website draws its preview chart from the version**, after the answer.
 
-Eight are open for the contract.
+Five are open for the contract.
 
-1. **Tokens and the edge cache.** The edge cache rule excludes requests that have `Authorization` or `x-api-key`, so a signed-in read always reaches `api` (section 4, Cache classes). The other rule, a cached route that returns the same body to every caller with edge hits neither authenticated nor counted, is not taken. The owner confirms the rule.
-2. **Model spend.** The daily ceiling, and whether answers from the memo alone are the right behaviour on breach.
-3. **MCP for hosted clients.** Anonymous with a small card limit per address, or OAuth when a hosted client needs user identity.
-4. **v1 freeze date**, once the day-one key query and 30 days of request logs are in.
-5. **The Graph Explorer's model and checks.** Whether they are ever public, which is the trigger for two `later` routes.
-6. **Takedown authority and account deletion.** Who may order a takedown, and what happens to an owner's cards and the versions they keep when the account is deleted.
-7. **Freshness windows.** 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO datasets, with an hourly sweep of base refresh dates (section 5, Dataset). The owner confirms the windows.
-8. **The website's preview chart.** The website draws it from the version's facts after the answer (section 10), which means a build for every definite answer it shows. The owner confirms the source.
+1. **Model spend.** The daily ceiling, and whether answers from the memo alone are the right behaviour on breach.
+2. **MCP for hosted clients.** Anonymous with a small card limit per address, or OAuth when a hosted client needs user identity.
+3. **v1 freeze date**, once the day-one key query and 30 days of request logs are in.
+4. **The Graph Explorer's model and checks.** Whether they are ever public, which is the trigger for two `later` routes.
+5. **Takedown authority and account deletion.** Who may order a takedown, and what happens to an owner's cards and the versions they keep when the account is deleted.

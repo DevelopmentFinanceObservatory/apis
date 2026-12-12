@@ -79,13 +79,16 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-Three are decided, on 12 December 2026:
+Six are decided, on 12 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, no keys. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
 - **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
+- **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
+- **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after a build. A DFO dataset goes stale after 7 days, which catches edits made to the graph without an import.
+- **The website draws its preview chart from the version**, after the answer. That means a build for every definite answer it shows.
 
-Nine are open. `07-migration.md` section 14 says which step needs every one.
+Six are open. `07-migration.md` section 14 says which step needs every one.
 
 1. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
 2. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
@@ -93,9 +96,6 @@ Nine are open. `07-migration.md` section 14 says which step needs every one.
 4. **The v1 freeze date**, once the day-one queries are in.
 5. **The Graph Explorer's model and checks.** Whether they are ever public.
 6. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
-7. **Tokens and the edge cache.** The design sends every request that has a token past the edge cache to the API, as today. The alternative serves signed-in reads from the edge, uncounted and unauthenticated.
-8. **Freshness windows.** Datasets from base Data Commons and UN sources go stale 24 hours after a build, and DFO datasets after 7 days, which catches edits made to the graph without an import. Base Data Commons and UN sources publish no revision, so their window is a choice.
-9. **The website's preview chart.** The answer stream stops sending observation rows, so the website draws its chart from the version. That means a build for every definite answer it shows.
 
 ## The first four weeks
 

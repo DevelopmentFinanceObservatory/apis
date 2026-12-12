@@ -145,7 +145,7 @@ With deletions (6 to 9), day one (under 1) and step 0 (5 to 7), the whole progra
 ### Step 7. Go or no-go: the public host and the MCP adapter
 
 - **The owner decides** once steps 4 to 6 are in use through today's IAM-only path.
-- **Ships on go:** `api.developmentfinance.org` in light form, with the anonymous tier, website-issued tokens for writes and the per-instance token bucket behind the Cloudflare rule already deployed. It also has the spend breaker, the anonymous build cap of 100,000 rows and no keys. Internal callers use the public host. The flood guard is merged into one of Cloudflare Pro's two existing rate-limit rules and answers with a problem body. No response computes before its first byte, so responses stay inside the 125 s origin timeout. The edge cache rule excludes requests that have `Authorization` or `x-api-key`, as today's rule does (`infra`, `cloudflare_rules.tf:209`), so a signed-in read always reaches `api`. Takedown purges by Cache-Tag, and the check is that every `Origin` variant misses afterwards [E, E5]. The edge header is rotated. `X-Robots-Tag: noindex` and a disallowing `robots.txt` ship with it. Dev stays IAM-only. The MCP adapter moves into `api` as `/v2/mcp` with seven tools, the 2,000-character text cap and 50 tokenless cards a day per address.
+- **Ships on go:** `api.developmentfinance.org` in light form, with the anonymous tier, website-issued tokens for writes and the per-instance token bucket behind the Cloudflare rule already deployed. It also has the spend breaker, the anonymous build cap of 100,000 rows and no keys. Internal callers use the public host. The flood guard is merged into one of Cloudflare Pro's two existing rate-limit rules and answers with a problem body. No response computes before its first byte, so responses stay inside the 125 s origin timeout. The edge serves cached routes to every caller, with or without a token, so the `/v2` cache rule drops today's exclusion of requests that have `Authorization` or `x-api-key` (`infra`, `cloudflare_rules.tf:209`). A test sends a token to every stored and short route and compares the body with the anonymous one. Takedown purges by Cache-Tag, and the check is that every `Origin` variant misses afterwards [E, E5]. The edge header is rotated. `X-Robots-Tag: noindex` and a disallowing `robots.txt` ship with it. Dev stays IAM-only. The MCP adapter moves into `api` as `/v2/mcp` with seven tools, the 2,000-character text cap and 50 tokenless cards a day per address.
 - **Consumers, same set:** MCP clients and the website gateway, which shrinks to page concerns.
 - **Deleted:** `ai`'s three MCP services (about 20,000 lines [E]), the website gateway's key, limit and cache code for API traffic.
 - **Check that can fail:** 429 and 503 include `Retry-After` and a problem body, at the edge too. The text cap test runs on the largest corpus answer and a 44-series version. `ai`'s planner evals pass against the in-process tools.
@@ -246,7 +246,7 @@ The core programme is a fair reading of "fix in place". It changes the running s
 
 Two engineers, A and B [A].
 
-- **Week 1.** A runs the day-one queries and reports them to the owner with a proposed v1 freeze date. B deletes the publish door (D1) and lifts the FastAPI cap, then starts D2 with the tasks whose verify lines A has found. The owner is asked to confirm the token and cache rule and the freshness windows (section 14) so steps 3 and 4 can start on time.
+- **Week 1.** A runs the day-one queries and reports them to the owner with a proposed v1 freeze date. B deletes the publish door (D1) and lifts the FastAPI cap, then starts D2 with the tasks whose verify lines A has found. 
 - **Week 2.** B continues D2 task by task. A deletes the one-off routes (D3) and the dead discovery plumbing (D4), then starts turning unset settings into constants (D5).
 - **Week 3.** A finishes D5. B keys caches on the release id and deletes `graph_generation` (D6), then merges the recheck loops (D7). The guide authors confirm the move to files.
 - **Week 4.** B moves guides to files (D8). A starts step 0 with the per-call log line, then begins recording the full-corpus bank. Step 0 closes in weeks 7 to 8.
@@ -271,13 +271,16 @@ Two engineers, A and B [A].
 
 ## 14. Decisions for the owner
 
-Three are decided, on 12 December 2026.
+Six are decided, on 12 December 2026.
 
 - **The public host** opens as step 7, in a light form, behind a go or no-go check.
 - **The id prefix stays `spec_`**, with identity version 2 recorded with the definition.
 - **Keeping a version needs a signed-in caller.** A version lasts 30 days and a definition 12 months.
+- **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
+- **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after a build. A DFO dataset goes stale after 7 days.
+- **The website draws its preview chart from the version**, after the answer, which means a build for every definite answer it shows.
 
-Nine are open.
+Six are open.
 
 1. **The daily model-spend ceiling** and the behaviour on breach. Needed before step 5.
 2. **MCP authentication for hosted clients.** Needed before step 7.
@@ -285,6 +288,3 @@ Nine are open.
 4. **The v1 freeze date**, once the day-one evidence is in.
 5. **Whether the Graph Explorer's model and checks are ever public.** This is the trigger for two `later` routes.
 6. **Takedown authority and account deletion.** Needed before step 6, when cards gain owners.
-7. **The token and cache rule.** Confirm that the edge cache rule excludes requests with `Authorization` or `x-api-key`, so a signed-in read always reaches `api`. Recommended, and written as the design. Needed before step 7.
-8. **The freshness windows.** Confirm 24 hours for base Data Commons and UN System sources and 7 days for DFO datasets, with an hourly sweep of base refresh dates. Needed before step 4.
-9. **The preview chart source.** Confirm that the website draws its preview chart from the version's facts after the answer. It means a build for every definite answer the website shows. Needed before step 5.

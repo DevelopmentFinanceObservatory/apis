@@ -19,3 +19,14 @@ The design review is in `/home/user/apis/docs/design-review/` (README, 01 to 07,
 ## What an experiment must return
 
 A file `report.md` with: the question, the design claim it tests (with the document and section), the method, the result with numbers, a verdict (`holds`, `holds with a change`, `fails`, `not testable here`), the change to the design if any, and the limits of the experiment. Scripts sit beside it and must rerun with the repository's `.venv`.
+
+## Owner decisions at handback (2026-12-12)
+
+Answers given through the handback questions, verbatim:
+
+- "Cloudflare serves cached responses even to requests that carry a token. Should signed-in requests skip the edge cache and always reach the API, as they do today?" = "Serve from the edge"
+- "Base Data Commons and UN sources publish no revision ... How long should a stored dataset from those sources be served before it is rebuilt on the next request?" = "24 hours (Recommended)"
+- "The smaller answer stream stops sending observation rows ... Where should the website get the chart's rows?" = "From the version (Recommended)"
+- "What should happen next?" = "Stop here for now (Recommended)"
+
+The change sheet's ruling R3 (requests with a token skip the cache) is superseded by the first answer.

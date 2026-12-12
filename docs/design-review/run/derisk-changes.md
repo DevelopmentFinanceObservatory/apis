@@ -32,7 +32,7 @@ its size. A `GET` for either before it is stored answers `503 service_unavailabl
 `503 service_unavailable` with cause `schema_building`. Do not add a new problem code. (The E3 report's
 `404 file_pending` is a placeholder; use this ruling.)
 
-R3. **Tokens and the edge cache.** The edge cache rule excludes requests that have `Authorization` or
+R3. **Tokens and the edge cache.** Superseded by the owner on 12 December 2026: the edge serves cached routes to every caller, and the exclusion is dropped. The ruling as first written follows. The edge cache rule excludes requests that have `Authorization` or
 `x-api-key`, as today's rule does (`infra`, `cloudflare_rules.tf:209`). A signed-in read always reaches
 `api`. This is the recommended rule and is written as the design; the owner confirms it.
 
