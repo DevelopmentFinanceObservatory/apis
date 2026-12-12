@@ -19,7 +19,7 @@ The target keeps the engine and rewrites what callers see:
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers get small builds, a daily limit and a global ceiling on model spend.
 
-The plan is about 40 to 62 conventional engineer-weeks [estimate], six to nine months for two engineers. At the measured pace of the team that built today's service it is about three to five weeks of full-time work over eight to twelve calendar weeks [estimate]. Typing is close to free at that pace. The waits the plan asks for set the calendar. `07-migration.md` section 15 has the sizes by step.
+The plan is about 40 to 62 conventional engineer-weeks [estimate], six to nine months for two engineers. At the measured pace of the team that built today's service it is about five to eight weeks of full-time work [estimate], roughly twice the first build. That is about three months on the calendar with the team full-time, and four to six months at the first build's rhythm of one week in three. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost, and the waits the plan asks for set a floor of about six weeks. `07-migration.md` section 15 has the sizes by step.
 
 | Part           | What                                                                                                                                                   | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |

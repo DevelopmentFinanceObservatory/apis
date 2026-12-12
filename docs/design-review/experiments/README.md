@@ -19,7 +19,7 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 | `cold-start`          | Can an instance be ready in 10 s?                                               | Sound with a change | Import, a production-size release and startup measure about 12 s offline before any download. The 61 to 90 s figure is a code comment with no method                                                                        | Targets are 20 s and 40 s to ready, then 12 s and 25 s once the release includes the documents that are built at start today                                              |
 | `freshness`           | Can the release job know when a stored version is out of date?                  | Fails as written    | Base Data Commons and UN sources publish no revision. They are read by 14% and 18% of Studio cards. DFO imports have no revision for a single source in the release                                                                         | The release builder writes a revision for every DFO source. Base and UN datasets go stale 24 hours after a build. Step 4 grows by two to three weeks                      |
 | `contract-trial`      | Can agents and developers use the contract as written? | Sound with changes | An OpenAPI document for the 20 routes needed 66 guesses about shapes the contract left undefined. On a mock, 11 of 16 agent tasks passed on every scored run. Faults in the other five were in the tool text. Reworded text fixed the four retried. All 6 developer runs reached their pass line |
-| `calibration`         | How long does the plan take at the team's pace? | Three to five weeks of work | 361 active hours built today's service. Three past changes the size of a plan step took 2 to 5 days. A timed removal of 10,005 lines took 68 minutes and stopped on a pin in another repository |
+| `calibration`         | How long does the plan take at the team's pace? | Five to eight weeks of work | 361 active hours built today's service. Three past changes the size of a plan step took 2 to 5 days. A timed removal of 10,005 lines took 68 minutes and stopped on a pin in another repository |
 
 ## The estimate
 
@@ -33,7 +33,7 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 
 The added ten to twelve engineer-weeks are work that would otherwise have appeared during steps 0 to 5.
 
-These are conventional engineer-weeks. At the team's measured pace the whole programme is about three to five weeks of full-time work over eight to twelve calendar weeks. `calibration/report.md` has the method and `07-migration.md` section 15 the sizes by step.
+These are conventional engineer-weeks. At the team's measured pace the whole programme is about five to eight weeks of full-time work, and about three months on the calendar with the team full-time. `calibration/report.md` has the method and `07-migration.md` section 15 the sizes by step.
 
 ## What could not be tested here
 

@@ -291,38 +291,47 @@ Six are open.
 
 ## 15. The plan at the team's measured pace
 
-The sizes above are conventional engineer-weeks. The team that built today's service works several times faster than that on typing and no faster on waiting. This section re-sizes the plan from the team's record [M, `experiments/calibration/`].
+The sizes above are conventional engineer-weeks. The team that built today's service types several times faster than that and waits exactly as long. This section re-sizes the plan from the team's record [M, `experiments/calibration/`].
 
-**The record.** The owner puts the build of today's service at about three weeks of full-time work by a mixed team of people and agents. The history of `main` agrees. It shows 361 active hours over 64 days, and 250 of them fall in three weeks [M, `history.json`]. One full-time week of this team is therefore about 120 active hours. In those hours the team added 347,000 source lines and 556,000 test lines, and 35% of those lines are gone from `main` today [M]. There are 3.4 `fix` commits for every `feat` commit [M].
+**The record.** The owner puts the build of today's service at about three weeks of full-time work by a mixed team of people and agents. The history of `main` shows 361 active hours over 64 days [M, `history.json`]. Dividing one by the other puts a full-time week of this team at about 120 active hours [E]. In those hours the team added 347,000 source lines and 556,000 test lines, and 35% of those lines are gone from `main` today [M]. There are 3.4 `fix` commits for every `feat` commit [M]. The record covers `apis` only.
 
-**Typing is close to free.** A timed trial removed the publish door (D1, sized above at half an engineer-week) in 68 minutes of one agent's time: 82 files, 10,005 lines removed and 2,436 added [M, `timings.json`]. It stopped with three tests red. Two wait for a spec-kit registry change and a pin, and one waits for a versioning decision. The second deletion tried (D3) stopped in two minutes, because its gate is a fact about production that the repository cannot show.
+**Typing is close to free.** A timed trial typed the removal of the publish door (D1) in 68 minutes of one agent's time: 82 files, 10,005 lines removed and 2,436 added [M, `timings.json`]. The change did not land. It stopped with three tests red. Two wait for a spec-kit registry change and a pin, and one waits for a versioning decision. The full suite and the newest FastAPI minor were not run. The second deletion tried (D3) stopped in two minutes, because its gate is a fact about production that the repository cannot show.
 
-**Landing is the cost.** Three past changes of the size of a plan step took 1.9, 4.7 and 5.3 days from first commit to last, with 2, 19 and 20 `fix` commits after the first `feat` [M, `changes.json`]. One such change took between 10 and 40 active hours [E, between the commit-share and whole-session measures]. A pull request takes a median of 2.2 hours from open to merge, CI takes 11 minutes, and the eval gate takes 17 minutes and fails on 26% of runs [M, `gh_summary.json`]. The full test suite reached 36% in 20 minutes on a trial machine [M].
+**Landing is the cost.** Three past changes of the size of a plan piece took 1.9, 4.7 and 5.3 days from first commit to last, with 2, 19 and 20 `fix` commits after the first `feat` [M, `changes.json`]. One such change took between 10 and 40 active hours [E, between the commit-share and whole-session measures]. A pull request takes a median of 2.2 hours from open to merge, CI takes 11 minutes, and the eval gate takes 17 minutes and fails on 26% of runs [M, `gh_summary.json`]. The full test suite reached 36% in 20 minutes on a trial machine [M].
 
-**The plan in pieces of that size.** The table counts every part in pieces the size of those three changes, at 10 to 40 active hours a piece. A deletion is smaller, at 2 to 5 hours.
+**The plan in pieces of that size.** The table counts what every part ships in pieces the size of those three changes, at 10 to 40 active hours a piece.
 
-| Part                           | Conventional size | Mostly                          | Pieces   | Full-time weeks at team pace [E] | Waiting that speed does not shorten                                |
-| ------------------------------ | ----------------- | ------------------------------- | -------- | -------------------------------- | ------------------------------------------------------------------ |
-| Deletions D1 to D8             | 6 to 9            | Typing                          | 12 small | 0.2 to 0.5                       | Production facts for D2 and D3. Pins in spec-kit, `ai`, website    |
-| Day one evidence               | Under 1           | Access                          |          | 0.1                              | Access to production logs                                          |
-| Step 0                         | 5 to 7            | Typing and recording            | 3        | 0.3 to 1.0                       | One week of the new log line                                       |
-| 1 Durable memo                 | 2 to 3            | Typing                          | 1        | 0.1 to 0.3                       | One week measuring the hit rate                                    |
-| 2 spec-kit folded in           | 1 to 2            | Typing across three repos       | 1        | 0.1 to 0.3                       |                                                                    |
-| 3 Identity version 2           | 5.5 to 9          | Judgment                        | 2        | 0.3 to 0.8                       | The owner's ruling on the rules the spike proposes                 |
-| 4 Data path with retention     | 7 to 11           | Judgment and typing             | 2 to 3   | 0.3 to 0.9                       | One week on both paths. The first 30-day expiry                    |
-| 5 Answer projection and stream | 8 to 12           | Typing across four codebases    | 3 to 4   | 0.4 to 1.2                       | One week after the four codebases move                             |
-| 6 Clean-up, cards, nodes       | 3 to 5            | Typing, then waiting            | 2        | 0.2 to 0.6                       | A week with zero calls for every v1 route group                     |
-| 7 Go or no-go                  | 2 to 3            | Waiting                         | 1        | 0.1 to 0.3                       | A week of percentiles on the public host                           |
-| Whole programme                | 40 to 62          |                                 |          | 3 to 5                           | 6 to 7 weeks end to end, about half of it alongside the next step   |
+| Part                           | Conventional size | Pieces [E] | What the pieces are                                                                                   | Full-time weeks at team pace [E] |
+| ------------------------------ | ----------------- | ---------- | ----------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Deletions D1 to D8             | 6 to 9            |            | D2, D5 and D8 are about one piece apiece. The other five are smaller                                   | 0.5 to 1.0                       |
+| Day one evidence               | Under 1           |            | Reading logs and tables, with access                                                                  | 0.1                              |
+| Step 0                         | 5 to 7            | 4 to 5     | Log line, bound and hedge, warm instance, and a bank and replay in four parts                         | 0.4 to 1.6                       |
+| 1 Durable memo                 | 2 to 3            | 1          | One table and adapter                                                                                 | 0.1 to 0.3                       |
+| 2 spec-kit folded in           | 1 to 2            | 1          | File moves and three repositories re-pointed                                                          | 0.1 to 0.3                       |
+| 3 Identity version 2           | 5.5 to 9          | 2          | The spike and the producer change. Mostly judgment                                                    | 0.3 to 0.8                       |
+| 4 Data path with retention     | 7 to 11           | 5 to 7     | Two handlers, the job protocol, the id map, freshness marking and three data migrations               | 0.4 to 2.3                       |
+| 5 Answer projection and stream | 8 to 12           | 5 to 6     | The mapper, the stream, `candidates` in the engine, and the website, `ai` and SDK clients             | 0.4 to 2.0                       |
+| 6 Clean-up, cards, nodes       | 3 to 5            | 4 to 5     | Cards with owners, tokens, principals, admission, and the remaining v1 groups                         | 0.4 to 1.6                       |
+| 7 Go or no-go                  | 2 to 3            | 1          | A small infra change and seven thin tools                                                             | 0.1 to 0.3                       |
+| Whole programme                | 40 to 62          | 23 to 28   |                                                                                                       | 5 to 8 [judgment]                |
 
-The rows sum to between 2 and 6 weeks. Three to five is the range when the pieces land at a mix of both ends.
+The rows sum to between 3 and 10 weeks. Five to eight is a judgment: the middle of the piece range (25 active hours) gives about six weeks, and a cap of 12 hours on a working session gives about seven.
 
-**Working time.** The whole programme is about three to five weeks of full-time work for the team that built today's service. That is about as much again as the first build, up to one and a half times. The plan writes far less code than the first build did. It costs as much because every piece lands on a running service with four consumer codebases, and the first build could break things freely.
+**Working time.** The whole programme is about five to eight weeks of full-time work for the team that built today's service, or roughly twice the first build. The plan writes far less code than the first build did. It costs more because every piece lands on a running service with four consumer codebases, and the first build could break things freely. Work in `ai`, the website and the SDK is most of steps 4 to 7 and is outside the record, so the figure leans low.
 
-**Calendar time.** Eight to twelve weeks. The waits in the last column sum to six or seven weeks end to end, and about half of that time can be spent building the next step. Six weeks is the floor however fast the typing is. The first build's three weeks of work were spread over nine calendar weeks [M].
+**The waits.** The plan asks for four waits that speed does not shorten.
 
-**The first two parts alone.** Deletions and step 0 are about one to one and a half weeks of full-time work and three to four calendar weeks. The week of logs is most of the calendar time.
+- Step 0 sets the eval thresholds from the first month of nightly trend data. Deletions ship in that month, and steps 1 to 3 can be built on branches. Nothing after step 0 ships until the thresholds exist.
+- Step 6 reads a week of zero first-party calls after every set that removes a route group.
+- Step 7 is decided once steps 4 to 6 are in use.
+- Four owner decisions gate steps 1, 5, 6 and 7. D1 waits on the `dfo-ai` rollback window, and D2 and D3 on facts about production.
+
+A step ships when the one before it has passed its check. Building the next step on a branch during a wait is the only overlap assumed here.
+
+**Calendar time.** About three months (9 to 13 weeks) with the team on this work full-time. The first build's three weeks of work were spread over nine calendar weeks [M]. At that rhythm the programme takes four to six months. The waits alone set a floor of about six weeks.
+
+**The first two parts alone.** Deletions and step 0 are one to two and a half weeks of full-time work and four to six calendar weeks. The month of trend data is most of the calendar time.
 
 **What a scoped plan changes.** The low end of every range assumes the rework that came from changing direction goes, and the high end assumes the first build's rework repeats. A fixed contract, a mock and an agent trial remove the first kind. Surprises in the code remain. Both deletions tried had a claim in section 2 that the code contradicted, and both are corrected there. Expect the same rate in steps 3 to 5, where the plan has been checked least against the code.
 
-**What would move the figure.** Identity version 2 (step 3) has rules that are unwritten, and it is the part most likely to exceed its row. Step 5 depends on four codebases releasing together. A wait is skipped only by accepting its risk, and the plan names the check that wait protects.
+**What would move the figure.** Identity version 2 (step 3) has rules that are unwritten, and it is the part most likely to exceed its row. Steps 4 and 5 depend on four codebases releasing together. No piece of steps 3 to 5 has been tried. A wait is skipped only by accepting its risk, and the plan names the check that wait protects.

@@ -2,7 +2,7 @@
 
 ## Verdict
 
-The plan in `07-migration.md` is about three to five weeks of full-time work for the team that built today's service, spread over eight to twelve calendar weeks. The conventional figure for the same plan is 40 to 62 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
+The plan in `07-migration.md` is about five to eight weeks of full-time work for the team that built today's service, roughly twice the first build. On the calendar that is about three months with the team full-time and four to six months at the first build's rhythm. The conventional figure for the same plan is 40 to 62 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
 
 ## The question
 
@@ -57,12 +57,14 @@ A full run of the test suite with four workers reached 36% in 20 minutes and was
 
 ## How the estimate is built
 
-Every part of the plan is counted in pieces the size of the three past changes, at 10 to 40 active hours a piece. A deletion counts as 2 to 5 hours. The table is in `07-migration.md` section 15. The pieces sum to 2 to 6 weeks at 120 active hours a week, and three to five when the pieces land at a mix of both ends.
+Every part of the plan is counted in pieces the size of the three past changes, from what the part ships, at 10 to 40 active hours a piece. The table is in `07-migration.md` section 15. The plan is 23 to 28 pieces and the deletions. At 120 active hours a week the rows sum to 3 to 10 weeks. Five to eight is a judgment around the middle of the piece range, which gives about six weeks.
 
-Calendar time adds the waits the plan asks for. They are a week of the new log line, a week measuring the memo, a week on both data paths and a week after the consumers move. Then come a week with zero calls for every v1 route group and a week of percentiles on the public host. About half of that time can be spent building the next step.
+Calendar time adds the waits the plan asks for. Step 0 sets the eval thresholds from a month of nightly trend data. Step 6 reads a week of zero calls after every set that removes a route group. Step 7 is decided once steps 4 to 6 are in use. Owner decisions gate four steps. The next step can be built on a branch during a wait, and that is the only overlap assumed.
 
 ## Limits
 
+- The 120 active hours in a full-time week are the 361 hours of the record divided by the owner's three weeks. The record does not test that figure.
+- The record covers `apis` only. Work in `ai`, the website and the SDK is most of steps 4 to 7, so the estimate leans low.
 - An active hour is an hour inside a run of commits. It counts agents working unattended, and one session lasted 64 hours. A cap of 12 hours a session gives 308 hours in place of 361.
 - The count of pieces in every plan step is a judgment. A step that turns out to be twice as many pieces doubles its row.
 - Three past changes are a small sample, and the two measures of their active hours differ by a factor of four to eight.
