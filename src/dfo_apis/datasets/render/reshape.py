@@ -71,18 +71,6 @@ from dfo_frame_grammar.arrow import build_frame_from_arrow
 
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.frames.decode import build_decode_plan, distinct_string_cells
-
-# `complete_rendering`, `is_statistics_rendering` and `METADATA_KEY` live in `frame_name`, which
-# `version_store` imports, and are re-exported here for the render's callers.
-from dfo_apis.datasets.frames.frame_name import (
-    METADATA_KEY as METADATA_KEY,
-)
-from dfo_apis.datasets.frames.frame_name import (
-    complete_rendering as complete_rendering,
-)
-from dfo_apis.datasets.frames.frame_name import (
-    is_statistics_rendering as is_statistics_rendering,
-)
 from dfo_apis.datasets.frames.groupby import (
     SpliceCheck,
     adds_stat_vars,

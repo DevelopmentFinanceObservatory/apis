@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.render.renditions import incomplete_rendering
-from dfo_apis.datasets.render.reshape import complete_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
