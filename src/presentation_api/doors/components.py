@@ -15,11 +15,11 @@ bounded executor the frames door's bare route uses, and component routes keep th
 refused intent or write token then refuses after the resolve.
 
 A create or a revise spends one unit of its caller's daily `card` limit
-(`datasets_api.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
+(`dfo_apis.datasets.admission.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
 `dfo_data_tools.platform.wire.caller.resolve_caller` as the share create names it, and refuses 429
 `allowance_exhausted` with `Retry-After` once it is spent. A write that fails gives its unit back
-(`datasets_api.allowance.spending`), so a refused intent costs nothing. A caller whose
-`x-dfo-principal` has the `publish` grant (`datasets_api.principals`), `ai` writing cards for
+(`dfo_apis.datasets.admission.allowance.spending`), so a refused intent costs nothing. A caller whose
+`x-dfo-principal` has the `publish` grant (`dfo_apis.datasets.admission.principals`), `ai` writing cards for
 its conversations, spends none. The door spends when it is given an limit ledger or builds
 its stores live.
 
@@ -53,11 +53,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataset_store import LiveDatasetStore
-from dataset_store import close_shared_pool as close_dataset_pool
-from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import SnapshotReader
-from datasets_api.allowance import (
+from dfo_apis.datasets.admission.allowance import (
     AllowanceExhausted,
     AllowanceKind,
     AllowanceLedger,
@@ -65,14 +61,19 @@ from datasets_api.allowance import (
     allowance_limits,
     spending,
 )
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.door_executor import DoorExecutor, build_door_executor
-from datasets_api.live_refresh import LiveRefreshPrincipal
-from datasets_api.operations.task_create_pool import joining_creates
-from datasets_api.principals import Grant, Principals
-from datasets_api.recipe_store import RecipeReader
-from datasets_api.shutdown import ShutdownBudget
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
@@ -169,7 +170,6 @@ from presentation_store import (
 )
 from presentation_store import close_shared_pool as close_presentation_pool
 from presentation_store import shared_pool as presentation_shared_pool
-from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
 # Includes the write token a create returned; a revise, or a create into an existing
 # composition, sends it back.

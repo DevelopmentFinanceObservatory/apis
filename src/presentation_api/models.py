@@ -10,7 +10,7 @@ from dfo_frame_grammar import DeflationBasis
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from pydantic_core import PydanticCustomError
 
-from datasets_api.manifest_models import RetentionModel
+from dfo_apis.datasets.wire.models.manifest import RetentionModel
 
 __all__ = [
     "AppliedDefaultModel",

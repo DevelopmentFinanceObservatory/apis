@@ -6,12 +6,12 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-import datasets_api.schema
+import dfo_apis.datasets.wire.schema
 import search.engine.schema
-from datasets_api.capabilities import build_capabilities as build_datasets_capabilities
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.app import create_app
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.capabilities import build_capabilities as build_datasets_capabilities
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -34,7 +34,7 @@ def _datasets_capabilities_payload() -> dict[str, object]:
 _ROUTE_PAYLOAD_BUILDERS = {
     "/api/search/json-schema": search.engine.schema.schema_payload,
     "/api/search/capabilities": lambda: build_search_capabilities().model_dump(mode="json"),
-    "/api/datasets/json-schema": datasets_api.schema.build_schema_document,
+    "/api/datasets/json-schema": dfo_apis.datasets.wire.schema.build_schema_document,
     "/api/datasets/capabilities": _datasets_capabilities_payload,
 }
 

@@ -542,7 +542,7 @@ def writes_coverage_below_scope(
     """Whether a mint writes `coverage_below_scope`: the window was clamped or a bound entity
     went unserved (`below_scope`, `window.coverage_below_scope`), a request binding no place
     was served the countries with data, or a group left members out. `build_warnings` and
-    the stored-warning backfill (`datasets_api.warning_backfill`) both ask this."""
+    the stored-warning backfill (`dfo_apis.maintenance.warning_backfill`) both ask this."""
     return (
         below_scope or countries_fallback or bool(off_cadence or out_of_window or unserved_members)
     )

@@ -272,16 +272,10 @@ jobs:
         id: keys
         run: |
           set -euo pipefail
+          entity_resolution=packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution
           for side in head base; do
             rev=HEAD
             if [ "$side" = base ]; then rev=HEAD^1; fi
-            # The step runs against trees from before and after the data-tools
-            # layout, so it reads the package's path at the head layout first
-            # and at the earlier top-level layout second.
-            entity_resolution=packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution
-            if ! git rev-parse --verify --quiet "$rev:$entity_resolution" > /dev/null; then
-              entity_resolution=packages/dfo-data-tools/src/entity_resolution
-            fi
             hash="$(git rev-parse "$rev:$entity_resolution" "$rev:uv.lock" | sha256sum | cut -c1-16)"
             echo "$side=resolvekit-$side-$hash" >> "$GITHUB_OUTPUT"
           done
@@ -379,7 +373,7 @@ jobs:
               DATASET_STORE_MIGRATOR_DB_USER=dataset_store_migrator \
               DATASET_STORE_MIGRATOR_DB_PASSWORD=ci-throwaway \
               DATASET_STORE_WORKER_DB_USER=worker-placeholder@ci.dev \
-              uv run python -m dataset_store.migrate up
+              uv run python -m dfo_apis.stores.database.migrate up
           }
           # Head's migrations are the PR's, so their failure fails the run. A
           # base that does not migrate is infrastructure.

@@ -9,7 +9,7 @@ import dataclasses
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
@@ -22,14 +22,14 @@ from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from search.models import BaseIdentity, CoverageExact, IdentityShapeSchema, ResubmitIdentityPayload
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (
     EDUCATION_AID_SPEC_ID,
     IMPUTED_PROVENANCE,
     education_aid_identity,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._base_identity import make_base, make_identity
 from tests.engine._builders import unbound_slot
 from tests.engine._fake_coverage import empty_coverage_snapshot

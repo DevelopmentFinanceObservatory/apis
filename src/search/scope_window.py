@@ -2,7 +2,7 @@
 
 A role-bearing read lists its years in one SDMX year filter. Search's role routes
 (`search.engine.retrieval.read_plan.role_years`) and the Datasets mint
-(`datasets_api.kinds.spec_id`) both take those years from `role_read_years`: the range floored
+(`dfo_apis.datasets.serving.heads.kinds.spec_id`) both take those years from `role_read_years`: the range floored
 at `max(scope_min_year, horizon.epoch_year)`, capped at the coverage horizon's last year, and
 refused as `WindowTooLong` past `scope_max_window_years`. A window the mint admits therefore
 resolves on resubmit, and one Search would refuse is refused by the mint before it builds.

@@ -13,7 +13,7 @@ import json
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -46,6 +46,8 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import mint_identity
 from search.models import BaseIdentity, IdentityShapeSchema
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -58,8 +60,6 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,

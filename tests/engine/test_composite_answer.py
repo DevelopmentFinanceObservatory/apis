@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from datasets_api.adapter import composite_components
+from dfo_apis.datasets.identities.adapter import composite_components
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index

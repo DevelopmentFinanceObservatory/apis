@@ -5,7 +5,7 @@ frame of the newest data in place of the frame its card revision is stored on, o
 last check is due (`presentation_api.share_slots`):
 
 - a dataset frame (`spec_`) is answered as the frame refresh answers it
-  (`datasets_api.doors.refresh.answer_frame_refresh`): the current frame of the same rendering,
+  (`dfo_apis.datasets.doors.minting.refresh.answer_frame_refresh`): the current frame of the same rendering,
   rebuilding the dataset when its data moved or its head is too old. The rendering is the one
   the card revision recorded (`RevisionRecord.frame_rendering`) when it has one, so a file of
   another rendering linked later under the stored version changes nothing, as on the render
@@ -13,10 +13,10 @@ last check is due (`presentation_api.share_slots`):
   whose record names no rendering this build reads refuses `rendering_not_recorded`, as the
   render routes accept no other frame for it.
 - a derived frame (`ops_`) is answered as `POST /api/datasets/analysis` answers a bare derived
-  root with `latest=true`: the run is keyed (`datasets_api.analysis.prepare_analysis`), a key
+  root with `latest=true`: the run is keyed (`dfo_apis.datasets.analysis.runner.answers.prepare_analysis`), a key
   with a stored answer whose frame file is still served answers that frame
-  (`datasets_api.analysis.stored_answer`), and only a new key computes its stored recipe again
-  on its datasets' newest versions (`datasets_api.analysis.answer_prepared`). So an unchanged
+  (`dfo_apis.datasets.analysis.runner.answers.stored_answer`), and only a new key computes its stored recipe again
+  on its datasets' newest versions (`dfo_apis.datasets.analysis.runner.answers.answer_prepared`). So an unchanged
   recipe on unchanged roots computes nothing, and a key that another check or a
   `POST /api/datasets/analysis` in this process is computing answers `NewestPending` after the
   analysis door's join wait (both have one `RunningAnalyses`).
@@ -29,7 +29,7 @@ does not replay answers `NewestUnreplayable` with the code the analysis route re
 
 `NewestFrames.newest_of_spec` answers a bare `spec_` id, which the frames door and a component
 create accept in place of a pair, with the dataset version the analysis runner reads
-for a Spec root `{spec_id}` (`datasets_api.analysis_roots.newest_spec_version`). That is the
+for a Spec root `{spec_id}` (`dfo_apis.datasets.analysis.roots.source.newest_spec_version`). That is the
 served definition's newest version in the root's default rendering, rebuilt when its head is stale.
 A rebuild too large for the call's budget (`doors.definition.inline_definition_deps`) goes to an
 operation, so a retry finds it, and the call answers `NewestPending`.
@@ -40,7 +40,7 @@ and `NewestPending` into `NewestNotReady`.
 that mounts that surface (`dfo_apis.app` passes the cell and the `RunningAnalyses` to both).
 The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, with the same ledger reservations as Datasets reads.
 The frames, components and shares doors join the task creates the reads offer, a head check's
-or a move facts refill's queue (`datasets_api.operations.task_create_pool.joining_creates`),
+or a move facts refill's queue (`dfo_apis.datasets.serving.operations.task_create_pool.joining_creates`),
 before they answer, as the Datasets doors do.
 """
 
@@ -54,38 +54,40 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Protocol
 
-from datasets_api.analysis import (
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource, newest_spec_version
+from dfo_apis.datasets.analysis.runner.answers import (
+    answer_prepared,
+    prepare_analysis,
+    stored_answer,
+)
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
     AnalysisRequest,
     DerivedRoot,
     RecipeFrozen,
     RecipeNotMigrated,
     RootRenderingUnreadable,
-    answer_prepared,
-    prepare_analysis,
-    stored_answer,
 )
-from datasets_api.analysis_roots import LiveRootSource, newest_spec_version
-from datasets_api.app import classify_datasets_exception
-from datasets_api.backpressure import Backpressure
-from datasets_api.current import DefinitionDeps
-from datasets_api.deps import Deps, DepsCell
-from datasets_api.doors.analysis import (
+from dfo_apis.datasets.doors.computed.analysis import (
     RunningAnalyses,
     analysis_bounds,
     analysis_permit,
     analysis_stores,
 )
-from datasets_api.doors.definition import definition_deps, inline_definition_deps
-from datasets_api.doors.refresh import (
+from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
+from dfo_apis.datasets.doors.deps import Deps, DepsCell
+from dfo_apis.datasets.doors.minting.definition import definition_deps, inline_definition_deps
+from dfo_apis.datasets.doors.minting.refresh import (
     FramePending,
     RenderingNotRecorded,
     StoredRendering,
     answer_frame_refresh,
 )
-from datasets_api.exports import resolve_endpoint
-from datasets_api.operation_store import OperationBacklogFull
-from datasets_api.operations.renewal import renew_on_hit
+from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
+from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -123,7 +125,7 @@ class NewestPending:
 @dataclass(frozen=True)
 class NewestUnreplayable:
     """A derived frame's stored recipe is one the run does not replay
-    (`datasets_api.replay_verdict`), so no newer frame stands for it: `code` is
+    (`dfo_apis.datasets.analysis.recipes.replay_verdict`), so no newer frame stands for it: `code` is
     `recipe_not_migrated`, which an operator's `normalise-recipes` settles, or `recipe_frozen`
     or `rendering_not_recorded`, which nothing clears."""
 
@@ -177,7 +179,7 @@ class DatasetsNewestFrames:
             except AnalysisPending as pending:
                 return NewestPending(retry_after_s=pending.retry_after_s)
             except (RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable) as refused:
-                # Each is the recipe's verdict (`datasets_api.analysis._recipe_roots`), a
+                # Each is the recipe's verdict (`dfo_apis.datasets.analysis.runner.requests.recipe_roots`), a
                 # stored state no retry inside the slot's wait changes.
                 return NewestUnreplayable(code=refused.code)
             member = answer["ref"]["members"][0]
@@ -229,7 +231,7 @@ class DatasetsNewestFrames:
         Raises:
             AnalysisPending: A root is still building, or another check computes the key.
             RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable: The recipe's verdict
-                refuses a run that stores its answer (`datasets_api.analysis._recipe_roots`).
+                refuses a run that stores its answer (`dfo_apis.datasets.analysis.runner.requests.recipe_roots`).
         """
         request = AnalysisRequest(
             tree=DerivedRoot(spec_id=frame.spec_id, content_version=frame.content_version),

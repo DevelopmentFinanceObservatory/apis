@@ -41,9 +41,9 @@ from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
 
 if TYPE_CHECKING:
-    from datasets_api.config import DatasetsBuildSettings
-    from datasets_api.deps import DepsCell
-    from datasets_api.doors.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +90,8 @@ class DatasetsLink:
 def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
-    from datasets_api.deps import DepsCell
-    from datasets_api.doors.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.deps import DepsCell
 
     return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
 
@@ -108,7 +108,7 @@ class _Shared:
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
-    from datasets_api.app import datasets_surface
+    from dfo_apis.datasets.doors.surface import datasets_surface
 
     link = shared.datasets
     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
@@ -136,9 +136,9 @@ def build_presentation_surface(
     data through. Without one they serve their cards' frames as stale.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
-    from datasets_api.config import DatasetsBuildSettings
-    from datasets_api.live_refresh import LiveRefreshPrincipal
-    from datasets_api.principals import Principals
+    from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+    from dfo_apis.datasets.admission.principals import Principals
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from presentation_api.app import presentation_surface
     from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
     from presentation_api.newest_frames import DatasetsNewestFrames
@@ -231,13 +231,13 @@ def create_app() -> FastAPI:
     log_event(logger, logging.INFO, "apis_startup_begin")
     flags = _SurfaceFlags()
     if flags.worker_surface:
-        from datasets_api.operations.worker_app import build_worker_app
+        from dfo_apis.datasets.doors.worker.app import build_worker_app
 
         app = build_worker_app()
     else:
         settings: DatasetsBuildSettings | None = None
         if flags.datasets_surface:
-            from datasets_api.config import DatasetsBuildSettings
+            from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
         app = platform_create_app(

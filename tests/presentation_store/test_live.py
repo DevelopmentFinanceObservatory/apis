@@ -14,8 +14,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from dataset_store import ConnectionPool, LiveDatasetStore, connect
-from dataset_store.migrate import apply_pending
+from dfo_apis.stores.database.connection import connect
+from dfo_apis.stores.database.migrate import apply_pending
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,

@@ -15,7 +15,7 @@ from typing import cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
@@ -38,9 +38,9 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.spec_id import mint_identity
 from search.models import IdentityBindingUnbound, OptionsFor, OptionsRequest
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 
 _FIRST = "provenance/First"
 _SECOND = "provenance/Second"

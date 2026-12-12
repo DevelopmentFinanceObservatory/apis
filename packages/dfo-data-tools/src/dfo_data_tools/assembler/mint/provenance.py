@@ -206,7 +206,7 @@ def _build_citation(
 class _RefField:
     """A counted field of a manifest warning: its key, the words that lead its names on a
     card, and the noun, one and many, that counts them when no name fits. A field `with_years`
-    is `{count, entities}`, each entity a `{ref, years}` (`datasets_api.manifest_models.
+    is `{count, entities}`, each entity a `{ref, years}` (`dfo_apis.datasets.wire.models.manifest.
     CountedEntityYearsModel`); any other is `{count, refs}` (`CountedRefsModel`). A field of
     `provenance` refs list provenances, which a card names as source citations do
     (`warned_provenance_refs`), not entities, members or observation group."""
@@ -465,9 +465,9 @@ def recorded_incomplete_after(
     manifest: Mapping[str, object],
 ) -> list[Mapping[str, object]] | None:
     """The entries stating how complete a frame's rows are, as its version stored them
-    (`incomplete_after` of `datasets_api.manifest.version_document`). A dataset version's are
+    (`incomplete_after` of `dfo_apis.datasets.versions.manifests.manifest.version_document`). A dataset version's are
     as its mint judged them, a computed version's as its publish derived them
-    (`datasets_api.lineage_incomplete`). `None` when the version stores none, whose
+    (`dfo_apis.datasets.versions.manifests.lineage_incomplete`). `None` when the version stores none, whose
     completeness is unknown."""
     held = manifest.get("incomplete_after")
     return None if held is None else list(cast("Sequence[Mapping[str, object]]", held))

@@ -16,8 +16,10 @@ from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-from datasets_api.codes import SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES
 from dfo_apis.app import all_surfaces
+from dfo_apis.datasets.wire.codes.catalogue import (
+    SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES,
+)
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
@@ -274,7 +276,7 @@ def _classify_on_some_endpoint(surface: Surface, exemplar: BaseException) -> Pro
     the surface's endpoints whose registry status for the code resolves. The app binds the
     endpoint of the route that raised (`codes.bound_registry_endpoint`), and a code whose
     status differs by endpoint resolves only under one; which routes raise which type is each
-    surface's own sweep, as `tests/datasets_api/test_refusal_registry.py` is for Datasets."""
+    surface's own sweep, as `tests/apis/datasets/doors/test_refusal_registry.py` is for Datasets."""
     for endpoint in (None, *sorted(set(surface.registry_endpoints.values()))):
         with bound_registry_endpoint(endpoint):
             try:

@@ -132,7 +132,7 @@ def test_fixture_route_count_per_surface():
 if __name__ == "__main__":
     # Surfaces read the origin catalogue and the graph release at construction, so a standalone
     # run serves the suite's offline stand-ins for both.
-    from tests.live_refresh.composed_app import offline_services
+    from tests.apis.live_refresh.composed_app import offline_services
 
     with offline_services():
         _write_fixture(_current_route_rows())

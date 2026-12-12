@@ -233,7 +233,7 @@ def test_sweep_traced_every_statvar_members_import():
 def test_sweep_found_the_known_production_call_sites():
     """Require the AST sweep to find the known production call site, preventing a vacuous pass."""
     found = {site.rel_path for site in _SITES}
-    assert "src/datasets_api/adapter.py" in found
+    assert "src/dfo_apis/datasets/identities/adapter.py" in found
 
 
 @pytest.mark.parametrize("site", _SITES, ids=[site.label for site in _SITES])

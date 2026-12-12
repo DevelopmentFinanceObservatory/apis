@@ -129,7 +129,7 @@ from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CA
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait
 from graph_api.doors.node import DcidTooLong
 from graph_api.openapi_examples import DOCUMENTATION_DCID
-from graph_api.origin_models import DataCommonsRef, SourceNodeRef
+from graph_api.origin_models import GraphDataCommonsRef, SourceNodeRef
 from graph_api.source_models import (
     ChangeEntry,
     DatasetEntry,
@@ -166,7 +166,7 @@ def _to_wire(doc: ProvenanceDoc) -> SourceDocumentation:
             publisher=doc.publisher,
             source=SourceNodeRef.of(doc.source) if doc.source is not None else None,
             data_commons=(
-                DataCommonsRef.of(doc.data_commons) if doc.data_commons is not None else None
+                GraphDataCommonsRef.of(doc.data_commons) if doc.data_commons is not None else None
             ),
             description=doc.description,
             source_url=doc.source_url,
@@ -400,7 +400,7 @@ def build_source_catalogue(*, registry: Registry, catalogue: Catalogue) -> Sourc
     ) -> SourceCatalogueEntry:
         return SourceCatalogueEntry(
             source=SourceNodeRef.of(source),
-            data_commons=DataCommonsRef.of(origin),
+            data_commons=GraphDataCommonsRef.of(origin),
             datasets=_datasets(rows_by_source.get((origin, source.ref), ()), catalogue),
             exclusions=list(exclusions),
         )

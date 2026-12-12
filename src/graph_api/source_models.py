@@ -42,7 +42,7 @@ from pydantic import ConfigDict, Field, computed_field
 
 from dfo_data_tools.materialise.reads.provenance_doc import DocumentMember
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
-from graph_api.origin_models import DataCommonsRef, SourceNodeRef
+from graph_api.origin_models import GraphDataCommonsRef, SourceNodeRef
 
 # `dfo_provenance_docs.DocumentErrorReason` values, plus `conflicting_values`
 # for a node with two distinct values of one document property.
@@ -84,7 +84,7 @@ class SourceDetails(ResponseModel):
             "unless the origin catalogue admits every one of them and they share one"
         )
     )
-    data_commons: DataCommonsRef | None = Field(
+    data_commons: GraphDataCommonsRef | None = Field(
         description=(
             "the Data Commons serving the documented Provenances, null unless the "
             "origin catalogue admits every one of them and they share one"
@@ -294,7 +294,7 @@ class SourceCatalogueEntry(ResponseModel):
     agencies exclude nothing here."""
 
     source: SourceNodeRef
-    data_commons: DataCommonsRef
+    data_commons: GraphDataCommonsRef
     datasets: list[DatasetEntry]
     exclusions: list[Exclusion]
 

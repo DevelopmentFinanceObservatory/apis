@@ -19,8 +19,8 @@ from promptlab.graphcache import GraphCache
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError
 from search.engine.region.pipeline import resolve_variable
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine import test_measure_election_inapplicable_slots as measure_election
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -2,7 +2,7 @@
 
 A read records the share of its source's partial year reported so far on the frame's
 `held_back` run and, when its window opts in to the year, on its `incomplete_after` entry
-(`datasets_api.manifest_models.ReportedShare`). The mint folds the rows it read of that year
+(`dfo_apis.datasets.wire.models.manifest.DatasetsReportedShare`). The mint folds the rows it read of that year
 and the year before, unconverted and before its window and exclusion filters
 (`fold_observations`), into `YearTotals` per `(provenance, stat_var)` pair and calendar year:
 
@@ -96,7 +96,7 @@ class FoldTooLargeError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ReportedShareFigure:
-    """A partial year's reported share (`datasets_api.manifest_models.ReportedShare`)."""
+    """A partial year's reported share (`dfo_apis.datasets.wire.models.manifest.DatasetsReportedShare`)."""
 
     basis: Basis
     share: float

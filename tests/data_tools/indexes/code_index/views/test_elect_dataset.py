@@ -11,6 +11,7 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     AbsentObservation,
@@ -47,7 +48,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from spec_registry import recompute_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

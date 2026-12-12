@@ -20,13 +20,16 @@
     "dfo_platform.request": {
       "level": "INFO"
     },
-    "datasets_api": {
+    "dfo_apis.datasets": {
+      "level": "INFO"
+    },
+    "dfo_apis.maintenance": {
       "level": "INFO"
     },
     "dfo_data_tools.indexes.entity_resolution.pack.entities": {
       "level": "INFO"
     },
-    "dfo_apis": {
+    "dfo_apis.app": {
       "level": "INFO"
     },
     "graph_api": {

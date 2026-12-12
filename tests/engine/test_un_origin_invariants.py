@@ -21,6 +21,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
@@ -38,8 +40,13 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.derive import derive_shapes
 from search.models import ResubmitIdentityPayload, Spec
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets.doors.minting.test_mint_unbound_entities import _coverage
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.datasets.test_un_doors import _sidecar
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,
@@ -56,13 +63,6 @@ from tests.data_tools.materialise.un_deployment import (
     UN_VARIABLE,
     UnDeployments,
 )
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_mint_unbound_entities import _coverage
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
-from tests.datasets_api.test_un_doors import _sidecar
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_recall_transfer import (

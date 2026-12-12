@@ -497,7 +497,7 @@ def test_graph_role_for_spec_role_refuses_a_mixed_collection_subject_only_member
 
 def test_role_axis_not_declared_error_is_a_recipe_not_declared_error() -> None:
     """A `RecipeNotDeclaredError` subclass, not an independent class: a
-    caller such as `datasets_api.adapter.to_materialisation_request`, which
+    caller such as `dfo_apis.datasets.identities.adapter.to_materialisation_request`, which
     catches the base class broadly, must still catch this one.
     """
     with pytest.raises(RecipeNotDeclaredError) as exc_info:

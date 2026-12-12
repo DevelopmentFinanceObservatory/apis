@@ -94,10 +94,11 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
-from artifact_store import ArtifactStore, StoredArtifact, Tier
-from dataset_store.snapshot import StoredArtifactLocation
-from datasets_api import pricing, render
-from datasets_api.config import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, rss_bytes
+from dfo_apis.datasets.frames.move_facts import facts_stamp
+from dfo_apis.datasets.render import render_and_store
+from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     DEFAULT_BUDGET_BYTES,
@@ -106,10 +107,10 @@ from datasets_api.config import (
     STORED_RENDER_BASE_BYTES,
     STORED_RENDER_BYTES_PER_ROW,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, rss_bytes
-from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp
-from datasets_api.store_errors import read_stored_frame
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.refusals.store_errors import read_stored_frame
+from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.binding.release import bind_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -474,7 +475,7 @@ _RELEASE_ID = "measure-fold-rss"
 def _render(
     frame: Frame, *, shape: FrameShape, code_index: CodeIndex, store: _DroppingStore
 ) -> None:
-    render.render_and_store(
+    render_and_store.render_and_store(
         frame_chunks=lambda: iter((frame,)),
         frame_rows=frame.table.num_rows,
         options=MintOptions(

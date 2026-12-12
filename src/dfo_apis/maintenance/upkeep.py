@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import timedelta
+from typing import cast
+
+from pydantic import Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
+from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.runtime.config import DEFAULT_OPERATION_DEADLINE_SECONDS
+from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
+from dfo_apis.datasets.serving.operations.store import (
+    Clock,
+    delete_terminal_operations,
+    fail_abandoned_operations,
+    utc_now,
+)
+from dfo_apis.datasets.versions.storage.head_store import (
+    delete_aged_file_reads,
+    delete_aged_sum_refusals,
+)
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
+from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
+from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+
+
+class MaintenanceSettings(BaseSettings):
+    """The two artifact buckets, read under the API's own `DATASETS_` names."""
+
+    model_config = SettingsConfigDict(env_prefix="DATASETS_")
+
+    artifact_bucket_working: str = Field(min_length=1)
+    artifact_bucket_pinned: str = Field(min_length=1)
+
+
+SWEEP_NAMES_PER_LEG = 20
+"""The most object names, or digests, a sweep line carries for one leg."""
+
+
+def run_copy_claim_sweep(
+    *, store: DatasetStore, artifact_store: ArtifactStore, now: Clock = utc_now
+) -> int:
+    """Settle the pin claims past their lease (`retention_admission.sweep_copy_claims`), emit
+    the counts and return how many failed or were left for the next run, so a backlog fails the
+    task."""
+    settled, failed, deferred = sweep_copy_claims(
+        allowances=LiveAllowanceLedger(store=store, limits={}),
+        artifacts=artifact_store,
+        now=now(),
+    )
+    emit(
+        "datasets_copy_claims_swept",
+        settled_claims=settled,
+        failed_claims=failed,
+        deferred_claims=deferred,
+    )
+    return failed + deferred
+
+
+def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock = utc_now) -> int:
+    """Settle expired pin claims, then sweep both tiers whatever that did, emit one line per
+    tier with each leg's count and, for each non-empty leg, its first `SWEEP_NAMES_PER_LEG`
+    names in sorted order, and return how many claims failed or were left."""
+    try:
+        failed = run_copy_claim_sweep(store=store, artifact_store=artifact_store, now=now)
+    except Exception as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="sweep", error=str(exc))
+        failed = 1
+    for report in sweep(store=store, artifact_store=artifact_store, now=now()):
+        legs = {
+            "orphaned_objects": report.orphaned_objects,
+            "missing_objects": report.missing_objects,
+            "unreferenced_pinned_digests": report.unreferenced_pinned_digests,
+        }
+        emit(
+            "datasets_reconciliation_sweep",
+            tier=report.tier.value,
+            expired_working_locations=len(report.expired_working_locations),
+            **{leg: len(names) for leg, names in legs.items()},
+            **{
+                f"{leg}_sample": sorted(names)[:SWEEP_NAMES_PER_LEG]
+                for leg, names in legs.items()
+                if names
+            },
+        )
+    return failed
+
+
+def sweep_command() -> int:
+    return run_over_artifacts("sweep", run_sweep)
+
+
+def sweep_copy_claims_command() -> int:
+    return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
+
+
+def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
+    """Run `run` over the runtime store and both artefact buckets, closing the pool after.
+    Exits 1 when `run` returns a non-zero failure count."""
+    try:
+        settings = MaintenanceSettings()
+    except ValidationError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
+        return 1
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        failures = run(
+            store=store,
+            artifact_store=LiveArtifactStore(
+                buckets={
+                    Tier.working: settings.artifact_bucket_working,
+                    Tier.pinned: settings.artifact_bucket_pinned,
+                },
+                inventory=LiveArtifactInventory(store=store),
+            ),
+        )
+    finally:
+        close_shared_pool()
+    return 1 if failures else 0
+
+
+class OperationAgeingSettings(BaseSettings):
+    """The operation deadline, read under the name the API and the worker read it by."""
+
+    model_config = SettingsConfigDict(env_prefix="DATASETS_")
+
+    operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
+
+
+def run_age_operations(
+    *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
+) -> int:
+    """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
+    published retention and file reads past `FILE_READ_RETENTION`, and emit the four counts.
+    A failed refusal or read delete is logged, its count emitted as `None` beside the others,
+    and returned as one failure. Operations are judged on the database's clock, which `now`
+    replaces in a test."""
+    failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
+    deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    refusals: int | None = None
+    try:
+        refusals = delete_aged_sum_refusals(
+            store=store,
+            older_than=WORKING_TIER_RETENTION,
+            now=now if now is not None else utc_now,
+        )
+    except DatasetsStoreUnavailable as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step="delete_aged_sum_refusals",
+            error=str(exc),
+        )
+    reads: int | None = None
+    try:
+        reads = delete_aged_file_reads(
+            store=store,
+            older_than=FILE_READ_RETENTION,
+            now=now if now is not None else utc_now,
+        )
+    except DatasetsStoreUnavailable as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step="delete_aged_file_reads",
+            error=str(exc),
+        )
+    emit(
+        "datasets_operations_aged",
+        failed_abandoned_operations=failed,
+        deleted_operations=deleted,
+        deleted_sum_refusals=refusals,
+        deleted_file_reads=reads,
+    )
+    return 0 if refusals is not None and reads is not None else 1
+
+
+def age_operations() -> int:
+    try:
+        settings = OperationAgeingSettings()
+    except ValidationError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="age-operations", error=str(exc))
+        return 1
+    try:
+        return run_age_operations(
+            store=LiveDatasetStore(connections=shared_pool()),
+            deadline=timedelta(seconds=settings.operation_deadline_seconds),
+        )
+    finally:
+        close_shared_pool()
+
+
+LABELLED = "'^({})$'".format(
+    "|".join(
+        (
+            "secret-sha256:[0-9a-f]{16}",
+            *(
+                f"{prefix}[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}"
+                for prefix in CALLER_KEY_PREFIXES.values()
+            ),
+        )
+    )
+)
+"""Every principal the pin door writes, as a POSIX pattern: a `Principal.label` or a caller key
+of any kind in `dfo_data_tools.platform.wire.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
+account's `user:` value or a vouched `conversation:` value), so a new caller kind is left alone
+without an edit here. A pin principal it does not match is the raw secret the image before
+migration 0026 stored."""
+
+
+SETTLE_STATEMENTS: tuple[str, ...] = (
+    "LOCK TABLE datasets.artifact_reference IN SHARE ROW EXCLUSIVE MODE",
+    f"""UPDATE datasets.artifact_reference AS labelled
+SET created_at = LEAST(labelled.created_at, raw.created_at),
+    removed_at = CASE
+        WHEN labelled.removed_at IS NULL OR raw.removed_at IS NULL THEN NULL
+        ELSE GREATEST(labelled.removed_at, raw.removed_at)
+    END
+FROM datasets.artifact_reference AS raw
+WHERE raw.reference_kind = 'pin'
+  AND raw.principal !~ {LABELLED}
+  AND labelled.principal
+      = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
+  AND labelled.artifact_digest = raw.artifact_digest
+  AND labelled.subject_id = raw.subject_id
+  AND labelled.content_version = raw.content_version
+  AND labelled.reference_kind = raw.reference_kind""",
+    f"""DELETE FROM datasets.artifact_reference AS raw
+USING datasets.artifact_reference AS labelled
+WHERE raw.reference_kind = 'pin'
+  AND raw.principal !~ {LABELLED}
+  AND labelled.principal
+      = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
+  AND labelled.artifact_digest = raw.artifact_digest
+  AND labelled.subject_id = raw.subject_id
+  AND labelled.content_version = raw.content_version
+  AND labelled.reference_kind = raw.reference_kind""",
+    f"""UPDATE datasets.artifact_reference
+SET principal = 'secret-sha256:' || left(encode(sha256(convert_to(principal, 'UTF8')), 'hex'), 16)
+WHERE reference_kind = 'pin'
+  AND principal !~ {LABELLED}""",
+)
+"""The statements of `0026_artifact_reference_principal_label.sql`, which the migration
+explains, matching only a principal `LABELLED` does not, so an open caller's `ip:`, `user:` or
+`conversation:` key and a second run are left alone. The lock queues pins until the transaction
+ends: a pin landing between
+the fold and the rewrite would otherwise make the rewrite collide with its row, or leave a raw
+row the count reports."""
+
+
+def run_settle(*, store: DatasetStore) -> int:
+    """Run `SETTLE_STATEMENTS` in one transaction, emit the pin references with a raw
+    secret, the version rows with no facts and the version rows whose output profile still
+    names the enrichment `kind`, at `ERROR` when any exists, and return their number."""
+    with store.transaction() as tx:
+        for statement in SETTLE_STATEMENTS:
+            tx.execute(statement)
+        factless = _count(
+            tx,
+            "SELECT count(*) AS count FROM datasets.version_record "
+            "WHERE prepared_at IS NULL AND input_content_versions IS NULL",
+        )
+        raw = _count(
+            tx,
+            "SELECT count(*) AS count FROM datasets.artifact_reference "
+            f"WHERE reference_kind = 'pin' AND principal !~ {LABELLED}",
+        )
+        legacy_party_kind = _count(
+            tx,
+            "SELECT count(*) AS count FROM datasets.version_record "
+            "WHERE output_profile -> 'enrichments' @> '[{\"field\": \"kind\"}]' "
+            "OR immutable_body -> 'output_profile' -> 'enrichments' "
+            '@> \'[{"field": "kind"}]\'',
+        )
+    unsettled = factless + raw + legacy_party_kind
+    emit(
+        "datasets_settled",
+        severity="ERROR" if unsettled else "INFO",
+        factless_versions=factless,
+        raw_pin_principals=raw,
+        legacy_party_kind_profiles=legacy_party_kind,
+    )
+    return unsettled
+
+
+def run_rewrite_warnings(*, store: DatasetStore) -> None:
+    """Rewrite the stored warnings in an old format (`warning_formats.rewrite_old_formats`) and
+    emit one `datasets_warnings_rewritten` line counting the rows its committed pages rewrote,
+    each page's count added once it has committed. When a page raises, the line is at `ERROR`
+    and counts only the committed pages, and the exception propagates."""
+    rewritten = 0
+    try:
+        for page in rewrite_old_formats(store):
+            rewritten += page
+    except Exception:
+        emit("datasets_warnings_rewritten", severity="ERROR", rewritten_warning_rows=rewritten)
+        raise
+    emit("datasets_warnings_rewritten", severity="INFO", rewritten_warning_rows=rewritten)
+
+
+def _count(tx: Transaction, sql: str) -> int:
+    row = tx.fetch_one(sql)
+    # `count(*)` without `GROUP BY` returns exactly one row.
+    assert row is not None
+    return int(cast(int, row["count"]))
+
+
+def settle() -> int:
+    try:
+        unsettled = run_settle(store=LiveDatasetStore(connections=shared_pool()))
+    finally:
+        close_shared_pool()
+    return 1 if unsettled else 0
+
+
+def rewrite_warnings() -> int:
+    try:
+        run_rewrite_warnings(store=LiveDatasetStore(connections=shared_pool()))
+    finally:
+        close_shared_pool()
+    return 0

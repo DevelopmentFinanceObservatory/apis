@@ -54,6 +54,7 @@ from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from search.catalogue.counts import catalogue_counts
+from tests.apis.datasets._release_doubles import bound_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
@@ -74,7 +75,6 @@ from tests.data_tools.indexes.series_coverage.test_served_variables import (
     ledger_code_index,
 )
 from tests.data_tools.materialise._ledger import LEDGER
-from tests.datasets_api._release_doubles import bound_index
 from tests.search_catalogue.support import origin_snapshot
 
 from .conftest import FakeGraphNodeReader, make_resolver

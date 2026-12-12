@@ -1,5 +1,6 @@
 [importlinter]
 root_packages =
+    dfo_apis
     dfo_data_tools
     dfo_analysis_engine
 include_external_packages = True
@@ -9,6 +10,7 @@ exclude_type_checking_imports = False
 name = A distribution imports only the distributions below it
 type = layers
 layers =
+    dfo_apis
     dfo_data_tools
     dfo_analysis_engine
 
@@ -294,3 +296,147 @@ ignore_imports =
     dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
     dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
     dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
+
+[importlinter:contract:apis-layers]
+name = dfo_apis: stores at the bottom, the composition root on top
+type = layers
+containers = dfo_apis
+exhaustive = True
+layers =
+    app
+    maintenance
+    datasets
+    stores
+
+[importlinter:contract:datasets-layers]
+name = Datasets: doors on top, runtime settings and process state at the bottom
+type = layers
+containers = dfo_apis.datasets
+exhaustive = True
+layers =
+    doors
+    analysis
+    serving
+    render
+    versions
+    admission | identities
+    frames
+    wire
+    runtime
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
+    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.wire.models.manifest
+    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.doors.deps
+    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
+
+[importlinter:contract:datasets-doors-layers]
+name = Datasets doors: the surface on top, shared request plumbing at the bottom
+type = layers
+containers = dfo_apis.datasets.doors
+exhaustive = True
+layers =
+    surface
+    worker | meta
+    computed
+    stored
+    minting
+    deps | routing | headers | examples
+
+[importlinter:contract:datasets-analysis-layers]
+name = Datasets analysis: the root source above the runner, recipes at the bottom
+type = layers
+containers = dfo_apis.datasets.analysis
+exhaustive = True
+layers =
+    roots
+    derived
+    runner
+    published
+    recipes
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
+
+[importlinter:contract:datasets-serving-layers]
+name = Datasets serving: heads above reads above the operation queue
+type = layers
+containers = dfo_apis.datasets.serving
+exhaustive = True
+layers =
+    heads
+    reads
+    operations
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.datasets.serving.operations.renewal -> dfo_apis.datasets.serving.reads.definition_deps
+
+[importlinter:contract:datasets-versions-layers]
+name = Datasets versions: version storage above the manifest records it writes
+type = layers
+containers = dfo_apis.datasets.versions
+exhaustive = True
+layers =
+    storage
+    manifests
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
+    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
+
+[importlinter:contract:datasets-wire-layers]
+name = Datasets wire: the capability token on top, codes and refusals at the bottom
+type = layers
+containers = dfo_apis.datasets.wire
+exhaustive = True
+layers =
+    version
+    schema | capabilities
+    models | records | warnings
+    codes | refusals
+
+[importlinter:contract:maintenance-layers]
+name = Maintenance: the CLI above the task families, the shared sweeps at the bottom
+type = layers
+containers = dfo_apis.maintenance
+exhaustive = True
+layers =
+    cli
+    render_ahead | references | recipes | frame_facts_backfills
+    descriptions
+    frame1_backfill
+    upkeep
+    warning_backfill | reconciliation
+
+[importlinter:contract:maintenance-recipes-layers]
+name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
+type = layers
+containers = dfo_apis.maintenance.recipes
+exhaustive = True
+layers =
+    restore
+    upgrades
+    golden
+    replay
+
+[importlinter:contract:stores-layers]
+name = Stores: artefacts and specs above Datasets records above the database layer
+type = layers
+containers = dfo_apis.stores
+exhaustive = True
+layers =
+    artifacts | specs
+    dataset_records
+    database
+
+[importlinter:contract:datasets-analysis-roots-layers]
+name = Datasets analysis roots: the facade on top, the plan types and frame names at the bottom
+type = layers
+containers = dfo_apis.datasets.analysis.roots
+exhaustive = True
+layers =
+    source
+    planning
+    recorded | rendering
+    read_effects | version_facts | heads
+    plans | frame_refs

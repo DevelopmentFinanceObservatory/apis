@@ -43,8 +43,8 @@ from typing import cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
-from datasets_api.codes_materialise import RoleSignatureIncompatible
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -211,10 +211,10 @@ from search.models import (
 )
 from search.models.entity import EntityRoleDirectional
 from search.models.spec import Spec
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import as_bound
 from tests.engine._builders import place_sets, settled_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage

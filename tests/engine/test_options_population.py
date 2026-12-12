@@ -37,6 +37,7 @@ from search.models import (
     IdentityWindowAll,
     RoleAxis,
 )
+from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.data_tools.indexes.statvar_members.conftest import (
     KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
@@ -44,7 +45,6 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     kenya_reader,
     male_female_only_reader,
 )
-from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
 
 # The CRS index has 3,013 members for this five-tuple, above the graph cap of 700.
 _CRS_SHAPE = IdentityShapeSchema(

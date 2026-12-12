@@ -25,7 +25,7 @@ import httpx
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 READINGS = Path(__file__).with_name("fixtures") / "readings.json"

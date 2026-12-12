@@ -101,7 +101,7 @@ both facts, and the gaps they decide, on a document already read.
 
 `read_source_citations` is the citation-grain sibling. It returns the name, url,
 licence, source and Data Commons for each cited provenance ref
-(`datasets_api.manifest.build_citation`). The licence is the provenance's
+(`dfo_apis.datasets.versions.manifests.manifest.build_citation`). The licence is the provenance's
 `licenseType` dcid, that node's label (its `name`, else its dcid) and the
 provenance's `license` terms page. Asked for documentation, it also attaches each
 cited ref's document. A ref the origin catalogue lists is cited from its catalogue

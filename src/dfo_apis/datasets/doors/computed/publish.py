@@ -1,0 +1,1437 @@
+"""The publish door stores derived `ops_`/`ocv_` frames from analysis-mcp so
+`LiveFrameStore` can serve them through the existing version and artefact path.
+
+The request sends grammar-independent JSON in `role_keys` and `rows`. `apis`
+and `ai` pin different `spec-kit` revisions, so this door builds the frame
+with `Frame.build` and stores it twice: as the version's canonical frame
+(`render_and_store_canonical_frame`), which cards, replay and every later
+rendering read, and as its bare frame-layout Parquet file
+(`render_and_store_frame_file`), the flat file with a text `unit` a dataset
+version serves for `?format=parquet&bundle=false&layout=frame`. A format 2
+ref's `artifact.digest` names that file.
+
+The `datasets.publish` registry maps `publish_conflict` (409),
+`snapshot_revoked` (410), `publish_not_permitted` (403), `request_invalid`
+(400), `over_ceiling` (422), `service_unavailable` (503), and
+`internal_error` (500). Byte and lineage conflicts share `publish_conflict`
+but have distinct `constraint_id` values.
+
+The version stores `input_content_versions` as the derivation trace
+(`dfo_apis.stores.dataset_records.snapshot.FrameLineage`). Derived frames use their
+reference as the sole provenance input. Beside it the version stores the
+continuations of its observation groups, derived before the write from the stored facts
+of the versions its `retrieve` steps name, or without steps the versions its
+`input_content_versions` name (`lineage_continuations.derived_continuations`),
+so an observation group its roots' estimates continue is one observation group from the first read.
+A failed read of those versions fails the publish as a store outage. A
+repeat publish that fills the steps of a version published without them
+replaces its stored continuations with those its retrieved versions give, in
+the write that fills the steps, and its record's observation-group facts with those
+counted under them. Any other repeat publish leaves them as they are.
+
+A repeat publish succeeds with `created=False` only when the stored frame and
+`input_content_versions` both match. Frames match by `frame_sha256`, the hash of
+the frame's canonical frame1 bytes, which the version records with its first
+publish (`StoredVersion.frame_sha256`), so the same rows match whatever PyArrow
+version encoded either Parquet file, and the comparison reads no stored object.
+A pair recorded without the hash is compared by the hash of its stored frame, or else by the
+digest of its frame1 document, the same hash. A pair with neither refuses as a different
+frame. Through the door the stored frame is read once the publish's reservation has ended,
+under a separate reservation priced from the pair's links before reading a file
+(`pricing.stored_frame_compare`), which waits for its bytes as a render does: past the wait it
+refuses retryable `service_unavailable` (503), and past the caller's class cap `over_ceiling`
+(`bytes`). The publish's bytes are stored by then, so a retry uploads nothing. The comparison
+goes once `datasets-maintenance backfill-frame1 --verify` reads zero on prod.
+A matching repeat links this call's canonical frame and frame file to the pair where the one
+linked there has no servable location (`LiveVersionRecordWriter.record_artifact`), so republishing
+a frame past working-tier retention makes it servable again, and a pair published before it stored
+a frame file gains one. The response gives the digest of the frame file the pair links after that
+call, which is another encoding's while the earlier file stays servable.
+A different frame or lineage, or a pair recording no lineage, raises a
+non-retryable `publish_conflict` (409). A lineage conflict matters because `ocv_`
+identifies a computation recipe. Reporting success would discard the second
+call's lineage. The op-spec identity is the row's `subject_id`, which the lookup
+has already matched, so lineage is `input_content_versions` alone.
+`publish_frame` checks existing records before writing and rereads after writing
+to detect a concurrent winner and compare its frame and lineage.
+
+A divergent digest under `ocv_` means the same recipe may have produced
+different bytes. The door logs this reproducibility failure at error level,
+while returning the client-facing 409 `publish_conflict`.
+
+Revocation is read through `snapshot_reader` before digest comparison and
+after recording. The first check makes `snapshot_revoked` (410) outrank byte or
+lineage conflicts. The second runs even when this call inserted the version,
+catching a concurrent publish followed by revocation. The foreign key requires
+an existing version row. The first check runs for recorded pairs only.
+`SnapshotRevoked` is non-retryable. Revocation rows are permanent.
+
+Publishing requires the `publish` grant (`dfo_apis.datasets.admission.principals`), which
+`DATASETS_FIRST_PARTY_PRINCIPAL` has. No other secret has it, and none of the
+pin or live-refresh secrets opens this route.
+
+A publish of more than 250,000 rows (`PUBLISH_MAX_ROWS`) refuses `over_ceiling` (422) once its
+body has validated, and the door builds none of its rows past the ceiling. Coverage cannot estimate derived-frame size
+because analysis-mcp computes the rows.
+Frame grammar rejects empty strings and lone surrogates.
+A frame in which a unit ref spells the key text of a converted or composed unit
+(`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
+and not stored, since Presentation refuses to open one.
+
+`steps` are the frame's step records (`publish_models`), which the door checks for shape,
+structure and the kit's bounds (`MAX_STEPS`, `MAX_STEPS_BYTES`) and refuses as `request_invalid`
+(400) with a pointer into `steps` before anything is written. They go to the version's
+description record (`datasets.description_record`), which the version row's transaction writes
+once. A republish of a pair whose record has `steps: null` fills them once. A republish whose
+steps state other facts than the recorded ones (inputs, operations, policies, parameters, units
+or counts, leaving labels aside) refuses as a lineage divergence, `publish_conflict` (409) with
+pointer `/steps`, and a republish without steps changes nothing. A step's `reporters_summed`
+is a run's verdict, which a read states from the pair's run warning row: a publish whose posted
+steps would be written with it, a first publish or one filling `steps: null`, is refused as
+`request_invalid` (400) at that step's `reporters_summed` (`_refuse_posted_reporters_summed`).
+Other layers set row, column, and string-length limits. Accepted frames are
+permanent and eligible for pinned-tier retention.
+
+`_admit_publish_content_encoding` and `admit_publish_body_size` run as
+middleware before the door reads the body. The first refuses any
+`Content-Encoding` other than `identity` (or none) and `gzip`. The second
+refuses missing or unparseable lengths, before parsing chunked bodies, and
+lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the cap the
+request's caller's price is checked against (`pricing.class_cap`, the outside class's for a
+background caller) cannot have the charge of that many (`publish_charge`). At the
+defaults `MAX_PUBLISH_BODY_BYTES` binds for every class. A class whose cap cannot have the
+charge of an empty body, 128 MiB, refuses every publish the same way, whatever its length.
+A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
+`publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
+body longer than the cap decodes to more than it. The client with that principal has
+its body in memory and can send `Content-Length`.
+
+The route class from `_publish_route_class` serves the route with the door's
+handler, so FastAPI neither reads nor parses the body, and admits each request in
+this order. On the event loop: principal, work seat, body read. The `publish`
+grant check reads the principal from the headers, so an unauthorized caller gets
+`publish_not_permitted` (403) without taking a seat or having its body read,
+whatever the body has. The seat is one of the work executor's for the request's
+caller class (`door_executor.ClassSeats`), taken without waiting: when none is free
+the door refuses with `service_unavailable` (503). The seat limits how many request bodies can be in flight
+in memory with nothing reserved. The door reads the body from the request's stream
+into its buffer, refuses a stream that runs past its `Content-Length` with
+`request_invalid` (400), and answers a body still arriving `PUBLISH_READ_SECONDS`
+(30) after the seat was taken with retryable `service_unavailable` (503). A client
+disconnect during the read returns the 400 FastAPI gives one. Every outcome from the seat on,
+each of these refusals included, logs the door's `datasets.timings` line.
+
+The rest is one job on the seat's thread (`publish_job`). It measures a gzip body
+by inflating it in steps of at most `INFLATE_STEP_BYTES`, keeping nothing, and
+refuses `over_ceiling` once the decoded size passes `publish_decoded_cap`, so a gzip
+bomb inflates one step past the cap at most. It then reserves `publish_charge` of the
+measured size on the byte ledger for the request's caller class
+(`admission.bounded_materialise_slot`), and no more, waiting up to
+`DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `service_unavailable` (503) after
+it, and inside the reservation inflates the body again keeping at most the measured
+size, then decodes, validates and builds it a slice of rows at a time
+(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows have,
+and stores its frame (`store_published_frame`). The reservation ends there. The job then
+records the stored frame with nothing (`record_published_frame`): it writes the inventory
+rows the stores owe, reads the version's lineage and any stored version, reads the labels its
+description names, and writes the version row and its description in one transaction.
+The members other than rows are decoded whole, and together may span at most
+`publish_body.MEMBERS_MAX_CHARS` characters of JSON: a body past it refuses `over_ceiling`
+(`publish_members_chars`) before the member that passes it is decoded. A row may span at
+most `publish_body.ROW_MAX_CHARS` characters, the widest row the schema admits, and a row not
+shaped as the schema allows at most `publish_body.OFF_SHAPE_ROW_MAX_CHARS`: a row past its bound
+refuses `over_ceiling` (`publish_row_chars`) before it is decoded. Both count characters of
+JSON: `count` the characters spanned, or one past `cap` when the bound was found first.
+The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
+and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
+FastAPI's body handling answers (`BodyReader`). The decode runs on the seat's thread, and
+each member's scan and each slice's validation and build has the GIL for its call, so other
+requests can wait for one such call. Corrupt or truncated gzip data, or bytes after the gzip
+member, refuse with `PublishBodyEncodingInvalid`, `request_invalid`
+(400). The executor future releases the seat when the job ends, so a cancelled
+request leaves the job its seat and its bytes until it returns.
+
+A publish may include the frame's `recipe`. `publish_frame` hands it to the
+recipe store once the version row is verified, on a first publish and on a
+republish alike, and never stores it on the version. A republish may
+therefore add a recipe to a frame published without one, and a republish
+without a recipe leaves the stored one in place. The store keeps a pair's
+first recipe: a later one with a different `normal_form_hash` or `replay_key`,
+or a `replay_key` another frame has, refuses with `publish_conflict` (409)
+under its `constraint_id` (`dfo_apis.datasets.analysis.recipes.store`). The frame is
+recorded by then, so the caller may republish without the recipe. A
+`publish_frame` call given no recipe store refuses a publish with a recipe
+with `internal_error` (500) before it writes anything. The store keeps every
+recipe it can in the canonical form, schema version 2: one sent at version 1
+is brought to it as `maintenance normalise-recipes` brings a stored row
+(`RecipeStore.normalised`), and one that rewrite cannot bring there is stored
+as sent, at version 1, and logged. A recipe stating `schema_version` 2 outside
+the canonical form, or under hashes it does not give, refuses `request_invalid`
+(400) before the publish writes anything. The response's `recipe` has the
+`normal_form_hash` and `replay_key` in the stored recipe, which for one sent
+at version 1 are those of its canonical form.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import email.message
+import functools
+import json
+import logging
+import re
+import traceback
+import zlib
+from collections.abc import Callable, Coroutine, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Any
+
+from dfo_frame_grammar import (
+    FrameError,
+)
+from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi._compat import ModelField, get_missing_field_error
+from fastapi.datastructures import DefaultPlaceholder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import MISSING
+from starlette.requests import ClientDisconnect
+
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import (
+    ByteLedger,
+    CallerClass,
+    CapacityOverCeiling,
+    caller_class,
+)
+from dfo_apis.datasets.admission.pricing import (
+    PUBLISH_BASE_BYTES,
+    PUBLISH_BYTES_PER_BODY_BYTE,
+    publish_charge,
+)
+from dfo_apis.datasets.admission.principals import Grant, Principal, Principals, PublishNotPermitted
+from dfo_apis.datasets.analysis.published import (
+    PUBLISH_MAX_ROWS,
+    PublishBytesDiverge,
+    PublishFrameInvalid,
+    PublishLineageDiverge,
+    PublishRecordMissing,
+    PublishResult,
+    StoredFrame,
+    StoredFrameHash,
+    comparable_frame_copies,
+    published_recipe_record,
+    record_published_frame,
+    rows_over_ceiling,
+    store_published_frame,
+)
+from dfo_apis.datasets.analysis.recipes.forms import (
+    FormFault,
+    RecipeFormRefused,
+    form_refusal,
+)
+from dfo_apis.datasets.analysis.recipes.store import (
+    RecipeDiverges,
+    RecipeStore,
+    ReplayKeyHeld,
+)
+from dfo_apis.datasets.doors.computed.publish_body import (
+    MEMBERS_MAX_CHARS,
+    DecodedPublish,
+    PublishMembersTooLong,
+    PublishRowTooLong,
+    decode_publish_body,
+)
+from dfo_apis.datasets.doors.deps import Deps, DepsCell, DepsNotStarted
+from dfo_apis.datasets.doors.examples import PUBLISH_BODY
+from dfo_apis.datasets.render.renditions import (
+    linked_stored_frame,
+    stored_frame_sha256,
+)
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
+from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
+from dfo_apis.datasets.wire.models.publish import (
+    MAX_RECIPE_BYTES,
+    MAX_STEPS_BYTES,
+    PublishedFrameCoordinates,
+    PublishedRecipeHashes,
+    PublishFrameRequest,
+    PublishFrameResponse,
+    Recipe,
+)
+from dfo_apis.datasets.wire.records.versions import (
+    VersionRecordWriter,
+)
+from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
+from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactInventoryError,
+    ArtifactRecordConflictError,
+    ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.store import (
+    ArtifactStore,
+    Tier,
+)
+from dfo_apis.stores.dataset_records.snapshot import (
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+)
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
+from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
+
+logger = logging.getLogger(__name__)
+
+
+# The publish door reads its body itself, so it needs what FastAPI keeps behind
+# `fastapi._compat`: the route's body field, its validation and its missing-body error. These
+# three functions are the module's only use of them, and `tests/apis/datasets/
+# test_publish_content_encoding.py` runs them against the installed FastAPI.
+def body_field_binding(field: ModelField) -> BodyParams:
+    """The model a validation refusal's pointer walks for the route's one unembedded body
+    parameter `field`, as `dfo_data_tools.platform.web.app` binds it."""
+    return BodyParams(
+        by_name={field.alias: field.field_info}, fallback=field.field_info, embedded=False
+    )
+
+
+def validate_body_field(field: ModelField, body: Any) -> tuple[Any, list[Any]]:
+    """`body` validated against `field` at the location `body`: the value and the errors."""
+    value, errors = field.validate(body, {}, loc=("body",))
+    return value, list(errors) if errors else []
+
+
+def missing_body_error() -> Any:
+    """The error FastAPI raises for a required body that was not sent."""
+    return get_missing_field_error(loc=("body",))
+
+
+# The row ceiling's bound on the decoded bytes of one publish body. The door's memory grows with
+# these bytes, so the bound comes from measured rows rather than from schema limits, which allow
+# rows over 40 KiB. The 250,000-row benchmark body, with two role keys and synthetic keys, is
+# 54,470,651 bytes of JSON, 218 bytes a row. Real DCIDs and `StatVar` names are longer, and 512
+# bytes a row is about 2.3 times the measured row. The 1,000,000 bytes cover metadata and JSON
+# punctuation, and are the recipe's limit (`MAX_RECIPE_BYTES`). Step records add
+# `MAX_STEPS_BYTES` (65,536) as an additional budget. At 250,000 rows the bound is 129,065,536 bytes, about
+# 123 MiB. It is the door's ceiling for every class at the defaults (`publish_decoded_cap`). Cloud
+# Run includes at most 32 MiB in an HTTP/1 request, so a body near it arrives gzipped.
+_ADMISSION_ROW_BYTES = 512
+MAX_PUBLISH_BODY_BYTES = (
+    PUBLISH_MAX_ROWS * _ADMISSION_ROW_BYTES + MAX_RECIPE_BYTES + MAX_STEPS_BYTES
+)
+
+# Most decoded bytes one `decompress` call returns, so inflating a gzip body
+# allocates at most this much past `publish_decoded_cap` before refusing.
+INFLATE_STEP_BYTES = 1 << 20
+
+# Most compressed bytes the decompressor is handed at once, so the unread tail it copies between
+# steps is at most this long.
+_INFLATE_FEED_BYTES = 1 << 16
+
+# Longest a publish body may take to arrive once the door has a work seat for it, so a slow
+# sender can occupy a seat for at most this interval.
+PUBLISH_READ_SECONDS = 30.0
+
+_PUBLISH_CONTENT_ENCODINGS = frozenset({"identity", "gzip"})
+
+
+class PublishBodyEncodingInvalid(Refusal):
+    """The body's `Content-Encoding` is neither `identity` nor `gzip`, its
+    gzip data is corrupt, truncated, or followed by trailing bytes, or its stream
+    runs past its `Content-Length`. Maps to non-retryable `request_invalid` (400)
+    before JSON decoding.
+    """
+
+    code = "request_invalid"
+
+
+class PublishContentLengthRequired(Refusal):
+    """`Content-Length` is absent or unparseable, so middleware refuses to
+    read an unbounded body. It maps to non-retryable `request_invalid` (400).
+
+    Middleware classifies the exception directly. A live raise triggers
+    `ServerErrorMiddleware`'s re-raise.
+    """
+
+    code = "request_invalid"
+
+    def __init__(self, *, content_length_header: str | None) -> None:
+        self.content_length_header = content_length_header
+        super().__init__(
+            "this door requires a Content-Length header naming the request body's size in "
+            "bytes before it will read that body; "
+            + (
+                "none was sent"
+                if content_length_header is None
+                else f"the value sent ({content_length_header!r}) is not a count of bytes in digits"
+            )
+            + ". This door's only legitimate client posts a JSON body it already holds in "
+            "memory, so send Content-Length rather than a chunked/unsized transfer"
+        )
+
+
+class PublishRecipeStoreMissing(Refusal):
+    """A publish includes a recipe and this door has no recipe store to have it. Maps to
+    non-retryable `internal_error` (500). The door refuses before any write, so no frame is
+    published with its recipe dropped.
+    """
+
+    code = "internal_error"
+
+    def __init__(self, *, spec_id: str, content_version: str) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        super().__init__(
+            f"spec_id {spec_id!r} content_version {content_version!r} was published with a "
+            "recipe, but this publish door was composed without a recipe_store; retrying "
+            "will refuse identically under the same wiring"
+        )
+
+
+class PublishBackpressure(Backpressure):
+    """Publish capacity is full. Maps to retryable `service_unavailable` (503)."""
+
+    code = "service_unavailable"
+
+    detail = "the publish door is at its concurrent-write capacity right now; retry"
+
+
+class PublishBodyRejected(Exception):
+    """A publish body that failed decoding or validation, with the refusal from FastAPI's
+    body handling would give it (`dfo_data_tools.platform.wire.validation.validation_problem`), rendered on the
+    work thread so the exception has no part of the body."""
+
+    def __init__(self, spec: ProblemSpec) -> None:
+        self.spec = spec
+        super().__init__(spec.detail or spec.code)
+
+
+class PublishBodyReadTimedOut(PublishBackpressure):
+    """The body was still arriving `PUBLISH_READ_SECONDS` after the door took a work seat for
+    it. Maps to retryable `service_unavailable` (503), so the client resends the same bytes."""
+
+    detail = (
+        f"the request body did not arrive within {PUBLISH_READ_SECONDS:g} seconds of this "
+        "door taking a work seat for it; retry"
+    )
+
+
+def _refuse_recipe_form(*, spec_id: str, content_version: str, recipe: Recipe | None) -> None:
+    """Raise the refusal `recipe` draws by its body alone (`recipe_store.form_refusal`), so a
+    publish whose recipe states version 2 outside the canonical form stores nothing. It reads
+    no record. The write fence's refusal, which reads records, runs once the publish has
+    written its inventory rows (`record_published_frame`).
+
+    Raises:
+        RecipeFormRefused: The body states version 2 and has a `FormFault`.
+    """
+    if recipe is None:
+        return
+    refused = form_refusal(
+        published_recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
+    )
+    if refused is not None:
+        raise refused
+
+
+def publish_frame(
+    *,
+    spec_id: str,
+    content_version: str,
+    role_keys: Sequence[str],
+    rows: Sequence[Mapping[str, object]],
+    input_content_versions: Sequence[str],
+    artifact_store: ArtifactStore,
+    snapshot_reader: SnapshotReader,
+    version_writer: VersionRecordWriter,
+    trace_id: str | None = None,
+    ceiling: int = PUBLISH_MAX_ROWS,
+    recipe: Recipe | None = None,
+    recipe_store: RecipeStore | None = None,
+    steps: Sequence[Step] | None = None,
+    enrichment: EnrichmentLookup | None = None,
+    site: PublicSiteSettings,
+    prepared_at: datetime,
+) -> PublishResult:
+    """Publish one frame synchronously and verify the stored version, in a process no byte
+    ledger bounds.
+
+    Reject rows over `ceiling` before frame construction. Store the canonical frame and frame
+    file first (`store_published_frame`), then record them (`record_published_frame`).
+    Unreferenced bytes remain in the working tier if recording fails. A `recipe` with no
+    `recipe_store` raises `PublishRecipeStoreMissing` before any write, and so does a recipe
+    its body alone refuses (`_refuse_recipe_form`). One the store's write fence refuses raises
+    once the stored objects are inventoried, before anything else is recorded
+    (`record_published_frame`).
+
+    `site` and `prepared_at` are what the frame file renders with
+    (`render.render_and_store_frame_file`). Neither reaches the file's bytes, so the same frame
+    stores the same digest whenever and wherever it is published.
+    """
+    if recipe is not None and recipe_store is None:
+        raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
+    _refuse_recipe_form(spec_id=spec_id, content_version=content_version, recipe=recipe)
+
+    if len(rows) > ceiling:
+        raise rows_over_ceiling(len(rows), ceiling=ceiling)
+
+    try:
+        with phase("build"):
+            frame = build_frame(role_keys=role_keys, rows=rows)
+    except FrameError as exc:
+        raise PublishFrameInvalid(category=exc.category, message=str(exc)) from exc
+    stored = store_published_frame(
+        frame=frame,
+        spec_id=spec_id,
+        content_version=content_version,
+        artifact_store=artifact_store,
+        site=site,
+        prepared_at=prepared_at,
+        ceiling=ceiling,
+    )
+    del frame
+    return record_published_frame(
+        stored,
+        input_content_versions=input_content_versions,
+        snapshot_reader=snapshot_reader,
+        version_writer=version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=None,
+            wait_seconds=0.0,
+            artifact_store=artifact_store,
+            now=prepared_at,
+        ),
+        trace_id=trace_id,
+        recipe=recipe,
+        recipe_store=recipe_store,
+        steps=steps,
+        enrichment=enrichment,
+    )
+
+
+def held_stored_frame_hash(
+    *,
+    ledger: ByteLedger | None,
+    wait_seconds: float,
+    artifact_store: ArtifactStore,
+    now: datetime,
+) -> StoredFrameHash:
+    """The `StoredFrameHash` that reads a pair's stored frame under a separate reservation on
+    `ledger`, priced on the pair's links before any is read (`pricing.stored_frame_compare`)
+    at the most rows a published frame has, `PUBLISH_MAX_ROWS`, since a computed pair
+    records none. It waits up to `wait_seconds` for its bytes and returns the hash alone, so the
+    frame it reads is freed before the bytes go back. A frame1 copy past the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment on each call as
+    `render.linked_stored_frame` reads it, is passed over unread and priced at nothing.
+    `ledger` `None` reserves nothing.
+
+    The hash it returns raises:
+        CapacityOverCeiling: `bytes`, the read passes the class cap of the caller.
+        PublishBackpressure: The read's bytes did not come free within `wait_seconds`.
+        StoredFrameUnreadable: A copy does not decode and no other copy reads.
+    """
+
+    def hashed(locations: Sequence[StoredArtifactLocation]) -> str | None:
+        frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+        charge = pricing.stored_frame_compare(
+            comparable_frame_copies(locations, frame1_max_bytes=frame1_max_bytes),
+            rows=PUBLISH_MAX_ROWS,
+            ledger=ledger,
+        )
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(
+                    bounded_materialise_slot(ledger, charge=charge, wait_seconds=wait_seconds)
+                )
+            except MintBackpressure:
+                raise PublishBackpressure() from None
+            # The frame read lives only inside `stored_frame_sha256`, so it is freed before the
+            # slot gives its bytes back.
+            return stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    locations,
+                    artifact_store=artifact_store,
+                    now=now,
+                    frame1_max_bytes=frame1_max_bytes,
+                ),
+                recorded=None,
+                locations=locations,
+            )
+
+    return hashed
+
+
+def classify_publish_exception(exc: BaseException) -> ProblemSpec | None:
+    if isinstance(exc, PublishBodyRejected):
+        return exc.spec
+    return classify_datasets_refusal(exc)
+
+
+_PUBLISH_ROUTE = "/api/datasets/frames/publish"
+"""Shared by the route decorator below and the admission checks, so their
+scoping can never drift from the route they guard."""
+
+
+def _publish_content_encoding(request: Request) -> str:
+    """Return the request's `Content-Encoding`, lowercased, or `identity` when absent.
+
+    Repeated headers join with commas, so they never match an accepted value.
+    """
+    return ", ".join(request.headers.getlist("content-encoding")).strip().lower() or "identity"
+
+
+def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
+    """Refuse a publish body in any encoding other than `identity` or `gzip` before reading it."""
+    if request.method != "POST" or request.url.path != _PUBLISH_ROUTE:
+        return None
+    content_encoding = _publish_content_encoding(request)
+    if content_encoding in _PUBLISH_CONTENT_ENCODINGS:
+        return None
+    return classify_publish_exception(
+        PublishBodyEncodingInvalid(
+            f"request Content-Encoding {content_encoding!r} is not accepted; this door "
+            "decodes only 'gzip' and 'identity' (or no Content-Encoding header)"
+        )
+    )
+
+
+# Lead bytes of UTF-8 characters past Latin-1 within the Basic Multilingual Plane (U+0100 to
+# U+FFFF), and of characters past it, with the bytes that are invalid in UTF-8.
+_UTF8_PAST_LATIN1 = re.compile(rb"[\xc4-\xef]")
+_UTF8_PAST_BMP = re.compile(rb"[\xf0-\xff]")
+
+
+class _TextBytes:
+    """The most bytes the text `BodyReader.decoded` decodes from a body takes a body byte, read
+    from the body a piece at a time (`see`). A Python string takes one, two or four bytes a
+    character, as its widest character needs. A UTF-8 body has at least one byte a character,
+    so its text takes 1 a byte within Latin-1, 2 past it within the Basic Multilingual Plane,
+    and 4 past that. A UTF-16 body has at least two bytes a character, so 2, and a UTF-32 body
+    four, so 1. The encoding is `json.detect_encoding`'s, which the decode reads."""
+
+    def __init__(self) -> None:
+        self.per_byte = 1
+        self._encoding: str | None = None
+
+    def see(self, piece: bytes | bytearray) -> None:
+        """Read the next `piece` of the body."""
+        if not piece:
+            return
+        start = 0
+        if self._encoding is None:
+            self._encoding = json.detect_encoding(bytes(piece[:4]))
+            if self._encoding.startswith("utf-16"):
+                self.per_byte = 2
+            # The decode drops a UTF-8 byte order mark, whose lead byte reads as one past Latin-1.
+            start = 3 if self._encoding == "utf-8-sig" else 0
+        if not self._encoding.startswith("utf-8") or self.per_byte == 4 or piece.isascii():
+            return
+        if _UTF8_PAST_BMP.search(piece, start):
+            self.per_byte = 4
+        elif _UTF8_PAST_LATIN1.search(piece, start):
+            self.per_byte = 2
+
+
+def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
+    """The most decoded bytes one publish of `caller`'s class may send: `MAX_PUBLISH_BODY_BYTES`,
+    or fewer where the cap a price of `caller` is checked against (`pricing.class_cap`) cannot
+    have the charge of that many (`publish_charge`). A background caller is limited to the
+    outside class's cap, and its reservation declines a charge above its caller-class
+    (`admission.bounded_materialise_slot`), since a foreground caller could publish it. At the
+    defaults that is `MAX_PUBLISH_BODY_BYTES` for every class.
+
+    The `Content-Length` check, the measuring inflation and the reservation all read it.
+
+    Raises:
+        CapacityOverCeiling: `publish_body_decoded_bytes`, when `caller`'s cap is below the
+            charge of an empty body, `pricing.PUBLISH_BASE_BYTES`, so no publish of its class
+            can reserve.
+    """
+    cap = pricing.class_cap(ledger, caller=caller)
+    if publish_charge(0) > cap:
+        held_to = (
+            "the cap a background publish is held to"
+            if caller is CallerClass.background
+            else f"the {caller} class's cap"
+        )
+        detail = (
+            f"{held_to} is {cap} bytes on this instance, less than the {publish_charge(0)} "
+            f"bytes any publish reserves; this instance admits no {caller} publish"
+        )
+        raise CapacityOverCeiling(
+            detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", cap=0
+        )
+    room = (cap - PUBLISH_BASE_BYTES) // PUBLISH_BYTES_PER_BODY_BYTE
+    return min(MAX_PUBLISH_BODY_BYTES, room)
+
+
+def publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
+    """The `over_ceiling` refusal for a body past `publish_decoded_cap`. `count` is its
+    `Content-Length`, or with `measured` the decoded bytes counted when inflation stopped. A
+    `cap` below `MAX_PUBLISH_BODY_BYTES` is the room the caller's class cap leaves
+    (`publish_decoded_cap`, or the charge at the body's text width in `publish_job`), so the
+    refusal is for capacity (`ledger.CapacityOverCeiling`); at it, the body passes what any
+    instance admits."""
+    what = (
+        f"the publish body decodes to more than {cap} bytes"
+        if measured
+        else f"the publish body's Content-Length is {count} bytes"
+    )
+    detail = f"{what}; this instance admits a publish of at most {cap} decoded bytes"
+    refusal = CapacityOverCeiling if cap < MAX_PUBLISH_BODY_BYTES else OverCeilingError
+    return refusal(
+        detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", count=count, cap=cap
+    )
+
+
+def _publish_members_too_long(chars: int) -> OverCeilingError:
+    """The `over_ceiling` refusal for a body whose members other than `rows` span more than
+    `publish_body.MEMBERS_MAX_CHARS` characters, `chars` (`PublishMembersTooLong.chars`)."""
+    detail = (
+        f"the publish body's members other than rows span more than {MEMBERS_MAX_CHARS} "
+        "characters of JSON; this instance decodes at most that many"
+    )
+    return OverCeilingError(
+        detail,
+        detail=detail,
+        ceiling_kind="publish_members_chars",
+        count=chars,
+        cap=MEMBERS_MAX_CHARS,
+    )
+
+
+def _publish_row_too_long(*, row: int, chars: int, cap: int) -> OverCeilingError:
+    """The `over_ceiling` refusal for a body whose row `row` spans `chars` characters of JSON,
+    more than the `cap` it decodes within (`publish_body.PublishRowTooLong`)."""
+    detail = (
+        f"row {row} of the publish body spans more than {cap} characters of JSON; this "
+        "instance decodes a row within that many"
+    )
+    return OverCeilingError(
+        detail,
+        detail=detail,
+        ceiling_kind="publish_row_chars",
+        count=chars,
+        cap=cap,
+    )
+
+
+def admit_publish_body_size(
+    deps: DepsCell,
+) -> Callable[[Request], ProblemSpec | None]:
+    """The middleware check that refuses an unusable or oversized `Content-Length` before the
+    body is read.
+
+    It applies to every request under the surface and returns `None` outside the publish
+    route. Missing and unparseable lengths fail closed. A length past `publish_decoded_cap`
+    refuses `over_ceiling`, an identity or a gzip body alike. An identity body's length is its
+    decoded size, and a gzip body longer than the cap decodes to more than it. It classifies
+    the exceptions it builds itself, since a raise in middleware would pass through
+    `ServerErrorMiddleware`. The cap is the request's caller class's (`ledger.caller_class`,
+    which reads the delivery identity the platform bound before any admission check). It runs
+    before the request scope binds a release, so it reads the bundle unserved
+    (`DepsCell.bundle`). A request before the surface's lifespan has no ledger to bound it and
+    goes on to the route, which refuses it as every door does.
+    """
+
+    def admit(request: Request) -> ProblemSpec | None:
+        if request.method != "POST" or request.url.path != _PUBLISH_ROUTE:
+            return None
+        content_length_header = request.headers.get("content-length")
+        if content_length_header is None:
+            return classify_publish_exception(
+                PublishContentLengthRequired(content_length_header=None)
+            )
+        # A length is ASCII digits alone (RFC 9110, section 8.6), which `int` would widen to
+        # signs, spaces and underscores.
+        if not (content_length_header.isascii() and content_length_header.isdigit()):
+            return classify_publish_exception(
+                PublishContentLengthRequired(content_length_header=content_length_header)
+            )
+        content_length = int(content_length_header)
+        try:
+            cap = publish_decoded_cap(deps.bundle().materialise_ledger, caller=caller_class())
+        except DepsNotStarted:
+            return None
+        except OverCeilingError as exc:
+            return classify_publish_exception(exc)
+        if content_length <= cap:
+            return None
+        return classify_publish_exception(
+            publish_body_over_cap(count=content_length, cap=cap, measured=False)
+        )
+
+    return admit
+
+
+async def read_sent(request: Request, *, content_length: int) -> bytearray:
+    """The body as sent, read from the request's stream into one buffer of `content_length`
+    bytes, so the door has the body once and no `Request` keeps a copy of it.
+
+    A stream that runs past `content_length` refuses `PublishBodyEncodingInvalid`. A body still
+    arriving after `PUBLISH_READ_SECONDS` refuses with retryable `PublishBodyReadTimedOut`
+    (503), so a slow sender can occupy its seat for at most that interval. A client disconnect during the
+    read answers the 400 FastAPI gives one.
+    """
+    buffer = bytearray(content_length)
+    received = 0
+    try:
+        with memoryview(buffer) as view:
+            async with asyncio.timeout(PUBLISH_READ_SECONDS):
+                async for piece in request.stream():
+                    if received + len(piece) > content_length:
+                        raise PublishBodyEncodingInvalid(
+                            "the request body runs past its Content-Length of "
+                            f"{content_length} bytes"
+                        )
+                    view[received : received + len(piece)] = piece
+                    received += len(piece)
+    except TimeoutError:
+        raise PublishBodyReadTimedOut() from None
+    except ClientDisconnect as exc:
+        raise HTTPException(status_code=400, detail="There was an error parsing the body") from exc
+    # A stream that ends short of its Content-Length is the body it sent.
+    del buffer[received:]
+    return buffer
+
+
+def inflate_gzip(
+    sent: bytes | bytearray,
+    *,
+    limit: int,
+    keep: bool = True,
+    see: Callable[[bytes], None] | None = None,
+) -> tuple[int, bytes]:
+    """Decode a single-member gzip body to its decoded size and, with `keep`, its bytes.
+    Without `keep` the bytes are counted and dropped, and the body returned is empty. `see`,
+    when given, reads each decoded piece in order.
+
+    A body that decodes past `limit` refuses `over_ceiling` (`publish_body_over_cap`) with the
+    bytes counted by then. Each `decompress` call returns at most `INFLATE_STEP_BYTES`, so a
+    body past `limit` allocates no more than `limit` plus one step before the refusal, and no
+    more than one step without `keep`. Corrupt or truncated gzip data, or bytes after the
+    member, refuse `PublishBodyEncodingInvalid`.
+    """
+    decompressor = zlib.decompressobj(wbits=31)
+    pieces: list[bytes] = []
+    inflated = 0
+
+    def take(piece: bytes) -> None:
+        nonlocal inflated
+        inflated += len(piece)
+        if inflated > limit:
+            raise publish_body_over_cap(count=inflated, cap=limit, measured=True)
+        if see is not None:
+            see(piece)
+        if keep:
+            pieces.append(piece)
+
+    try:
+        view = memoryview(sent)
+        fed = 0
+        pending: bytes | memoryview = b""
+        # The decompressor takes the body in slices of `_INFLATE_FEED_BYTES`, so the tail it
+        # keeps between steps is a copy of at most one slice. A step that leaves
+        # `unconsumed_tail` has filled its output, so the loop feeds that tail again. A step that
+        # reaches the member's end leaves the loop and refuses whatever remains.
+        while not decompressor.eof and (pending or fed < len(view)):
+            if not pending:
+                pending = view[fed : fed + _INFLATE_FEED_BYTES]
+                fed += len(pending)
+            take(decompressor.decompress(pending, INFLATE_STEP_BYTES))
+            pending = decompressor.unconsumed_tail
+        if decompressor.eof and (pending or decompressor.unused_data or fed < len(view)):
+            raise PublishBodyEncodingInvalid(
+                "the request body carries bytes after the end of its gzip member; this door "
+                "decodes one gzip member per body"
+            )
+        take(decompressor.flush())
+    except zlib.error as exc:
+        raise PublishBodyEncodingInvalid(f"the request body is not valid gzip data: {exc}") from exc
+    if not decompressor.eof:
+        raise PublishBodyEncodingInvalid(
+            "the request body's gzip data ends before its gzip member does; the body is truncated"
+        )
+    return inflated, b"".join(pieces)
+
+
+@dataclass(frozen=True)
+class BodyReader:
+    """How FastAPI's body handling reads the route's declared body
+    (`fastapi.routing.get_request_handler`): the route's body field and its content-type rule.
+    """
+
+    field: ModelField
+    strict_content_type: bool
+
+    @property
+    def body_model(self) -> BodyParams:
+        """The model a validation refusal's pointer walks, as `dfo_data_tools.platform.web.app` binds it for a
+        route with one unembedded body parameter."""
+        return body_field_binding(self.field)
+
+    def validate(self, body: object) -> tuple[Any, list[Any]]:
+        """`body` validated against the route's body field: the value and the errors, a missing
+        body's error for `None`."""
+        if body is None:
+            return None, [missing_body_error()]
+        return validate_body_field(self.field, body)
+
+    def decoded(
+        self, holder: list[bytes | bytearray], *, content_type: str | None, ceiling: int
+    ) -> DecodedPublish:
+        """Decode and validate the body stored in `holder`, which this call takes out of it, as
+        FastAPI would for this route, building its frame of at most `ceiling` rows
+        (`publish_body.decode_publish_body`). Raises the same `RequestValidationError`
+        (`json_invalid`, a missing body, or the schema's errors at `body`), or the same 400
+        `HTTPException` for a body that does not decode. A body whose members other than
+        `rows` span more than `publish_body.MEMBERS_MAX_CHARS` characters, or a row of which
+        passes its bound (`publish_body.PublishRowTooLong`), refuses `over_ceiling` before the
+        member or row that passes it is decoded. A `MemoryError` propagates as the server fault
+        it is."""
+        decoded = holder.pop()
+        body: Any = None
+        # The decoding errors have the body (`UnicodeDecodeError.object`,
+        # `JSONDecodeError.doc`), so each refusal is raised after its `except` block, where no
+        # exception it chains can keep the body alive.
+        json_error: tuple[int, str] | None = None
+        members_chars: int | None = None
+        row_too_long: tuple[int, int, int] | None = None
+        undecodable = False
+        try:
+            if decoded:
+                if content_type is None:
+                    json_body = not self.strict_content_type
+                else:
+                    message = email.message.Message()
+                    message["content-type"] = content_type
+                    subtype = message.get_content_subtype()
+                    json_body = message.get_content_maintype() == "application" and (
+                        subtype == "json" or subtype.endswith("+json")
+                    )
+                if json_body:
+                    # `json.loads` reads bytes as this text.
+                    texts = [decoded.decode(json.detect_encoding(decoded), "surrogatepass")]
+                    del decoded
+                    return decode_publish_body(texts, validate=self.validate, ceiling=ceiling)
+                body = bytes(decoded)
+        except (MemoryError, RequestValidationError):
+            raise
+        except json.JSONDecodeError as exc:
+            json_error = (exc.pos, exc.msg)
+        except PublishMembersTooLong as exc:
+            members_chars = exc.chars
+        except PublishRowTooLong as exc:
+            row_too_long = (exc.row, exc.chars, exc.cap)
+        except Exception:
+            undecodable = True
+        if members_chars is not None:
+            raise _publish_members_too_long(members_chars)
+        if row_too_long is not None:
+            row, chars, cap = row_too_long
+            raise _publish_row_too_long(row=row, chars=chars, cap=cap)
+        if undecodable:
+            raise HTTPException(status_code=400, detail="There was an error parsing the body")
+        if json_error is not None:
+            position, reason = json_error
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "json_invalid",
+                        "loc": ("body", position),
+                        "msg": "JSON decode error",
+                        "input": {},
+                        "ctx": {"error": reason},
+                    }
+                ],
+                # FastAPI passes the decoded text. The refusal's pointer and detail read only the
+                # error, so the door passes none.
+                body=None,
+            )
+        _, errors = self.validate(body)
+        raise RequestValidationError(errors, body=body)
+
+
+@dataclass(frozen=True)
+class _PublishDoorState:
+    """State shared by the route and its jobs."""
+
+    deps: DepsCell
+    require_publish: Callable[[Request], Principal]
+    ceiling: int
+
+
+@dataclass(frozen=True)
+class _StoredPublish:
+    """What a publish's reservation hands on once it ends: the frame it stored and the decoded
+    request's members other than `rows`, which it leaves empty, within
+    `publish_body.MEMBERS_MAX_CHARS` characters of JSON."""
+
+    stored: StoredFrame
+    request: PublishFrameRequest
+
+
+def publish_job(
+    sent: list[bytearray],
+    *,
+    caller: CallerClass,
+    gzip: bool,
+    content_type: str | None,
+    reader: BodyReader,
+    deps: Deps,
+    state: _PublishDoorState,
+    trace_id: str | None,
+) -> PublishResult:
+    """Measure, reserve, then inflate, decode, validate and store one body, on its seat's
+    thread, and record it once the reservation has ended.
+
+    A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
+    refusal at `caller`'s `publish_decoded_cap`. The bytes its text takes are read on the way
+    (`_TextBytes`), and a body whose charge at them passes the cap its price is checked against
+    (`pricing.class_cap`) refuses `over_ceiling` there. The job then reserves `publish_charge`
+    of that size and text for the request's caller class (`admission.bounded_materialise_slot`),
+    and no more, so a small publish fits beside holders that do not leave any build charge free. It
+    waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses `PublishBackpressure` after it, a
+    background caller whose charge passes its class's cap declining
+    `MintBackgroundDeclined` instead, and has the bytes until the frame is stored
+    (`_publish_stored`). It records the stored frame with nothing (`record_published_frame`).
+
+    Nothing the reserved work allocates outlives the reservation. `sent` has the body as sent
+    and the work takes it out. A body that fails decoding or validation leaves as
+    `PublishBodyRejected`, which has its rendered refusal and no body. Any other failure
+    leaves with the locals of its traceback's frames cleared. So no body, rows or frame wait on
+    the event loop for the refusal to render after the bytes are given back.
+    """
+    ledger = deps.materialise_ledger
+    cap = publish_decoded_cap(ledger, caller=caller)
+    text = _TextBytes()
+    try:
+        if gzip:
+            measured = inflate_gzip(sent[0], limit=cap, keep=False, see=text.see)[0]
+        else:
+            measured = len(sent[0])
+            text.see(sent[0])
+    except BaseException as exc:
+        # The measuring inflation's frames have the body, and the seat goes back before the
+        # refusal renders.
+        _clear_frames(exc)
+        raise
+    charge = pricing.publish(measured, text_bytes_per_byte=text.per_byte)
+    class_cap = pricing.class_cap(ledger, caller=caller)
+    if charge.bytes > class_cap:
+        per_byte = publish_charge(1, text_bytes_per_byte=text.per_byte) - publish_charge(0)
+        most = (class_cap - publish_charge(0)) // per_byte
+        raise publish_body_over_cap(count=measured, cap=most, measured=True)
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(
+                bounded_materialise_slot(
+                    ledger,
+                    charge=charge,
+                    wait_seconds=deps.settings.materialise_wait_seconds,
+                )
+            )
+        except MintBackgroundDeclined:
+            raise
+        except MintBackpressure:
+            raise PublishBackpressure() from None
+        rejected: ProblemSpec | None = None
+        published: _StoredPublish | None = None
+        try:
+            published = _publish_stored(
+                sent,
+                gzip=gzip,
+                measured=measured,
+                content_type=content_type,
+                reader=reader,
+                deps=deps,
+                state=state,
+            )
+        except RequestValidationError as exc:
+            rejected = validation_problem(exc, model=reader.body_model)
+        except BaseException as exc:
+            _clear_frames(exc)
+            raise
+        if published is None:
+            assert rejected is not None
+            raise PublishBodyRejected(rejected)
+    request = published.request
+    return record_published_frame(
+        published.stored,
+        input_content_versions=request.input_content_versions,
+        snapshot_reader=deps.snapshot_reader,
+        version_writer=deps.version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=ledger,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            artifact_store=deps.artifact_store,
+            now=deps.now(),
+        ),
+        trace_id=trace_id,
+        recipe=request.recipe,
+        recipe_store=deps.recipe_store,
+        steps=request.steps,
+        enrichment=deps.enrichment,
+        refuse_steps=lambda: _refuse_posted_reporters_summed(
+            request, deps=deps, model=reader.body_model
+        ),
+    )
+
+
+def _refuse_posted_reporters_summed(
+    request: PublishFrameRequest, *, deps: Deps, model: Any
+) -> None:
+    """Refuse `request` as `request_invalid` (400) at the first posted step flagging
+    `reporters_summed` when the pair's record has no steps, so the posted steps would be
+    written. The flag is a run's verdict: a read states it from the pair's run warning row
+    (`description_record.served_record`), which names the overlap policy it was counted under
+    and the reporters it added, and a client's flag has neither, so no row can store it and
+    a read would drop it. A record with steps takes none of the posted ones, which are
+    compared as wording, as the steps a description serves include the flag
+    (`version_descriptions.step_facts`), so a republish of them is accepted.
+
+    Raises:
+        PublishBodyRejected: A posted step flags `reporters_summed` and the record has no
+            steps.
+    """
+    flagged = next(
+        (
+            position
+            for position, step in enumerate(request.steps or ())
+            if step.reporters_summed is not MISSING
+        ),
+        None,
+    )
+    if flagged is None:
+        return
+    record = deps.description_store.read_description(
+        id=request.spec_id, content_version=request.content_version
+    )
+    if record is not None and record.steps is not None:
+        return
+    raise PublishBodyRejected(
+        validation_problem(
+            RequestValidationError(
+                [
+                    {
+                        "type": "reporters_summed_posted",
+                        "loc": ("body", "steps", flagged, "reporters_summed"),
+                        "msg": "a step's reporters_summed is stated by the Analysis run of the "
+                        "frame, which stores it with the overlap policy it was counted under; "
+                        "publish the steps without it",
+                        "input": True,
+                    }
+                ],
+                body={"steps": [step.model_dump(mode="json") for step in request.steps or ()]},
+            ),
+            model=model,
+        )
+    )
+
+
+def _publish_stored(
+    sent: list[bytearray],
+    *,
+    gzip: bool,
+    measured: int,
+    content_type: str | None,
+    reader: BodyReader,
+    deps: Deps,
+    state: _PublishDoorState,
+) -> _StoredPublish:
+    """Inflate (keeping at most `measured` bytes), decode, validate and store the body `sent`
+    contains, inside the job's reservation (`store_published_frame`). The body's bytes go once
+    its text is decoded, and its rows a slice at a time once built (`publish_body`), and the
+    frame once stored: what this returns has none of them."""
+    body: bytes | bytearray = sent.pop()
+    if gzip:
+        _, body = inflate_gzip(body, limit=measured)
+    holder = [body]
+    del body
+    with phase("build"):
+        decoded = reader.decoded(holder, content_type=content_type, ceiling=state.ceiling)
+    published = decoded.request
+    if published.recipe is not None and deps.recipe_store is None:
+        raise PublishRecipeStoreMissing(
+            spec_id=published.spec_id, content_version=published.content_version
+        )
+    _refuse_recipe_form(
+        spec_id=published.spec_id,
+        content_version=published.content_version,
+        recipe=published.recipe,
+    )
+    if decoded.rows > state.ceiling:
+        raise rows_over_ceiling(decoded.rows, ceiling=state.ceiling)
+    if decoded.frame_error is not None:
+        raise PublishFrameInvalid(
+            category=decoded.frame_error.category, message=str(decoded.frame_error)
+        ) from decoded.frame_error
+    assert decoded.frame is not None
+    stored = store_published_frame(
+        frame=decoded.frame,
+        spec_id=published.spec_id,
+        content_version=published.content_version,
+        artifact_store=deps.artifact_store,
+        site=deps.settings.site,
+        prepared_at=deps.now(),
+        ceiling=state.ceiling,
+    )
+    return _StoredPublish(stored=stored, request=published)
+
+
+def _clear_frames(exc: BaseException) -> None:
+    """Clear the locals of every finished frame in the tracebacks of `exc` and the exceptions
+    it chains, keeping the tracebacks' lines for the log."""
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [exc]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            traceback.clear_frames(current.__traceback__)
+        pending.extend((current.__cause__, current.__context__))
+
+
+async def _serve_publish(
+    request: Request, *, state: _PublishDoorState, reader: BodyReader
+) -> Response:
+    """Admit and serve one publish in the module docstring's order: principal, seat and body
+    read on the event loop, then one job on the seat's thread (`publish_job`). Every outcome
+    past the principal, a refused seat or body read included, logs the door's
+    `datasets.timings` line (`timings.door_call`).
+
+    The seat is the work executor's for the request's caller class, taken without waiting.
+    Until the job is submitted the request releases it. From then the executor future does,
+    when the job ends, even if the request is cancelled first. Both paths release the seat
+    apart from the ledger release, so a ledger release that raises still frees the seat.
+    """
+    state.require_publish(request)
+    deps = state.deps.get()
+    executor = deps.work_executor
+    caller = caller_class()
+    with door_call("publish", logger=logger) as call:
+        seat = executor.take_seat(caller)
+        if seat is None:
+            raise PublishBackpressure()
+        submitted = False
+        sent: list[bytearray] = []
+        try:
+            content_length = int(request.headers["content-length"])
+            sent.append(await read_sent(request, content_length=content_length))
+            job = functools.partial(
+                publish_job,
+                sent,
+                caller=caller,
+                gzip=_publish_content_encoding(request) == "gzip",
+                content_type=request.headers.get("content-type"),
+                reader=reader,
+                deps=deps,
+                state=state,
+                trace_id=get_trace_id(),
+            )
+            # `run_seated` owns the seat from here, whether or not the job is submitted.
+            submitted = True
+            result = await executor.run_seated(
+                seat,
+                functools.partial(run_with_timings, job, call.timings),
+                refuse=PublishBackpressure,
+            )
+        except BaseException as exc:
+            # A read that fails leaves the body in its frames, and a job that fails or is
+            # refused leaves it in `sent`. The seat goes back before the refusal renders, so
+            # the body must not outlive it. A cancelled request leaves its job running on
+            # `sent`, so that one stays.
+            _clear_frames(exc)
+            if not isinstance(exc, asyncio.CancelledError):
+                sent.clear()
+            raise
+        finally:
+            if not submitted:
+                seat.release()
+    response = PublishFrameResponse(
+        published=PublishedFrameCoordinates(
+            spec_id=result.spec_id,
+            content_version=result.content_version,
+            artifact_digest=result.artifact_digest,
+            created=result.created,
+        ),
+        recipe=None
+        if result.recipe is None
+        else PublishedRecipeHashes(
+            normal_form_hash=result.recipe.normal_form_hash,
+            replay_key=result.recipe.replay_key,
+        ),
+    )
+    return JSONResponse(
+        response.model_dump(mode="json"),
+        headers={"Server-Timing": call.server_timing},
+    )
+
+
+def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
+    """Return the publish route class, whose handler is `_serve_publish`, so
+    FastAPI neither reads nor parses the body.
+
+    The endpoint's declared body parameter documents the request schema and is the model a
+    validation refusal's pointer walks (`dfo_data_tools.platform.web.app`). The handler validates the body
+    against that same field, as FastAPI would (`BodyReader`).
+    """
+
+    class _PublishRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            strict = self.strict_content_type
+            reader = BodyReader(
+                field=self.dependant.body_params[0],
+                strict_content_type=(
+                    strict.value if isinstance(strict, DefaultPlaceholder) else strict
+                ),
+            )
+            return functools.partial(_serve_publish, state=state, reader=reader)
+
+    return _PublishRoute
+
+
+def build_publish_door(
+    *,
+    deps: DepsCell,
+    settings: DatasetsBuildSettings,
+    principal_header: str | None = None,
+    allowed_principals: frozenset[str] | None = None,
+    ceiling: int = PUBLISH_MAX_ROWS,
+) -> DoorContribution:
+    """Build the publish door over the surface's dependency cell.
+
+    `ceiling` defaults to 250,000 rows. The route admits only callers with the `publish` grant from
+    `allowed_principals`, which defaults to `settings.first_party_principal`. An empty set
+    admits nobody. Publishes run on the work executor, and the writer and reader share the
+    surface's store, so each publish verifies its version row.
+    """
+    state = _PublishDoorState(
+        deps=deps,
+        require_publish=Principals.resolve(
+            settings=settings, principal_header=principal_header, publish=allowed_principals
+        ).require(Grant.publish),
+        ceiling=ceiling,
+    )
+
+    router = APIRouter(route_class=_publish_route_class(state))
+
+    @router.post(_PUBLISH_ROUTE, response_model=PublishFrameResponse)
+    async def post_publish(
+        body: Annotated[PublishFrameRequest, Body(openapi_examples=PUBLISH_BODY)],
+    ) -> JSONResponse:
+        """Publish a derived frame. The route class serves this route with `_serve_publish`,
+        so this function documents the request and response and never runs."""
+        raise NotImplementedError(body)
+
+    return DoorContribution(
+        router=router,
+        registry_endpoints=route_registry_endpoints(router, "datasets.publish"),
+        classify=classify_publish_exception,
+        exception_types=(
+            PublishFrameInvalid,
+            PublishBodyRejected,
+            PublishBodyEncodingInvalid,
+            PublishContentLengthRequired,
+            PublishBytesDiverge,
+            PublishLineageDiverge,
+            SnapshotRevoked,
+            PublishRecordMissing,
+            PublishRecipeStoreMissing,
+            PublishNotPermitted,
+            OverCeilingError,
+            PublishBackpressure,
+            ArtifactRecordConflictError,
+            ArtifactInventoryError,
+            ArtifactWriteError,
+            RecipeDiverges,
+            RecipeFormRefused,
+            ReplayKeyHeld,
+            # Surface-level classification handles exceptions version writes can raise.
+            DatasetsStoreUnavailable,
+        ),
+        endpoint_exemplars={
+            "datasets.publish": (
+                PublishFrameInvalid(category="schema_violation", message="exemplar"),
+                OverCeilingError(
+                    "exemplar",
+                    ceiling_kind="publish_body_decoded_bytes",
+                    count=2,
+                    cap=1,
+                ),
+                PublishBodyEncodingInvalid("exemplar"),
+                PublishBodyRejected(validation_problem(RequestValidationError([]))),
+                PublishContentLengthRequired(content_length_header=None),
+                PublishBytesDiverge(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                PublishLineageDiverge(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                SnapshotRevoked(id="ops_exemplar", content_version="ocv_exemplar", reason=None),
+                PublishRecordMissing(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                PublishRecipeStoreMissing(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                PublishNotPermitted(),
+                OverCeilingError("exemplar", ceiling_kind="rows", count=1, cap=1),
+                PublishBackpressure(),
+                ArtifactRecordConflictError(
+                    digest="sha256:exemplar",
+                    tier=Tier.working,
+                    stored_bucket="exemplar-bucket",
+                    stored_object_name="sha256:exemplar",
+                    stored_size_bytes=1,
+                    incoming_bucket="exemplar-bucket-2",
+                    incoming_object_name="sha256:exemplar",
+                    incoming_size_bytes=2,
+                ),
+                ArtifactInventoryError(digest="sha256:exemplar"),
+                ArtifactWriteError(object_name="sha256:exemplar", digest="sha256:exemplar"),
+                RecipeDiverges(
+                    spec_id="ops_exemplar", content_version="ocv_exemplar", field="normal_form_hash"
+                ),
+                RecipeFormRefused(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    faults=[FormFault.TREE],
+                ),
+                ReplayKeyHeld(
+                    replay_key="rpk_exemplar",
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    holder_spec_id="ops_holder",
+                    holder_content_version="ocv_holder",
+                ),
+                DatasetsStoreUnavailable("exemplar"),
+            )
+        },
+        middleware=(_admit_publish_content_encoding, admit_publish_body_size(deps)),
+    )
+
+
+__all__ = [
+    "PublishBackpressure",
+    "PublishBodyEncodingInvalid",
+    "PublishBodyReadTimedOut",
+    "PublishBodyRejected",
+    "PublishContentLengthRequired",
+    "PublishNotPermitted",
+    "PublishRecipeStoreMissing",
+    "build_publish_door",
+    "classify_publish_exception",
+    "held_stored_frame_hash",
+    "publish_charge",
+    "publish_decoded_cap",
+    "publish_frame",
+]

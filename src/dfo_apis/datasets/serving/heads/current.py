@@ -1,0 +1,653 @@
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable, Sequence
+from datetime import timedelta
+
+from dfo_apis.datasets.admission.admission import (
+    elected_provenances,
+    identity_role_keys,
+    refuse_excel_over_estimate,
+    refuse_inline_over_ceiling,
+    sync_estimate,
+    within_sync_budget,
+    xlsx_splits_totals,
+)
+from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
+from dfo_apis.datasets.runtime.timings import label, phase
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    Freshness,
+    HeadRead,
+    head_serves_fresh,
+    judge_head,
+    labelled,
+    rebuild_mark,
+    serve_head,
+    serve_judged_head,
+    year_coverage_uncounted,
+)
+from dfo_apis.datasets.serving.operations.render_ahead_queue import queue_render_ahead
+from dfo_apis.datasets.serving.operations.renewal import renew_location
+from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.datasets.serving.operations.submit import submit_over_budget
+from dfo_apis.datasets.serving.reads.definition_deps import (
+    BODY_POINTING_REFUSALS,
+    MINTED_VERSION_UNREADABLE_MARKER,
+    DefinitionDeps,
+    HeadLoader,
+    logger,
+    serve_deps,
+    stamp_trace,
+    without_pointers,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    raw_fetch_guard,
+)
+from dfo_apis.datasets.serving.reads.serve import (
+    ServedDefinition,
+    serve_definition,
+)
+from dfo_apis.datasets.serving.reads.stored_reads import load_stored
+from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.dataset_records.snapshot import select_servable_locations
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+
+__all__ = [
+    "fresh_head_version",
+    "judge_settled_head",
+    "serve_current",
+    "serve_current_head",
+    "settled_version",
+]
+
+
+def settled_version(
+    subject_id: str, content_version: str, *, deps: DefinitionDeps, unusable: str | None = None
+) -> Manifest | None:
+    """The record of the version `content_version` of the served definition `subject_id`
+    when a newest analysis root can read it from its stored frame: the frame servable now, or
+    aged out of the working tier with its object still present, which renews in place
+    (`operations.renewal.renew_location`, a server-side copy) so the root reads it
+    servable. An aged frame of a head whose year coverage was never counted
+    (`year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
+    linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
+    `None` too when the version links `unusable`, the digest of a servable stored frame whose
+    bytes a read found missing or corrupt (`analysis.HeadFrameUnreadable`), since every read
+    of the version locates that frame first and only a rebuild stores its bytes again. It
+    renders nothing.
+
+    Raises:
+        SnapshotRevoked: The version is taken down under `subject_id`.
+        As `renew_location`.
+    """
+    manifest = load_stored(
+        subject_id=subject_id, content_version=content_version, deps=deps, include_artifacts=False
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    if any(link.artifact_digest == unusable for link in locations):
+        return None
+    servable = select_servable_locations(locations, now=deps.now())
+    if stored_frame_location(servable) is not None:
+        return manifest
+    aged = stored_frame_location([link for link in locations if link not in servable])
+    if aged is None:
+        return None
+    if year_coverage_uncounted(manifest):
+        # The serve rebuilds this head to count its year coverage, so its frame stays aged.
+        return manifest
+    renew_location(
+        subject_id=subject_id,
+        content_version=content_version,
+        digest=aged.artifact_digest,
+        queued_stored_at=aged.stored_at,
+        deps=deps,
+    )
+    # The renewal reports whether it copied, and a concurrent renewal it adopted copies
+    # nothing, so the frame is judged by its links as they stand now.
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    return manifest
+
+
+def judge_settled_head(
+    stored: StoredDefinition,
+    *,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+) -> Manifest | HeadRead:
+    """The head of the served definition `stored` judged as `serve_current` judges it for a
+    newest analysis root, with no rebuild: the manifest of the version a kept head serves,
+    its frame renewed when aged (`settled_version`, given `unusable`), or the head read with a
+    verdict naming why it rebuilds. `serve_current` given that `HeadRead` rebuilds at once,
+    reading and judging the head no more. `requests` resolves the definition's members once,
+    for the fingerprint comparison here and the rebuild after.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+        As `settled_version` and the fingerprint comparison.
+    """
+    snapshot = deps.coverage.snapshot()
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    verdict = judge_head(
+        head, stored=stored, requests=requests, now=deps.now(), deps=deps, coverage=snapshot.index
+    )
+    served = serve_judged_head(
+        verdict,
+        subject_id=stored.spec_id,
+        deps=deps,
+        coverage_snapshot=snapshot,
+        options=None,
+        trace_id=trace_id,
+        load_head=lambda content_version, _snapshot: settled_version(
+            stored.spec_id, content_version, deps=deps, unusable=unusable
+        ),
+        revoked_under=(),
+    )
+    if isinstance(served, str):
+        return HeadRead(
+            stored=stored, head=head, verdict=Freshness(head=None, rebuild_reason=served)
+        )
+    return labelled(served, trigger="get")
+
+
+def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
+    """The version the head of the served definition `stored` serves by its records alone,
+    as `serve_current` serves a head inside its recheck window: a head confirmed inside
+    `head_recheck_interval` whose import the bound release still includes, with no label repair
+    due (`_labels_repair_due`), whose version's stored frame is servable now and whose year
+    coverage is counted. `None` for any other head, which only a settle can judge
+    (`settled_version`), an aged-out frame included. It reads no graph, no frame, renders
+    nothing and waits on nothing.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+    """
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    if head is None or not head_serves_fresh(head, now=deps.now(), deps=deps):
+        return None
+    manifest = load_stored(
+        subject_id=stored.spec_id,
+        content_version=head.content_version,
+        deps=deps,
+        include_artifacts=False,
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(stored.spec_id, head.content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    if year_coverage_uncounted(manifest):
+        return None
+    return head.content_version
+
+
+def serve_current_head(
+    stored: StoredDefinition,
+    *,
+    requests: Sequence[MaterialisationRequest],
+    options: MintOptions,
+    trigger: Trigger,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    coverage_snapshot: CoverageSnapshot,
+    revoked_under: Sequence[str] = (),
+) -> Manifest | HeadRead:
+    """The head's answer when the head is current by `serve_current`'s rule and links the
+    rendering `options` names, or the head it read with its verdict. `revoked_under` is
+    `load_stored`'s.
+
+    A mint calls this before admission, so a repeat mint of a current head answers from it
+    without estimating or submitting an operation, and passes a `HeadRead` on to
+    `serve_current`. It renders and materialises nothing. Past the recheck window it makes the
+    one graph read the fingerprint comparison needs.
+    """
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    verdict = judge_head(
+        head,
+        stored=stored,
+        requests=lambda: requests,
+        now=deps.now(),
+        deps=deps,
+        coverage=coverage_snapshot.index,
+    )
+    if verdict.head is None:
+        return HeadRead(stored=stored, head=head, verdict=verdict)
+    served = serve_head(
+        verdict.head,
+        subject_id=stored.spec_id,
+        deps=deps,
+        coverage_snapshot=coverage_snapshot,
+        options=options,
+        trace_id=trace_id,
+        load_head=None,
+        render=False,
+        revoked_under=revoked_under,
+    )
+    if isinstance(served, str):
+        return HeadRead(stored=stored, head=head, verdict=verdict)
+    return labelled(served, trigger=trigger)
+
+
+def serve_current(
+    stored: StoredDefinition,
+    *,
+    resolve_requests: Callable[[], Sequence[MaterialisationRequest]],
+    options: MintOptions | None,
+    trigger: Trigger,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    admitted: Estimate | None = None,
+    coverage_snapshot: CoverageSnapshot | None = None,
+    progress: RowProgress | None = None,
+    load_head: HeadLoader | None = None,
+    head_read: HeadRead | None = None,
+    strip_pointer: bool = False,
+    revoked_under: Sequence[str] = (),
+    on_materialised: Callable[[str], None] | None = None,
+) -> Manifest:
+    """Serve the current version of the served definition `stored`, materialising and advancing
+    the head when the head cannot answer. A head answers under `load_stored`'s
+    `revoked_under`.
+
+    One coverage snapshot serves each pass's head check, admission estimate, fetch, and response
+    stamp: `coverage_snapshot` when given, else the service's. A head confirmed within
+    `head_recheck_interval` serves with no read and skips rehydration. A missing rendering may
+    need artefact-store reads. Past that window a head older than `head_max_age` rebuilds,
+    which catches corrections no fingerprint member sees. Otherwise `resolve_requests` runs
+    once and one graph read compares the head's dependency fingerprint: a match confirms the
+    head and serves it, or the winner when another call advanced it first. A head with no
+    fingerprint, a changed fingerprint, or a head that cannot render the request rebuilds with
+    the observed head as `expected_head`, so a concurrent head update is never overwritten. The
+    rebuild names its `rebuild_reason` on the timings line.
+
+    Admission runs before any fetch. A caller that admitted the request passes its estimate as
+    `admitted`, which sizes the raw-fetch guard. Otherwise an `options` call refuses an estimate
+    over `deps.ceiling` (`refuse_inline_over_ceiling`), and a rendering call refuses Excel over
+    its row cap and submits work over the sync budget, or any work when `deps.inline_rebuilds`
+    is false, as an operation (`submit_over_budget`).
+    A submission the operation backlog refuses reads the head again and answers from it when it
+    now serves the call, as it does when that operation's run completed in between, so the
+    backlog refusal stands only on a head read that follows it.
+
+    Rebuilds share one run per subject in this process (`deps.rebuilds`). Every other caller
+    waits for that run until its request deadline, then reads the head again and is served
+    from it. The run ends once the head advances, so a waiter needing no rendering, or another
+    one, never waits on the rendering the rebuilding caller asked for, and callers asking for
+    the same rendering share one render of it (`head_rendering`). When the run ended without
+    advancing the head, each waiter re-materialises itself and answers with its result or
+    refusal.
+
+    `load_head` replaces how a head answers the call: it returns the stored manifest to serve for
+    the head's content version, or `None` to re-materialise. Omitted, the head serves the rendering
+    `options` names (`head_rendering`). `head_read` is the head `serve_fresh_head` or
+    `serve_current_head` read, with the verdict the latter reached; the first pass starts from it
+    and later passes read the head. A rebuild that took its turn without waiting builds from the
+    head it read, and stamps the confirmation of the head its run wrote. `progress` receives the
+    materialiser's row progress. `strip_pointer` marks the refusals a rebuild's admission and
+    materialisation raise (`without_pointers`) for a retrieval route, whose request has no body;
+    refusals from a head hit keep their pointers. `on_materialised` receives the raw version a
+    rebuild of this call materialised (`ServedDefinition.content_version`), the one its answer
+    is or was derived from, whichever writer won the head.
+
+    Returns a manifest stamped by `stamp_trace`.
+    """
+    while True:
+        check = functools.partial(
+            _check_currency,
+            stored,
+            resolve_requests=resolve_requests,
+            options=options,
+            trigger=trigger,
+            deps=deps,
+            trace_id=trace_id,
+            admitted=admitted,
+            progress=progress,
+            load_head=load_head,
+            head_read=head_read,
+            strip_pointer=strip_pointer,
+            revoked_under=revoked_under,
+            on_materialised=on_materialised,
+        )
+        manifest = check(
+            coverage_snapshot if coverage_snapshot is not None else deps.coverage.snapshot()
+        )
+        if manifest is not None:
+            return labelled(manifest, trigger=trigger)
+        head_read = None
+
+
+def _check_currency(
+    stored: StoredDefinition,
+    snapshot: CoverageSnapshot,
+    *,
+    resolve_requests: Callable[[], Sequence[MaterialisationRequest]],
+    options: MintOptions | None,
+    trigger: Trigger,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    admitted: Estimate | None,
+    progress: RowProgress | None,
+    load_head: HeadLoader | None,
+    head_read: HeadRead | None,
+    strip_pointer: bool,
+    revoked_under: Sequence[str],
+    on_materialised: Callable[[str], None] | None = None,
+) -> Manifest | None:
+    """One pass of `serve_current` on the coverage snapshot `snapshot`. `None` means another
+    caller rebuilt the subject while this one waited, so the head is read again."""
+    subject_id = stored.spec_id
+    if head_read is not None:
+        head = head_read.head
+    else:
+        with phase("head_read"):
+            head = deps.head_store.read_head(subject_id)
+    now = deps.now()
+    requests = functools.cache(resolve_requests)
+
+    verdict = (
+        head_read.verdict
+        if head_read is not None and head_read.verdict is not None
+        else judge_head(
+            head, stored=stored, requests=requests, now=now, deps=deps, coverage=snapshot.index
+        )
+    )
+    answer_from_head = functools.partial(
+        serve_judged_head,
+        subject_id=subject_id,
+        deps=deps,
+        coverage_snapshot=snapshot,
+        options=options,
+        trace_id=trace_id,
+        load_head=load_head,
+        revoked_under=revoked_under,
+    )
+    rebuild_reason = answer_from_head(verdict)
+    if not isinstance(rebuild_reason, str):
+        return rebuild_reason
+    rebuild_requests = requests()
+    with deps.rebuilds.turn(
+        subject_id,
+        deadline=deps.deadline,
+        wait_seconds=deps.settings.materialise_wait_seconds,
+    ) as waited:
+        # A rebuild that ended while this caller waited advanced the head. One that failed
+        # left it, and this caller then rebuilds as it would have alone.
+        if waited:
+            with phase("head_read"):
+                current = deps.head_store.read_head(subject_id)
+            if rebuild_mark(current) != rebuild_mark(head):
+                return None
+        label("rebuild_reason", rebuild_reason)
+        try:
+            served = materialise_and_record(
+                stored,
+                requests=rebuild_requests,
+                options=options,
+                trigger=trigger,
+                deps=deps,
+                trace_id=trace_id,
+                expected_head=head,
+                coverage_snapshot=snapshot,
+                admitted=admitted,
+                progress=progress,
+                strip_pointer=strip_pointer,
+            )
+        except OperationBacklogFull:
+            # The refusal stands only on a head read that follows it.
+            with phase("head_read"):
+                current = deps.head_store.read_head(subject_id)
+            recheck = answer_from_head(
+                judge_head(
+                    current,
+                    stored=stored,
+                    requests=requests,
+                    now=deps.now(),
+                    deps=deps,
+                    coverage=snapshot.index,
+                )
+            )
+            if isinstance(recheck, str):
+                raise
+            return recheck
+    # The turn ends once the head has advanced, so a caller that waited on it answers from the
+    # head whatever rendering it asks for. The rendering this call asks for takes a render
+    # separate flight (`head_rendering`), which a waiter asking for it joins.
+    if on_materialised is not None:
+        on_materialised(served.content_version)
+    if trigger != "worker" and served.head is not None:
+        # Only a store that won the head queues, since a render ahead renders from the head.
+        _queue_render_ahead(subject_id, served.content_version, snapshot=snapshot, deps=deps)
+    written = served.head
+    if written is None:
+        # A concurrent update won the head. Stamp its confirmation.
+        with phase("head_read"):
+            written = deps.head_store.read_head(subject_id)
+    manifest = served.manifest
+    if options is not None:
+        manifest = minted_rendering(
+            served,
+            subject_id=subject_id,
+            options=options,
+            deps=deps,
+            coverage_snapshot=snapshot,
+            trace_id=trace_id,
+            revoked_under=revoked_under,
+            strip_pointer=strip_pointer,
+        )
+    return stamp_trace(
+        manifest,
+        served_from="materialise",
+        confirmed_at=written.confirmed_at if written is not None else now,
+        family=served.family,
+        coverage_stamp=snapshot.stamp,
+    )
+
+
+def minted_rendering(
+    served: ServedDefinition,
+    *,
+    subject_id: str,
+    options: MintOptions,
+    deps: DefinitionDeps,
+    coverage_snapshot: CoverageSnapshot,
+    trace_id: str | None,
+    revoked_under: Sequence[str],
+    strip_pointer: bool,
+) -> Manifest:
+    """The answer to a call asking for `options` from the version its rebuild only recorded
+    (`ServedDefinition.content_version`), made as a head answers it (`head_rendering`, under
+    `load_stored`'s `revoked_under`): a linked rendering, or one rendered from the stored frame
+    under a separate reservation (`render` price), its citations read before it. It includes
+    the rebuild's diagnostics (`ServedDefinition.manifest`), which say how the response was
+    produced, under the catalogue bound to this call, whatever the stored record's read
+    states. A caller's
+    `HeadLoader` is not asked, since it decides whether a head answers before any rebuild, as
+    the frame refresh's does (`doors.refresh`), and the rebuild has settled that. The rebuild's
+    reservation and its turn have ended, so the render waits on the ledger as any head hit does
+    and may raise retryable `MintBackpressure`, after which the retry is a head hit. It shares
+    one render with every caller asking the version for the same rendering
+    (`head_rendering`), the callers that waited on the rebuild among them. A render that
+    refuses leaves the version recorded and the head advanced, and with
+    `strip_pointer` a body-pointing refusal is marked `without_pointers`, as the rebuild's
+    are.
+
+    Raises:
+        DatasetsStoreUnavailable: The version answers nothing, as when its stored frame's bytes
+            are missing or corrupt, logged as `MINTED_VERSION_UNREADABLE_MARKER`. It is
+            retryable, and the call does not rebuild again.
+    """
+    content_version = served.content_version
+    try:
+        manifest = head_rendering(
+            subject_id=subject_id,
+            content_version=content_version,
+            deps=deps,
+            options=options,
+            trace_id=trace_id,
+            coverage_snapshot=coverage_snapshot,
+            revoked_under=revoked_under,
+        )
+    except BODY_POINTING_REFUSALS as exc:
+        if strip_pointer:
+            without_pointers(exc)
+        raise
+    if manifest is None:
+        logger.error(
+            "%s subject_id=%s content_version=%s",
+            MINTED_VERSION_UNREADABLE_MARKER,
+            subject_id,
+            content_version,
+        )
+        raise DatasetsStoreUnavailable(
+            f"the version {content_version} this call recorded has no readable stored frame"
+        )
+    return manifest.model_copy(update={"diagnostics": list(served.manifest.diagnostics)})
+
+
+def _queue_render_ahead(
+    subject_id: str, content_version: str, *, snapshot: CoverageSnapshot, deps: DefinitionDeps
+) -> None:
+    """Queue the render ahead from `content_version`, which a rebuild on a request thread recently
+    stored, for the worker (`operations.render_ahead_queue`), when an analysis root read a
+    rendering of the dataset within the render-ahead window. A failure is logged and fails
+    nothing."""
+    settings = deps.settings
+    lister = deps.version_lister
+    if lister is None or settings.render_ahead_per_head <= 0:
+        return
+    since = deps.now() - timedelta(seconds=settings.render_ahead_read_window_seconds)
+    try:
+        with phase("render_ahead_queue"):
+            if not lister.renderings_read_since(subject_id, read_since=since):
+                return
+            queue_render_ahead(
+                subject_id=subject_id,
+                head_content_version=content_version,
+                coverage_stamp=snapshot.stamp,
+                operation_store=deps.operation_store,
+                task_client=deps.task_client,
+                backlog_max=settings.operation_backlog_max,
+            )
+    except Exception:
+        logger.warning(
+            "Datasets: queueing the render ahead of %r from %r failed",
+            subject_id,
+            content_version,
+            exc_info=True,
+        )
+
+
+def _admitted_ceiling(
+    stored: StoredDefinition,
+    *,
+    requests: Sequence[MaterialisationRequest],
+    options: MintOptions | None,
+    deps: DefinitionDeps,
+    coverage_snapshot: CoverageSnapshot,
+    admitted: Estimate | None,
+) -> int:
+    """Admit a materialisation and return its raw-fetch guard (`serve_current`)."""
+    if admitted is not None:
+        return raw_fetch_guard(admitted, floor=deps.ceiling)
+    estimate = sync_estimate(
+        requests,
+        index=coverage_snapshot.index,
+        member_concurrency=deps.member_concurrency,
+        composite=identity_composite(stored.identity, code_index=deps.code_index),
+    )
+    if options is None:
+        refuse_inline_over_ceiling(estimate, ceiling=deps.ceiling)
+        return deps.ceiling
+    refuse_excel_over_estimate(
+        estimate,
+        format=options.format,
+        splits_totals=xlsx_splits_totals(
+            options,
+            identity=stored.identity,
+            role_columns=identity_role_keys(stored.identity),
+            parties=deps.code_index.parties,
+            datasets=elected_provenances(requests),
+        ),
+    )
+    submit_over_budget(
+        subject_id=stored.spec_id,
+        options=options,
+        estimate=estimate,
+        coverage_stamp=coverage_snapshot.stamp,
+        operation_store=deps.operation_store,
+        task_client=deps.task_client,
+        within_budget=deps.inline_rebuilds
+        and within_sync_budget(
+            estimate,
+            sync_budget_rows=deps.settings.sync_budget_rows,
+            sync_budget_requests=deps.settings.sync_budget_requests,
+        ),
+        async_max_rows=deps.settings.async_max_rows,
+        async_max_requests=deps.settings.async_max_requests,
+        members=[request.stat_var for request in requests],
+    )
+    return raw_fetch_guard(estimate, floor=deps.ceiling)
+
+
+def materialise_and_record(
+    stored: StoredDefinition,
+    *,
+    requests: Sequence[MaterialisationRequest],
+    options: MintOptions | None,
+    trigger: Trigger,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    expected_head: SubjectHead | None,
+    coverage_snapshot: CoverageSnapshot,
+    admitted: Estimate | None,
+    progress: RowProgress | None,
+    strip_pointer: bool,
+) -> ServedDefinition:
+    """Admit, materialise, record the version and the run under `trigger`, and advance the head
+    from `expected_head`. With `strip_pointer` a body-pointing refusal is marked
+    `without_pointers`.
+
+    The materialisation reads under `deps.variable_breadth` with `refuse_unread`, since the
+    version stores its election: a single-place tie the breadth would decide refuses
+    `VariableBreadthUnreadError` when the breadth cannot be read, so every trigger of one
+    definition elects one facet."""
+    try:
+        ceiling = _admitted_ceiling(
+            stored,
+            requests=requests,
+            options=options,
+            deps=deps,
+            coverage_snapshot=coverage_snapshot,
+            admitted=admitted,
+        )
+        with bound_variable_breadth(deps.variable_breadth, refuse_unread=True):
+            return serve_definition(
+                stored=stored,
+                requests=requests,
+                deps=serve_deps(deps),
+                trigger=trigger,
+                trace_id=trace_id,
+                expected_head=expected_head,
+                ceiling=ceiling,
+                coverage_stamp=coverage_snapshot.stamp,
+                coverage_index=coverage_snapshot.index,
+                progress=progress,
+            )
+    except BODY_POINTING_REFUSALS as exc:
+        if strip_pointer:
+            without_pointers(exc)
+        raise

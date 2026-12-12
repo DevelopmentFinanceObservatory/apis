@@ -2,7 +2,7 @@
 the walk's antichain-minimal members as the served count, and the SHA-256 hash of the sorted,
 RFC 8785 canonical dcids of its whole family as the digest, none when the walk left
 candidates unread. End-to-end agreement with the mint is covered by
-tests/datasets_api/test_member_digest_cross_api.py.
+tests/apis/datasets/identities/test_member_digest_cross_api.py.
 """
 
 from __future__ import annotations

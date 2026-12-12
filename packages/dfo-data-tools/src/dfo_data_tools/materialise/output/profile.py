@@ -1,7 +1,7 @@
 """Content facts for materialised frames, before reshape or output-option decisions.
 
 `compute_output_profile` reports column distinct counts, pivot feasibility,
-and enrichment coverage. `datasets_api.output_options` combines this profile
+and enrichment coverage. `dfo_apis.datasets.frames.output_options` combines this profile
 with the capability document to decide availability.
 
 `compute_output_profile_from_chunks` produces the same exact profile with two

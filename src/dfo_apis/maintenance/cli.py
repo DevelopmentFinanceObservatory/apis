@@ -1,0 +1,1010 @@
+"""Datasets maintenance tasks, run as Cloud Run jobs under the runtime identity.
+
+`datasets-maintenance <task>` runs one task and exits non-zero when it fails. Each task is a
+subcommand registered in `main`.
+
+`sweep` runs daily from Cloud Scheduler. It settles pin claims past their lease as
+`sweep-export-claims` does, then sweeps both artefact tiers with the read-only
+`reconciliation.sweep` at the current time, whatever the claims did, and writes one structured
+`datasets_reconciliation_sweep` line per tier with its orphaned, missing, expired working and
+unreferenced counts. Missing objects count only rows that should have bytes, so a working row
+past `WORKING_TIER_RETENTION` counts as expired. For each non-empty orphaned, missing or
+unreferenced leg the line also includes the sorted object names, digests for the unreferenced
+leg, at most `SWEEP_NAMES_PER_LEG` of them, under `<leg>_sample`. The report repairs nothing. It
+reads `DATASETS_ARTIFACT_BUCKET_WORKING`, `DATASETS_ARTIFACT_BUCKET_PINNED` and the runtime
+database settings `dfo_apis.stores.database.provider.shared_pool` reads.
+
+`sweep-export-claims` runs every five minutes from Cloud Scheduler. It settles each claim an
+export or a pin left past its lease by itself (`retention_admission.sweep_copy_claims`), `held`
+ones before `copying` ones, so a claim that fails leaves the rest settled. It starts no claim
+whose worst case, a bucket read included, would run past `retention_admission.sweep_budget`, so
+one run ends before the next. It writes one `datasets_copy_claims_swept` line with the settled,
+failed and deferred counts, and exits non-zero when any failed or were deferred, so a backlog
+alerts. Every settlement names the claim's generation, so a second run changes nothing. A refund
+lands on the UTC day that spent the unit.
+
+`age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
+(`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
+`running`. It then deletes `done` and `failed` rows last updated more than
+`WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
+`operation_retention_days`, then the refused sums analysis roots recorded
+(`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
+(`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
+older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
+(`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
+the four counts. When deleting the refusals or the reads fails it writes the line with that
+count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It reads
+the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
+API's settings.
+
+`backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
+decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
+a frame1 copy that no canonical copy outlives (`_exposed_frame1`): a pinned copy with no pinned
+canonical copy, or a working copy, within retention or past it with its object still in the
+bucket, with no pinned canonical copy and no working one stored at or after it. A read prefers a
+canonical frame only while one serves, so each such copy would serve its frame1 document, and
+meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
+card load reads as a frame1 document but would refuse as a canonical frame, one of more than
+250,000 rows (`presentation_store.frame_store.frame_refusal`), is left unconverted with one
+`WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
+for a version stating none, the rows its document has, since the card load prefers a
+canonical copy and would stop drawing the card. For each other version it reads the frame
+from the most durable such copy (`store_errors.read_stored_frame`), stores it as the canonical
+frame, checks the stored frame reads back as the same frame, and copies it to the pinned tier
+when that copy is pinned, or renews a working canonical copy stored before it. In one
+transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING`, copies every
+`artifact_reference` row linked to the frame1 file under the version to it, so the sweep counts the
+canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
+version's `frame_sha256` when it has none. It prices each document's decode from its
+recorded size before it reads it, against the job's one-holder ledger
+(`DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB at the defaults), so it converts the
+documents past the serving cap that the cap exists to retire, and leaves one past that budget
+unread as `unconvertible`. It then records the frame hash of every other
+version recording none whose canonical frame a read could serve, such as one an earlier run
+converted, reading the frame only when its Parquet footer counts no more rows than a decode
+within the same budget has (`_job_decode_rows`). Last it records the
+statistical variables of every version whose trace counts no observations, whose statistical variables no read recorded,
+and whose stored frame a read could serve, reading that frame's `stat_var` column within the
+same row bound (`analysis_roots.frame_stat_vars`), so an analysis read takes them from records
+and never reads the frame for them. It skips every version `--verify` lists as unhashable or
+unreadable, below, with the same `WARNING` line, since no run changes them. Each version commits
+independently, so a run cut short resumes where it stopped, and a second run finds nothing to do.
+It writes one `datasets_frame1_backfill_failed` line, with `step` `convert`, `hash` or
+`stat_vars`, per version it cannot convert, hash or record and one `datasets_frame1_backfilled`
+line with the converted, unconvertible, unpresentable, hashed, statistical variables recorded, unhashable,
+statistical variables unreadable and failed counts, exits 1 when any version failed or is unconvertible, so exits 0 whenever the verify
+would pass, and reads the settings `sweep` reads and the Datasets build settings.
+`--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
+of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
+total, median, 90th-percentile and largest size of their frame1 copies, the count of those it
+would leave unpresentable (`unpresentable`), the count of the others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
+the versions whose statistical variables it would read and record (`stat_vars_unrecorded`) and would leave
+unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
+`datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
+`datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
+convert, hash or record, one `ERROR` `datasets_frame1_backfill_unconvertible` line per version
+whose decode passes the job's budget, which no read can serve and which is repaired by hand,
+one `WARNING` `datasets_frame1_backfill_unpresentable` line per version a run leaves
+unconverted for the card load, one `WARNING` `datasets_frame1_backfill_unhashable` or
+`datasets_frame1_backfill_stat_vars_unreadable` line per version a run cannot hash or record,
+because no stored copy a read could serve has its object in its bucket (`object_missing`) or its
+record states more rows than the decode budget permits (`past_decode_bound`), and one
+`datasets_frame1_backfill_verified` line with the same counts, `unpresentable`, `unhashable`
+and `stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
+or any is unconvertible.
+
+`settle` runs on every deploy, after the services move to the new image. Between the migration
+job and the service move the previous image can still write a pin reference with the raw
+shared secret, so `settle` repeats the statements of migration 0026 that turn the secret into
+its label (`SETTLE_STATEMENTS`). Each touches only a pin principal that is neither a label nor
+an open caller's `ip:`, `user:` or `conversation:` key, so a repeat run changes nothing, and the
+table lock blocks concurrent pins until the transaction finishes. It runs the statements in one transaction, then writes one
+`datasets_settled` line counting the pin references still with a raw secret, the version rows with no facts, and
+the version rows whose output profile, in the column or the body, still names the party-kind
+enrichment `kind`. Insert triggers repair the previous image's version rows, also for a request
+an old revision finishes after this task: migration 0030's fills the facts of a row written with
+only `immutable_body`, and migration 0033's renames the enrichment `party_kind`. The facts count
+is therefore above 0 only for a row whose body has neither `prepared_at` nor
+`input_content_versions`, which `settle` leaves as it is, and the enrichment count only when
+0033's trigger is missing. When any count is above 0 the line has `ERROR` severity and the task
+exits 1. It reads only the runtime database settings.
+
+`rewrite-warnings` runs on every deploy run whose target image serves, after `settle`. It
+rewrites the stored warnings that name refs in an old format
+(`dfo_apis.stores.dataset_records.warning_formats.rewrite_old_formats`), in the column and the body, each from its
+value. It scans `datasets.version_record` on every run, a page of rows per transaction, so
+a failure keeps the pages committed before it, and the next run, which scans from the start,
+finds only the rows still with an old format. It leaves the member sentences, which
+`backfill-warnings` rewrites, and any list the rewrite cannot parse, which stays as stored. It
+writes one `datasets_warnings_rewritten` line once its last page has committed, counting the
+rows it rewrote (`rewritten_warning_rows`), which does not set any exit code; the rows still with an
+old format are counted by `backfill-warnings`, which runs after it (`legacy_warning_refs`).
+When a page fails, the line is at `ERROR` with the rows its committed pages rewrote, and the
+task fails. It reads only the runtime database settings.
+
+`backfill-descriptions` runs on every deploy, after the services move and the code index they
+run is recorded. It first fills the `continuations` of every published frame's version row
+with none, recorded before versions stored them or by the previous image until the services
+move, oldest first, as a publish derives them (`run_backfill_continuations`), with one
+`datasets_continuations_backfill_failed` `ERROR` line per version it cannot fill, tried again on
+the next run, and one `datasets_continuations_backfilled` line counting the versions filled,
+failed and left for the next run. It then writes a description record
+with basis `backfill` for every dataset and frame version row that has none: those made before
+records existed, those the previous image writes until the services move, and those whose
+stored record, of this image's schema version or an earlier one, fails validation, which it
+replaces (`description_store.insert_description`). Collection versions are skipped, since a
+record names only a `spec_` or `ops_` version. Versions recorded last come first, so the previous image's versions, whose artefacts every tier still has, are
+described before older ones that may fail for want of them. It reads each
+version's stored facts, its observation-group statistics artefact while a tier has it, else its body's
+inline statistics, an `ops_` version's stored frame, and the image's code index
+(`dfo_data_tools.indexes.code_index.model.shared.get_index`). Status counts come from the statistics through the fold a mint
+uses, and a version's period count is unknown without a known grain. An `ops_` version whose
+frame no tier has gets a record whose observation-group facts are unknown. Each record is inserted with
+`ON CONFLICT DO NOTHING`, so a valid record a mint or publish wrote first stands and a second
+run writes nothing. Versions that collapse no other come first, so a multi-contributor collapse is
+derived from its base version's record (`backfill_record`), and from none when its base has
+no record. A stored warning code whose fact cannot be stated, a `withheld_by_registry` or
+`un_system_unavailable` warning with no `unserved_entities` or a `withheld_by_registry`
+one including no `withheld_members`, or a choice,
+conversion gap or projection the trace has no step for, is left out of the record, which
+serves its steps as a gap when the code was a step, with one
+`datasets_description_backfill_warning_unstated` line naming the version and code. A version it
+cannot backfill is skipped with one `ERROR` line `datasets_description_backfill_failed` naming
+it, with the traceback and saying whether the failure was transient, and is tried again on
+the next run (`run_backfill_descriptions` gives the rule). It starts no version once
+`BACKFILL_DESCRIPTIONS_BUDGET` has passed, so the run ends before the Job's timeout and the next
+run continues from the versions still without a record. The run ends with one
+`datasets_descriptions_backfilled` line counting the versions written, failed permanently,
+failed transiently and left for the next run. It exits 1 when the store is unreachable, or when
+it read no version and at least one failed for a cause a retry clears (`_clears_on_retry`).
+It reads the settings `sweep` reads.
+
+`backfill-warnings [--dry-run]` runs on every deploy run whose target image serves, after
+`rewrite-warnings`. It rewrites each stored
+`coverage_below_scope` member sentence that names members by ref into the counts and member
+fields a mint writes, in the `warnings` column and in `immutable_body`, each from its stored
+value, reading each row's members from the graph (`warning_backfill`), one row per transaction,
+starting none once `BACKFILL_DESCRIPTIONS_BUDGET` has passed. It writes one
+`datasets_warning_backfill_failed` line per row it leaves, at `ERROR` when a later run can get
+past the failure and at `WARNING` when the row is refused for good, and one
+`datasets_warnings_backfilled` line with the counts and the version rows still with a
+warning in any old format (`legacy_warning_refs`). It stops at a store outage
+(`_clears_on_retry`), and exits 1 when a row failed transiently, lost the compare, was left or
+failed with a defect, which the next run selects again until the code is fixed.
+A row refused for good is refused again on every run from what it stores, so it is reported each
+time and does not set any exit code, as `legacy_warning_refs` does. A count of those rows that fails or
+runs past five sixths of the store's socket bound, 25 s by default, leaves `legacy_warning_refs`
+null, puts the line at `ERROR` with `count_error`, and does not set any exit code, since the rows are
+already written. `--dry-run` writes nothing, adds one `datasets_warning_backfill_row` line per
+row, and compares its split with the stored one on rows a mint already split. When no row
+matches it opens no release and builds no client. It reads the runtime database settings,
+`DatasetsSettings`, `DATASETS_GRAPH_TOKEN`, `DATASETS_SDMX_TIMEOUT_SECONDS`, the served graph
+release and `ORIGIN_CATALOGUE_URI`.
+
+`backfill-frame-summed` runs by hand once the deploy that applies migration 0038 has moved the
+services to the new image, since the previous image records derived rows without `frame_summed`
+until then. A later run is safe and fills any row the previous image wrote after an earlier one.
+It fills `frame_summed` on each derived version row recorded without it whose record cannot say
+what its frame has (`recorded_rendering.own_frame_mode`): a party-totals cut minted with a
+groupby, which otherwise renders from its base frame alone. It reads the base version's stored
+frame from any tier with its bytes, cuts it as the version's trace recorded
+(`party_totals_left_out`, an entry without a `provenance` cutting its parties from the rows of
+every dataset, `PartyTotalsCut.of_trace_entries`) and hashes the cut frame. A frame matches the version's recorded frame when its hash
+equals the version's `frame_sha256`, or when the version minted from that hash
+(`mint_version_from_digest`) is the row's `content_version`, which a derived version mints from
+its frame hash alone, so a row recorded before versions stored the hash matches too. A match with the cut frame sets `frame_summed` false. Otherwise it collapses the cut frame by
+each groupby the version's files record, under the served graph release's code index, and a
+match with the collapsed frame sets it true. A row whose base frame no tier has, or which
+neither frame matches, as after a code index change, stays NULL. Rows are read
+`FRAME_SUMMED_PAGE` at a time, and the update matches rows with `frame_summed IS NULL`, so no
+run changes a value already set. It writes one `datasets_frame_summed_backfill_failed` `ERROR`
+line per version that fails and one `datasets_frame_summed_backfilled` line counting each
+`FrameSummedOutcome` and the failures, exits 1 when any version failed, and reads the settings
+`sweep` reads. No deploy runs it, since a row that stays NULL would be read and cut again on
+every deploy.
+
+`backfill-party-kind-coverage [--dry-run]` runs by hand once per environment after the services
+move to an image whose output profile counts a party in `party_kind` coverage where every
+layout fills its cells (`dfo_data_tools.materialise.output.profile`), with `--dry-run` first. A profile minted before
+counted a party read for no dataset and on any axis, so the options document can misstate a
+party column's kind coverage. For each version row with an output profile it reads the
+version's stored frame from any tier with its bytes and counts each role column's
+`party_kind` coverage again with the mint's fold under the served graph release's code index
+(`profile.with_party_kind_coverage`). A row whose count differs gets the new count in its
+`output_profile` column and in the `output_profile` of its `immutable_body`, written under the
+version's link lock (`version_store.lock_version_links`) and only over the profile it was
+counted from. The body's other keys and every other entry keep their place and value, and a new
+entry takes its place by the profile's role columns. A missing ref is named by a label the
+profile already lists, since the task reads no graph. A row whose frame no tier has stays as
+it is. A second run changes nothing. It writes one `datasets_party_kind_backfill_failed`
+`ERROR` line per version that fails and one `datasets_party_kind_backfilled` line counting each
+`PartyKindOutcome`, the failures and whether it was a dry run, exits 1 when any version failed,
+and reads the settings `sweep` reads. `--dry-run` reads and counts but writes nothing.
+
+`backfill-reporters-combined [--dry-run]` runs by hand once per environment after the services
+move to an image whose mint stores `reporters_combined`, with `--dry-run` first, and again after
+a release that changes which datasets are declared `members_report_overlapping_accounts`. A
+version minted before then states no `reporters_combined` warning, and a read serves the
+warnings a version stores, so until the task runs its manifest and description state none. It
+selects each raw version row whose warnings have `reporters_combined`, to count again under the
+current policy, or no reporter warning and whose stored output profile counts two or more
+`reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
+so most rows are passed over with no read. A row with `reporters_summed` is never selected. Its verdict is the count of the
+members of the served graph release's overlap policy that the `reporting_organisation` column of
+its stored frame names, read for that column alone from any tier with its bytes
+(`store_errors.stored_frame_distinct`), by the rule a mint counts by
+(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
+keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
+A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
+`frame_summed` whose record indicates it is a collapse, or cannot say, is left with no frame read and
+counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
+adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+warnings have no reporter verdict states none until it is minted again. A row whose verdict
+differs from its reporter warning gets the verdict in its place, added, restated or removed, in
+its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
+value it was read with, a NULL column read as no warning. A row whose frame no tier has, or
+whose decode passes the job's one-holder ledger (`_job_budget_bytes`), judged on its recorded
+rows, else its stored size before the fetch and its Parquet row count after it, or its frame1
+document's size, before any cell is decoded, is left as it is with one `WARNING`
+`datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
+verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
+line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
+version that fails, and one `datasets_reporters_combined_backfilled` line counting each
+`ReportersCombinedOutcome`, `derived_left` among them, the failures and whether it was a dry
+run, exits 1 when any version failed, and reads the settings `sweep` reads and the Datasets
+build settings. `--dry-run` reads and counts but writes nothing. Run it as
+`backfill-within-sets` is run below, with `--args=backfill-reporters-combined,--dry-run` and then
+`--args=backfill-reporters-combined`, dev first.
+
+`backfill-within-sets [--apply]` runs by hand once per environment, after a deploy of this
+image has run `backfill-descriptions`. A record written before `DimensionFacts.within_set` treats a dimension restricted
+to a set as open, so its title leaves the set out ("Gross ODA" where a fresh mint says "Gross ODA for
+health and education"), and a computed version naming it as an input reads "X as a share of X".
+The task selects every `spec_` record whose stored definition binds a slot to a set of two or
+more codes while the record's dimension of that slot has neither `within` nor `within_set`
+(`run_backfill_within_sets`), and writes one `datasets_within_set_backfill_planned` line per
+record with its old and new titles and one `datasets_within_sets_backfilled` line with the
+counts. Without `--apply` it writes nothing to the store. With it each line is
+`datasets_within_set_backfill_filled` and the set is filled through `fill_late_fields` with
+basis `backfill`, so a second run selects nothing. Titles and computed versions' descriptions
+are composed on read, so they change once the record does. A card revision keeps the
+description it was issued with. A Presentation instance that cached the frame keeps the old
+record until it restarts. It exits 1 when any record failed, and reads the runtime database
+settings and the served graph release's code index, as `backfill-descriptions` does.
+
+To run it, execute the environment's maintenance job as the deploy workflow does, with the
+`JOB_DATASETS_MAINTENANCE`, `REGION` and `PROJECT_ID` variables of the repository's `dev` or
+production GitHub environment (`northamerica-northeast1` and `dev-fin-observatory` in dev,
+`europe-west1` in production), once the job runs this image. The dry run:
+
+    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+      --project="$PROJECT_ID" --args=backfill-within-sets --wait
+
+then read the `datasets_within_set_backfill_planned` lines in the execution's logs. The apply
+is the same command with `--args=backfill-within-sets,--apply`, and a dry run after it reports
+`selected=0`. Run dev first and compare its titles before prod.
+
+`remint-card-descriptions [--apply]` runs by hand once per environment, after
+`backfill-within-sets --apply` and a restart of the Presentation service. A card revision stores
+the description it was issued with, so a card drawn from a record that lacked its set keeps the
+old words: a title without the set, and "X as a share of X" in the `sources` labels, `cite.text`
+and step text of a card drawn from a computed version over such a record. A Presentation
+instance that cached a frame before the fill keeps composing new cards from the old record
+until it restarts. The task selects each component whose head revision includes a description
+and whose frame's version record, or one of the input records a computed version's record
+names (`frame_store.input_versions`), has a set the backfill filled
+(`DimensionFacts.within_set`, basis `backfill`), as `run_remint_card_descriptions` reads it. It reads no
+time, so a card written from a cached record after the fill is selected too. It revises each
+through the write path an owner's revise takes, with an empty patch and no write token
+(`dfo_data_tools.assembler.pipeline.write.remint_component`), so the description is composed again from today's
+records by the one description builder. A card already worded from today's records comes out
+unchanged in everything a reader sees and writes nothing (`presentation_card_remint_unchanged`).
+Without `--apply` each revision is minted in the write transaction and not appended, and each
+card that would change gets one `presentation_card_remint_planned` line with its component id,
+head revision, old and new `title`, `cite.text` and `about.measure.label`, and `changed`, the
+payload members the revision changes (`dfo_data_tools.assembler.pipeline.write.changed_members`). An empty
+`changed` means the payload is equal and the revision changes the stored intent or the observation-group
+coordinates. With `--apply`
+each line is `presentation_card_reminted` and names the new revision. A card in a composition
+moves the composition's head with it, as any revise does. Older revisions keep their
+descriptions, and a snapshot share keeps the frozen copy it took. One
+`presentation_card_descriptions_reminted` line includes the counts, and the task exits 1 when
+any card failed.
+
+It reads both stores' runtime database settings, the served graph release and the origin
+catalogue, and loads each selected card's frame as the Presentation service does
+(`presentation_api.live.build_live_frame_store`), so it also needs the service's
+`DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI`, which the job
+does not set. To run it:
+
+1. Apply `backfill-within-sets`, then restart the Presentation service, so no instance composes
+   from a record cached before the fill.
+2. Run the dry run, passing the three settings with the values the apis service includes:
+
+       gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+         --project="$PROJECT_ID" --args=remint-card-descriptions --wait \
+         --update-env-vars="DATASETS_GRAPH_BASE_URL=$GRAPH,DATASETS_SDMX_BASE_URL=$SDMX,ORIGIN_CATALOGUE_URI=$CATALOGUE"
+
+   and read the `presentation_card_remint_planned` lines.
+3. Apply with the same command and `--args=remint-card-descriptions,--apply`.
+4. Run the dry run again. It succeeds with `revised=0`. `selected` stays above zero,
+   since every card over a filled record is selected and the revised ones are now no-ops.
+
+Run dev first and compare its lines before prod.
+
+`remint-card-descriptions --all [--apply]` selects every component whose head revision includes
+a description, reading no record. Run it after a release that raises
+`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
+with until it is revised: once the new image serves the Presentation service, run steps 2 to 4
+with `--args=remint-card-descriptions,--all` and then `--args=remint-card-descriptions,--all,--apply`.
+A card the change leaves as it was writes nothing, so the second dry run reports `revised=0`
+with `selected` equal to the number of described cards. Without `--all` the task keeps the
+backfill selection above.
+
+`diff-recipes --report PATH` runs by hand against an environment to check the analysis runner
+against its stored frames. It computes every recipe in `datasets.frame_recipe` again on its root versions through
+the analysis runner (`recipe_replay.replay_recipe`) and compares the result frame's `cv_` and
+output digest with the stored frame's. It writes nothing to any store: roots are read only where
+their version already has the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
+and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
+frame are read inside one reservation of the job's budget, the one-holder ledger it sizes from
+its instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB
+at the defaults), through `_frame_permit`, and `record-recipe-golden` reads each case inside
+one too. The task uses a separate ledger that admits one holder, and the task replays one recipe
+at a time, so the reservation never waits: the task has one recipe's frames at a time
+because it is serial. Every frame1 document it reads, the stored frame's and each root's, is
+bounded by the largest one whose decode fits that budget (`config.frame1_decode_fitting`), so
+a document past the serving decode cap still replays.
+It writes one JSON line per recipe that is not
+equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
+read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line with
+the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
+`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `recipe_replay`
+defines them) per family (`compare`, `sum_of`, `other`) and in total, and in
+`read_options_recipes` per outcome the recipes with a root whose `options`
+`normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep recorded,
+the file its stored frame was computed from. It exits 1 when any recipe differs or could not be
+computed now (`unavailable`: a store failure, backpressure or another failure a rerun can get
+past), with that line at `ERROR` severity. A recipe past the job budget (`over_job_budget`, its
+`detail` naming the bytes priced and the budget) fails every run alike, so it is counted and
+fails nothing: with no failure the line is at `WARNING` severity while that count is above 0.
+Read the count after each run. It reads the settings `sweep` reads and the Datasets build
+settings.
+
+`record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
+(default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
+case directory each labelled `NAME` (default `dfo-dev`) (`recipe_golden.record_case`), skipping
+a recipe whose frames together pass `B` bytes (default 2,000,000), one whose frame, roots or
+root frames are missing from storage, and one whose roots pass the root-row cap or have a frame1
+document past the decode bound. It reads the stores as `diff-recipes` does and writes only
+under `DIR`, one `datasets_recipe_golden_skipped` line per recipe skipped past a bound, naming
+its `spec_id`, `content_version` and `ceiling_kind`, and one `datasets_recipe_golden_recorded`
+line counting the cases written and skipped, and the skipped by reason
+(`recipe_golden.CaseOutcome`).
+
+`normalise-recipes --runner-since INSTANT [--dry-run] [--survey] [--basis
+SPEC_ID@CONTENT_VERSION[:PIN]=BASIS]... [--shared SPEC_ID@CONTENT_VERSION=true|false]...
+[--accept SPEC_ID@CONTENT_VERSION]... [--allow-moved-periods]` runs by hand, once per
+environment around the data-mcp release that reads a recipe's `schema_version`, with
+`--dry-run` first (`deploy/README.md` gives the order).
+It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1, superseded
+or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
+`normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
+`schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
+cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
+`publish_models.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
+the render door compares them (`presentation_api.doors.render`), card revisions record no
+derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
+request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
+database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
+UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the rows
+and those at version 2, the newest `recorded_at` of a row with a root copied from a data-mcp
+mint record (it includes `stat_var_count`), and how many rows with no such root were recorded
+before `INSTANT`.
+
+The rewrite judges each root copied from a data-mcp mint record that includes no
+`rendering_shared`, from its options as stored, and writes the decision on it. The decision is
+true on a root `_rendering_shared` finds and false on any other copy, a root whose version's
+definition pins one `StatVar` among them, since every version of its spec has that `StatVar`
+alone. A root that includes the member is not judged again. A root is marked true when its count
+is not two or more, its dataset version is raw and has fewer than two contributing statistical variables by
+its trace (`analysis_roots.recorded_contributors`) or cannot be read, and its frame pair does
+not name its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a summed
+and an unsummed request over a version one `StatVar` contributes to reached one pair, and the
+recipe copied the first request's record. Data-mcp's replay refuses a root marked true. A
+version whose trace counts no observations marks its roots true: only its stored frame, which
+the task does not read, names its contributors, and marking is the safe direction. A root the
+runner recorded states its rendering and is never judged. The mark describes the root's reading,
+which the normal form does not read, so it moves no hash.
+
+It rewrites a root's request and leaves its reading as stored. The request is its `options`,
+which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
+reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
+file the stored frame was computed from, which only a mint reads again. A root whose `options`
+it rewrites gains `read_options` (`root_options.READ_OPTIONS`), the options it found, part of
+its reading and read by no hash, so `diff-recipes` and `record-recipe-golden` still locate the
+file its stored frame was computed from. A root already with `read_options` keeps them. A
+restore puts back the body the run found, which has none. A root stating a `scope`
+other than `{}` has it cleared to `{}`, as the runner records a root, only where the scope is a
+fixed point of the root's spec: the registered definition of its `dataset.spec_id`, with the
+scope applied as a mint applies it (`surgery.apply_scope_surgery`), hashes to that `spec_id`
+again, so the spec identifies the scoped identity data-mcp served and the runner, which reads a root
+by its dataset alone, reads the rows the scope kept. Any other scoped root, and one whose spec
+is not registered, leaves its row as `scope_unverified`. The normal form reads a root's
+`spec_id` and `options` alone, so clearing moves no hash. A root whose `options.columns` have
+the legacy `kind` token, which the mint door refuses as `column_unknown`, gets the party kind,
+class and whole columns in its place when the roles in its version's stored coverage include
+a flow party role, a role on a flow axis as the mint door reads it
+(`dfo_data_tools.materialise.reads.enrichment.is_party_role`), `origin` and `destination` among them, and none
+otherwise. A flow root copied from a data-mcp mint record, one whose version has such a role,
+gets the request data-mcp's former replay sent for it
+(`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
+options as they are. That replay widened every flow root whatever its selection: a root keeps
+its other columns and gains the type column of each flow party role its version has and the
+three kind columns where it lacks them, a label-only selection and one recorded with no columns
+alike, and a party-totals cut asking for kinds alone reads the three kind columns. That replay
+added both `financingProvider_type` and `financingRecipient_type` even if the version had only
+one role. That version then refused the other role's column as `column_unknown`, so the task adds
+the sides the version has. Without the kind columns the runner's pooling verbs refuse
+`place_levels_mixed`. A flow request that already has those columns stays as recorded. A root
+on any other version keeps its columns, `kind` aside, where that replay added the kind columns
+its frame cannot have. A root whose version cannot say its roles is rewritten as any other root
+when its rewrite is the same on every role set it may use: no flow side, or any of the flow
+party roles the mint door admits, the axis labels and every graph role the spec kit places on an
+axis. Each root's options are then written as the analysis route writes a request
+(`root_options.stated_options`): the frame-layout file stated where the options, left out,
+`null` or `{}` included, leave a member of it out, columns sorted, listed once and dropped when
+empty, and `groupby.by` sorted, every other member of options the route's request cannot say
+kept as stored.
+
+Roots that are then one root, alike in the members the route records, the options their frames
+were read with and the file a copied root names (`recipe_store.root_merge_key`), so that every
+file a read of either locates is still located, are made one, numbered by the first of them
+(`recipe_store.merged_recipe`), as the analysis route merges them before it numbers a tree
+(`analysis.merged_roots`). The merge moves the replay key, and the normal form too where an
+anchor root list named two merged roots. A row at schema version 2 that lists one root twice is
+left as it is. A run of its tree writes the merged recipe, which
+`recipe_store.names_same_recipe` reads as the same recipe, so the run answers the stored row.
+
+Every tree is rewritten to the canonical form the analysis route stores
+(`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
+"root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
+keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
+nearest node below it that names them, else that path's rolling roots
+(`dfo_analysis_engine.spec.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
+tree over a derived root the route stored with that root's anchor roots on its node is hoisted
+(`anchors_hoisted`), and where the roots its period is taken over change from the union the
+engine read before (`periods_moved`), the stored frame was computed under another period: an
+exact read of it (`latest: false`) refuses `rolling_anchor_unresolved` with detail
+`literal_differs`, and a refresh on newer data computes the new period under a new pair. Both
+follow from the engine's per-path rule whether or not the task has run, so a run counting any,
+dry or real, stops before it writes with a `datasets_recipes_normalise_refused` line unless
+`--allow-moved-periods` is given.
+
+A unit an op-spec pins in `unit`, `left_unit`, `right_unit`, `numerator_unit` or
+`denominator_unit` (`recipe_store.PIN_SLOTS`) with a constant-price side and no basis gets the
+basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the roots under
+`frame_ref`, `right_unit` those under `right_frame_ref`, `denominator_unit` those under
+`denominator_frame_ref`, each of the last two the roots under `frame_ref` when its slot is
+unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
+root's basis is the one its mint deflated each observation group on, from the recipe and declared roles its
+version stores per observation group (`dfo_apis.datasets.versions.manifests.manifest.stored_series_conversions`,
+`dfo_data_tools.materialise.rates.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
+basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
+root feeding a pin. Where the readable roots give several bases, or none, or a root's version
+cannot tell, the pin is undetermined and its candidates are the bases its readable roots
+deflated on, or every basis when they give none. A pin is named by its parameter, or where the
+tree pins that parameter on several op-specs, by the parameter and the input slots from the top
+node to its op-spec (`_pin_names`). `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` gives one pin
+one of its candidates, and `--basis SPEC_ID@CONTENT_VERSION=BASIS` gives the row's undetermined
+pins one basis when it is a candidate of every one. `--shared` settles a `count_unrecorded` row:
+it writes the mark given as `rendering_shared` on each of the row's roots, which the rewrite
+then takes as copies of data-mcp mint records, and the summary counts the rows in
+`shared_applied`. A root with `stat_var_count` or a `rendering_shared` mark is such a copy,
+and a root the runner recorded includes neither. A flag naming a pair that has no version 1 row
+(`pair_not_held`), a pair or a pin flags name twice, or a pair a `--basis` names both whole and
+by pin (`pair_repeated`), a row the rewrite cannot read (`recipe_unreadable`), a `--basis`
+naming a pin the recipe does not include (`pin_not_held`), one whose pins need none
+(`basis_unneeded`), one outside its pin's candidates or, pair-wide, outside every undetermined
+pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrecorded` row
+(`shared_unneeded`) stops the run before it writes, with one
+`datasets_recipes_normalise_refused` line listing each `--basis` in `bases_refused` and each
+`--shared` in `shared_refused` (`FlagRefusal`).
+
+`--accept SPEC_ID@CONTENT_VERSION` records the owner's acceptance that a row never replays. On a
+row the run leaves at version 1 it writes the top-level member `frozen`
+(`recipe_store.FROZEN_MARK`), with the row's first skip reason, in the same transaction; the
+hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis route refuses to
+compute it again with `recipe_frozen`, and the run's exit status leaves it out. The mark ends
+every later analysis on the cards drawing the row's frame, so the row's skip line names
+`card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
+shares' latest revisions naming it, read from the Presentation database before the transaction
+opens, each null when that database cannot answer. Every later run
+still tries the row, and one that brings it to the canonical form, as once a `--basis` settles
+its pin, writes version 2 without the mark. An `--accept` naming a pair that has no version 1
+row, such as a version 2 row (`pair_not_held`), or a pair named twice (`pair_repeated`), stops
+the run before it writes, listed in `accepts_refused` on the same refused line, and the task
+exits 2. The accepts are judged once the run's write set is settled, so a row it planned to
+write but left, as `replay_key_held`, takes its mark, and one naming a row it wrote
+(`row_normalised`) rolls the whole transaction back, so the run writes nothing, with the same
+line and exit status. `--survey` beside an `--accept`, which it would not apply, refuses each
+as `survey_reads` on that line and exits 2.
+
+The run reads the rows and every version record the rewrites read, then opens its transaction
+and locks each row it would write. A row it finds at version 2 by then was written by another
+run, and the run rolls back and stops with `swept_elsewhere`. A live row whose new replay key
+another live row has is written beside a holder at version 2 that stores the same recipe and
+gives its hashes, and retired (`superseded_at`), counted as `superseded`; it waits while the
+holder is a version 1 row the run has still to write, and the run passes over the waiting rows
+until a pass changes nothing. A superseded row claims no key, since the key's unique index
+covers live rows alone. Each row is written under a savepoint: a live row the route stores after
+the holder check, taking the same key, trips that index, and the run rolls back that row's write
+alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
+version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
+`rolling_entry_invalid`, a stored tree whose rolling entries do not parse
+(`dfo_analysis_engine.spec.recipe.check_rolling_entries`), the one reason such a row takes, naming
+where in `at`; `unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
+recorded before `INSTANT` whose roots have no `stat_var_count`, a data-mcp row from before the
+count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
+roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
+`scope_unverified`, a root whose scope the run cannot clear; `anchor_undetermined`, a rolling
+tree whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--basis` settles
+(`BasisCause`); `form_unreached`, a rewrite that still falls short of the canonical form
+(`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
+a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
+class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key
+claimed by an incompatible live row or a row still waiting when a pass changes
+nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its `spec_id` and
+`content_version`, `reason`, every reason in `reasons`, what settles it in `settle`, its
+`verdict` as the run
+leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen`), the
+owner's mark in `accepted`, whichever rule its verdict follows, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
+`anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
+`unread_roots` whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may
+give it, `faults`, `error` and `at`, with `replay_key` where the rewrite computes one. A row a reason
+leaves does not take any `rendering_shared` mark either, so it is judged in the run that writes it.
+
+It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
+each under one outcome, `normalised`, `superseded`, `unchanged` (the rewrite leaves its tree and
+roots but for the marks) or a skip reason, so those counts add up to `recipes`; `current`, the
+rows already at version 2; over the rows written, `kind_roots` and `kind_recipes`,
+`widened_roots` and `widened_recipes` (the roots a flow root's legacy request gives the flow
+enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_roots`,
+`shared_roots`, `bases_applied` and `shared_applied`; the rows written with a root marked
+true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws
+one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
+Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
+Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
+when that database cannot answer. `periods_moved` and `periods_moved_skipped`. Over the rows it
+leaves, `left_settleable`, `left_frozen` and `accepted`, those with the owner's mark as the
+run leaves them, written by it for an `--accept` or by an earlier run, and
+`accepted_card_heads` and `accepted_share_slots`, the card heads and live share slots drawing
+the rows this run marked, null when the Presentation database cannot answer; and `run_id`, the
+run's id, null on a dry run. It exits 1 when it leaves any `settleable` row, one an operator may
+still settle, and 0 when every row it leaves is frozen: a root the runner does not read, a root
+marked `rendering_shared`, a body the runner cannot walk, or the owner's mark.
+In the savepoint of each rewrite, an `--accept` mark included, the run writes the row's
+pre-image to `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
+`schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
+row, and the columns the rewrite writes, under `swept_`. A rolled-back rewrite leaves the store unchanged. It writes no
+pre-image, nor does a transaction that fails. `--dry-run` runs the same statements in one
+transaction over a temporary copy of the rows the run reads, locking no stored row, and rolls it
+back, so its lines are the real run's, its pre-images go with it, and a second real run reads
+only the rows the first left. `diff-recipes` replays a recipe whose root options it rewrote,
+`kind` included, on the files its roots' `read_options` name, those its stored frame was
+computed from, and reports it as `roots_unreadable` once its version does not have one.
+Once a pin includes `deflation_basis`, an image from before the basis refuses the recipe, since
+its frame grammar knows no such member. It reads the runtime database settings of both stores.
+
+`restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
+a `normalise-recipes` run, every row it rewrote or marked for an `--accept`, or the one row
+`--pair` names, in one Datasets transaction. It locks each row and puts back the `recipe`,
+`normal_form_hash`, `replay_key` and `superseded_at` the run found, copied in the database from
+the pre-image, so the row and its hashes are byte for byte the ones the run read. It restores a
+row whose live columns are the ones the run wrote, leaves one already with the ones it found
+(`already_restored`), so a second restore changes nothing, and refuses any other row as
+`changed_since_run` unless `--force` is given, which restores it too (`forced`). A row whose
+old replay key another live row has is tried again after the rest, pass after pass while a
+pass restores a row, so a key the run moved from one row to another goes back whatever order
+the rows come in; a row still blocked when a pass restores none, its key stored by a row outside
+the run or by a row waiting on it in turn, is refused as `replay_key_held` naming the holder.
+It writes one `datasets_recipe_restore_row_refused` line per refused row and one
+`datasets_recipes_restored` line counting `preimages`, `restored`, `forced`, `already_restored`
+and `refused`, and exits 1 when it refuses any row. A run id and pair with no pre-image get
+one `datasets_recipes_restore_no_preimage` line (`preimage_not_held`) and exit 1. It undoes the
+sweep's rewrites and accept marks only: a row the analysis route wrote at version 2 has no
+pre-image and keeps version 2, so once the route has written one, no restore lets data-mcp or
+the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
+database settings `sweep` reads.
+
+`list-frame-references [--accept SPEC_ID@CONTENT_VERSION=DISPOSITION]... [--out PATH]` runs by
+hand, around `normalise-recipes` (`deploy/README.md` gives the two points). It reads both
+runtime databases and writes neither. It lists every live reference to a frame pair, reading
+the Presentation database in one REPEATABLE READ transaction so the list is one instant's:
+each card's latest revision
+drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
+slot naming one in the latest revision of each share whose mode is `live` and that is not taken
+down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
+first disposition that applies, in this order (`FrameReferenceDisposition`, judged by
+`frame_disposition`), permanent ones before settleable ones. A pair is derived when its
+`spec_id` starts `ops_`, the prefix of an op-spec hash id, and its stored recipe takes a verdict
+(`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
+reads a pair's stored frame now is the load's rule
+(`presentation_store.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
+nothing restores: no version row has a dataset pair, it or its base version is revoked under
+its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
+recipe is `Frozen`. `recipe_missing` is a derived pair apis has no recipe for, and may have no
+version of, which a publish from the bucket restores both of.
+`recipe_frozen` is a derived pair whose frame loads and whose recipe is `Frozen`, so its card
+keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
+`normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
+now, as past working retention, and that a refresh restores: a dataset refresh renders it again
+and a derived replay computes it again. Every other pair is `served`. A frame the load's rule finds
+loads only once a metadata read finds its object in its bucket, which downloads nothing, so a
+link whose object the bucket deleted counts as a frame the load refuses. The run closes the
+Presentation snapshot before it judges any pair, so the transaction waits on no dataset store
+or Cloud Storage read. It judges each distinct pair once, and reads each distinct object once,
+`DATASETS_FRAME_REFERENCE_OBJECT_CHECKS` reads at a time (default 16).
+
+It writes one JSON line per reference to stdout, to a new local file `PATH` names, or to a new
+object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card` or `share`),
+`id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
+one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
+run writes each reference to a scratch file as it reads it, writes the lines in that order to a
+second scratch file once every pair is judged, and copies that file to the target, so a failed
+run writes nothing there and memory grows with the distinct pairs, not the list. One `datasets_frame_references_listed` line goes
+to stderr with the counts, the accepts that matched a reference in `accepted` and those that
+matched none in `accepts_unmatched`. It exits 0 when every reference is `served` or accepted,
+and 1 otherwise. An `--accept` names one pair and the one disposition the owner accepted it in,
+so it covers every reference drawing that pair while the pair takes that disposition, and a
+pair that takes another, or any other pair, fails the run. An acceptance names the pair, not
+the card, so a card the owner edits after accepting keeps its acceptance while it draws the
+same pair in the same state. It exits 2 on any failure, with one
+`datasets_maintenance_failed` line on stderr with `error_type`, the exception class, and the
+traceback: an `--accept` not of the form `SPEC_ID@CONTENT_VERSION=DISPOSITION`, naming
+`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a
+missing setting, a store failure, an object read or a write that fails, or a defect. A `gs://`
+object is streamed up in 8 MiB chunks, written with the runtime identity's credentials and only when no object has its name, so a run
+never overwrites an earlier list. An object found at the name stands as the write when its
+CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
+any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
+Run stdout reaches only the logs, so the runbook writes the list to the working bucket the Job
+names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
+create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
+sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
+runtime database settings of both stores.
+
+`reference-gate` is the check a deploy that turns on strict recipe reads waits on, run as the
+one fixed command of its job, whose identity can read both databases and the artefact
+buckets and write none of them (`deploy/README.md` names the job and its grants). It accepts no
+arguments. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
+sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by U+0020 spaces, tabs and
+newlines, `\r\n` read as a newline, with `#` comment lines, each read as `list-frame-references`
+reads an `--accept`. A list past Cloud
+Run's 32 KiB cap on one variable's value goes in an object `REFERENCE_GATE_ACCEPTS_URI` names as
+`gs://bucket/object#GENERATION`, with the same text, so the list changes only when the job's
+definition names another generation. The gate accepts what either source names and logs one
+`datasets_reference_gate_accepts` line counting each source's entries and naming the object's
+generation and SHA-256. An object it cannot read, a URI that pins no generation, an entry
+outside the id grammar or pairing ids of two families, or a character the grammar does not permit
+exits 2 before it judges anything. Anywhere in the text, comment lines included, that is a
+`\r` outside `\r\n`, a control character other than tab and newline, a format character such
+as the byte order mark or U+202E, a line or paragraph separator, or a space other than U+0020. It runs that listing to stdout with them, then
+reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
+`Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
+one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
+`datasets_reference_gate_unswept` line naming its pair. One `datasets_reference_gate` line
+counts `unswept`, `unswept_accepted` and `unswept_refused` and states `references_passed`. It
+exits 0 when the listing passes and no unswept row is refused, 1 otherwise, and 2 on any
+failure as the listing does, a malformed exception among them.
+
+`take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
+website's `share_cleanup` table has. It takes the share down as the owner's delete with its
+write token does (`ShareStore.delete_share`) and does not need any token. It writes one
+`presentation_share_taken_down` line, or `presentation_share_take_down_not_found` when no share
+is up at the id, as for one taken down already, and exits 0 for both, so a re-run changes
+nothing. An id that is not a share id gets one `presentation_share_take_down_refused` `ERROR`
+line and exits 1 without opening the store. It reads the Presentation store's runtime database
+settings.
+
+`render-ahead` runs daily from the maintenance Job's schedule, and by hand after a deploy or a
+graph release that changes the code index or `versions.RENDER_FORMAT`, either of which leaves
+every recorded groupby sum and party-totals cut behind (`render_ahead`). For each dataset whose links an analysis root read
+within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, read latest first, it renders from the
+dataset's head the renderings read in that window that the head does not record under the
+serving stamp, at most `DATASETS_RENDER_AHEAD_PER_HEAD` per dataset and
+`DATASETS_RENDER_AHEAD_MAX` in all, starting none after `RENDER_AHEAD_BUDGET`. It writes one
+`datasets_render_ahead_run` line with the counts and exits 1 when a render failed or the store
+is unreachable. A second run renders nothing. A dataset whose head moves during the run is
+passed over. It builds the worker's dependencies (`operations.worker_app`), so it runs only
+where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
+`DFO_SITE_DATASET_LINKS`, which enter every rendition token, `DATASETS_GRAPH_BASE_URL`,
+`DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL`, the served graph release and
+`ORIGIN_CATALOGUE_URI`, beside the buckets and the database. The maintenance Job includes them
+and the worker's 6 GiB.
+
+Each task builds only what it uses from the environment the Job sets, so none reads a setting
+of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
+`render-ahead` are the exceptions: the first loads frames as the Presentation service does, and
+its execution passes the service's graph and catalogue settings, and the second renders as the
+worker does.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from dfo_apis.maintenance.descriptions import (
+    backfill_descriptions,
+    backfill_warnings,
+    backfill_within_sets,
+    remint_card_descriptions,
+)
+from dfo_apis.maintenance.frame1_backfill import backfill_frame1
+from dfo_apis.maintenance.frame_facts_backfills import (
+    backfill_frame_summed,
+    backfill_party_kind_coverage,
+    backfill_reporters_combined,
+)
+from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
+from dfo_apis.maintenance.recipes.restore import (
+    accept_flag,
+    basis_flag,
+    normalise_recipes,
+    pair_flag,
+    restore_recipes,
+    runner_since,
+    shared_flag,
+)
+from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_golden
+from dfo_apis.maintenance.references import (
+    FrameReferenceDisposition,
+    list_frame_references,
+    reference_gate,
+    take_down_share,
+)
+from dfo_apis.maintenance.render_ahead import render_ahead_command
+from dfo_apis.maintenance.upkeep import (
+    age_operations,
+    rewrite_warnings,
+    settle,
+    sweep_command,
+    sweep_copy_claims_command,
+)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="datasets-maintenance")
+    tasks = parser.add_subparsers(dest="task", required=True)
+    tasks.add_parser(
+        "sweep", help="report orphaned and missing artifact objects per tier"
+    ).set_defaults(run=sweep_command)
+    tasks.add_parser(
+        "sweep-export-claims",
+        help="settle the pin claims of exports and pins past their lease, refunding where no copy stands",
+    ).set_defaults(run=sweep_copy_claims_command)
+    tasks.add_parser(
+        "age-operations",
+        help="fail abandoned operations and delete done and failed ones past their retention",
+    ).set_defaults(run=age_operations)
+    frame1 = tasks.add_parser(
+        "backfill-frame1",
+        help="link a canonical frame for every version a frame1 copy could serve once its "
+        "canonical copies expire",
+    )
+    frame1_mode = frame1.add_mutually_exclusive_group()
+    frame1_mode.add_argument("--dry-run", action="store_true")
+    frame1_mode.add_argument("--verify", action="store_true")
+    frame1.set_defaults(run=backfill_frame1)
+    tasks.add_parser(
+        "settle", help="label raw pin principals and count version rows holding no facts"
+    ).set_defaults(run=settle)
+    tasks.add_parser(
+        "rewrite-warnings",
+        help="rewrite stored warnings in an old format",
+    ).set_defaults(run=rewrite_warnings)
+    tasks.add_parser(
+        "backfill-descriptions",
+        help="write a description record for every version made before records existed",
+    ).set_defaults(run=backfill_descriptions)
+    warnings = tasks.add_parser(
+        "backfill-warnings",
+        help="rewrite stored member sentences into the counts and fields a mint writes",
+    )
+    warnings.add_argument("--dry-run", action="store_true")
+    warnings.set_defaults(run=backfill_warnings)
+    within_sets = tasks.add_parser(
+        "backfill-within-sets",
+        help="list, or with --apply fill, the sets records made before sets were recorded lack",
+    )
+    within_sets.add_argument("--apply", action="store_true")
+    within_sets.set_defaults(run=backfill_within_sets)
+    remint = tasks.add_parser(
+        "remint-card-descriptions",
+        help=(
+            "list, or with --apply revise, the cards described before backfill-within-sets, "
+            "or with --all every described card"
+        ),
+    )
+    remint.add_argument("--apply", action="store_true")
+    remint.add_argument("--all", action="store_true", dest="every")
+    remint.set_defaults(run=remint_card_descriptions)
+    tasks.add_parser(
+        "backfill-frame-summed",
+        help="record whether each derived version recorded without it stores its collapse",
+    ).set_defaults(run=backfill_frame_summed)
+    party_kind = tasks.add_parser(
+        "backfill-party-kind-coverage",
+        help="count each output profile's party_kind coverage again for each row's dataset",
+    )
+    party_kind.add_argument("--dry-run", action="store_true")
+    party_kind.set_defaults(run=backfill_party_kind_coverage)
+    reporters = tasks.add_parser(
+        "backfill-reporters-combined",
+        help="warn reporters_combined on each version recorded before versions counted reporters",
+    )
+    reporters.add_argument("--dry-run", action="store_true")
+    reporters.set_defaults(run=backfill_reporters_combined)
+    diff = tasks.add_parser(
+        "diff-recipes",
+        help="compute every stored recipe again on its own roots and compare its output",
+    )
+    diff.add_argument("--report", type=Path, default=Path("recipe-diff.jsonl"))
+    diff.set_defaults(run=diff_recipes)
+    golden = tasks.add_parser(
+        "record-recipe-golden",
+        help="write readable recipes with their root and output frames as golden cases",
+    )
+    golden.add_argument("--out", type=Path, required=True)
+    golden.add_argument("--limit", type=int, default=50)
+    golden.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
+    golden.add_argument("--origin", default="dfo-dev")
+    golden.set_defaults(run=record_recipe_golden)
+    normalise = tasks.add_parser(
+        "normalise-recipes",
+        help=(
+            "bring each stored recipe at schema version 1 to the canonical form and mark it "
+            "version 2, in one transaction: replace the legacy kind token with the kind columns "
+            "its roles take, give legacy flow roots data-mcp's former request, sort root "
+            "options, clear scopes their roots' specs already apply, place anchor roots on the "
+            "top node, name pinned units' deflation basis, mark mint-record roots whose "
+            "rendering may be shared, and retire a recipe a version 2 row already holds"
+        ),
+    )
+    normalise.add_argument("--dry-run", action="store_true")
+    normalise.add_argument(
+        "--survey",
+        action="store_true",
+        help="count the rows copied from data-mcp mint records and the rows from before the count",
+    )
+    normalise.add_argument(
+        "--runner-since",
+        type=runner_since,
+        required=True,
+        help="when the analysis route first wrote a recipe here, with its UTC offset",
+    )
+    normalise.add_argument(
+        "--basis",
+        type=basis_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION[:PIN]=BASIS",
+        help=(
+            "the deflation basis of a pin its roots cannot settle, or with no PIN, of every "
+            "such pin of the row"
+        ),
+    )
+    normalise.add_argument(
+        "--shared",
+        type=shared_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION=true|false",
+        help=(
+            "the rendering_shared mark of the roots of a row recorded before --runner-since "
+            "whose roots carry no stat_var_count"
+        ),
+    )
+    normalise.add_argument(
+        "--accept",
+        type=accept_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help=(
+            "mark a row the run leaves at schema version 1 as accepted by its owner, so its "
+            "replay refuses recipe_frozen for good and the run's exit status leaves it out"
+        ),
+    )
+    normalise.add_argument(
+        "--allow-moved-periods",
+        action="store_true",
+        help=(
+            "rewrite recipes though hoisting a tree's anchor roots changes the roots its latest "
+            "period is taken over, leaving its stored frame under another period"
+        ),
+    )
+    normalise.set_defaults(run=normalise_recipes)
+    restore = tasks.add_parser(
+        "restore-recipes",
+        help=(
+            "put back the recipe rows one normalise-recipes run rewrote, or one of them, from "
+            "the pre-images it wrote"
+        ),
+    )
+    restore.add_argument(
+        "--run",
+        dest="run_id",
+        required=True,
+        help="the run_id of the datasets_recipes_normalised line of the run to restore",
+    )
+    restore.add_argument(
+        "--pair",
+        type=pair_flag,
+        default=None,
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help="restore this row of the run alone",
+    )
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="restore a row though it changed since the run",
+    )
+    restore.set_defaults(run=restore_recipes)
+    tasks.add_parser(
+        "render-ahead",
+        help="render from each dataset's head the sums and cuts analysis roots read recently",
+    ).set_defaults(run=render_ahead_command)
+    references = tasks.add_parser(
+        "list-frame-references",
+        help=(
+            "list every card and live share slot drawing a frame, with what each finds of the "
+            "frame's file and recipe, and exit 1 unless each is served or accepted"
+        ),
+    )
+    # The task reads both values itself, so a bad one exits 2 with its failure line.
+    references.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION=DISPOSITION",
+        help=(
+            "a frame pair whose references do not fail the run while the pair takes this "
+            "disposition, keyed on the pair so an edited card keeps its acceptance, one of "
+            f"{', '.join(d.value for d in FrameReferenceDisposition if d.value != 'served')}; "
+            "repeat per pair"
+        ),
+    )
+    references.add_argument(
+        "--out",
+        default=None,
+        metavar="PATH_OR_GS_URI",
+        help="write the lines to this new local file or new gs://bucket/object in place of stdout",
+    )
+    references.set_defaults(run=list_frame_references)
+    # No argument: the job runs this task alone and reads its exceptions from its
+    # definition, so an execution without overrides can run nothing else.
+    tasks.add_parser(
+        "reference-gate",
+        help=(
+            "list-frame-references with the exceptions REFERENCE_GATE_ACCEPTS and the object "
+            "REFERENCE_GATE_ACCEPTS_URI names hold, then "
+            "refuse any recipe row no sweep has settled; reads both databases, writes nothing"
+        ),
+    ).set_defaults(run=reference_gate)
+    take_down = tasks.add_parser(
+        "take-down-share", help="take a share down as its owner's delete does, with no token"
+    )
+    take_down.add_argument("share_id")
+    take_down.set_defaults(run=take_down_share)
+    args = parser.parse_args(argv)
+    options = {key: value for key, value in vars(args).items() if key not in ("task", "run")}
+    return args.run(**options)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

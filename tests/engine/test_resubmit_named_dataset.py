@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -36,7 +37,8 @@ from search.models import (
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from spec_registry.identity import recompute_identity
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -47,8 +49,6 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import GDP_SHAPE, subject_entity, where_slots_for
 from tests.engine._fake_coverage import (
