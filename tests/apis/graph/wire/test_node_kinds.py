@@ -1,4 +1,4 @@
-"""`dfo_apis.graph.wire.kinds.classify` gives every node one kind from the closed list."""
+"""`dfo_data_tools.indexes.entity_resolution.kinds.classify` gives every node one kind from the closed list."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ from typing import get_args
 
 import pytest
 
-from dfo_apis.graph.wire.kinds import KINDS, classify
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, WholeMarker
+from dfo_data_tools.indexes.entity_resolution.kinds import classify
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     Row,
     Sovereignty,
 )
-from dfo_data_tools.indexes.entity_resolution.types import EntityKind
+from dfo_data_tools.indexes.entity_resolution.types import KINDS, EntityKind
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")

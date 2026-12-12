@@ -367,7 +367,7 @@ A presentation-enabled deployable holds TWO connection pools at once, not
 one: `LiveFrameStore` resolves a frame by reading `datasets`' version/artifact
 tables through the `dataset_store` persistence layer (`dfo_apis.stores.dataset_records.snapshot`), so
 any process that mounts the presentation surface also opens a
-`dataset_store.shared_pool()` alongside its own `presentation_store.shared_pool()`.
+`dataset_store.shared_pool()` alongside its own `dfo_apis.presentation.store.provider.shared_pool()`.
 Per instance the dataset store pool is 10 (`DATASET_STORE_POOL_SIZE`) and the
 presentation store pool is 2 (`PRESENTATION_STORE_POOL_SIZE`), 12 connections
 together, multiplied by the `dfo-dev-apis` Cloud Run service's own maximum

@@ -7,7 +7,7 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.presentation.store import pin_card_frames
+from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.pipeline.write import write_component
 from tests.data_tools.assembler._pipeline_support import malaria_intent

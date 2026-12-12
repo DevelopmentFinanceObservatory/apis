@@ -35,7 +35,8 @@ from dfo_apis.presentation.reads.newest_frames import (
     NewestUnreplayable,
 )
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
-from dfo_apis.presentation.store import LiveShareStore, PresentationStoreUnavailable
+from dfo_apis.presentation.store.shares import LiveShareStore
+from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
 from dfo_data_tools.assembler.core.errors import ConstraintViolation, ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token

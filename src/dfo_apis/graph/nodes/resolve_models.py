@@ -24,12 +24,12 @@ from pydantic import (
     field_validator,
 )
 
-from dfo_apis.graph.wire.kinds import Kind
 from dfo_apis.graph.wire.refs import NodeRef
 from dfo_data_tools.indexes.entity_resolution.pack.membership import Projection
 from dfo_data_tools.indexes.entity_resolution.types import (
     DEFAULT_KINDS,
     EntityKind,
+    Kind,
     MatchedAs,
     Reading,
 )
@@ -47,7 +47,7 @@ _ResolveText = Annotated[
 ]
 
 RESOLVE_KINDS: tuple[EntityKind, ...] = get_args(EntityKind)
-"""The kinds a request may name: the resolver's kinds, a subset of `dfo_apis.graph.wire.kinds.KINDS`."""
+"""The kinds a request may name: the resolver's kinds, a subset of `dfo_data_tools.indexes.entity_resolution.types.KINDS`."""
 
 DEFAULT_RESOLVE_KINDS: tuple[EntityKind, ...] = tuple(
     k for k in RESOLVE_KINDS if k in DEFAULT_KINDS

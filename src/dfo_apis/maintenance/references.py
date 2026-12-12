@@ -52,7 +52,7 @@ from dfo_data_tools.description.records.stored import (
 from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
-    from dfo_apis.presentation.store import ShareStore
+    from dfo_apis.presentation.store.shares import ShareStore
 
 
 class FrameReferenceDisposition(StrEnum):
@@ -93,7 +93,7 @@ _DERIVED_SPEC_PREFIX = "ops_"
 
 def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
     """The ids whose revocation withdraws a pair naming `spec_id`, as
-    `presentation_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
+    `dfo_apis.presentation.frames.frame_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
     binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
     such as an `ops_` op-spec. `None` when `spec_id` or a served id bound to it is quarantined,
     which no read of the pair answers."""
@@ -927,7 +927,7 @@ def _upload_references(target: GcsObject, source: Path) -> None:
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
     """Take the share `share_id` down as its owner's delete does, and log whether one was up."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from dfo_apis.presentation.store import ShareNotFound
+    from dfo_apis.presentation.store.shares import ShareNotFound
 
     try:
         share_store.delete_share(share_id=share_id)
@@ -938,9 +938,9 @@ def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
 
 
 def take_down_share(share_id: str) -> int:
-    from dfo_apis.presentation.store import LiveShareStore
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
+    from dfo_apis.presentation.store.shares import LiveShareStore
 
     if not SHARE_ID_PATTERN.fullmatch(share_id):
         emit(

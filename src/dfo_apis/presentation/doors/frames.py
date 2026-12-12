@@ -35,6 +35,7 @@ from dfo_apis.presentation.config import (
     PRESENTATION_FRAMES_TIMEOUT_SECONDS,
     PresentationSettings,
 )
+from dfo_apis.presentation.frames.frame_store import frame_reads_bounded_by
 from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import (
     NewestFrames,
@@ -42,7 +43,6 @@ from dfo_apis.presentation.reads.newest_frames import (
     newest_not_ready_spec,
     resolve_bare_spec,
 )
-from dfo_apis.presentation.store import frame_reads_bounded_by
 from dfo_apis.presentation.wire.codes import retryable_for
 from dfo_apis.presentation.wire.models import FrameViewResponse, NewestFrameViewResponse
 from dfo_apis.presentation.wire.openapi_examples import (

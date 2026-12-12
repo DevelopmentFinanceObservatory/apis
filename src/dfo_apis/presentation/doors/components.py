@@ -24,7 +24,7 @@ its conversations, spends none. The door spends when it is given an limit ledger
 its stores live.
 
 No route pins a frame. A card's frame stays in the working tier until a share first includes
-the card (`presentation_store.pin_card_frames`). A create and a read state the stored frame's
+the card (`dfo_apis.presentation.store.card_pins.pin_card_frames`). A create and a read state the stored frame's
 retention (`dfo_apis.presentation.reads.retention.stated_retention`): pinned or retained until 30 days after
 DFO stored it, or `null` when it cannot be read, so a read answers the stored card and a create
 that stored its card answers 201 whatever the retention read meets. A frame whose working copy has aged out refuses `frame_unavailable` on every route that
@@ -87,6 +87,9 @@ from dfo_apis.presentation.doors.render import (
     classify_render_exception,
     replayed,
 )
+from dfo_apis.presentation.frames.frame_store import (
+    frame_reads_bounded_by,
+)
 from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import (
     NewestFrames,
@@ -96,14 +99,15 @@ from dfo_apis.presentation.reads.newest_frames import (
 )
 from dfo_apis.presentation.reads.retention import stated_retention
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
-from dfo_apis.presentation.store import (
-    GeneratedIdCollision,
+from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
+from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
+from dfo_apis.presentation.store.revisions import (
     LivePresentationStore,
-    PresentationStoreUnavailable,
-    frame_reads_bounded_by,
 )
-from dfo_apis.presentation.store import close_shared_pool as close_presentation_pool
-from dfo_apis.presentation.store import shared_pool as presentation_shared_pool
+from dfo_apis.presentation.store.store_errors import (
+    GeneratedIdCollision,
+    PresentationStoreUnavailable,
+)
 from dfo_apis.presentation.wire.codes import retryable_for
 from dfo_apis.presentation.wire.models import (
     ComponentReadResponse,

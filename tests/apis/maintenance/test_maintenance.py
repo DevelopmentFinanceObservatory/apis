@@ -58,7 +58,8 @@ from dfo_apis.maintenance import (
 from dfo_apis.maintenance import references as maintenance_references
 from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.reconciliation import sweep_tier
-from dfo_apis.presentation.store import LiveShareStore, ShareNotFound, provider
+from dfo_apis.presentation.store import provider
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ExistsRead, LiveArtifactStore, Tier

@@ -42,7 +42,7 @@ from dfo_apis.presentation.doors.meta import build_meta_door
 from dfo_apis.presentation.doors.release import build_release_door
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.shares.door import build_shares_door
-from dfo_apis.presentation.store import ShareStore
+from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 from dfo_apis.presentation.wire.refusals import request_validation_spec, with_retry_mode

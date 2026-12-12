@@ -15,7 +15,7 @@ read in flight per key, and each running its reads on the DCP-read executor:
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
   variable, and per bound release's content key too, as the release answers a DFO variable's
   (`dfo_data_tools.indexes.binding.release.served_content_key`). A place counts under the kind its
-  node reports (`dfo_apis.graph.wire.kinds.classify`).
+  node reports (`dfo_data_tools.indexes.entity_resolution.kinds.classify`).
 
 Both reads outlive the request that starts them. The request waits until its deadline. The
 reads run on to a detached bound and fill the caches when they land, so a later request finds
@@ -67,13 +67,14 @@ from dfo_apis.graph.nodes.availability import (
 )
 from dfo_apis.graph.reader import GraphNodeReader
 from dfo_apis.graph.reads.deps import DcpExecutorSaturated, DcpExecutorShutDown
-from dfo_apis.graph.wire.kinds import Kind, classify
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.entity_resolution.kinds import classify
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.types import Kind
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, ProfileOutcome
 from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
