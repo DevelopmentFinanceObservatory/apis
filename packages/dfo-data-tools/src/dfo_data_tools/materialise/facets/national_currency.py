@@ -53,7 +53,7 @@ _GAP_REASONS: tuple[GapReason, ...] = (
 
 class NationalCurrencyReader(Protocol):
     """The two graph reads `read_national_currency_codes` takes. `dfo_data_tools.materialise.reads.graph.GraphReader`
-    and the Graph API's `graph_api.reader.GraphNodeReader` both satisfy it."""
+    and the Graph API's `dfo_apis.graph.reader.GraphNodeReader` both satisfy it."""
 
     def node_subjects(
         self,

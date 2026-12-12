@@ -11,13 +11,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from dfo_apis.graph.reads.deps import DcpExecutorSaturated, DcpReadExecutor
 from dfo_data_tools.platform.runtime.executor import (
     SaturationTrackingExecutor,
     map_in_threads,
     run_in_executor_with_context,
     submit_with_context,
 )
-from graph_api.deps import DcpExecutorSaturated, DcpReadExecutor
 
 _REQUEST_VALUE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "request_value", default=None

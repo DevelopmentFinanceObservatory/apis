@@ -60,7 +60,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
-_GRAPH_API_FIXTURES_DIR = Path(__file__).parents[3] / "graph_api" / "fixtures"
+_GRAPH_API_FIXTURES_DIR = Path(__file__).parents[3] / "apis" / "graph" / "doors" / "fixtures"
 
 
 def _wire_arcs(

@@ -44,7 +44,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 # A catalogue listing no provenance, so every name is read from the graph.
 _UNLISTED = restrictive_catalogue()
 
-_GRAPH_API_FIXTURES_DIR = Path(__file__).parents[3] / "graph_api" / "fixtures"
+_GRAPH_API_FIXTURES_DIR = Path(__file__).parents[3] / "apis" / "graph" / "doors" / "fixtures"
 
 _WDI_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 _WDI_DATASET = "dc/d/WorldBank_WorldDevelopmentIndicators"

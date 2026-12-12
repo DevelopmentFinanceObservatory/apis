@@ -26,7 +26,7 @@ def _datasets() -> object:
 
 
 def _graph() -> object:
-    from graph_api.app import graph_surface
+    from dfo_apis.graph.app import graph_surface
 
     return graph_surface()
 

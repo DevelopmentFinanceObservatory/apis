@@ -121,7 +121,7 @@ def _datasets_factory(shared: _Shared) -> Surface:
 
 
 def _graph_factory(shared: _Shared) -> Surface:
-    from graph_api.app import graph_surface
+    from dfo_apis.graph.app import graph_surface
 
     return graph_surface()
 

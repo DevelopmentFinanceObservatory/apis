@@ -32,7 +32,7 @@
     "dfo_apis.app": {
       "level": "INFO"
     },
-    "graph_api": {
+    "dfo_apis.graph": {
       "level": "INFO"
     },
     "dfo_data_tools.release": {
