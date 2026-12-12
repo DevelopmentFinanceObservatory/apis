@@ -148,7 +148,7 @@ def test_frame_unavailable_outcome_change_moves_the_token(release: CatalogueRele
 
 def test_the_hashed_refusal_exemplar_renders_a_cause():
     exemplars = copy_context().run(
-        version._render_refusal_exemplars,
+        version.render_refusal_exemplars,
         version.PRESENTATION_CODE_CATALOGUE,
         version.CODE_RETRY_MODE,
     )
@@ -338,7 +338,7 @@ def test_a_change_to_the_occurrence_retry_mode_rule_moves_the_token(
     import dfo_apis.presentation.wire.refusals as refusals
 
     baseline = version.compute_presentation_capability_version(release=release)
-    monkeypatch.setattr(refusals, "_STATED_MODES", {**refusals._STATED_MODES, code: mode})
+    monkeypatch.setattr(refusals, "STATED_MODES", {**refusals.STATED_MODES, code: mode})
 
     assert version.compute_presentation_capability_version(release=release) != baseline
 

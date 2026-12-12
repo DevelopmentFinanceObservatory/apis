@@ -39,7 +39,7 @@ def _wire_arcs(fixture_name: str, dcid: str) -> dict[str, tuple[str, ...]]:
     """Parse a recorded `/v2/node` response with the node door's allowlist."""
     body = json.loads((_FIXTURES_DIR / fixture_name).read_text())
     arcs = body["data"][dcid]["arcs"]
-    return parse_arcs(arcs, node_door._ALLOWLIST, mark_unresolved=True)
+    return parse_arcs(arcs, node_door.ALLOWLIST, mark_unresolved=True)
 
 
 class TestStatVarShape:
@@ -1011,9 +1011,9 @@ class TestNodesBatchCache:
         the next batch reads the variable again and serves the other node from the cache."""
 
         async def unread(*_args, **_kwargs):
-            return node_door._Availability()
+            return node_door.Availability()
 
-        monkeypatch.setattr(node_door, "_availability", unread)
+        monkeypatch.setattr(node_door, "availability", unread)
         graph = _RecordingGraphNodeReader(nodes=_BATCH_NODES)
         client = make_client(graph=graph)
         dcids = ["dc/base/BilateralFlow_Grants", "dc/base/Foo"]

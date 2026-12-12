@@ -776,7 +776,7 @@ def _live_check(
         assert held is not None
         return held, False, held.frame
     last = prior.frame if prior is not None else card.frame
-    check = _check(
+    check = ask_newest_frame(
         card.frame,
         rendering=rendering,
         last=last,
@@ -787,7 +787,7 @@ def _live_check(
     return check, True, last
 
 
-def _check(
+def ask_newest_frame(
     frame: FrameRef,
     *,
     rendering: Mapping[str, object] | None,

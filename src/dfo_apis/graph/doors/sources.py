@@ -154,7 +154,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _to_wire(doc: ProvenanceDoc) -> SourceDocumentation:
+def to_wire(doc: ProvenanceDoc) -> SourceDocumentation:
     """Map a provenance document to the wire model, converting the cadence token to its label.
 
     Missing scalars stay null, countries stays empty, a release date serves as
@@ -284,7 +284,7 @@ async def _build_response(deps: GraphDeps, dcid: str) -> tuple[SourceDocumentati
     whether any of its gaps is transient."""
     doc = await _read_provenance_doc(deps, dcid)
     facts, transient_gap = _coverage_facts_of(deps, doc.provenances)
-    return _to_wire(with_coverage_facts(doc, facts)), transient_gap
+    return to_wire(with_coverage_facts(doc, facts)), transient_gap
 
 
 def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
@@ -433,7 +433,7 @@ def _packaged_registry() -> Registry:
 
 
 @functools.lru_cache(maxsize=1)
-def _frozen_source_catalogue(build_id: str) -> FrozenJSON:
+def frozen_source_catalogue(build_id: str) -> FrozenJSON:
     """The source index for the bound catalogue, encoded once per catalogue build.
 
     `build_id` keys the cache and must identify the bound catalogue. The packaged registry
@@ -445,7 +445,7 @@ def _frozen_source_catalogue(build_id: str) -> FrozenJSON:
 
 async def list_sources(request: Request) -> Response:
     # This literal route does not make any graph reads.
-    return _frozen_source_catalogue(current_catalogue().build_id).respond(request)
+    return frozen_source_catalogue(current_catalogue().build_id).respond(request)
 
 
 def build_sources_door() -> DoorContribution:

@@ -85,7 +85,7 @@ _PRINCIPALS = Principals(
 )
 
 
-class _Allowances:
+class Allowances:
     """An `AllowanceLedger` that admits `limit` spends of each kind per caller and records each
     unit held. `spent` lists the share units, `cards` the card units."""
 
@@ -197,7 +197,7 @@ def _client(
     frame_store: FakeFrameStore,
     *,
     share_store: LiveShareStore,
-    allowances: _Allowances,
+    allowances: Allowances,
     principals: Principals | None,
     caller_settings: CallerSettings,
 ) -> TestClient:
@@ -221,7 +221,7 @@ def _serving(
     principals: Principals | None,
 ) -> Iterator[_Door]:
     share_store = LiveShareStore(store=FakePresentationStore())
-    allowances = _Allowances(limit=50)
+    allowances = Allowances(limit=50)
     with _client(
         release_registry,
         frame_store,
@@ -759,7 +759,7 @@ def test_replacing_a_share_with_new_cards_spends_a_pin_unit_per_copy_until_refus
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=FakePresentationStore()),
-        allowances=_Allowances(limit=50),
+        allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
     with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
@@ -817,7 +817,7 @@ def test_a_write_whose_caller_cannot_be_named_refuses_500_internal_error(
     """Without `DFO_CALLER_HMAC_KEY` no caller can be named, a deployment fault a retry does not
     clear, so a share or card create answers non-retryable `internal_error`, as Datasets does."""
     monkeypatch.delenv("DFO_CALLER_HMAC_KEY", raising=False)
-    allowances = _Allowances(limit=50)
+    allowances = Allowances(limit=50)
     with _client(
         release_registry,
         frame_store,
@@ -955,7 +955,7 @@ def test_a_refused_card_write_gives_its_unit_back(door: _Door):
 def test_a_card_write_under_the_publish_principal_spends_nothing(
     release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore
 ):
-    allowances = _Allowances(limit=50)
+    allowances = Allowances(limit=50)
     surface = presentation_surface(
         frame_store=frame_store,
         revision_store=FakeRevisionStore(),
@@ -1370,7 +1370,7 @@ def test_a_surface_over_test_doubles_without_a_share_store_mounts_no_share_route
 def test_a_frame_store_the_door_builds_pins_through_the_door_s_ledger(
     monkeypatch: pytest.MonkeyPatch, frame_store: FakeFrameStore
 ):
-    allowances = _Allowances(limit=50)
+    allowances = Allowances(limit=50)
     given: list[object] = []
 
     class _Graph:
@@ -1445,7 +1445,7 @@ def gated(release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore) ->
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=share_store,
-        allowances=_Allowances(limit=50),
+        allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
     with TestClient(create_app([surface]), raise_server_exceptions=False) as client:

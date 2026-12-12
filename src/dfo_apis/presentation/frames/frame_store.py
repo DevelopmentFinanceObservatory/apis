@@ -24,7 +24,7 @@ past those stamps, or once they are older than that generation's graph cache lif
 for a known generation, an hour for an unknown one), as the graph client's caches expire.
 A load that re-reads them stamps the frame afresh. A re-read whose label, left-out label or
 citation read fails keeps the cached words and their stamps and is tried again once
-`_RECHECK` has passed. Cards keep the cached wording in the meantime, even if an
+`RECHECK` has passed. Cards keep the cached wording in the meantime, even if an
 intervening load retries a citation or a record. A card revision
 already issued keeps the description it was issued with.
 
@@ -38,7 +38,7 @@ recipe fails a load. A frame with no recipe, or a recipe with a null anchor, loa
 
 With a `description_reader`, `load()` reads the version's description record and attaches it as
 `ResolvedFrame.description_record`. A version with no record yet loads with none, and a load
-`_RECHECK` (a minute) or more later reads the record again, as it does for a
+`RECHECK` (a minute) or more later reads the record again, as it does for a
 computed version's record with `steps: null`, which a later publish fills. A failed record
 read raises `DatasetsStoreUnavailable`, as a failed version read does, so no frame loads
 without the record its version has. A stored record that fails validation is logged as an
@@ -61,10 +61,10 @@ those rows into one observation group, as the root does, from its first load. De
 later do not change it. A computed version published without steps stores the continuations its
 lineage gives, and the publish that fills its steps replaces them with those its retrieved
 versions give; its record has `steps: null` until then, so a cached frame of it is read again
-at most once per `_RECHECK`, and a load that finds the stored continuations changed computes the
+at most once per `RECHECK`, and a load that finds the stored continuations changed computes the
 structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `dfo_data_tools.assembler.core.frame_view.continuation_known`) until the
 `backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
-final, so it is read again at most once per `_RECHECK` and groups once the backfill lands.
+final, so it is read again at most once per `RECHECK` and groups once the backfill lands.
 
 `load()` states the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's is read
 on every load from the version record and the files linked under it, the read the revocation
@@ -107,21 +107,21 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.presentation.frames import citations, locate, pins
 from dfo_apis.presentation.frames import labels as frame_labels
 from dfo_apis.presentation.frames.admission import (
-    _refused,
     frame_refusal,
     recorded_frame_rows,
+    refused,
 )
-from dfo_apis.presentation.frames.cache import _FRAME_CACHE_MAX_BYTES, FrameCache, _CachedFrame
-from dfo_apis.presentation.frames.decode import _decode_frame, _structural_view
+from dfo_apis.presentation.frames.cache import FRAME_CACHE_MAX_BYTES, CachedFrame, FrameCache
+from dfo_apis.presentation.frames.decode import decode_frame, stored_structural_view
 from dfo_apis.presentation.frames.deps import DescriptionReader, FrameStoreDeps
 from dfo_apis.presentation.frames.refs import (
-    _DERIVED_SPEC_PREFIX,
-    _capped_refs,
-    _code_labels,
-    _codes_by_label,
-    _composed,
-    _overlapping_under,
-    _provenance_cells,
+    DERIVED_SPEC_PREFIX,
+    capped_refs,
+    code_labels,
+    codes_by_label,
+    composed_of,
+    overlapping_under,
+    provenance_cells,
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -166,7 +166,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_RECHECK = datetime.timedelta(seconds=60)
+RECHECK = datetime.timedelta(seconds=60)
 """How long a cached frame serves a description record that is not final, or words whose
 refresh failed, before a load reads them again: at most one such read a minute for each frame,
 however often it loads."""
@@ -176,7 +176,7 @@ _READ_BUDGET_SECONDS = 30.0
 `PRESENTATION_COMPONENTS_TIMEOUT_SECONDS` and `PRESENTATION_FRAMES_TIMEOUT_SECONDS`, the doors
 that call `load()`."""
 
-_door_deadline: ContextVar[float | None] = ContextVar(
+door_read_deadline: ContextVar[float | None] = ContextVar(
     "presentation_frame_read_deadline", default=None
 )
 
@@ -207,11 +207,11 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
     of it such as `dfo_data_tools.platform.runtime.executor.submit_with_context` takes, to `timeout_seconds` from
     now, less the grace. A door enters it before it submits a job it waits `timeout_seconds`
     for."""
-    token = _door_deadline.set(_graph_deadline(timeout_seconds))
+    token = door_read_deadline.set(_graph_deadline(timeout_seconds))
     try:
         yield
     finally:
-        _door_deadline.reset(token)
+        door_read_deadline.reset(token)
 
 
 def _settled(record: DescriptionRecord) -> bool:
@@ -311,7 +311,7 @@ class LiveFrameStore:
         code_index: CodeIndex | None = None,
         measure_index: MeasureIndex | None = None,
         now: Clock = utc_now,
-        cache_max_bytes: int = _FRAME_CACHE_MAX_BYTES,
+        cache_max_bytes: int = FRAME_CACHE_MAX_BYTES,
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
         frame_max_rows: int = PUBLISH_MAX_ROWS,
         frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
@@ -340,11 +340,11 @@ class LiveFrameStore:
         # Recheck revocation and servability on every load. The cache keeps the frame bytes for
         # good and re-reads the frame's words and description record as they go stale.
         deadline = _graph_deadline(self._read_budget_seconds)
-        door_deadline = _door_deadline.get()
+        door_deadline = door_read_deadline.get()
         if door_deadline is not None:
             deadline = min(deadline, door_deadline)
         servable, canonical = locate.canonical_location(self._deps, frame_ref)
-        if frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        if frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
             return self._cached_or_resolved(
                 frame_ref, stored=servable.version, canonical=canonical, deadline=deadline
             )
@@ -453,7 +453,7 @@ class LiveFrameStore:
                 rendering=rendering,
             )
 
-    def _fresh(self, cached: _CachedFrame, *, now: datetime.datetime) -> bool:
+    def _fresh(self, cached: CachedFrame, *, now: datetime.datetime) -> bool:
         """Whether a load at `now` serves `cached` as it stands, reading nothing."""
         return (
             not cached.citation_due(now)
@@ -494,7 +494,7 @@ class LiveFrameStore:
         *,
         stored: StoredVersion,
         canonical: StoredArtifactLocation,
-        cached: _CachedFrame | None,
+        cached: CachedFrame | None,
         deadline: float,
         rendering: Mapping[str, object] | None,
     ) -> ResolvedFrame:
@@ -572,7 +572,7 @@ class LiveFrameStore:
                 self._deps, frame, stored_manifest=document, deadline=deadline
             )
             frame = replace(frame, manifest=manifest, source_documents=documents)
-            citation_retry_at = None if citation_complete else now + _RECHECK
+            citation_retry_at = None if citation_complete else now + RECHECK
         if (
             cached is not None
             and refreshing
@@ -580,16 +580,16 @@ class LiveFrameStore:
         ):
             # A failed refresh of stale words keeps the cached words and their stamps, so no
             # card falls back where it already has a label, and tries again once
-            # `_RECHECK` has passed.
+            # `RECHECK` has passed.
             self._cache.put(
                 cache_key,
                 replace(
                     cached,
                     description_recheck_at=recheck_at,
-                    words_retry_at=now + _RECHECK,
+                    words_retry_at=now + RECHECK,
                     # The refresh that retries the words retries the unread refs with them.
                     described_retry_at=(
-                        now + _RECHECK if cached.described_retry_at is not None else None
+                        now + RECHECK if cached.described_retry_at is not None else None
                     ),
                 ),
                 expected=cached,
@@ -602,18 +602,18 @@ class LiveFrameStore:
             else None
         )
         # Refs the description label read left unread are cached, and read again alone once
-        # `_RECHECK` has passed, so a card words them at mint for a minute at most.
+        # `RECHECK` has passed, so a card words them at mint for a minute at most.
         if described_read:
-            described_retry_at = now + _RECHECK if unread else None
+            described_retry_at = now + RECHECK if unread else None
         relabel_failed = record_changed and not labels_resolved
         if relabel_failed:
             # A record that changed under a failed label read is cached with its words, which
-            # are tried again, and the record read again, once `_RECHECK` has passed.
-            recheck_at = words_retry_at = now + _RECHECK
+            # are tried again, and the record read again, once `RECHECK` has passed.
+            recheck_at = words_retry_at = now + RECHECK
         if labels_resolved or relabel_failed:
             self._cache.put(
                 cache_key,
-                _CachedFrame(
+                CachedFrame(
                     size_bytes=size_bytes,
                     resolved=frame,
                     citation_retry_at=citation_retry_at,
@@ -651,18 +651,18 @@ class LiveFrameStore:
             frame1_max_bytes=self._frame1_max_bytes,
         )
         if refusal is not None:
-            raise _refused(canonical, refusal)
+            raise refused(canonical, refusal)
         record, inputs, description_final = self._description_records(frame_ref)
         data = locate.fetch_bytes(self._deps, canonical)
-        doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
+        doc, size_bytes = decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
         continuation = frame_continuation(manifest=document)
-        structural_view = _structural_view(doc, continuation=continuation, location=canonical)
+        structural_view = stored_structural_view(doc, continuation=continuation, location=canonical)
         graph_generation, catalogue_build = self._read_under()
         words = frame_labels.resolve_labels(
             self._deps,
             doc,
             record=record,
-            composed=_composed(record, stored=stored),
+            composed=composed_of(record, stored=stored),
             inputs=inputs,
             warned=warned_refs(manifest=document),
             warned_provenances=warned_provenance_refs(manifest=document),
@@ -682,16 +682,16 @@ class LiveFrameStore:
             graph_generation=graph_generation,
             catalogue_build=catalogue_build,
             rendering=rendering,
-            codes_by_label=_codes_by_label(
+            codes_by_label=codes_by_label(
                 columns=cast("Sequence[str]", doc["columns"]),
                 rows=cast("Sequence[Sequence[object]]", doc["rows"]),
                 index=lambda: self._deps.code_index,
             ),
-            overlapping_reporters=_overlapping_under(doc, index=lambda: self._deps.code_index),
+            overlapping_reporters=overlapping_under(doc, index=lambda: self._deps.code_index),
         )
         citation_due, citation_retry_at, anchor_final = True, None, False
         recheck_at = (
-            None if description_final and continuation_known(manifest=document) else now + _RECHECK
+            None if description_final and continuation_known(manifest=document) else now + RECHECK
         )
         words_read_at = now
         labels_resolved, unread, ref_labels = words.resolved, words.unread, words.ref_labels
@@ -718,7 +718,7 @@ class LiveFrameStore:
 
     def _refreshed(
         self,
-        cached: _CachedFrame,
+        cached: CachedFrame,
         frame_ref: FrameRef,
         *,
         stored: StoredVersion,
@@ -743,7 +743,7 @@ class LiveFrameStore:
             recheck_at = (
                 None
                 if description_final and continuation_known(manifest=document)
-                else now + _RECHECK
+                else now + RECHECK
             )
         record_changed = (record, inputs) != (frame.description_record, frame.input_records)
         continuation = frame_continuation(manifest=document)
@@ -753,7 +753,7 @@ class LiveFrameStore:
             # fills those of a version recorded before versions stored them.
             frame = replace(
                 frame,
-                structural_view=_structural_view(
+                structural_view=stored_structural_view(
                     frame.frame, continuation=continuation, location=canonical
                 ),
                 continuation=continuation,
@@ -770,7 +770,7 @@ class LiveFrameStore:
                 self._deps,
                 frame.frame,
                 record=record,
-                composed=_composed(record, stored=stored),
+                composed=composed_of(record, stored=stored),
                 inputs=inputs,
                 warned=warned_refs(manifest=document),
                 warned_provenances=warned_provenance_refs(manifest=document),
@@ -816,7 +816,7 @@ class LiveFrameStore:
             ref_labels = {
                 ref: label for ref, label in {**ref_labels, **read}.items() if ref not in nameless
             }
-            composed = _composed(record, stored=stored)
+            composed = composed_of(record, stored=stored)
             frame = replace(
                 frame,
                 labels={
@@ -846,7 +846,7 @@ class LiveFrameStore:
             record_changed=record_changed,
         )
 
-    def _words_stale(self, cached: _CachedFrame, *, now: datetime.datetime) -> bool:
+    def _words_stale(self, cached: CachedFrame, *, now: datetime.datetime) -> bool:
         """Whether a load at `now` reads the cached frame's words again, as the graph client's
         caches decide for their entries: once the graph generation or the bound catalogue
         build differs from the one they were read under (`_read_under`, read without I/O), or
@@ -949,7 +949,7 @@ class LiveFrameStore:
         coordinates (`_left_out_label`), over the frame's labels plus one `dfo_apis.presentation.frames.labels.label_refs` read of
         the refs the frame does not label. A label the recipe states is kept."""
         spec_id = frame.frame_ref.spec_id
-        if self._deps.recipe_reader is None or not spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        if self._deps.recipe_reader is None or not spec_id.startswith(DERIVED_SPEC_PREFIX):
             return None, None, True, True
         recipe = self._deps.recipe_reader.read_recipe(
             spec_id=spec_id, content_version=frame.frame_ref.content_version
@@ -964,16 +964,16 @@ class LiveFrameStore:
         coordinates = [cast("Mapping[str, str]", one["coordinates"]) for one in left_out]
         columns = tuple(dict.fromkeys(column for one in coordinates for column in one))
         rows = [[one.get(column) for column in columns] for one in coordinates]
-        coded = _code_labels(columns=columns, rows=rows, index=lambda: self._deps.code_index)
+        coded = code_labels(columns=columns, rows=rows, index=lambda: self._deps.code_index)
         refs = {
             ref: bare
-            for ref, bare in _capped_refs(columns=columns, rows=rows).items()
+            for ref, bare in capped_refs(columns=columns, rows=rows).items()
             if ref not in frame.labels and ref not in coded
         }
         read, labelled, _ = frame_labels.label_refs(
             self._deps,
             refs,
-            provenances=_provenance_cells(columns=columns, rows=rows),
+            provenances=provenance_cells(columns=columns, rows=rows),
             deadline=deadline,
         )
         labels = {**frame.labels, **coded, **read}

@@ -74,7 +74,7 @@ _REVISION_COLUMNS = (
 _COMPONENT_WRITE_TOKEN_INDEX = "component_write_token_sha256_key"
 
 
-def _next_composition_blocks(
+def next_composition_blocks(
     prior_blocks: list[dict], *, component_id: str, revision: int
 ) -> list[dict]:
     """Update an existing component block in place, or append a new block at the end."""
@@ -670,7 +670,7 @@ class _LiveWriteContext:
             )
             prior_blocks = list(cast("list[dict]", prior["blocks"])) if prior is not None else []
             prior_revision = cast(int, prior["revision"]) if prior is not None else 0
-            next_blocks = _next_composition_blocks(
+            next_blocks = next_composition_blocks(
                 prior_blocks, component_id=self.component_id, revision=record.revision
             )
             composition_revision = prior_revision + 1

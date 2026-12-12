@@ -14,7 +14,7 @@ from fastapi import Request, Response
 from dfo_data_tools.platform.web.static_response import encode_json_body, serve_encoded_json
 
 # Each door retains 8 MiB per generation. Over-budget bodies are encoded per request.
-_MAX_CACHED_BYTES = 8 * 1024 * 1024
+MAX_CACHED_BYTES = 8 * 1024 * 1024
 
 
 class GenerationBodyCache:
@@ -49,7 +49,7 @@ class GenerationBodyCache:
         if cached is None:
             cached = encode_json_body(build_payload())
             body, _etag = cached
-            if self._retained_bytes + len(body) <= _MAX_CACHED_BYTES:
+            if self._retained_bytes + len(body) <= MAX_CACHED_BYTES:
                 self._bodies[key] = cached
                 self._retained_bytes += len(body)
 

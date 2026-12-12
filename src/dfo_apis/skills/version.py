@@ -84,7 +84,7 @@ def served_wire_schemas() -> dict[str, dict[str, object]]:
     }
 
 
-def _compute_skills_capability_version(
+def compute_skills_capability_version(
     *,
     code_catalogue: CodeCatalogue = SKILLS_CODE_CATALOGUE,
     warning_catalogue: Mapping[str, tuple[str, str, str]] = SKILLS_WARNING_CATALOGUE,
@@ -112,4 +112,4 @@ def _compute_skills_capability_version(
 
 # This surface's `capability_version`, stamped on every skills_api
 # response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
-SKILLS_CAPABILITY_VERSION: str = _compute_skills_capability_version()
+SKILLS_CAPABILITY_VERSION: str = compute_skills_capability_version()

@@ -23,7 +23,7 @@ from dfo_data_tools.platform.vocabulary.columns import (
 
 logger = logging.getLogger(__name__)
 
-_LABEL_RESOLUTION_CAP = 300
+LABEL_RESOLUTION_CAP = 300
 """Distinct stat_var/entity/provenance refs `dfo_apis.presentation.frames.labels.resolve_labels` sends to
 `GraphReader.node_arcs_many` in one `load()` call. A ref beyond this cap
 keeps its raw-ref fallback rather than growing the batch further -- label
@@ -34,14 +34,14 @@ read budget (`dfo_apis.presentation.config.PRESENTATION_FRAMES_TIMEOUT_SECONDS`,
 default 30s)."""
 
 
-_UNIT_LABEL_CAP = 100
+UNIT_LABEL_CAP = 100
 """Distinct unit dcid refs `dfo_apis.presentation.frames.labels.resolve_labels` adds to the same batch, after the
-`_LABEL_RESOLUTION_CAP` dimension refs, so unit refs cannot crowd out stat_var, entity, or
+`LABEL_RESOLUTION_CAP` dimension refs, so unit refs cannot crowd out stat_var, entity, or
 provenance labels. A unit ref is a string `unit` cell or a string side of a composed unit. A
 unit ref beyond this cap keeps its raw ref."""
 
 
-_DESCRIPTION_LABEL_CAP = 300
+DESCRIPTION_LABEL_CAP = 300
 """Distinct refs a card's description labels (`graph_named_refs`), such as the variables a
 step summed or chose between, that `dfo_apis.presentation.frames.labels.resolve_labels` reads in their own label read beside
 the frame's, in step order (`step_named_refs`). A ref beyond this cap is worded by the label
@@ -54,16 +54,14 @@ _AXIS_COLUMN_PREFIX = f"{STAT_VAR_COLUMN}_"
 
 # Route `spec_` family refs to `dfo_apis.presentation.frames.labels.resolve_family_labels`.
 # Graph refs use other prefixes.
-_FAMILY_REF_PREFIX = "spec_"
+FAMILY_REF_PREFIX = "spec_"
 
 
 # A published derived frame's spec id. Its version stores no citation.
-_DERIVED_SPEC_PREFIX = "ops_"
+DERIVED_SPEC_PREFIX = "ops_"
 
 
-def _provenance_cells(
-    *, columns: Sequence[str], rows: Sequence[Sequence[object]]
-) -> frozenset[str]:
+def provenance_cells(*, columns: Sequence[str], rows: Sequence[Sequence[object]]) -> frozenset[str]:
     """The provenance dcids the `provenance` column of `rows` has."""
     if PROVENANCE_COLUMN not in columns:
         return frozenset()
@@ -75,7 +73,7 @@ def _provenance_cells(
 # refs. Unit dcid refs are labelled under their cap. Converted units do not need any label. A
 # composed unit is labelled side by side, a string side as a unit ref and a `StatVar` side as a
 # stat_var ref.
-def _capped_refs(
+def capped_refs(
     *,
     columns: Sequence[str],
     rows: Sequence[Sequence[object]],
@@ -84,8 +82,8 @@ def _capped_refs(
     named: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """The refs to label in `rows`, each mapped to the bare dcid a graph read takes: stat_var,
-    entity, and provenance refs up to `_LABEL_RESOLUTION_CAP`, then unit dcid refs up to
-    `_UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare dcids in `worded`,
+    entity, and provenance refs up to `LABEL_RESOLUTION_CAP`, then unit dcid refs up to
+    `UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare dcids in `worded`,
     then a composed unit's `StatVar` sides, count under the first cap ahead of the columns'
     refs, and a composed unit's string sides as unit refs. A ref in `named` is left out."""
     index_by_column = {column: position for position, column in enumerate(columns)}
@@ -130,26 +128,26 @@ def _capped_refs(
             )
 
     # Preserve row order when enforcing each cap. Later refs keep raw-ref fallbacks.
-    capped = dict(tuple(distinct.items())[:_LABEL_RESOLUTION_CAP])
+    capped = dict(tuple(distinct.items())[:LABEL_RESOLUTION_CAP])
     unit_refs = dict.fromkeys(
         part for part in unit_parts if isinstance(part, str) and part not in capped
     )
-    capped.update((ref, ref) for ref in tuple(unit_refs)[:_UNIT_LABEL_CAP])
+    capped.update((ref, ref) for ref in tuple(unit_refs)[:UNIT_LABEL_CAP])
     return capped
 
 
-def _described_refs(
+def described_refs(
     described: Sequence[str], *, read: Collection[str], named: Collection[str]
 ) -> tuple[str, ...]:
     """The bare dcids of `described` the description label read takes, in their order, up to
-    `_DESCRIPTION_LABEL_CAP`: each once, less those the frame's read takes (`read`) and
+    `DESCRIPTION_LABEL_CAP`: each once, less those the frame's read takes (`read`) and
     those present in `named`, either bare or as a `dcid:` ref."""
     kept = dict.fromkeys(
         ref
         for ref in described
         if ref not in read and ref not in named and STAT_VAR_REF_PREFIX + ref not in named
     )
-    return tuple(kept)[:_DESCRIPTION_LABEL_CAP]
+    return tuple(kept)[:DESCRIPTION_LABEL_CAP]
 
 
 def _axis_positions(*, columns: Sequence[str], rows: Sequence[Sequence[object]]) -> dict[int, str]:
@@ -164,7 +162,7 @@ def _axis_positions(*, columns: Sequence[str], rows: Sequence[Sequence[object]])
     }
 
 
-def _code_labels(
+def code_labels(
     *,
     columns: Sequence[str],
     rows: Sequence[Sequence[object]],
@@ -192,7 +190,7 @@ def _code_labels(
     return labels
 
 
-def _overlapping_under(
+def overlapping_under(
     doc: Mapping[str, object], *, index: Callable[[], CodeIndex]
 ) -> frozenset[str]:
     """The overlap policy a card counts the frame `doc`'s reporting organisations under
@@ -203,7 +201,7 @@ def _overlapping_under(
     return overlapping_reporters(index())
 
 
-def _codes_by_label(
+def codes_by_label(
     *,
     columns: Sequence[str],
     rows: Sequence[Sequence[object]],
@@ -237,7 +235,7 @@ def _codes_by_label(
     return by_label
 
 
-def _composed(
+def composed_of(
     record: DescriptionRecord | None, *, stored: StoredVersion
 ) -> Sequence[ComposedVariable]:
     """The composed variables of a computed version: its record's `computed.composed` entries,
@@ -261,7 +259,7 @@ def _composed(
         return []
 
 
-def _named_refs(
+def named_refs(
     record: DescriptionRecord | None, *, composed: Sequence[ComposedVariable]
 ) -> Iterator[str]:
     """The `dcid:` refs of the variables a computed version names: each step's `stat_var` in
@@ -274,7 +272,7 @@ def _named_refs(
         yield f"{STAT_VAR_REF_PREFIX}{entry.variable}"
 
 
-def _step_entities(record: DescriptionRecord | None) -> Iterator[str]:
+def step_entities(record: DescriptionRecord | None) -> Iterator[str]:
     """The bare dcids of the entities a computed version's steps record on their sides or
     narrow a side to (`bound_entities`), which a two-sided step names its sides by."""
     if record is not None and record.computed is not None:
@@ -282,7 +280,7 @@ def _step_entities(record: DescriptionRecord | None) -> Iterator[str]:
             yield from bound_entities(step)
 
 
-def _composed_sides(composed: Sequence[ComposedVariable]) -> list[str]:
+def composed_sides(composed: Sequence[ComposedVariable]) -> list[str]:
     """The `dcid:` refs of the variables on the sides of `composed`, in entry order."""
     return [
         f"{STAT_VAR_REF_PREFIX}{ref}" for entry in composed for ref in (*entry.first, *entry.second)

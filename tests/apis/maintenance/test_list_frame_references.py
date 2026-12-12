@@ -45,7 +45,7 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _store_recipe,
     _store_version,
 )
-from tests.apis.presentation.frames.test_frame_store_composition import _NoOpReferenceWriter
+from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
 from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.apis.stores.artifacts.conftest import FakeGCSBlob, FakeGCSClient
 
@@ -378,7 +378,7 @@ def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bo
         snapshots=stores.snapshot_reader,
         artifacts=stores.artifact_store,
         graph=None,
-        reference_writer=_NoOpReferenceWriter(),
+        reference_writer=NoOpReferenceWriter(),
         allowances=None,
         spec_reader=LiveSpecReader(store=stores.store),
         recipe_reader=stores.recipe_store,

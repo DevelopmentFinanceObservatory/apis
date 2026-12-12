@@ -43,7 +43,7 @@ _EXEMPLAR_CAPABILITY_VERSION = "pres_exemplar_placeholder"
 _EXEMPLAR_CATALOG_VERSION = "cv_exemplar_placeholder"
 
 
-def _render_refusal_exemplars(
+def render_refusal_exemplars(
     code_catalogue: CodeCatalogue, retry_modes: Mapping[str, RetryMode]
 ) -> dict[str, dict[str, object]]:
     """Render one sorted `ProblemDetails` body per code. The first includes every optional
@@ -101,7 +101,7 @@ def compute_presentation_capability_version(
 ) -> str:
     """Return the capability hash for `release` and the supplied refusal data."""
     refusal_exemplars = contextvars.copy_context().run(
-        _render_refusal_exemplars, code_catalogue, retry_modes
+        render_refusal_exemplars, code_catalogue, retry_modes
     )
     pinned_release_document = {
         **release_document(release, retry_modes=retry_modes),

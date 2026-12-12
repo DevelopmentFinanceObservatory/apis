@@ -501,8 +501,8 @@ class TestBaseVariables:
         """The unions keep neither the catalogue nor the code index they were built for
         alive once a reload replaces them."""
         catalogue, index = _base_catalogue(), _ledger_index()
-        built = members._variable_unions(catalogue, index)
-        assert members._variable_unions(catalogue, index) is built
+        built = members.variable_unions(catalogue, index)
+        assert members.variable_unions(catalogue, index) is built
         freed = weakref.ref(catalogue), weakref.ref(index)
         del catalogue, index, built
         gc.collect()
@@ -717,7 +717,7 @@ def test_a_cursor_decodes_only_under_its_own_binding(changed):
 
 def test_a_cursor_of_another_sort_key_revision_is_refused(monkeypatch):
     """A cursor issued before the sort keys changed would resume at a shifted position."""
-    monkeypatch.setattr(cursor, "_ORDER_REVISION", 1)
+    monkeypatch.setattr(cursor, "ORDER_REVISION", 1)
     token = cursor.encode(_BINDING, cursor.Position(key="110", dcid="x"))
     monkeypatch.undo()
 

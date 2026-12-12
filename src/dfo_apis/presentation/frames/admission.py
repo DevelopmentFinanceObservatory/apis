@@ -24,7 +24,7 @@ __all__ = [
 ]
 
 
-def _io_failure(
+def io_failure(
     *, action: str, digest: str, exc: Exception, retry_after_s: float | None = None
 ) -> FrameUnavailable:
     """Build a retryable I/O refusal that includes only the exception class."""
@@ -92,7 +92,7 @@ def frame_refusal(
     return None
 
 
-def _refused(location: StoredArtifactLocation, refusal: FrameRefusal) -> FrameUnavailable:
+def refused(location: StoredArtifactLocation, refusal: FrameRefusal) -> FrameUnavailable:
     """The `missing_rendering` the load answers for the stored frame at `location` that
     `frame_refusal` refuses."""
     match refusal:

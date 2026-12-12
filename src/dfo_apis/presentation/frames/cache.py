@@ -1,15 +1,15 @@
 """The cache of resolved frames that `dfo_apis.presentation.frames.frame_store.LiveFrameStore.load` serves from.
 
 `load()` caches resolved frames by `(spec_id, content_version)` up to 64 MiB, a canonical frame
-counted at its estimated resident size (`dfo_apis.presentation.frames.decode._document_bytes`) and a frame1 document at its byte
+counted at its estimated resident size (`dfo_apis.presentation.frames.decode.document_bytes`) and a frame1 document at its byte
 length. A pair keeps
 its first recipe, so the anchor is cached with the frame. A derived frame cached before it had a
 recipe is marked so, and each later load reads the recipe again until one exists. A load whose
 citation or documentation read failed is cached too, with the citation that read left, and a
-load once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed re-runs only the citation read, until one completes, so a
+load once `dfo_apis.presentation.frames.frame_store.RECHECK` has passed re-runs only the citation read, until one completes, so a
 failing read costs at most one read a minute and never refetches the frame bytes. A cached
 frame without a final description record is read the same way, at most once
-per `dfo_apis.presentation.frames.frame_store._RECHECK`: a load that late reads only the record, and the labels it names,
+per `dfo_apis.presentation.frames.frame_store.RECHECK`: a load that late reads only the record, and the labels it names,
 until the record is final. One load at a time refreshes a cached frame. A load that finds it
 refreshing waits for that load and serves what it cached, or, once its deadline passes,
 the words the cache has. A load caches its result only over the entry it read, so it never
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from dfo_data_tools.assembler.core.ports import ResolvedFrame
 
-_FRAME_CACHE_MAX_BYTES = 64 * 1024 * 1024
+FRAME_CACHE_MAX_BYTES = 64 * 1024 * 1024
 """Provisional (`limits.py`'s own naming-constant convention, mirrored here
 rather than added there -- this bound is `presentation_store`'s own cache,
 not an assembler-core resource maximum): total raw frame bytes this store's
@@ -36,7 +36,7 @@ per-instance cache holds before it evicts, oldest insertion first."""
 
 
 @dataclass(frozen=True, slots=True)
-class _CachedFrame:
+class CachedFrame:
     """A cached load: the frame bytes' size, the resolved frame, when a load next retries a
     citation read that did not complete (`None` once one has), whether its anchor is final, when
     a load next reads its description record, and when its words were read. A citation read
@@ -90,21 +90,21 @@ class FrameCache:
     def __init__(self, *, max_bytes: int) -> None:
         self._max_bytes = max_bytes
         self._lock = threading.Lock()
-        self._entries: dict[tuple[str, str], _CachedFrame] = {}
+        self._entries: dict[tuple[str, str], CachedFrame] = {}
         self._bytes = 0
         self._refreshing: set[tuple[str, str]] = set()
         self._refresh_ended = threading.Condition(self._lock)
 
-    def get(self, cache_key: tuple[str, str]) -> _CachedFrame | None:
+    def get(self, cache_key: tuple[str, str]) -> CachedFrame | None:
         with self._lock:
             return self._entries.get(cache_key)
 
     def put(
-        self, cache_key: tuple[str, str], entry: _CachedFrame, *, expected: _CachedFrame | None
+        self, cache_key: tuple[str, str], entry: CachedFrame, *, expected: CachedFrame | None
     ) -> None:
         """Byte-bounded insertion-order cache keyed by `(spec_id, content_version)`. Frame refs
         identify immutable bytes, so entries do not need any expiry; `load` refreshes an entry's words
-        and record in place (`_words_stale`, `_CachedFrame.description_due`). `entry` replaces
+        and record in place (`_words_stale`, `CachedFrame.description_due`). `entry` replaces
         the entry under `cache_key` only while that entry is `expected`, the one its load read
         (`None` for a key it found absent), so a load never overwrites a newer entry another
         load cached meanwhile. Eviction follows insertion order and can drop hot entries. Keep

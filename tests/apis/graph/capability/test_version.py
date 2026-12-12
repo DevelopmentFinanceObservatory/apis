@@ -18,79 +18,69 @@ pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
 def _baseline_capability_document() -> dict:
     return build_capabilities(
-        capability_version=version._EXEMPLAR_CAPABILITY_VERSION,
-        build=version._EXEMPLAR_BUILD,
+        capability_version=version.EXEMPLAR_CAPABILITY_VERSION,
+        build=version.EXEMPLAR_BUILD,
     ).model_dump(mode="json")
 
 
 class TestPerturbationsMoveTheToken:
     def test_node_pool_size_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         perturbed_document = _baseline_capability_document()
         perturbed_document["caps"]["node_pool_size"] += 1
 
-        perturbed = version._compute_graph_capability_version(
-            capability_document=perturbed_document
-        )
+        perturbed = version.compute_graph_capability_version(capability_document=perturbed_document)
 
         assert perturbed != baseline
 
     def test_resolve_timeout_seconds_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         perturbed_document = _baseline_capability_document()
         perturbed_document["caps"]["resolve_timeout_seconds"] += 1
 
-        perturbed = version._compute_graph_capability_version(
-            capability_document=perturbed_document
-        )
+        perturbed = version.compute_graph_capability_version(capability_document=perturbed_document)
 
         assert perturbed != baseline
 
     def test_node_timeout_seconds_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         perturbed_document = _baseline_capability_document()
         perturbed_document["caps"]["node_timeout_seconds"] += 1
 
-        perturbed = version._compute_graph_capability_version(
-            capability_document=perturbed_document
-        )
+        perturbed = version.compute_graph_capability_version(capability_document=perturbed_document)
 
         assert perturbed != baseline
 
     def test_max_dcid_chars_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         perturbed_document = _baseline_capability_document()
         perturbed_document["caps"]["max_dcid_chars"] += 1
 
-        perturbed = version._compute_graph_capability_version(
-            capability_document=perturbed_document
-        )
+        perturbed = version.compute_graph_capability_version(capability_document=perturbed_document)
 
         assert perturbed != baseline
 
     def test_door_liveness_flip_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         perturbed_document = _baseline_capability_document()
         perturbed_document["doors"][0]["live"] = False
 
-        perturbed = version._compute_graph_capability_version(
-            capability_document=perturbed_document
-        )
+        perturbed = version.compute_graph_capability_version(capability_document=perturbed_document)
 
         assert perturbed != baseline
 
     def test_code_catalogue_title_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         code, (title, detail) = next(iter(sorted(GRAPH_CODE_CATALOGUE.items())))
         mutated_catalogue = dict(GRAPH_CODE_CATALOGUE)
         mutated_catalogue[code] = (title + " (mutated)", detail)
 
-        perturbed = version._compute_graph_capability_version(code_catalogue=mutated_catalogue)
+        perturbed = version.compute_graph_capability_version(code_catalogue=mutated_catalogue)
 
         assert perturbed != baseline
 
     def test_wire_schema_property_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         mutated_schemas["health_response"] = {
             **mutated_schemas["health_response"],
@@ -98,7 +88,7 @@ class TestPerturbationsMoveTheToken:
             "required": [*mutated_schemas["health_response"].get("required", []), "mutated"],
         }
 
-        perturbed = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        perturbed = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert perturbed != baseline
 
@@ -106,7 +96,7 @@ class TestPerturbationsMoveTheToken:
         """`SourceCatalogue` is the sixth hashed wire schema; changing only
         its schema must move the token.
         """
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         mutated_schemas["source_catalogue_response"] = {
             **mutated_schemas["source_catalogue_response"],
@@ -117,44 +107,44 @@ class TestPerturbationsMoveTheToken:
             ],
         }
 
-        perturbed = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        perturbed = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert perturbed != baseline
 
     def test_retyping_the_statvar_description_field_moves_the_token(self):
         """`StatVarNode.description` is a served field, so its type is hashed even though
         `description` is also an annotation keyword."""
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         statvar = mutated_schemas["node_response"]["$defs"]["StatVarNode"]
         statvar["properties"]["description"] = {"type": "integer"}
 
-        perturbed = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        perturbed = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert perturbed != baseline
 
     def test_batch_response_schema_change_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         mutated_schemas["nodes_response"]["required"] = ["nodes", "mutated"]
 
-        perturbed = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        perturbed = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert perturbed != baseline
 
     def test_wire_schema_addition_moves_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         mutated_schemas["extra_schema"] = {"type": "object"}
 
-        perturbed = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        perturbed = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert perturbed != baseline
 
 
 class TestNonPerturbationsDoNotMoveTheToken:
     def test_wire_schema_description_edit_does_not_move_the_token(self):
-        baseline = version._compute_graph_capability_version()
+        baseline = version.compute_graph_capability_version()
         mutated_schemas = served_wire_schemas()
         # Mutate a description -- stripped before hashing
         # (strip_schema_annotations), so this must be a no-op on the token.
@@ -163,7 +153,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             "description": "a reworded, purely cosmetic description",
         }
 
-        unchanged = version._compute_graph_capability_version(wire_schemas=mutated_schemas)
+        unchanged = version.compute_graph_capability_version(wire_schemas=mutated_schemas)
 
         assert unchanged == baseline
 
@@ -193,15 +183,15 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="graph_whatever", build=build_b, data_builds=data_builds_b
         ).model_dump(mode="json")
 
-        token_a = version._compute_graph_capability_version(capability_document=document_a)
-        token_b = version._compute_graph_capability_version(capability_document=document_b)
+        token_a = version.compute_graph_capability_version(capability_document=document_a)
+        token_b = version.compute_graph_capability_version(capability_document=document_b)
 
         assert token_a == token_b
 
 
 def test_graph_capability_version_is_graph_prefixed_and_deterministic():
     assert version.GRAPH_CAPABILITY_VERSION.startswith("graph_")
-    assert version._compute_graph_capability_version() == version.GRAPH_CAPABILITY_VERSION
+    assert version.compute_graph_capability_version() == version.GRAPH_CAPABILITY_VERSION
 
 
 def test_graph_capability_version_is_stable_across_process_runs():

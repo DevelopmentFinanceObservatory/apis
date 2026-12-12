@@ -346,7 +346,7 @@ class _CatalogueLists:
 
 
 @functools.lru_cache(maxsize=1)
-def _catalogue_lists(build_id: str) -> _CatalogueLists:
+def catalogue_lists(build_id: str) -> _CatalogueLists:
     """The lists of the bound catalogue, built once per catalogue build from the source index,
     to match `GET /api/graph/sources`. `build_id` keys the cache and must identify the bound catalogue."""
     index = build_source_catalogue(registry=load_registry(), catalogue=current_catalogue())
@@ -370,14 +370,14 @@ def _catalogue_lists(build_id: str) -> _CatalogueLists:
 
 type _Unions = dict[str, tuple[Sequence[str], bool]]
 
-# The catalogue and code index `_variable_unions` last served, each by weak reference, with
+# The catalogue and code index `variable_unions` last served, each by weak reference, with
 # their unions, swapped whole so a reader never pairs one catalogue with another's unions. A
 # reload frees the pair it replaces.
 _held_unions: tuple[weakref.ref[Catalogue], weakref.ref[CodeIndex], _Unions] | None = None
 
 
-def _variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
-    """Each Dataset's or Provenance's variables (`_variables`) and whether every dataset
+def variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
+    """Each Dataset's or Provenance's variables (`variables`) and whether every dataset
     it reads lists its variables, filled as dcids are asked for, so each page of one
     listing reads the union built once. The unions belong to the catalogue and code index
     objects themselves, so another catalogue or index starts empty whatever build id or
@@ -450,7 +450,7 @@ def _children(dcid: str, index: CodeIndex) -> _Listing[CodeRow]:
 
 def _datasets(dcid: str) -> _Listing[MemberItem]:
     catalogue = current_catalogue()
-    datasets = _catalogue_lists(catalogue.build_id).datasets_by_source.get(dcid)
+    datasets = catalogue_lists(catalogue.build_id).datasets_by_source.get(dcid)
     if datasets is None:
         raise RelationLacked(dcid, "datasets")
     return _Listing(
@@ -462,7 +462,7 @@ def _datasets(dcid: str) -> _Listing[MemberItem]:
     )
 
 
-def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
+def variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     """A Dataset's variables are the union of the variables of the datasets its provenances
     belong to, each provenance read as the dataset it is a member of
     (`CodeIndex.dataset_of`), which keys the code index's variables. A dataset the code
@@ -477,7 +477,7 @@ def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     if (dataset := index.dataset_of(dcid)) != dcid:
         raise RelationLacked(dcid, "variables", listed_under=dataset)
     catalogue = current_catalogue()
-    provenances = _catalogue_lists(catalogue.build_id).provenances_by_dataset.get(dcid)
+    provenances = catalogue_lists(catalogue.build_id).provenances_by_dataset.get(dcid)
     if provenances is None:
         if dcid not in index.variables_by_provenance and catalogue.provenance(dcid) is None:
             raise RelationLacked(dcid, "variables")
@@ -485,7 +485,7 @@ def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     if (declared := split_dataset(index, dcid, provenances)) is not None:
         raise RelationLacked(dcid, "variables", listed_under=declared)
     datasets = tuple(dict.fromkeys(index.dataset_of(p) for p in provenances))
-    unions = _variable_unions(catalogue, index)
+    unions = variable_unions(catalogue, index)
     if (union := unions.get(dcid)) is None:
         held: list[Sequence[str]] = []
         for d in datasets:
@@ -633,7 +633,7 @@ async def _listing(
         case "datasets":
             return _datasets(dcid)
         case "variables":
-            return _variables(dcid, get_index())
+            return variables(dcid, get_index())
         case "members" | "countries":
             assert projection is not None, "a membership relation always names its projection"
             policy = _policy(request)
@@ -787,7 +787,7 @@ def _membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[Ro
 async def list_roots(request: Request) -> Response:
     index = get_index()
     catalogue = current_catalogue()
-    lists = _catalogue_lists(catalogue.build_id)
+    lists = catalogue_lists(catalogue.build_id)
     policy = _policy(request)
     code_systems = sorted(
         (

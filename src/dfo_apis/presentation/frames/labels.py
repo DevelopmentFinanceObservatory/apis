@@ -4,11 +4,11 @@ for `dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
 The other refs a card's description of the version labels, such as the variables a step summed
 or chose between (`dfo_apis.datasets.versions.manifests.description_steps.graph_named_refs`, without dimension
 values), are read in a separate label read, beside the frame's, in step order and under
-their cap (`dfo_apis.presentation.frames.refs._DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
+their cap (`dfo_apis.presentation.frames.refs.DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
 (`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
 theirs. A failure or deadline in that read, or an answer that leaves refs unread past its probe
 budget, costs only the refs it left unread: the frame keeps its labels and is cached, a load
-once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed reads only those refs again and names the computed variables afresh
+once `dfo_apis.presentation.frames.frame_store.RECHECK` has passed reads only those refs again and names the computed variables afresh
 from them, and a refresh keeps the labels the cached frame had for those refs alone. A ref the
 read confirms the graph names nothing for is final: it is not read again, and loses any label a
 refresh kept for it. A card words a ref no read labelled with the label its record kept at
@@ -24,7 +24,7 @@ use its catalogue row, its parent Dataset's name or the provenance's name, in th
 label.
 
 A decoded `stat_var_<code_system>` column has code dcids (`dfo_apis.datasets.frames.decode`). Each is
-labelled from the code index (`_code_labels`), with no graph read and outside the label read's
+labelled from the code index (`code_labels`), with no graph read and outside the label read's
 caps, so an observation group split by a breakdown is named by the code's label.
 
 A computed version's rows sit under variables the graph does not have, which its record names
@@ -42,7 +42,7 @@ the frame's labels as the first load reads them, under a fresh generation stamp.
 re-reads the frame's other words too, so a record arriving on a frame cached without one
 widens its citation read to every cited source. When its label read fails, the new record is
 cached with its names over the labels the frame had, under the old stamps, and both the
-record and the words are read again once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed. A name of two sides keeps both
+record and the words are read again once `dfo_apis.presentation.frames.frame_store.RECHECK` has passed. A name of two sides keeps both
 sides and the word between them within `LABEL_MAX` characters
 (`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
 characters.
@@ -69,14 +69,14 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     title_named,
 )
 from dfo_apis.presentation.frames.refs import (
-    _FAMILY_REF_PREFIX,
-    _capped_refs,
-    _code_labels,
-    _composed_sides,
-    _described_refs,
-    _named_refs,
-    _provenance_cells,
-    _step_entities,
+    FAMILY_REF_PREFIX,
+    capped_refs,
+    code_labels,
+    composed_sides,
+    described_refs,
+    named_refs,
+    provenance_cells,
+    step_entities,
 )
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
@@ -111,24 +111,24 @@ the load's time left when it starts. On the default 30 s load budget (29 s after
 that is 9.7 s. The Datasets description door bounds the same label read, with its source
 reads, at 10 s (`datasets_api.doors.description._GRAPH_READ_SECONDS`). A join of two
 64-member sums sends three serial rounds: its 128 refs in three chunk POSTs at once, one
-group retry of the refs answered empty, and one round of at most `_DESCRIPTION_PROBE_SLOTS`
+group retry of the refs answered empty, and one round of at most `DESCRIPTION_PROBE_SLOTS`
 probes, which leaves about 3 s a round on a cold graph. The anchor, World Development
 Indicators and citation reads that follow keep two thirds of the load's time."""
 
 
-_DESCRIPTION_PROBE_SLOTS = 8
+DESCRIPTION_PROBE_SLOTS = 8
 """Description label probes in flight at once, process-wide: half the 16 workers of the graph
 client's shared probe pool, so description reads can never fill it ahead of a frame's row
 probes or search's. A description read takes what is free when it starts, up to all of it."""
 
 
-_GRAPH_BACKENDS = 2
+GRAPH_BACKENDS = 2
 """The backends one graph read can span. `OriginGraphClient` gives each of its two backends a
 read's whole `individual_probe_budget`, so a description read reserves this many probe slots
 for each probe its budget allows."""
 
 
-class _ProbeSlots:
+class ProbeSlots:
     """A process-wide count of probe slots, which description label reads reserve while they
     run and return when they end."""
 
@@ -139,23 +139,23 @@ class _ProbeSlots:
     @contextmanager
     def budget(self) -> Generator[int]:
         """The `individual_probe_budget` a read takes: the free slots divided among
-        `_GRAPH_BACKENDS`, reserved for the block. If the result is zero, skip group
+        `GRAPH_BACKENDS`, reserved for the block. If the result is zero, skip group
         retries and individual probes. The read fails with every empty dcid marked
         unread (`described_labels`)."""
         with self._lock:
-            budget = self._free // _GRAPH_BACKENDS
-            self._free -= budget * _GRAPH_BACKENDS
+            budget = self._free // GRAPH_BACKENDS
+            self._free -= budget * GRAPH_BACKENDS
         try:
             yield budget
         finally:
             with self._lock:
-                self._free += budget * _GRAPH_BACKENDS
+                self._free += budget * GRAPH_BACKENDS
 
 
-_DESCRIPTION_PROBES = _ProbeSlots(_DESCRIPTION_PROBE_SLOTS)
+DESCRIPTION_PROBES = ProbeSlots(DESCRIPTION_PROBE_SLOTS)
 
 
-_DESCRIPTION_LABEL_POOL = ThreadPoolExecutor(
+DESCRIPTION_LABEL_POOL = ThreadPoolExecutor(
     max_workers=8, thread_name_prefix="frame-description-labels"
 )
 """Threads, process-wide, that run a load's description label read beside the frame's own
@@ -241,7 +241,7 @@ def resolve_labels(
     resolved to (`world_bank_descriptions`). `_Words.resolved` says the frame's label
     reads and the World Development Indicators description read succeeded, and
     `_Words.unread` names the refs the description label read left unread."""
-    worded = set(_step_entities(record))
+    worded = set(step_entities(record))
     described_refs: list[str] = []
     if record is not None:
         indexed = indexed_vocabulary(deps, labels={})
@@ -262,10 +262,10 @@ def resolve_labels(
     ref_labels, resolved, unread = resolve_ref_labels(
         deps,
         doc,
-        leading_refs=[*_composed_sides(composed), *warned],
+        leading_refs=[*composed_sides(composed), *warned],
         worded=sorted(worded),
         described=described_refs,
-        named=frozenset(_named_refs(record, composed=composed)),
+        named=frozenset(named_refs(record, composed=composed)),
         warned_provenances=warned_provenances,
         deadline=deadline,
     )
@@ -327,7 +327,7 @@ def resolve_ref_labels(
 ) -> tuple[dict[str, str], bool, tuple[str, ...]]:
     """Resolve labels for stat_var, entity, and provenance refs, capped at 300 in row
     order, with each code dcid a decoded axis column has labelled from the code index outside
-    the caps (`_code_labels`), then unit dcid refs, capped at 100 in row order, with the `dcid:`
+    the caps (`code_labels`), then unit dcid refs, capped at 100 in row order, with the `dcid:`
     refs of `warned_provenances` past both caps, and say whether the graph read succeeded. The
     provenance cells and `warned_provenances` are named as `label_refs` names a provenance.
     `leading_refs`, then a composed unit's `StatVar` sides, count as stat_var refs ahead of the
@@ -348,8 +348,8 @@ def resolve_ref_labels(
     if STAT_VAR_COLUMN not in columns:
         return {}, True, ()
     rows = tuple(cast("Sequence[Sequence[object]]", doc["rows"]))
-    coded = _code_labels(columns=columns, rows=rows, index=lambda: deps.code_index)
-    refs = _capped_refs(
+    coded = code_labels(columns=columns, rows=rows, index=lambda: deps.code_index)
+    refs = capped_refs(
         columns=columns,
         rows=rows,
         leading_refs=leading_refs,
@@ -358,7 +358,7 @@ def resolve_ref_labels(
     )
     warned = {ref: ref.removeprefix(STAT_VAR_REF_PREFIX) for ref in warned_provenances}
     refs.update(warned)
-    provenances = _provenance_cells(columns=columns, rows=rows) | set(warned.values())
+    provenances = provenance_cells(columns=columns, rows=rows) | set(warned.values())
     read = set(refs.values())
     refs.update((ref, ref) for ref in described if ref in provenances and ref not in read)
     labels, resolved, unread = label_refs(
@@ -366,7 +366,7 @@ def resolve_ref_labels(
         refs,
         provenances=provenances,
         deadline=deadline,
-        described=_described_refs(described, read=set(refs.values()), named=named | coded.keys()),
+        described=described_refs(described, read=set(refs.values()), named=named | coded.keys()),
     )
     return {**labels, **coded}, resolved, unread
 
@@ -451,7 +451,7 @@ def label_refs(
     provenance_refs: dict[str, list[str]] = {}
     graph_bare_to_refs: dict[str, list[str]] = {}
     for ref, bare in refs.items():
-        if bare.startswith(_FAMILY_REF_PREFIX):
+        if bare.startswith(FAMILY_REF_PREFIX):
             family_refs[ref] = bare
         elif bare in provenances:
             provenance_refs.setdefault(bare, []).append(ref)
@@ -486,7 +486,7 @@ def label_refs(
 
     beside = (
         submit_with_context(
-            _DESCRIPTION_LABEL_POOL, read_described, deps, described, deadline=deadline
+            DESCRIPTION_LABEL_POOL, read_described, deps, described, deadline=deadline
         )
         if described and family_read_ok and (graph_bare_to_refs or provenance_refs)
         else None
@@ -533,7 +533,7 @@ def read_described(
     and is not unread."""
     if not described:
         return {}, ()
-    family = {ref: ref for ref in described if ref.startswith(_FAMILY_REF_PREFIX)}
+    family = {ref: ref for ref in described if ref.startswith(FAMILY_REF_PREFIX)}
     graph_refs = [ref for ref in described if ref not in family]
     labels: dict[str, str] = {}
     unread: set[str] = set()
@@ -573,7 +573,7 @@ def described_labels(
     """Each of `dcids`, refs a card's description labels, labelled by its bare dcid from
     one `node_arcs_many` of `name` that stops at `deadline`, and the dcids the read left
     unread. The read probes as many refs alone as the probe slots free when it starts
-    allow (`_DESCRIPTION_PROBES`). A failed read, the deadline included, labels none and
+    allow (`DESCRIPTION_PROBES`). A failed read, the deadline included, labels none and
     leaves every dcid unread. A read that answers some dcids without confirming their
     empty answers, past its probe budget, leaves those unread
     (`dfo_data_tools.datacommons.graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
@@ -585,7 +585,7 @@ def described_labels(
         return {}, frozenset()
     started = time.monotonic()
     read_ok = False
-    with tallying_reads() as tally, _DESCRIPTION_PROBES.budget() as budget:
+    with tallying_reads() as tally, DESCRIPTION_PROBES.budget() as budget:
         try:
             arcs_by_bare = graph.node_arcs_many(
                 list(dcids),

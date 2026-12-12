@@ -521,7 +521,7 @@ def _entry_ttl(entry: SchemaEntry | UnTermsEntry) -> float | None:
     return entry.ttl_s if isinstance(entry, RefusedSchema) else None
 
 
-def _freeze(model: SchemaDocument | SchemaTerms | DatasetUsage | SchemaNodeView) -> FrozenJSON:
+def freeze(model: SchemaDocument | SchemaTerms | DatasetUsage | SchemaNodeView) -> FrozenJSON:
     return freeze_public_json(model.model_dump(mode="json"), max_age=_MAX_AGE_SECONDS)
 
 
@@ -558,9 +558,9 @@ def _build_entry(
             raise
         return RefusedSchema(error=partial(SchemaNoDfoDeclarationError, exc.node_count))
     started = time.monotonic()
-    document = _freeze(schema.document)
+    document = freeze(schema.document)
     document_at = time.monotonic()
-    terms = _freeze(schema.terms)
+    terms = freeze(schema.terms)
     ended = time.monotonic()
     logger.info(
         "schema encode took %d ms: document %d ms %d bytes; terms %d ms %d bytes",
@@ -764,7 +764,7 @@ def _freeze_usage(
         individual_probe_budget=None,
         deadline=deadline,
     )
-    return _freeze(build_usage(code_index=code_index, coverage=coverage, nodes=nodes))
+    return freeze(build_usage(code_index=code_index, coverage=coverage, nodes=nodes))
 
 
 async def _frozen_usage(deps: GraphDeps) -> FrozenJSON:
@@ -844,7 +844,7 @@ async def _frozen_un_terms(deps: GraphDeps, *, deadline: float | None = None) ->
                 ttl_s=max(SCHEMA_REFUSAL_TTL_SECONDS, exc.retry_after or 0.0),
             )
         else:
-            return {UN_TERMS_KEY: _freeze(terms)}
+            return {UN_TERMS_KEY: freeze(terms)}
         return {UN_TERMS_KEY: refusal}
 
     previous = un_terms.served
@@ -926,7 +926,7 @@ def _freeze_origin_usage(
     built = time.monotonic()
     if built >= deadline:
         raise TimeoutError(f"the {key.origin} usage build outlived its flight deadline")
-    frozen = _freeze(usage)
+    frozen = freeze(usage)
     ended = time.monotonic()
     logger.info(
         "origin usage %s under catalogue %s and content key %s took %d ms: build %d ms; "
@@ -1067,7 +1067,7 @@ async def _node_view_from(
                 logger.info("node view of %r: a paged read did not advance: %s", key.dcid, exc)
                 return {key: NodeViewMiss.NOT_ADVANCING}
             raise
-        return {key: _freeze(view)}
+        return {key: freeze(view)}
 
     try:
         found = await side.cache.aget_or_fetch_many(

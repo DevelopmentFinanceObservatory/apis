@@ -54,14 +54,14 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.presentation.conftest import SlowCreates
-from tests.apis.presentation.shares.test_shares_door import _Allowances
+from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store.conftest import FakePresentationStore
 
 _HEADERS = {"x-forwarded-for": "203.0.113.7"}
 _TOKEN = "x-dfo-write-token"
-_STORED = malaria_ethiopia_frame_ref()
-_MOVED = FrameRef(spec_id=_STORED.spec_id, content_version="cv_" + "b" * 32)
-_UNREADABLE = FrameRef(spec_id=_STORED.spec_id, content_version="cv_" + "e" * 32)
+STORED = malaria_ethiopia_frame_ref()
+MOVED = FrameRef(spec_id=STORED.spec_id, content_version="cv_" + "b" * 32)
+_UNREADABLE = FrameRef(spec_id=STORED.spec_id, content_version="cv_" + "e" * 32)
 _MOVED_BY = 1000.0
 _START = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
 _SITE = "https://dfo.example"
@@ -137,7 +137,7 @@ class _RefusingFrameStore(FakeFrameStore):
         return super().load(frame_ref=frame_ref)
 
 
-class _Door:
+class Door:
     def __init__(
         self,
         client: TestClient,
@@ -161,8 +161,8 @@ class _Door:
                 or {
                     "type": "line_chart",
                     "frame_ref": {
-                        "spec_id": _STORED.spec_id,
-                        "content_version": _STORED.content_version,
+                        "spec_id": STORED.spec_id,
+                        "content_version": STORED.content_version,
                     },
                     "select": {
                         "stat_var": "dcid:MalariaGrantDisbursements",
@@ -202,21 +202,21 @@ class _Door:
 
 
 @pytest.fixture
-def door(release_registry: FakeReleaseRegistry) -> Iterator[_Door]:
-    yield from _serve_door(release_registry, cors_origins=())
+def door(release_registry: FakeReleaseRegistry) -> Iterator[Door]:
+    yield from serve_door(release_registry, cors_origins=())
 
 
 @pytest.fixture
-def cors_door(release_registry: FakeReleaseRegistry) -> Iterator[_Door]:
-    yield from _serve_door(release_registry, cors_origins=(_SITE,))
+def cors_door(release_registry: FakeReleaseRegistry) -> Iterator[Door]:
+    yield from serve_door(release_registry, cors_origins=(_SITE,))
 
 
-def _serve_door(
+def serve_door(
     release_registry: FakeReleaseRegistry, *, cors_origins: tuple[str, ...]
-) -> Iterator[_Door]:
+) -> Iterator[Door]:
     frame_store = _RefusingFrameStore()
-    frame_store.put(resolved_frame=_frame(_STORED))
-    frame_store.put(resolved_frame=_frame(_MOVED, moved_by=_MOVED_BY))
+    frame_store.put(resolved_frame=_frame(STORED))
+    frame_store.put(resolved_frame=_frame(MOVED, moved_by=_MOVED_BY))
     newest = _Newest()
     presentation = FakePresentationStore()
     surface = presentation_surface(
@@ -224,13 +224,13 @@ def _serve_door(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=presentation),
-        allowances=_Allowances(limit=50),
+        allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
         newest_frames=newest,
     )
     app = create_app([surface], cors_origins=cors_origins)
     with TestClient(app, raise_server_exceptions=False, headers=_HEADERS) as client:
-        yield _Door(client, frame_store=frame_store, newest=newest, presentation=presentation)
+        yield Door(client, frame_store=frame_store, newest=newest, presentation=presentation)
 
 
 def _wire(frame: FrameRef) -> dict[str, str]:
@@ -241,7 +241,7 @@ def _values(body: dict) -> list[float]:
     return [row["value"] for row in body["rows"]]
 
 
-def _stated(resp) -> tuple[str, str, str]:
+def stated(resp) -> tuple[str, str, str]:
     body = resp.json()
     assert resp.headers["x-dfo-freshness"] == body["freshness"]
     return body["freshness"], body["frame"]["content_version"], body["mode"]
@@ -256,16 +256,16 @@ def _drawn_on(card: dict) -> str:
 @pytest.mark.parametrize(
     ("answer", "freshness", "frame"),
     [
-        (None, "current", _STORED),
-        (_MOVED, "current", _MOVED),
-        (NewestPending(retry_after_s=30), "pending", _STORED),
-        (RuntimeError("refresh refused"), "stale", _STORED),
-        (_UNREADABLE, "stale", _STORED),
+        (None, "current", STORED),
+        (MOVED, "current", MOVED),
+        (NewestPending(retry_after_s=30), "pending", STORED),
+        (RuntimeError("refresh refused"), "stale", STORED),
+        (_UNREADABLE, "stale", STORED),
     ],
     ids=["unchanged", "newer", "pending", "check-failed", "newer-unreadable"],
 )
 def test_a_live_slots_card_is_drawn_on_the_frame_its_data_serves(
-    door: _Door,
+    door: Door,
     answer: FrameRef | NewestPending | Exception | None,
     freshness: str,
     frame: FrameRef,
@@ -281,16 +281,16 @@ def test_a_live_slots_card_is_drawn_on_the_frame_its_data_serves(
     body = resp.json()
     assert (body["component_id"], body["revision"]) == (card, 1)
     assert body["freshness"] == resp.headers["x-dfo-freshness"] == freshness
-    assert _stated(data)[:2] == (freshness, frame.content_version)
+    assert stated(data)[:2] == (freshness, frame.content_version)
     assert _drawn_on(body) == frame.content_version
     assert resp.headers["access-control-allow-origin"] == "*"
     assert resp.headers["cache-control"] == "no-cache"
     assert resp.headers["x-dfo-checked-at"] == _START.isoformat()
-    assert door.newest.asked == [_STORED]
-    assert door.newest.renderings == [_rendering(_STORED)]
+    assert door.newest.asked == [STORED]
+    assert door.newest.renderings == [_rendering(STORED)]
 
 
-def test_a_live_slot_answers_once_the_task_create_its_check_offered_has_run(door: _Door):
+def test_a_live_slot_answers_once_the_task_create_its_check_offered_has_run(door: Door):
     """A live slot's newest-data check offers the refill queue of a file whose move facts are
     unread to the task create pool, and the door joins it before it answers."""
     share = door.share(door.card(), latest=True)
@@ -323,7 +323,7 @@ def _frameless_card_etag(share_id: str, body: Mapping[str, Any], *, mode: str) -
     return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
 
 
-def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: _Door):
+def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: Door):
     card = door.card()
     share = door.share(card, latest=False)
     read = door.client.get(f"/api/presentation/components/{card}").json()
@@ -338,18 +338,18 @@ def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: _Door)
     )
 
     assert resp.status_code == 200
-    assert resp.json() == {**read, "frame": _wire(_STORED), "freshness": "current"}
+    assert resp.json() == {**read, "frame": _wire(STORED), "freshness": "current"}
     assert resp.headers["cache-control"] == "public, max-age=300"
     assert etag.startswith('"') and etag.endswith('"')
     assert (again.status_code, again.content) == (304, b"")
     assert (frameless.status_code, frameless.headers["etag"]) == (200, etag)
-    assert frameless.json()["frame"] == _wire(_STORED)
+    assert frameless.json()["frame"] == _wire(STORED)
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
-    assert [entry["frame"]["content_version"] for entry in served] == [_STORED.content_version]
+    assert [entry["frame"]["content_version"] for entry in served] == [STORED.content_version]
     assert door.newest.asked == []
 
 
-def test_a_snapshot_slot_serves_its_cards_frame_as_json_rows_any_origin_may_read(door: _Door):
+def test_a_snapshot_slot_serves_its_cards_frame_as_json_rows_any_origin_may_read(door: Door):
     share = door.share(door.card(), latest=False)
 
     resp = door.data(share["id"])
@@ -361,7 +361,7 @@ def test_a_snapshot_slot_serves_its_cards_frame_as_json_rows_any_origin_may_read
     assert resp.headers["cache-control"] == "public, max-age=300"
     assert "x-dfo-checked-at" not in resp.headers
     body = resp.json()
-    assert _stated(resp) == ("current", _STORED.content_version, "snapshot")
+    assert stated(resp) == ("current", STORED.content_version, "snapshot")
     assert (body["share_id"], body["slot"], body["revision"]) == (share["id"], 1, 1)
     assert body["rows"] and {"series", "value", "time_period"} <= set(body["rows"][0])
     assert door.newest.asked == []
@@ -369,7 +369,7 @@ def test_a_snapshot_slot_serves_its_cards_frame_as_json_rows_any_origin_may_read
 
 @pytest.mark.parametrize("origin", [_SITE, "https://news.example"], ids=["listed", "other"])
 def test_with_cors_on_any_origin_reads_a_slots_headers_and_sends_if_none_match(
-    cors_door: _Door, origin: str
+    cors_door: Door, origin: str
 ):
     share = cors_door.share(cors_door.card(), latest=True)
     url = f"/api/presentation/shares/{share['id']}/slots/1/data"
@@ -403,7 +403,7 @@ def test_with_cors_on_any_origin_reads_a_slots_headers_and_sends_if_none_match(
     assert "access-control-allow-origin" not in write.headers
 
 
-def test_a_matching_if_none_match_answers_304_and_gzip_carries_the_etag_weak(door: _Door):
+def test_a_matching_if_none_match_answers_304_and_gzip_carries_the_etag_weak(door: Door):
     share = door.share(door.card(), latest=False)
     url = f"/api/presentation/shares/{share['id']}/slots/1/data"
     identity = door.client.get(url, headers={"accept-encoding": "identity"})
@@ -422,7 +422,7 @@ def test_a_matching_if_none_match_answers_304_and_gzip_carries_the_etag_weak(doo
     assert other.status_code == 200
 
 
-def test_csv_and_parquet_serve_the_same_rows_as_files(door: _Door):
+def test_csv_and_parquet_serve_the_same_rows_as_files(door: Door):
     share = door.share(door.card(), latest=False)
     rows = door.data(share["id"]).json()["rows"]
 
@@ -439,14 +439,14 @@ def test_csv_and_parquet_serve_the_same_rows_as_files(door: _Door):
 
 @pytest.mark.parametrize(
     ("latest", "served", "cache_control"),
-    [(True, _MOVED, "no-cache"), (False, _STORED, "public, max-age=300")],
+    [(True, MOVED, "no-cache"), (False, STORED, "public, max-age=300")],
     ids=["live-moved", "snapshot"],
 )
 def test_bundles_and_xlsx_serve_the_rows_of_the_frame_the_slot_serves(
-    door: _Door, latest: bool, served: FrameRef, cache_control: str
+    door: Door, latest: bool, served: FrameRef, cache_control: str
 ):
     share = door.share(door.card(), latest=latest)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     rows = door.data(share["id"])
     values = _values(rows.json())
 
@@ -482,10 +482,10 @@ def test_bundles_and_xlsx_serve_the_rows_of_the_frame_the_slot_serves(
     assert [row[header.index("value")] for row in cells] == values
     assert len({bundled.headers["etag"], xlsx_bundle.headers["etag"], xlsx.headers["etag"]}) == 3
     assert again.status_code == 304
-    assert _stated(rows)[1] == served.content_version
+    assert stated(rows)[1] == served.content_version
 
 
-def test_a_live_slot_checks_for_newer_data_at_most_once_per_fifteen_minutes(door: _Door):
+def test_a_live_slot_checks_for_newer_data_at_most_once_per_fifteen_minutes(door: Door):
     share = door.share(door.card(), latest=True)
 
     first = door.data(share["id"])
@@ -494,8 +494,8 @@ def test_a_live_slot_checks_for_newer_data_at_most_once_per_fifteen_minutes(door
     door.later(seconds=1)
     after = door.data(share["id"])
 
-    assert door.newest.asked == [_STORED, _STORED]
-    assert _stated(first) == ("current", _STORED.content_version, "live")
+    assert door.newest.asked == [STORED, STORED]
+    assert stated(first) == ("current", STORED.content_version, "live")
     assert first.headers["cache-control"] == "no-cache"
     assert first.headers["x-dfo-checked-at"] == _START.isoformat()
     assert within.headers["x-dfo-checked-at"] == _START.isoformat()
@@ -503,28 +503,28 @@ def test_a_live_slot_checks_for_newer_data_at_most_once_per_fifteen_minutes(door
     assert first.headers["etag"] == within.headers["etag"] == after.headers["etag"]
 
 
-def test_a_read_during_a_check_states_the_last_check_and_runs_none_of_its_own(door: _Door):
+def test_a_read_during_a_check_states_the_last_check_and_runs_none_of_its_own(door: Door):
     share = door.share(door.card(), latest=True)
     during = []
     door.newest.during = lambda: during.append(door.data(share["id"]))
     first = door.data(share["id"])
     door.later(minutes=15)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     door.newest.during = lambda: during.append(door.data(share["id"]))
     due = door.data(share["id"])
 
     (in_first, in_due) = during
-    assert door.newest.asked == [_STORED, _STORED]
-    assert _stated(in_first)[:2] == ("pending", _STORED.content_version)
+    assert door.newest.asked == [STORED, STORED]
+    assert stated(in_first)[:2] == ("pending", STORED.content_version)
     assert "x-dfo-checked-at" not in in_first.headers
-    assert _stated(first)[0] == "current"
-    assert _stated(in_due)[:2] == ("current", _STORED.content_version)
+    assert stated(first)[0] == "current"
+    assert stated(in_due)[:2] == ("current", STORED.content_version)
     assert in_due.headers["x-dfo-checked-at"] == _START.isoformat()
-    assert _stated(due)[:2] == ("current", _MOVED.content_version)
+    assert stated(due)[:2] == ("current", MOVED.content_version)
     assert due.headers["x-dfo-checked-at"] == (_START + timedelta(minutes=15)).isoformat()
 
 
-def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(door: _Door):
+def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(door: Door):
     share = door.share(door.card(), latest=True)
     door.data(share["id"])
     door.later(minutes=15)
@@ -542,13 +542,13 @@ def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(d
     door.clock.at = claim.next_check_at - timedelta(seconds=1)
     held = door.data(share["id"])
     door.later(seconds=1)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     freed = door.data(share["id"])
 
     assert claim.next_check_at - (_START + timedelta(minutes=15)) <= timedelta(minutes=2)
     assert len(door.newest.asked) == 3
     assert held.headers["x-dfo-checked-at"] == _START.isoformat()
-    assert _stated(freed)[:2] == ("current", _MOVED.content_version)
+    assert stated(freed)[:2] == ("current", MOVED.content_version)
 
 
 @pytest.mark.parametrize(
@@ -557,28 +557,28 @@ def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(d
     ids=["retry-time", "floor-one-second", "negative-floor", "ceiling-the-window"],
 )
 def test_a_pending_slot_is_checked_again_after_its_retry_time_and_not_before(
-    door: _Door, retry_after_s: float, due_in_s: int
+    door: Door, retry_after_s: float, due_in_s: int
 ):
     share = door.share(door.card(), latest=True)
     door.newest.answer = NewestPending(retry_after_s=retry_after_s)
     pending = door.data(share["id"])
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
 
     door.later(seconds=due_in_s - 1)
     early = door.data(share["id"])
     door.later(seconds=1)
     due = door.data(share["id"])
 
-    assert _stated(pending)[0] == _stated(early)[0] == "pending"
-    assert _stated(due)[:2] == ("current", _MOVED.content_version)
-    assert door.newest.asked == [_STORED, _STORED]
+    assert stated(pending)[0] == stated(early)[0] == "pending"
+    assert stated(due)[:2] == ("current", MOVED.content_version)
+    assert door.newest.asked == [STORED, STORED]
 
 
-def test_a_current_slot_waits_the_full_window_even_after_a_pending_check_was_short(door: _Door):
+def test_a_current_slot_waits_the_full_window_even_after_a_pending_check_was_short(door: Door):
     share = door.share(door.card(), latest=True)
     door.newest.answer = NewestPending(retry_after_s=30)
     door.data(share["id"])
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     door.later(seconds=30)
     door.data(share["id"])
 
@@ -587,38 +587,38 @@ def test_a_current_slot_waits_the_full_window_even_after_a_pending_check_was_sho
     door.later(seconds=1)
     door.data(share["id"])
 
-    assert _stated(within)[0] == "current"
+    assert stated(within)[0] == "current"
     assert len(door.newest.asked) == 3
 
 
 def test_a_live_slot_follows_newer_data_and_states_pending_and_stale_on_its_last_frame(
-    door: _Door,
+    door: Door,
 ):
     share = door.share(door.card(), latest=True)
     stored_values = _values(door.data(share["id"]).json())
     states = []
     for answer in (
-        _MOVED,
+        MOVED,
         NewestPending(retry_after_s=30),
         RuntimeError("refresh refused"),
-        _MOVED,
+        MOVED,
     ):
         door.later(minutes=15)
         door.newest.answer = answer
         resp = door.data(share["id"])
-        states.append((*_stated(resp)[:2], _values(resp.json()) == stored_values))
+        states.append((*stated(resp)[:2], _values(resp.json()) == stored_values))
 
     assert states == [
-        ("current", _MOVED.content_version, False),
-        ("pending", _MOVED.content_version, False),
-        ("stale", _MOVED.content_version, False),
-        ("current", _MOVED.content_version, False),
+        ("current", MOVED.content_version, False),
+        ("pending", MOVED.content_version, False),
+        ("stale", MOVED.content_version, False),
+        ("current", MOVED.content_version, False),
     ]
-    assert door.newest.asked == [_STORED] * 5
+    assert door.newest.asked == [STORED] * 5
 
 
 def test_a_live_slot_whose_card_cannot_draw_the_newer_frame_serves_its_own_as_stale(
-    door: _Door,
+    door: Door,
 ):
     share = door.share(door.card(), latest=True)
     door.newest.answer = _UNREADABLE
@@ -627,8 +627,8 @@ def test_a_live_slot_whose_card_cannot_draw_the_newer_frame_serves_its_own_as_st
     door.later(minutes=1)
     second = door.data(share["id"])
 
-    assert _stated(first) == _stated(second) == ("stale", _STORED.content_version, "live")
-    assert door.newest.asked == [_STORED]
+    assert stated(first) == stated(second) == ("stale", STORED.content_version, "live")
+    assert door.newest.asked == [STORED]
 
 
 def _deflated_apart() -> AnalysisRefused:
@@ -684,7 +684,7 @@ def _deflated_apart() -> AnalysisRefused:
 )
 @pytest.mark.parametrize("classifies", [True, False], ids=["classified", "classifier-raises"])
 def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
-    door: _Door,
+    door: Door,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     newest: object,
@@ -712,14 +712,14 @@ def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
     with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.shares.slots"):
         resp = door.data(share["id"])
 
-    assert _stated(resp)[0] == "stale"
+    assert stated(resp)[0] == "stale"
     (record,) = [one for one in caplog.records if line in one.getMessage()]
     assert getattr(record, JSON_FIELDS_ATTR) == fields
 
 
 @pytest.mark.parametrize("code", ["recipe_not_migrated", "recipe_frozen"])
 def test_a_live_slot_whose_recipe_no_run_replays_stays_stale_without_a_traceback(
-    door: _Door, caplog: pytest.LogCaptureFixture, code: str
+    door: Door, caplog: pytest.LogCaptureFixture, code: str
 ):
     """A derived card whose recipe no run replays keeps its last frame `stale`, logged with the
     refusal's code and no traceback, and is checked again only after `FRESHNESS_WINDOW`."""
@@ -731,18 +731,18 @@ def test_a_live_slot_whose_recipe_no_run_replays_stays_stale_without_a_traceback
     door.later(minutes=14)
     inside = door.data(share["id"])
 
-    assert _stated(first) == _stated(inside) == ("stale", _STORED.content_version, "live")
-    assert door.newest.asked == [_STORED]
+    assert stated(first) == stated(inside) == ("stale", STORED.content_version, "live")
+    assert door.newest.asked == [STORED]
     records = [one for one in caplog.records if one.name == "dfo_apis.presentation.shares.slots"]
     assert [(one.levelno, one.exc_info) for one in records] == [(logging.INFO, None)]
     assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": code}
 
 
-def test_a_slot_whose_stored_intent_no_longer_draws_tells_its_reader_not_to_retry(door: _Door):
+def test_a_slot_whose_stored_intent_no_longer_draws_tells_its_reader_not_to_retry(door: Door):
     """The share's reader cannot change the card's stored intent, so a refusal of it states
     `do_not_retry` where the card's own write would state `correct_and_retry`."""
     share = door.share(door.card(), latest=False)
-    door.frame_store.refusals[_STORED] = ConstraintViolation(
+    door.frame_store.refusals[STORED] = ConstraintViolation(
         constraint_id="comparable_units_required",
         pointer="/select",
         detail="exemplar",
@@ -784,7 +784,7 @@ def test_a_slot_whose_stored_intent_no_longer_draws_tells_its_reader_not_to_retr
     ],
 )
 def test_a_live_slot_serves_its_own_frame_until_a_transient_failure_s_wait_ends(
-    door: _Door, monkeypatch: pytest.MonkeyPatch, raised: Exception, wait_s: int | None
+    door: Door, monkeypatch: pytest.MonkeyPatch, raised: Exception, wait_s: int | None
 ):
     """A transient failure stores the slot `stale` on the card's own frame until its wait, and
     the reads inside it do not draw the failing frame. A permanent one stores it until the next
@@ -798,49 +798,49 @@ def test_a_live_slot_serves_its_own_frame_until_a_transient_failure_s_wait_ends(
 
     monkeypatch.setattr(LiveShareStore, "record_served", counting)
     share = door.share(door.card(), latest=True)
-    door.newest.answer = _MOVED
-    door.frame_store.refusals[_MOVED] = raised
+    door.newest.answer = MOVED
+    door.frame_store.refusals[MOVED] = raised
     served.clear()
 
     first = door.data(share["id"])
     door.later(seconds=(wait_s or 60) - 1)
     inside = door.data(share["id"])
-    moved_loads = door.frame_store.loads.count(_MOVED)
-    del door.frame_store.refusals[_MOVED]
+    moved_loads = door.frame_store.loads.count(MOVED)
+    del door.frame_store.refusals[MOVED]
     door.later(seconds=2)
     after = door.data(share["id"])
 
-    stale = ("stale", _STORED.content_version, "live")
-    assert _stated(first) == _stated(inside) == stale
+    stale = ("stale", STORED.content_version, "live")
+    assert stated(first) == stated(inside) == stale
     assert moved_loads == 1
     if wait_s is None:
-        assert _stated(after) == stale
-        assert door.newest.asked == [_STORED]
-        assert served == [_STORED] * 3
+        assert stated(after) == stale
+        assert door.newest.asked == [STORED]
+        assert served == [STORED] * 3
     else:
-        assert _stated(after) == ("current", _MOVED.content_version, "live")
-        assert door.newest.asked == [_STORED] * 2
-        assert served == [_STORED, _STORED, _MOVED]
+        assert stated(after) == ("current", MOVED.content_version, "live")
+        assert door.newest.asked == [STORED] * 2
+        assert served == [STORED, STORED, MOVED]
 
 
 @pytest.mark.parametrize("last_drawable", [True, False])
 def test_a_transient_failure_keeps_a_live_slot_on_its_last_good_frame(
-    door: _Door, last_drawable: bool
+    door: Door, last_drawable: bool
 ):
     """A slot current on a newer frame serves that frame `stale` through a transient failure of
     a newer one still, and keeps it through the pending check that follows. When that frame
     cannot be drawn either, the slot serves the card's own frame in its place."""
-    newer = FrameRef(spec_id=_STORED.spec_id, content_version="cv_" + "c" * 32)
+    newer = FrameRef(spec_id=STORED.spec_id, content_version="cv_" + "c" * 32)
     door.frame_store.refusals[newer] = FrameUnavailable(
         reason="io", detail="exemplar", retry_after_s=7.0
     )
     share = door.share(door.card(), latest=True)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     first = door.data(share["id"])
     door.later(minutes=16)
     door.newest.answer = newer
     if not last_drawable:
-        door.frame_store.refusals[_MOVED] = FrameUnavailable(reason="expired", detail="exemplar")
+        door.frame_store.refusals[MOVED] = FrameUnavailable(reason="expired", detail="exemplar")
     failed = door.data(share["id"])
     door.later(seconds=6)
     inside = door.data(share["id"])
@@ -848,10 +848,10 @@ def test_a_transient_failure_keeps_a_live_slot_on_its_last_good_frame(
     door.newest.answer = NewestPending(retry_after_s=30)
     pending = door.data(share["id"])
 
-    held = _MOVED if last_drawable else _STORED
-    assert _stated(first) == ("current", _MOVED.content_version, "live")
-    assert _stated(failed) == _stated(inside) == ("stale", held.content_version, "live")
-    assert _stated(pending) == ("pending", held.content_version, "live")
+    held = MOVED if last_drawable else STORED
+    assert stated(first) == ("current", MOVED.content_version, "live")
+    assert stated(failed) == stated(inside) == ("stale", held.content_version, "live")
+    assert stated(pending) == ("pending", held.content_version, "live")
     assert door.frame_store.loads.count(newer) == 1
 
 
@@ -859,28 +859,28 @@ def test_a_live_slot_with_no_datasets_surface_serves_its_cards_frame_as_stale(
     release_registry: FakeReleaseRegistry,
 ):
     frame_store = FakeFrameStore()
-    frame_store.put(resolved_frame=_frame(_STORED))
+    frame_store.put(resolved_frame=_frame(STORED))
     presentation = FakePresentationStore()
     surface = presentation_surface(
         frame_store=frame_store,
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=presentation),
-        allowances=_Allowances(limit=50),
+        allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
     )
     with TestClient(
         create_app([surface]), raise_server_exceptions=False, headers=_HEADERS
     ) as client:
-        door = _Door(client, frame_store=frame_store, newest=_Newest(), presentation=presentation)
+        door = Door(client, frame_store=frame_store, newest=_Newest(), presentation=presentation)
         share = door.share(door.card(), latest=True)
 
         resp = door.data(share["id"])
 
-    assert _stated(resp) == ("stale", _STORED.content_version, "live")
+    assert stated(resp) == ("stale", STORED.content_version, "live")
 
 
-def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
+def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: Door):
     share = door.share(door.card(), latest=True)
     door.data(share["id"])
     replaced = door.client.put(
@@ -892,10 +892,10 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
 
     door.data(share["id"])
 
-    assert door.newest.asked == [_STORED, _STORED]
+    assert door.newest.asked == [STORED, STORED]
 
 
-_FRAME_QUERY = f"spec_id={_STORED.spec_id}&content_version={_STORED.content_version}"
+_FRAME_QUERY = f"spec_id={STORED.spec_id}&content_version={STORED.content_version}"
 
 
 @pytest.mark.parametrize(
@@ -905,10 +905,10 @@ _FRAME_QUERY = f"spec_id={_STORED.spec_id}&content_version={_STORED.content_vers
         ("slots/0/data", 400, "request_invalid"),
         ("slots/1/data?format=zip", 400, "request_invalid"),
         ("slots/1/data?bundle=true", 400, "request_invalid"),
-        (f"slots/1/data?spec_id={_STORED.spec_id}", 400, "request_invalid"),
-        (f"slots/1?content_version={_STORED.content_version}", 400, "request_invalid"),
+        (f"slots/1/data?spec_id={STORED.spec_id}", 400, "request_invalid"),
+        (f"slots/1?content_version={STORED.content_version}", 400, "request_invalid"),
         (
-            f"slots/1?spec_id=spec-x&content_version={_STORED.content_version}",
+            f"slots/1?spec_id=spec-x&content_version={STORED.content_version}",
             400,
             "request_invalid",
         ),
@@ -937,7 +937,7 @@ _FRAME_QUERY = f"spec_id={_STORED.spec_id}&content_version={_STORED.content_vers
         "malformed-component-id",
     ],
 )
-def test_a_slot_the_share_does_not_have_refuses(door: _Door, path: str, status: int, code: str):
+def test_a_slot_the_share_does_not_have_refuses(door: Door, path: str, status: int, code: str):
     share = door.share(door.card(), latest=True)
 
     resp = door.client.get(f"/api/presentation/shares/{share['id']}/{path}")
@@ -961,7 +961,7 @@ def test_a_slot_the_share_does_not_have_refuses(door: _Door, path: str, status: 
     ],
 )
 def test_a_slot_whose_frame_does_not_load_answers_by_cause(
-    door: _Door,
+    door: Door,
     monkeypatch: pytest.MonkeyPatch,
     reason: str,
     status: int,
@@ -981,7 +981,7 @@ def test_a_slot_whose_frame_does_not_load_answers_by_cause(
     assert body["cause"]["code"] == reason
 
 
-def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: _Door):
+def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: Door):
     note = door.card({"type": "note_narration", "text": "Grants rose."})
     share = door.share(door.card(), note, latest=True, kind="canvas")
     door.client.put(
@@ -1002,10 +1002,10 @@ def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: _Door):
 
 
 def test_the_history_lists_each_frame_served_newest_first_with_its_retention(
-    door: _Door, monkeypatch: pytest.MonkeyPatch
+    door: Door, monkeypatch: pytest.MonkeyPatch
 ):
     held = (_START - timedelta(days=1)).isoformat()
-    retention = {_STORED: {"pinned": True}, _MOVED: {"pinned": False, "held_until": held}}
+    retention = {STORED: {"pinned": True}, MOVED: {"pinned": False, "held_until": held}}
 
     def stated(frame_ref: FrameRef, *, snapshot_reader) -> dict[str, object]:
         if frame_ref not in retention:
@@ -1020,11 +1020,11 @@ def test_the_history_lists_each_frame_served_newest_first_with_its_retention(
     door.data(share["id"])
     door.data(share["id"], format="csv")
     door.later(minutes=15)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     door.data(share["id"])
 
     resp = door.client.get(f"/api/presentation/shares/{share['id']}/history")
-    del retention[_STORED]
+    del retention[STORED]
     unreadable = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()
 
     assert resp.status_code == 200
@@ -1033,7 +1033,7 @@ def test_the_history_lists_each_frame_served_newest_first_with_its_retention(
     assert [
         (entry["slot"], entry["component_id"], entry["frame"]["content_version"])
         for entry in served
-    ] == [(1, card, _MOVED.content_version), (1, card, _STORED.content_version)]
+    ] == [(1, card, MOVED.content_version), (1, card, STORED.content_version)]
     assert [(entry["retention"], entry["fetchable"]) for entry in served] == [
         ({"pinned": False, "held_until": held}, False),
         ({"pinned": True}, True),
@@ -1045,7 +1045,7 @@ def test_the_history_lists_each_frame_served_newest_first_with_its_retention(
     )
 
 
-def _seed_timeline(door: _Door, share_id: str, times: list[datetime]) -> None:
+def _seed_timeline(door: Door, share_id: str, times: list[datetime]) -> None:
     """Replace the share's timeline with one emptied-slot entry per time, `id` in list order."""
     rows = door.presentation.state.served_frames
     rows[:] = [row for row in rows if row["share_id"] != share_id]
@@ -1065,7 +1065,7 @@ def _seed_timeline(door: _Door, share_id: str, times: list[datetime]) -> None:
         )
 
 
-def _pages(door: _Door, path: str, limit: int) -> list[dict]:
+def _pages(door: Door, path: str, limit: int) -> list[dict]:
     pages = [door.client.get(path, params={"limit": limit}).json()]
     while pages[-1]["next"] is not None:
         params = {"limit": limit, "before": pages[-1]["next"]}
@@ -1079,7 +1079,7 @@ def _pages(door: _Door, path: str, limit: int) -> list[dict]:
     ids=["apart", "one-millisecond"],
 )
 def test_the_history_pages_every_entry_once_in_the_order_it_lists_them(
-    door: _Door, offsets_us: list[int]
+    door: Door, offsets_us: list[int]
 ):
     share = door.share(door.card(), latest=True)
     path = f"/api/presentation/shares/{share['id']}/history"
@@ -1096,7 +1096,7 @@ def test_the_history_pages_every_entry_once_in_the_order_it_lists_them(
     assert [entry for page in pages for entry in page["served"]] == whole["served"]
 
 
-def test_the_history_holds_a_hundred_entries_unless_asked_for_more(door: _Door):
+def test_the_history_holds_a_hundred_entries_unless_asked_for_more(door: Door):
     share = door.share(door.card(), latest=True)
     path = f"/api/presentation/shares/{share['id']}/history"
     _seed_timeline(door, share["id"], [_START + timedelta(seconds=n) for n in range(101)])
@@ -1125,7 +1125,7 @@ def test_the_history_holds_a_hundred_entries_unless_asked_for_more(door: _Door):
     ids=["zero", "over-max", "not-a-number", "empty", "not-base64", "id-zero", "padded", "far"],
 )
 def test_a_history_limit_out_of_range_or_a_cursor_no_page_gave_refuses_request_invalid(
-    door: _Door, params: dict[str, str]
+    door: Door, params: dict[str, str]
 ):
     share = door.share(door.card(), latest=True)
 
@@ -1135,7 +1135,7 @@ def test_a_history_limit_out_of_range_or_a_cursor_no_page_gave_refuses_request_i
     assert resp.headers["access-control-allow-origin"] == "*"
 
 
-def test_the_history_reads_each_frames_retention_once(door: _Door, monkeypatch: pytest.MonkeyPatch):
+def test_the_history_reads_each_frames_retention_once(door: Door, monkeypatch: pytest.MonkeyPatch):
     read: list[FrameRef] = []
 
     def stated(frame_ref: FrameRef, *, snapshot_reader) -> dict[str, object]:
@@ -1149,12 +1149,12 @@ def test_the_history_reads_each_frames_retention_once(door: _Door, monkeypatch: 
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
 
     assert [(entry["frame"]["content_version"], entry["fetchable"]) for entry in served] == [
-        (_STORED.content_version, True)
+        (STORED.content_version, True)
     ] * 3
-    assert read == [_STORED]
+    assert read == [STORED]
 
 
-def test_a_create_and_a_replace_record_what_the_slots_show_before_any_read(door: _Door):
+def test_a_create_and_a_replace_record_what_the_slots_show_before_any_read(door: Door):
     first, second = door.card(), door.card()
     share = door.share(first, latest=True)
     history_path = f"/api/presentation/shares/{share['id']}/history"
@@ -1173,12 +1173,12 @@ def test_a_create_and_a_replace_record_what_the_slots_show_before_any_read(door:
         headers={_TOKEN: share["write_token"]},
     )
 
-    assert created == {(1, first, _STORED.content_version)}
-    assert shown() == {(1, first, _STORED.content_version), (1, second, _STORED.content_version)}
+    assert created == {(1, first, STORED.content_version)}
+    assert shown() == {(1, first, STORED.content_version), (1, second, STORED.content_version)}
     assert door.newest.asked == []
 
 
-def test_the_history_records_a_slot_a_replace_empties_and_refills(door: _Door):
+def test_the_history_records_a_slot_a_replace_empties_and_refills(door: Door):
     cards = [door.card(), door.card(), door.card()]
     share = door.share(*cards, latest=True, kind="canvas")
     share_path = f"/api/presentation/shares/{share['id']}"
@@ -1220,7 +1220,7 @@ def test_the_history_records_a_slot_a_replace_empties_and_refills(door: _Door):
     ]
 
 
-def test_a_slot_whose_card_becomes_a_note_records_an_empty_entry(door: _Door):
+def test_a_slot_whose_card_becomes_a_note_records_an_empty_entry(door: Door):
     card = door.card()
     note = door.card({"type": "note_narration", "text": "Grants rose."})
     share = door.share(card, latest=True)
@@ -1236,11 +1236,11 @@ def test_a_slot_whose_card_becomes_a_note_records_an_empty_entry(door: _Door):
     served = door.client.get(f"{share_path}/history").json()["served"]
     assert [(entry["component_id"], entry["frame"]) for entry in served] == [
         (None, None),
-        (card, {"spec_id": _STORED.spec_id, "content_version": _STORED.content_version}),
+        (card, {"spec_id": STORED.spec_id, "content_version": STORED.content_version}),
     ]
 
 
-def test_a_write_whose_history_cannot_be_recorded_commits_nothing(door: _Door):
+def test_a_write_whose_history_cannot_be_recorded_commits_nothing(door: Door):
     """A write records its history in its own transaction, so a failed record leaves no
     revision without its entries: the create stores no share and gives its unit back, the
     replace leaves the share at its revision, and a retry records both."""
@@ -1298,7 +1298,7 @@ def test_a_write_whose_history_cannot_be_recorded_commits_nothing(door: _Door):
     ] == [(1, second), (1, first)]
 
 
-def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serves(door: _Door):
+def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serves(door: Door):
     """A live slot whose card keeps its place serves its last check's frame, so a write that
     keeps the card records that frame and never the card's own, which viewers no longer see."""
     kept, added = door.card(), door.card()
@@ -1310,8 +1310,8 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
     }
     share = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS).json()
     share_path = f"/api/presentation/shares/{share['id']}"
-    door.newest.answer = _MOVED
-    assert _stated(door.data(share["id"]))[:2] == ("current", _MOVED.content_version)
+    door.newest.answer = MOVED
+    assert stated(door.data(share["id"]))[:2] == ("current", MOVED.content_version)
 
     replaced = door.client.put(
         share_path,
@@ -1326,13 +1326,13 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
     served = door.client.get(f"{share_path}/history").json()["served"]
     assert [
         entry["frame"]["content_version"] for entry in reversed(served) if entry["slot"] == 1
-    ] == [_STORED.content_version, _MOVED.content_version]
+    ] == [STORED.content_version, MOVED.content_version]
 
 
-def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: _Door):
+def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: Door):
     card, other = door.card(), door.card()
     share = door.share(card, other, latest=True, kind="canvas")
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     door.data(share["id"], 1)
     door.frame_store._pins.clear()
     snapshot_path = f"/api/presentation/shares/{share['id']}/snapshot"
@@ -1351,19 +1351,19 @@ def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: _
     )
     assert again.json() == body
     assert sorted(door.frame_store.pins, key=str) == sorted(
-        [(_MOVED, card), (_STORED, other)], key=str
+        [(MOVED, card), (STORED, other)], key=str
     )
     read = door.client.get(f"/api/presentation/shares/{share['id']}").json()
     assert read["mode"] == "snapshot"
     assert [slot["card"]["frame"]["content_version"] for slot in read["slots"]] == [
-        _MOVED.content_version,
-        _STORED.content_version,
+        MOVED.content_version,
+        STORED.content_version,
     ]
     door.later(hours=1)
     door.newest.asked.clear()
     first = door.data(share["id"], 1)
-    assert _stated(first) == ("current", _MOVED.content_version, "snapshot")
-    assert _drawn_on(door.slot_card(share["id"], 1).json()) == _MOVED.content_version
+    assert stated(first) == ("current", MOVED.content_version, "snapshot")
+    assert _drawn_on(door.slot_card(share["id"], 1).json()) == MOVED.content_version
     assert door.newest.asked == []
     replaced = door.client.put(
         f"/api/presentation/shares/{share['id']}",
@@ -1391,7 +1391,7 @@ def _hold(
     return read
 
 
-def _named(door: _Door, route: str, share_id: str, frame: FrameRef, **headers: str):
+def _named(door: Door, route: str, share_id: str, frame: FrameRef, **headers: str):
     path = f"/api/presentation/shares/{share_id}/slots/1{'/data' if route == 'data' else ''}"
     return door.client.get(path, params=_wire(frame), headers=headers)
 
@@ -1399,15 +1399,15 @@ def _named(door: _Door, route: str, share_id: str, frame: FrameRef, **headers: s
 @pytest.mark.parametrize("route", ["data", "card"])
 @pytest.mark.parametrize(
     ("frame", "freshness"),
-    [(_STORED, "stale"), (_MOVED, "current")],
+    [(STORED, "stale"), (MOVED, "current")],
     ids=["served-before-the-newest", "newest-served"],
 )
 def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
-    door: _Door, monkeypatch: pytest.MonkeyPatch, route: str, frame: FrameRef, freshness: str
+    door: Door, monkeypatch: pytest.MonkeyPatch, route: str, frame: FrameRef, freshness: str
 ):
-    read = _hold(monkeypatch, {_STORED: {"pinned": True}, _MOVED: {"pinned": True}})
+    read = _hold(monkeypatch, {STORED: {"pinned": True}, MOVED: {"pinned": True}})
     share = door.share(door.card(), latest=True)
-    door.newest.answer = _MOVED
+    door.newest.answer = MOVED
     moved = door.data(share["id"]) if route == "data" else door.slot_card(share["id"])
     history = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()
     read.clear()
@@ -1419,8 +1419,8 @@ def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
     assert named.status_code == 200, named.json()
     body = named.json()
     assert (body["frame"], body["freshness"]) == (_wire(frame), freshness)
-    assert moved.json()["frame"] == _wire(_MOVED)
-    moved_by = _MOVED_BY if frame == _MOVED else 0.0
+    assert moved.json()["frame"] == _wire(MOVED)
+    moved_by = _MOVED_BY if frame == MOVED else 0.0
     if route == "data":
         assert _values(body) == [row["value"] + moved_by for row in malaria_ethiopia_rows()]
     else:
@@ -1434,19 +1434,19 @@ def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
     assert (again.status_code, again.headers["etag"]) == (304, named.headers["etag"])
     assert again.headers["cache-control"] == "public, max-age=300"
     # The named reads ran no check and recorded nothing, so the slot still serves its check.
-    assert door.newest.asked == [_STORED]
+    assert door.newest.asked == [STORED]
     assert door.client.get(f"/api/presentation/shares/{share['id']}/history").json() == history
-    assert door.data(share["id"]).json()["frame"] == _wire(_MOVED)
+    assert door.data(share["id"]).json()["frame"] == _wire(MOVED)
 
 
-def _revised(door: _Door) -> tuple[str, int]:
+def _revised(door: Door) -> tuple[str, int]:
     """A card revised once: its component id and the revision the revise made."""
     created = door.client.post(
         "/api/presentation/components",
         json={
             "intent": {
                 "type": "line_chart",
-                "frame_ref": _wire(_STORED),
+                "frame_ref": _wire(STORED),
                 "select": {
                     "stat_var": "dcid:MalariaGrantDisbursements",
                     "recipient": "country/ETH",
@@ -1469,9 +1469,9 @@ def _revised(door: _Door) -> tuple[str, int]:
 @pytest.mark.parametrize("replacement", ["other-card", "new-revision"])
 @pytest.mark.parametrize("revalidate", [False, True], ids=["read", "revalidate"])
 def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_frame(
-    door: _Door, monkeypatch: pytest.MonkeyPatch, route: str, replacement: str, revalidate: bool
+    door: Door, monkeypatch: pytest.MonkeyPatch, route: str, replacement: str, revalidate: bool
 ):
-    _hold(monkeypatch, {_STORED: {"pinned": True}})
+    _hold(monkeypatch, {STORED: {"pinned": True}})
     if replacement == "other-card":
         first, then = (door.card(), 1), (door.card(), 1)
     else:
@@ -1485,7 +1485,7 @@ def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_f
     path = f"/api/presentation/shares/{share['id']}/slots/1{'/data' if route == 'data' else ''}"
 
     def read(card: tuple[str, int] | None, **headers: str):
-        named = _wire(_STORED)
+        named = _wire(STORED)
         if card is not None:
             named |= {"component_id": card[0], "revision": str(card[1])}
         return door.client.get(path, params=named, headers=headers)
@@ -1498,8 +1498,8 @@ def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_f
         headers={_TOKEN: share["write_token"]},
     )
     assert replaced.status_code == 200, replaced.json()
-    # Both cards were served on _STORED, so the frame alone names either.
-    assert door.slot_card(share["id"]).json()["frame"] == _wire(_STORED)
+    # Both cards were served on STORED, so the frame alone names either.
+    assert door.slot_card(share["id"]).json()["frame"] == _wire(STORED)
     headers = {"if-none-match": before.headers["etag"]} if revalidate else {}
 
     pinned_old, pinned_new, frame_only = read(first, **headers), read(then), read(None)
@@ -1514,7 +1514,7 @@ def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_f
 
 
 _GONE = RetentionUnreadable(
-    subject_id=_STORED.spec_id, content_version=_STORED.content_version, reason="revoked"
+    subject_id=STORED.spec_id, content_version=STORED.content_version, reason="revoked"
 )
 
 
@@ -1530,7 +1530,7 @@ _GONE = RetentionUnreadable(
     ],
 )
 def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retention_ended(
-    door: _Door,
+    door: Door,
     monkeypatch: pytest.MonkeyPatch,
     route: str,
     if_none_match: str | None,
@@ -1540,18 +1540,18 @@ def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retent
 ):
     held = (_START - timedelta(days=1)).isoformat()
     stored = _GONE if case == "no-servable-version" else {"pinned": False, "held_until": held}
-    _hold(monkeypatch, {_STORED: stored, _MOVED: {"pinned": True}})
+    _hold(monkeypatch, {STORED: stored, MOVED: {"pinned": True}})
     share = door.share(door.card(), latest=True)
     if case == "other-card":
-        # The slot served _MOVED for its first card, then a replace put another card in it.
-        door.newest.answer = _MOVED
+        # The slot served MOVED for its first card, then a replace put another card in it.
+        door.newest.answer = MOVED
         door.data(share["id"])
         door.client.put(
             f"/api/presentation/shares/{share['id']}",
             json={"cards": [{"component_id": door.card(), "revision": 1}]},
             headers={_TOKEN: share["write_token"]},
         )
-    frame = _MOVED if case in ("never-served", "other-card") else _STORED
+    frame = MOVED if case in ("never-served", "other-card") else STORED
     headers = {} if if_none_match is None else {"if-none-match": if_none_match}
 
     resp = _named(door, route, share["id"], frame, **headers)
@@ -1575,7 +1575,7 @@ def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retent
     ids=["store-unavailable", "unexpected-failure", "no-snapshot-reader"],
 )
 def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_and_never_410(
-    door: _Door,
+    door: Door,
     monkeypatch: pytest.MonkeyPatch,
     route: str,
     answer: Exception | None,
@@ -1583,10 +1583,10 @@ def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_
     code: str,
     retryable: bool,
 ):
-    _hold(monkeypatch, {_STORED: answer})
+    _hold(monkeypatch, {STORED: answer})
     share = door.share(door.card(), latest=True)
 
-    resp = _named(door, route, share["id"], _STORED)
+    resp = _named(door, route, share["id"], STORED)
 
     assert (resp.status_code, resp.json()["code"], resp.json()["retryable"]) == (
         status,

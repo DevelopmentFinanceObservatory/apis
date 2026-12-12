@@ -29,7 +29,7 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from tests.apis.graph.conftest import make_client
-from tests.apis.graph.schema.test_node_view import _ARCS, _BASE, _NAMES, _PROVENANCES, _FakeGraph
+from tests.apis.graph.schema.test_node_view import ARCS, BASE, NAMES, PROVENANCES, FakeGraph
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
@@ -39,9 +39,9 @@ _IDENTITY = {"Accept-Encoding": "identity"}
 
 # The mixer holds the base and DFO terms. The UN deployment holds its own nodes and `unCode`,
 # a UN property with no `undata` prefix.
-_MIXER_ARCS = tuple(arc for arc in _ARCS if not arc[0].startswith("undata"))
+_MIXER_ARCS = tuple(arc for arc in ARCS if not arc[0].startswith("undata"))
 _UN_ARCS = (
-    *(arc for arc in _ARCS if arc[0].startswith("undata")),
+    *(arc for arc in ARCS if arc[0].startswith("undata")),
     ("Thing", "typeOf", "Class"),
     ("Intangible", "typeOf", "Class"),
     ("Intangible", "subClassOf", "Thing"),
@@ -58,7 +58,7 @@ def _not_advancing() -> GraphReadError:
     return error
 
 
-def _out_reads(graph: _FakeGraph) -> int:
+def _out_reads(graph: FakeGraph) -> int:
     """The `->*` reads `graph` answered. A view of a node the graph lacks cancels or drops its
     other round-one reads, so only these count the same on every run."""
     return sum(method == "->*" for method, _, _ in graph.calls)
@@ -77,7 +77,7 @@ def _refusal(response) -> tuple[int, str, bool, str, str]:
 
 def test_a_base_class_is_read_from_the_mixer_and_cached(serve_catalogue):
     serve_catalogue(FakeCatalogue())
-    mixer, un = _FakeGraph(_MIXER_ARCS), _FakeGraph(_UN_ARCS)
+    mixer, un = FakeGraph(_MIXER_ARCS), FakeGraph(_UN_ARCS)
 
     with make_client(view_graph=mixer, un_view_graph=un) as client:
         response = client.get(_ROUTE + "Person", headers=_IDENTITY)
@@ -107,7 +107,7 @@ def test_a_base_class_is_read_from_the_mixer_and_cached(serve_catalogue):
 
 def test_a_un_series_is_read_from_the_un_deployment(serve_catalogue):
     serve_catalogue(FakeCatalogue())
-    mixer, un = _FakeGraph(_MIXER_ARCS), _FakeGraph(_UN_ARCS)
+    mixer, un = FakeGraph(_MIXER_ARCS), FakeGraph(_UN_ARCS)
 
     with make_client(view_graph=mixer, un_view_graph=un) as client:
         response = client.get(_ROUTE + "undata/eclac/SI_POV")
@@ -130,7 +130,7 @@ def test_the_un_deployment_is_never_read_where_the_un_origin_is_not_served(
     """A UN id is refused `origin_not_served` with no read; a non-UN id the mixer lacks is
     `node_not_held` without falling to the UN deployment."""
     serve_catalogue(FakeCatalogue(un_system_enabled=not un_reader))
-    mixer, un = _FakeGraph(_MIXER_ARCS), _FakeGraph(_UN_ARCS)
+    mixer, un = FakeGraph(_MIXER_ARCS), FakeGraph(_UN_ARCS)
 
     with make_client(view_graph=mixer, un_view_graph=un if un_reader else None) as client:
         response = client.get(_ROUTE + dcid)
@@ -149,7 +149,7 @@ def test_the_un_deployment_is_never_read_where_the_un_origin_is_not_served(
 
 def test_a_node_the_mixer_lacks_is_read_from_the_un_deployment(serve_catalogue):
     serve_catalogue(FakeCatalogue())
-    mixer, un = _FakeGraph(_MIXER_ARCS), _FakeGraph(_UN_ARCS)
+    mixer, un = FakeGraph(_MIXER_ARCS), FakeGraph(_UN_ARCS)
 
     with make_client(view_graph=mixer, un_view_graph=un) as client:
         response = client.get(_ROUTE + "unCode")
@@ -191,8 +191,8 @@ def test_a_refusal_is_kept_apart_from_the_views(
     """Each deployment's miss cache keeps its refusal, so a second request reads nothing. A
     view past its byte cap is refused without reading the UN deployment."""
     serve_catalogue(FakeCatalogue())
-    mixer = _FakeGraph(_MIXER_ARCS) if mixer_error is None else _Failing(mixer_error)
-    un = _FakeGraph(_UN_ARCS)
+    mixer = FakeGraph(_MIXER_ARCS) if mixer_error is None else _Failing(mixer_error)
+    un = FakeGraph(_UN_ARCS)
 
     with make_client(view_graph=mixer, un_view_graph=un) as client:
         response = client.get(_ROUTE + "NoSuchNode")
@@ -204,10 +204,10 @@ def test_a_refusal_is_kept_apart_from_the_views(
 
 def test_the_un_deployment_keeps_a_refusal_for_its_miss_ttl(serve_catalogue, monkeypatch):
     serve_catalogue(FakeCatalogue())
-    un = _FakeGraph(_UN_ARCS)
+    un = FakeGraph(_UN_ARCS)
     now = [0.0]
 
-    with make_client(view_graph=_FakeGraph(_MIXER_ARCS), un_view_graph=un) as client:
+    with make_client(view_graph=FakeGraph(_MIXER_ARCS), un_view_graph=un) as client:
         misses = client.app.state.graph_deps.node_views.un_misses
         monkeypatch.setattr(misses, "_clock", lambda: now[0])
         statuses = []
@@ -226,7 +226,7 @@ def test_a_generation_change_clears_the_mixer_refusals(serve_catalogue, monkeypa
     monkeypatch.setattr(graph_app, "release_shared_generation", lambda _generation: None)
     serve_catalogue(FakeCatalogue())
 
-    with make_client(view_graph=_FakeGraph(_MIXER_ARCS), un_view_graph=None) as client:
+    with make_client(view_graph=FakeGraph(_MIXER_ARCS), un_view_graph=None) as client:
         assert client.get(_ROUTE + "NoSuchNode").status_code == 404
         misses = client.app.state.graph_deps.node_views.base_misses
         assert misses.stats()["entries"] == 1
@@ -237,9 +237,9 @@ def test_a_generation_change_clears_the_mixer_refusals(serve_catalogue, monkeypa
 def test_made_up_dcids_evict_no_view(serve_catalogue, monkeypatch):
     monkeypatch.setattr(schema_door, "NODE_VIEW_CACHE_SIZE", 1)
     serve_catalogue(FakeCatalogue())
-    mixer = _FakeGraph(_MIXER_ARCS)
+    mixer = FakeGraph(_MIXER_ARCS)
 
-    with make_client(view_graph=mixer, un_view_graph=_FakeGraph(_UN_ARCS)) as client:
+    with make_client(view_graph=mixer, un_view_graph=FakeGraph(_UN_ARCS)) as client:
         assert client.get(_ROUTE + "Person").status_code == 200
         for made_up in ("NoSuchNode", "NorThis"):
             assert client.get(_ROUTE + made_up).status_code == 404
@@ -251,9 +251,9 @@ def test_made_up_dcids_evict_no_view(serve_catalogue, monkeypatch):
 def test_a_view_past_the_byte_budget_is_served_and_not_kept(serve_catalogue, monkeypatch):
     monkeypatch.setattr(schema_door, "NODE_VIEW_CACHE_BYTES", 100)
     serve_catalogue(FakeCatalogue())
-    mixer = _FakeGraph(_MIXER_ARCS)
+    mixer = FakeGraph(_MIXER_ARCS)
 
-    with make_client(view_graph=mixer, un_view_graph=_FakeGraph(_UN_ARCS)) as client:
+    with make_client(view_graph=mixer, un_view_graph=FakeGraph(_UN_ARCS)) as client:
         responses = [client.get(_ROUTE + "Person") for _ in range(2)]
 
     assert [response.status_code for response in responses] == [200, 200]
@@ -263,9 +263,9 @@ def test_a_view_past_the_byte_budget_is_served_and_not_kept(serve_catalogue, mon
 def _wire_entry(subject: str, value: str, arcs: Sequence[tuple[str, str, str]]) -> dict:
     return {
         "dcid": value,
-        "name": _NAMES.get(value, value),
+        "name": NAMES.get(value, value),
         "types": sorted(o for s, p, o in arcs if s == value and p == "typeOf"),
-        "provenanceId": _PROVENANCES.get(subject, _BASE),
+        "provenanceId": PROVENANCES.get(subject, BASE),
     }
 
 
@@ -278,8 +278,8 @@ def _wire(arcs: Sequence[tuple[str, str, str]]) -> httpx.MockTransport:
         for s, p, o in arcs:
             if s == node and (props is None or p in props):
                 found.setdefault(p, []).append(_wire_entry(s, o, arcs))
-        if node in _NAMES and props is None:
-            found["name"] = [{"value": _NAMES[node]}]
+        if node in NAMES and props is None:
+            found["name"] = [{"value": NAMES[node]}]
         return found
 
     def closure(node: str, prop: str) -> list[dict]:
@@ -329,7 +329,7 @@ def test_a_un_class_below_enumeration_reads_through_the_un_client(serve_catalogu
         generation=UnGeneration(),
     )
 
-    with un, make_client(view_graph=_FakeGraph(_MIXER_ARCS), un_view_graph=un) as client:
+    with un, make_client(view_graph=FakeGraph(_MIXER_ARCS), un_view_graph=un) as client:
         response = client.get(_ROUTE + "undata/eclac/SERIES")
 
     assert response.status_code == 200, response.text
@@ -339,8 +339,8 @@ def test_a_un_class_below_enumeration_reads_through_the_un_client(serve_catalogu
     assert chain["sub_class_of"] == ["Enumeration"]
 
 
-class _Failing(_FakeGraph):
-    """`_FakeGraph` whose `->*` read raises `error`."""
+class _Failing(FakeGraph):
+    """`FakeGraph` whose `->*` read raises `error`."""
 
     def __init__(self, error: Exception) -> None:
         super().__init__(_MIXER_ARCS)
@@ -385,9 +385,9 @@ def test_a_failed_view_answers_its_refusal_and_is_not_kept(
     # With no waits a 429 is not sent again, so each request reads once.
     monkeypatch.setattr(node_view, "RATE_LIMIT_WAITS_SECONDS", ())
     serve_catalogue(FakeCatalogue())
-    mixer = _FakeGraph(_MIXER_ARCS) if error is None else _Failing(error)
+    mixer = FakeGraph(_MIXER_ARCS) if error is None else _Failing(error)
 
-    with make_client(view_graph=mixer, un_view_graph=_FakeGraph(_UN_ARCS)) as client:
+    with make_client(view_graph=mixer, un_view_graph=FakeGraph(_UN_ARCS)) as client:
         response = client.get(_ROUTE + dcid)
         reads = _out_reads(mixer)
         client.get(_ROUTE + dcid)
@@ -403,8 +403,8 @@ def test_a_failed_view_answers_its_refusal_and_is_not_kept(
     assert _out_reads(mixer) == 2 * reads
 
 
-class _Blocking(_FakeGraph):
-    """`_FakeGraph` whose `->*` read of `Person` waits for `release`."""
+class _Blocking(FakeGraph):
+    """`FakeGraph` whose `->*` read of `Person` waits for `release`."""
 
     def __init__(self) -> None:
         super().__init__(_MIXER_ARCS)
@@ -431,7 +431,7 @@ def test_a_miss_past_every_flight_worker_is_refused_at_once(serve_catalogue, mon
     serve_catalogue(FakeCatalogue())
     mixer = _Blocking()
 
-    with make_client(view_graph=mixer, un_view_graph=_FakeGraph(_UN_ARCS)) as client:
+    with make_client(view_graph=mixer, un_view_graph=FakeGraph(_UN_ARCS)) as client:
         first: list[httpx.Response] = []
         running = threading.Thread(target=lambda: first.append(client.get(_ROUTE + "Person")))
         running.start()

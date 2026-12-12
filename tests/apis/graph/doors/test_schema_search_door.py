@@ -16,7 +16,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
-from tests.apis.graph.schema.test_origin_usage import _serving_releases, _SwappableReleases
+from tests.apis.graph.schema.test_origin_usage import SwappableReleases, serving_releases
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
@@ -405,9 +405,9 @@ def test_a_new_graph_release_misses_the_cache(serve_catalogue, shared_resolver, 
     same views hits."""
     serve_catalogue(FakeCatalogue())
     indicators = _Indicators(_ANSWERS)
-    releases = _SwappableReleases(release_keyed_alike("rev-1"))
+    releases = SwappableReleases(release_keyed_alike("rev-1"))
 
-    with _serving_releases(releases), _client(shared_resolver, indicators) as client:
+    with serving_releases(releases), _client(shared_resolver, indicators) as client:
         client.get(_ROUTE, params={"q": "out of pocket"})
         client.get(_ROUTE, params={"q": "out of pocket"})
         cached = len(indicators.calls)

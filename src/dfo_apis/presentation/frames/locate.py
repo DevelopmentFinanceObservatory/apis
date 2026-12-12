@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.presentation.frames.admission import _io_failure
+from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -155,5 +155,5 @@ def fetch_bytes(deps, canonical: StoredArtifactLocation) -> bytes:
             detail=f"artifact_digest {canonical.artifact_digest!r} is no longer stored",
         ) from exc
     except Exception as exc:
-        # Transport/driver failure -- see `_io_failure`.
-        raise _io_failure(action="fetching", digest=canonical.artifact_digest, exc=exc) from None
+        # Transport/driver failure -- see `io_failure`.
+        raise io_failure(action="fetching", digest=canonical.artifact_digest, exc=exc) from None

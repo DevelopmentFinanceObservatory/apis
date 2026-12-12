@@ -36,7 +36,7 @@ from dfo_data_tools.assembler.testing.frames import (
 )
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.presentation.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
-from tests.apis.presentation.frames.test_frame_store import _FakeSpecReader, _store
+from tests.apis.presentation.frames.test_frame_store import FakeSpecReader, build_store
 
 
 def _release_excluding(release: CatalogueRelease, member: str) -> CatalogueRelease:
@@ -903,7 +903,7 @@ def test_a_create_whose_frame_registry_read_fails_answers_a_declared_refusal(
     """A real frame store reads the registry to scope a frame ref's revocation check when it
     loads. Each fault that read can raise answers a declared refusal through the create route,
     never 500, and writes no component. A create pins nothing, so the load is the only read."""
-    spec_reader = _FakeSpecReader()
+    spec_reader = FakeSpecReader()
     if fault == "quarantined":
         spec_reader.quarantined = frozenset({malaria_ethiopia_frame_ref().spec_id})
     else:
@@ -912,7 +912,7 @@ def test_a_create_whose_frame_registry_read_fails_answers_a_declared_refusal(
             if fault == "unavailable"
             else SpecRegistryStoreError("spec registry read failed")
         )
-    live_store = _store(spec_reader=spec_reader)
+    live_store = build_store(spec_reader=spec_reader)
     surface = presentation_surface(
         frame_store=live_store,
         revision_store=revision_store,

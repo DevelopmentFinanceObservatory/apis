@@ -244,30 +244,30 @@ from dfo_apis.presentation.shares.access import (
     WriteTokenHeader,
     WriteTokenInvalid,
     WriteTokenRequired,
-    _share_import_gate,
     authorise_share_write,
+    share_import_gate,
 )
 from dfo_apis.presentation.shares.models import (
     MAX_LIVE_SHARE_DATA_CARDS,
     CreateShareBody,
     ShareCardBody,
     ShareCardsBody,
-    _card_count_refusal,
+    card_count_refusal,
 )
 from dfo_apis.presentation.shares.responses import (
-    _CardIdQuery,
-    _ContentVersionQuery,
-    _locations,
-    _matches,
-    _named_read,
-    _named_state,
-    _read_document,
-    _renderings,
-    _RevisionQuery,
-    _slot_headers,
-    _slot_response,
-    _SlotState,
-    _SpecIdQuery,
+    CardIdQuery,
+    ContentVersionQuery,
+    RevisionQuery,
+    SlotState,
+    SpecIdQuery,
+    locations,
+    matches,
+    named_read,
+    named_state,
+    read_document,
+    renderings,
+    slot_headers,
+    slot_response,
 )
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
@@ -554,7 +554,7 @@ async def _run[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
 
 
 def _created(share: ShareRecord, *, token: str, deps: SharesDeps) -> Response:
-    document = {**_locations(share, site=deps.site.public_site_url), "write_token": token}
+    document = {**locations(share, site=deps.site.public_site_url), "write_token": token}
     return JSONResponse(document, status_code=201, headers={"Cache-Control": "no-store"})
 
 
@@ -657,7 +657,7 @@ async def replace_share(
             raise ShareNotReplaceable(share_id)
         caller = resolve_caller(request, deps.caller)
         kind = "canvas" if current.kind == "card" and len(body.cards) > 1 else current.kind
-        if refusal := _card_count_refusal(kind, len(body.cards)):
+        if refusal := card_count_refusal(kind, len(body.cards)):
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
@@ -676,7 +676,7 @@ async def replace_share(
         share = deps.share_store.replace_share(
             share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
         )
-        return JSONResponse(_locations(share, site=deps.site.public_site_url))
+        return JSONResponse(locations(share, site=deps.site.public_site_url))
 
     return await _run(deps, job)
 
@@ -715,7 +715,7 @@ async def read_share(share_id: ShareIdPath, deps: SharesDepsDep) -> Response:
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
-        return JSONResponse(_read_document(share, site=deps.site.public_site_url))
+        return JSONResponse(read_document(share, site=deps.site.public_site_url))
 
     return await _run(deps, job)
 
@@ -747,9 +747,9 @@ async def post_share_snapshot(
                 share_id=share_id,
                 revision=current.revision,
                 frames=frames,
-                renderings=_renderings(current, revision_store=deps.revision_store),
+                renderings=renderings(current, revision_store=deps.revision_store),
             )
-        return JSONResponse(_locations(current, site=deps.site.public_site_url))
+        return JSONResponse(locations(current, site=deps.site.public_site_url))
 
     return await _run(deps, job)
 
@@ -871,19 +871,19 @@ async def read_share_sample(
 
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
-) -> _SlotState | None:
+) -> SlotState | None:
     """What slot `slot` of `share`, showing `card`, serves now, when a read need not check for
     newer data first: a note's card, a snapshot's frame, or a live slot's last check before it
     falls due. `None` for a live slot whose check is due or has never run, so the read runs it
     (`slots.serve_on_slot_frame`)."""
     if card.frame is None:
-        return _SlotState(frame=None, freshness="current", checked_at=None)
+        return SlotState(frame=None, freshness="current", checked_at=None)
     if share.mode == "snapshot":
-        return _SlotState(frame=card.frame, freshness="current", checked_at=None)
+        return SlotState(frame=card.frame, freshness="current", checked_at=None)
     check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
     if check is None or check.next_check_at <= deps.now():
         return None
-    return _SlotState(frame=check.frame, freshness=check.freshness, checked_at=check.checked_at)
+    return SlotState(frame=check.frame, freshness=check.freshness, checked_at=check.checked_at)
 
 
 def _redrawn_under(
@@ -904,7 +904,7 @@ def _redrawn_under(
 
 # The shape version of a slot reply's body. A change to what a body states for the same
 # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-_SLOT_BODY_VERSION = 4
+SLOT_BODY_VERSION = 4
 
 
 def _slot_etag(
@@ -912,18 +912,18 @@ def _slot_etag(
     *,
     slot: int,
     card: ShareCard,
-    state: _SlotState,
+    state: SlotState,
     variant: str,
     drawn_with: object,
 ) -> str:
     """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
-    answers 304 without drawing the body: the body's shape version (`_SLOT_BODY_VERSION`), the
+    answers 304 without drawing the body: the body's shape version (`SLOT_BODY_VERSION`), the
     share, its mode and the slot, the card revision, the frame served and its freshness,
     `variant` (the route and format), and `drawn_with`, whatever else the body states (a card
     read's retention, a newer frame's release and vocabulary). Equal inputs draw equal bodies,
     so they include one ETag."""
     validator = {
-        "body": _SLOT_BODY_VERSION,
+        "body": SLOT_BODY_VERSION,
         "share": share.id,
         "mode": share.mode,
         "slot": slot,
@@ -945,14 +945,14 @@ async def read_share_slot_data(
     slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
     format_: Annotated[SlotFormat, Query(alias="format", openapi_examples=FORMAT)] = "json",
     bundle: Annotated[bool, Query(openapi_examples=BUNDLE)] = False,
-    spec_id: _SpecIdQuery = None,
-    content_version: _ContentVersionQuery = None,
-    component_id: _CardIdQuery = None,
-    revision: _RevisionQuery = None,
+    spec_id: SpecIdQuery = None,
+    content_version: ContentVersionQuery = None,
+    component_id: CardIdQuery = None,
+    revision: RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     require_share_id(share_id)
-    named = _named_read(spec_id, content_version, component_id, revision)
+    named = named_read(spec_id, content_version, component_id, revision)
     if bundle and format_ == "json":
         raise RequestValidationError(
             [
@@ -966,7 +966,7 @@ async def read_share_slot_data(
         )
     variant = f"data:{format_}:bundle" if bundle else f"data:{format_}"
 
-    def etag(share: ShareRecord, card: ShareCard, state: _SlotState) -> str:
+    def etag(share: ShareRecord, card: ShareCard, state: SlotState) -> str:
         drawn_with = _redrawn_under(card, state.frame, worded=False, deps=deps)
         return _slot_etag(
             share, slot=slot, card=card, state=state, variant=variant, drawn_with=drawn_with
@@ -993,16 +993,16 @@ async def read_share_slot_data(
             state = (
                 _settled_state(share, slot=slot, card=card, deps=deps)
                 if resolved is None
-                else _named_state(resolved)
+                else named_state(resolved)
             )
-            if state is not None and _matches(if_none_match, tag := etag(share, card, state)):
-                headers = _slot_headers(share, state=state, etag=tag, named=resolved is not None)
+            if state is not None and matches(if_none_match, tag := etag(share, card, state)):
+                headers = slot_headers(share, state=state, etag=tag, named=resolved is not None)
                 return Response(status_code=304, headers=headers)
         data = serve_slot(
             share=share, slot=slot, format=format_, bundle=bundle, deps=deps, named=resolved
         )
-        tag = etag(share, card, _SlotState.of(data))
-        return _slot_response(
+        tag = etag(share, card, SlotState.of(data))
+        return slot_response(
             data, share=share, etag=tag, if_none_match=if_none_match, named=resolved is not None
         )
 
@@ -1013,16 +1013,16 @@ async def read_share_slot_card(
     share_id: ShareIdPath,
     deps: SharesDepsDep,
     slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
-    spec_id: _SpecIdQuery = None,
-    content_version: _ContentVersionQuery = None,
-    component_id: _CardIdQuery = None,
-    revision: _RevisionQuery = None,
+    spec_id: SpecIdQuery = None,
+    content_version: ContentVersionQuery = None,
+    component_id: CardIdQuery = None,
+    revision: RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     require_share_id(share_id)
-    named = _named_read(spec_id, content_version, component_id, revision)
+    named = named_read(spec_id, content_version, component_id, revision)
 
-    def etag(share: ShareRecord, card: ShareCard, state: _SlotState, retention: object) -> str:
+    def etag(share: ShareRecord, card: ShareCard, state: SlotState, retention: object) -> str:
         drawn_with = [retention, _redrawn_under(card, state.frame, worded=True, deps=deps)]
         return _slot_etag(
             share, slot=slot, card=card, state=state, variant="card", drawn_with=drawn_with
@@ -1044,9 +1044,9 @@ async def read_share_slot_card(
             else None
         )
         if if_none_match is not None and resolved is not None:
-            state = _named_state(resolved)
-            if _matches(if_none_match, tag := etag(share, card, state, resolved.retention)):
-                headers = _slot_headers(share, state=state, etag=tag, named=True)
+            state = named_state(resolved)
+            if matches(if_none_match, tag := etag(share, card, state, resolved.retention)):
+                headers = slot_headers(share, state=state, etag=tag, named=True)
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
             state = _settled_state(share, slot=slot, card=card, deps=deps)
@@ -1056,14 +1056,14 @@ async def read_share_slot_card(
                     if state.frame is not None
                     else None
                 )
-                if _matches(if_none_match, tag := etag(share, card, state, retention)):
-                    headers = _slot_headers(share, state=state, etag=tag)
+                if matches(if_none_match, tag := etag(share, card, state, retention)):
+                    headers = slot_headers(share, state=state, etag=tag)
                     return Response(status_code=304, headers=headers)
         data = serve_slot_card(share=share, slot=slot, deps=deps, named=resolved)
         # The read states its frame's retention as it read it, so the ETag hashes that.
         retention = json.loads(data.body)["retention"] if resolved is None else resolved.retention
-        tag = etag(share, card, _SlotState.of(data), retention)
-        return _slot_response(
+        tag = etag(share, card, SlotState.of(data), retention)
+        return slot_response(
             data, share=share, etag=tag, if_none_match=if_none_match, named=resolved is not None
         )
 
@@ -1338,7 +1338,7 @@ def build_shares_door(
                 "model": ShareImportResponse,
             }
         },
-        route_class_override=granted_route_class(_share_import_gate(effective_principals)),
+        route_class_override=granted_route_class(share_import_gate(effective_principals)),
         description="Store one of the website's shares under its own id, for the website's "
         "share migration job. Admits the share import principal alone. The body is the "
         "share's export line less its id, plus write_token_sha256. Pins the frames the share "

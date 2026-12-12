@@ -104,7 +104,7 @@ class UnTermsReader(Protocol):
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
 
-class _Pages:
+class Pages:
     """The page requests of one build, with its shared 429 budget, deadline and stop event."""
 
     def __init__(self, reader: UnTermsReader, *, deadline: float, stop: threading.Event) -> None:
@@ -184,7 +184,7 @@ def build_un_terms(
         UnTermsRateLimitedError: a listing still answered 429.
         GraphReadError: a listing failed or stopped advancing.
     """
-    pages = _Pages(reader, deadline=deadline, stop=stop if stop is not None else threading.Event())
+    pages = Pages(reader, deadline=deadline, stop=stop if stop is not None else threading.Event())
     listings = [(kind, _list(pages, kind)) for kind in _KINDS]
     for kind, subjects in listings:
         if not any(_declared_by_un(subject.provenances, catalogue) for subject in subjects):
@@ -209,7 +209,7 @@ def _declared_by_un(provenances: Collection[str], catalogue: Catalogue) -> bool:
     return bool(provenances) and declared_by(provenances, catalogue=catalogue) != "base"
 
 
-def _list(pages: _Pages, kind: TermKind) -> list[ArcSubject]:
+def _list(pages: Pages, kind: TermKind) -> list[ArcSubject]:
     """The distinct subjects of `kind <-typeOf`, each with every name and provenance of its
     entries.
 

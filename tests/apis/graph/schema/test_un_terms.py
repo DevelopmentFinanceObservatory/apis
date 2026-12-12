@@ -374,7 +374,7 @@ def test_a_stop_ends_a_429_wait_at_once(monkeypatch: pytest.MonkeyPatch):
 def test_a_429_waits_for_the_retry_after_it_names(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(un_terms_module, "UN_TERMS_RATE_LIMIT_WAITS_SECONDS", (0.0,))
     waits: list[float] = []
-    monkeypatch.setattr(un_terms_module._Pages, "_sleep", lambda _self, wait: waits.append(wait))
+    monkeypatch.setattr(un_terms_module.Pages, "_sleep", lambda _self, wait: waits.append(wait))
 
     build_un_terms(
         reader=FakeUnGraph(_UN_LISTINGS, faults={0: _rate_limited(retry_after=7.0)}),

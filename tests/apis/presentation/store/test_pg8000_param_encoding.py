@@ -11,7 +11,7 @@ import json
 import pytest
 from pg8000.converters import PY_TYPES, make_param
 
-from dfo_apis.presentation.store.revisions import _next_composition_blocks
+from dfo_apis.presentation.store.revisions import next_composition_blocks
 
 
 def _encoded_as_json(value: object) -> object:
@@ -28,7 +28,7 @@ def test_series_coordinates_write_param_encodes_as_valid_json():
 
 
 def test_composition_blocks_write_param_encodes_as_valid_json():
-    blocks = _next_composition_blocks([], component_id="cmp_1", revision=1)
+    blocks = next_composition_blocks([], component_id="cmp_1", revision=1)
     # Match the JSON serialization applied before the insert.
     param = json.dumps(blocks)
 

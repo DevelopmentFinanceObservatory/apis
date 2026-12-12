@@ -160,7 +160,7 @@ def test_past_budget_the_cache_stops_admitting_but_still_answers_correctly(monke
     `build_payload` every time rather than ever storing the declined
     entry.
     """
-    monkeypatch.setattr(response_cache, "_MAX_CACHED_BYTES", 1)
+    monkeypatch.setattr(response_cache, "MAX_CACHED_BYTES", 1)
 
     cache = GenerationBodyCache()
     generation = object()
@@ -215,7 +215,7 @@ def test_declining_a_new_entry_never_evicts_one_already_admitted(monkeypatch):
         build_payload=lambda: {"id": "a"},
     )
     # No budget left for anything past the entry already admitted for "a".
-    monkeypatch.setattr(response_cache, "_MAX_CACHED_BYTES", len(first.body))
+    monkeypatch.setattr(response_cache, "MAX_CACHED_BYTES", len(first.body))
 
     cache.respond(
         generation=generation,

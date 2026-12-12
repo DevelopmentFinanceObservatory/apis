@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.presentation.config import PresentationSettings, _PresentationDefaults
+from dfo_apis.presentation.config import PresentationDefaults, PresentationSettings
 
 
 def test_a_leftover_presentation_session_header_variable_is_ignored(
@@ -13,7 +13,7 @@ def test_a_leftover_presentation_session_header_variable_is_ignored(
     """A deployment that sets `PRESENTATION_SESSION_HEADER` starts normally."""
     monkeypatch.setenv("PRESENTATION_SESSION_HEADER", "x-dfo-session")
 
-    defaults = _PresentationDefaults()
+    defaults = PresentationDefaults()
 
     assert not hasattr(defaults, "session_header")
     assert defaults.components_max_concurrency >= 1

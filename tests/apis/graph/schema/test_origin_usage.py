@@ -488,7 +488,7 @@ def test_a_request_bound_to_another_catalogue_build_builds_the_body_again(
     assert builds.origins == ["base", "base"]
 
 
-class _SwappableReleases:
+class SwappableReleases:
     """A release service serving `release`, which a test swaps between requests."""
 
     def __init__(self, release: Release) -> None:
@@ -514,7 +514,7 @@ class _SwappableReleases:
 
 
 @contextmanager
-def _serving_releases(releases: _SwappableReleases) -> Iterator[None]:
+def serving_releases(releases: SwappableReleases) -> Iterator[None]:
     with release_service_module.singleton.poisoned_for_test(cast("ReleaseService", releases)):
         yield
 
@@ -534,9 +534,9 @@ def test_a_request_bound_to_another_release_builds_the_body_again(
     builds = _Counted()
     builds.install(monkeypatch)
     serve_catalogue(_catalogue(build_id="build-a"))
-    releases = _SwappableReleases(release_keyed_alike("rev-1"))
+    releases = SwappableReleases(release_keyed_alike("rev-1"))
 
-    with _serving_releases(releases), make_client() as client:
+    with serving_releases(releases), make_client() as client:
         first = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
         releases.release = release_keyed_alike("rev-2", changed=changed)
         swapped = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
@@ -650,7 +650,7 @@ def test_the_default_usage_body_is_build_usages_whatever_the_catalogue_holds(
     """The graph holds no Provenance node, so `build_usage` reads no node facts. The body
     carries no `terms` and no pattern's `measurement_denominator_unresolved`."""
     serve_catalogue(catalogue())
-    expected = schema_door._freeze(
+    expected = schema_door.freeze(
         build_usage(code_index=get_index(), coverage=_EmptyCoverageIndex(), nodes={})
     )
 

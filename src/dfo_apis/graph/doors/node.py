@@ -133,7 +133,7 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 logger = logging.getLogger(__name__)
 
-_ALLOWLIST: tuple[str, ...] = (
+ALLOWLIST: tuple[str, ...] = (
     "typeOf",
     "name",
     "description",
@@ -263,7 +263,7 @@ def _read_nodes_sync(
     label targets in one batched second read, skipped when no node has a target, then build
     every variable's definition (`card_definition.build_definitions`). Runs on the DCP
     executor, so every read shares one worker and one deadline."""
-    confirmed = graph.node_arcs_many(dcids, properties=_ALLOWLIST, deadline=deadline)
+    confirmed = graph.node_arcs_many(dcids, properties=ALLOWLIST, deadline=deadline)
     arcs: dict[str, Arcs] = {}
     kinds: dict[str, Kind] = {}
     from_index: set[str] = set()
@@ -324,7 +324,7 @@ class _Built:
 
 
 @dataclass(frozen=True, slots=True)
-class _Availability:
+class Availability:
     """Each variable's availability in one response, and the builds it read. A variable with
     no entry has none (`availability.UNAVAILABLE`)."""
 
@@ -343,7 +343,7 @@ class _NodeBuilder:
         admission: Admission,
         role_properties: tuple[str, ...],
         as_of: date | None,
-        availability: _Availability,
+        availability: Availability,
         deadline: float,
     ) -> None:
         self._read = read
@@ -616,7 +616,7 @@ def published_membership(request: Request) -> MembershipPolicy | None:
         return None
 
 
-def _admission(request: Request, deps: GraphDeps) -> Admission:
+def admission(request: Request, deps: GraphDeps) -> Admission:
     """One `Admission` per surface lifespan, kept on the app beside the deps it reads through,
     so its generation-keyed range cache outlives a request."""
     held: tuple[GraphDeps, Admission] | None = getattr(request.app.state, _ADMISSION_STATE, None)
@@ -672,28 +672,28 @@ async def _read(
     builder = _NodeBuilder(
         read=read,
         tables=tables,
-        admission=_admission(request, deps),
+        admission=admission(request, deps),
         role_properties=_role_properties(code_index),
         as_of=as_of,
-        availability=await _availability(deps, read.stat_vars, tables, deadline=answer_deadline),
+        availability=await availability(deps, read.stat_vars, tables, deadline=answer_deadline),
         deadline=answer_deadline,
     )
     return read, builder
 
 
-async def _availability(
+async def availability(
     deps: GraphDeps, stat_vars: list[str], tables: _Tables, *, deadline: float
-) -> _Availability:
+) -> Availability:
     """Every variable's availability in one profile read and one read of its inputs."""
     if not stat_vars:
-        return _Availability()
+        return Availability()
     profiles = await read_profiles(deps, stat_vars, deadline=deadline)
     if profiles is None:
-        return _Availability(reads=dict.fromkeys(stat_vars, NOT_SERVED))
+        return Availability(reads=dict.fromkeys(stat_vars, NOT_SERVED))
     reads = await read_availability(
         profiles, code_index=tables.code_index, membership=tables.membership, deadline=deadline
     )
-    return _Availability(
+    return Availability(
         reads=reads,
         built_from={
             "origin_catalogue": profiles.catalogue.build_id,

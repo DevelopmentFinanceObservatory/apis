@@ -410,7 +410,7 @@ class TestParties:
             executor.shutdown()
         monkeypatch.setattr(
             node_door,
-            "_admission",
+            "admission",
             lambda _request, _deps: Admission(graph, graph_executor=executor),
         )
         try:

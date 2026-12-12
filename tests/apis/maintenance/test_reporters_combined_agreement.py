@@ -56,7 +56,7 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _mint,
 )
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.apis.presentation.frames.test_frame_store_composition import _NoOpReferenceWriter
+from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
 from tests.data_tools.description._kit import validate_description
 
 _SUM = {"groupby": {"by": ["recipient"], "op": "sum"}}
@@ -146,7 +146,7 @@ def _read_everywhere(rig: _Rig, spec_id: str, content_version: str) -> list[Any]
         snapshots=LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW),
         artifacts=rig.artifacts,
         graph=None,
-        reference_writer=_NoOpReferenceWriter(),
+        reference_writer=NoOpReferenceWriter(),
         allowances=None,
         spec_reader=LiveSpecReader(store=rig.store),
         description_reader=LiveDescriptionStore(store=rig.store),

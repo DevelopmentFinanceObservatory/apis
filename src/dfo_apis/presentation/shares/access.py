@@ -45,7 +45,7 @@ class ShareImportNotPermitted(Exception):
         super().__init__(detail)
 
 
-def _share_import_gate(principals: Principals) -> Callable[[Request], Principal]:
+def share_import_gate(principals: Principals) -> Callable[[Request], Principal]:
     """The check the import route runs before FastAPI reads its body: the caller must have
     `share_import` under `principals`.
 

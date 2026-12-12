@@ -400,7 +400,7 @@ class _Neighbour:
     instances: SchemaInstances | None = None
 
 
-class _Neighbours:
+class Neighbours:
     """The view's neighbours by dcid, each merged over every answer that names it. The centre
     is left out."""
 
@@ -507,7 +507,7 @@ def _build(
     left_out: dict[tuple[str, str], int] = {}
     other_properties = node_other_properties(dcid, entry, left_out)
     types = set(arcs[_TYPE_OF])
-    neighbours = _Neighbours(dcid)
+    neighbours = Neighbours(dcid)
     capped = set(left_out) | {(dcid, prop) for prop in large}
     for prop in (_TYPE_OF, *IN_ARCS):
         for target in entry.get(prop, ()):
@@ -590,7 +590,7 @@ def _read_descendants(
     children: Sequence[str],
     children_capped: bool,
     reads: _Reads,
-    neighbours: _Neighbours,
+    neighbours: Neighbours,
     capped: set[tuple[str, str]],
 ) -> set[str]:
     """The classes below Class `dcid`, from its narrower `children` down, one `<-subClassOf`
@@ -664,7 +664,7 @@ def _finish_value_list(
     *,
     parents: Collection[str],
     descendants: Collection[str],
-    neighbours: _Neighbours,
+    neighbours: Neighbours,
     capped: set[tuple[str, str]],
 ) -> SchemaInstances:
     """Join round two of value list `dcid` and mark each of its `descendants` as a list.
@@ -673,7 +673,7 @@ def _finish_value_list(
     if value_list.edges is not None:
         edges = _join_chain(value_list.edges.result(), neighbours)
         edges[dcid] = set(parents)
-        _mark_chain(edges, exclude=dcid, neighbours=neighbours)
+        mark_chain(edges, exclude=dcid, neighbours=neighbours)
 
     member_subjects = [subject for subject in members.subjects if subject.property == _TYPE_OF]
     for subject in member_subjects:
@@ -690,7 +690,7 @@ def _finish_value_list(
 
 
 def _read_range_lists(
-    range_classes: Sequence[str], *, reads: _Reads, neighbours: _Neighbours
+    range_classes: Sequence[str], *, reads: _Reads, neighbours: Neighbours
 ) -> None:
     """Round two of a property: the closure of each of `range_classes`, marking each that
     descends from `Enumeration` as a value list."""
@@ -705,7 +705,7 @@ def _read_value(
     *,
     type_classes: Sequence[str],
     reads: _Reads,
-    neighbours: _Neighbours,
+    neighbours: Neighbours,
     capped: set[tuple[str, str]],
 ) -> None:
     """Rounds two and three of value `dcid`: each type class's `<-rangeIncludes` subjects and
@@ -732,13 +732,13 @@ def _read_value(
         return
 
     edges = _join_chain(reads.edges(sorted(chain)).result(), neighbours)
-    _mark_chain(edges, exclude=dcid, neighbours=neighbours)
+    mark_chain(edges, exclude=dcid, neighbours=neighbours)
     for type_class in lists:
         neighbours.mark_list(type_class, SchemaInstances(refs=[dcid], complete=False))
 
 
 def _join_chain(
-    answer: Mapping[str, Mapping[str, Sequence[ArcTarget]] | None], neighbours: _Neighbours
+    answer: Mapping[str, Mapping[str, Sequence[ArcTarget]] | None], neighbours: Neighbours
 ) -> dict[str, set[str]]:
     """Add each class the edges `answer` read and each `subClassOf` parent it names as
     neighbours, link each edge, and return the parents by class."""
@@ -759,8 +759,8 @@ def _join_chain(
     return edges
 
 
-def _mark_chain(
-    edges: Mapping[str, Collection[str]], *, exclude: str, neighbours: _Neighbours
+def mark_chain(
+    edges: Mapping[str, Collection[str]], *, exclude: str, neighbours: Neighbours
 ) -> None:
     """Mark each class of `edges` whose read `subClassOf` edges reach `Enumeration` as listing
     instances it has not listed, `exclude` left alone. One walk down the edges from

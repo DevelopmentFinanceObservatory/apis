@@ -29,7 +29,7 @@ __all__ = [
 ]
 
 
-class _PresentationDefaults(BaseSettings):
+class PresentationDefaults(BaseSettings):
     """The safe-default tier: read once at import, each field validated by
     pydantic. An unparseable or below-minimum value raises
     `pydantic.ValidationError`, translated below into a `ValueError` naming
@@ -59,7 +59,7 @@ class _PresentationDefaults(BaseSettings):
 
 
 try:
-    _defaults = _PresentationDefaults()
+    _defaults = PresentationDefaults()
 except ValidationError as exc:
     raise ValueError(env_validation_error_message(exc, env_prefix="PRESENTATION_")) from exc
 

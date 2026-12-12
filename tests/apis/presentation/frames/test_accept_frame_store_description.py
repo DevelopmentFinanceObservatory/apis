@@ -30,16 +30,16 @@ from dfo_data_tools.description.records.facts import (
     VariableFacts,
 )
 from tests.apis.presentation.frames.test_frame_store import (
-    _COMPOSED_ROWS,
-    _QUOTIENT_ENTRY,
-    _QUOTIENT_LABEL,
-    _STEPS_WITHOUT_STAT_VAR,
-    _SUM_ENTRY,
-    _Clock,
-    _computed_frame_store,
-    _happy_path_fixture,
-    _ops_happy_path_fixture,
-    _store,
+    COMPOSED_ROWS,
+    QUOTIENT_ENTRY,
+    QUOTIENT_LABEL,
+    STEPS_WITHOUT_STAT_VAR,
+    SUM_ENTRY,
+    Clock,
+    build_store,
+    computed_frame_store,
+    happy_path_fixture,
+    ops_happy_path_fixture,
 )
 
 
@@ -143,8 +143,8 @@ def _reader() -> _FakeDescriptionReader:
 
 
 _FIXTURES = [
-    pytest.param(_happy_path_fixture, id="dataset-version"),
-    pytest.param(_ops_happy_path_fixture, id="computed-version"),
+    pytest.param(happy_path_fixture, id="dataset-version"),
+    pytest.param(ops_happy_path_fixture, id="computed-version"),
 ]
 
 
@@ -153,7 +153,7 @@ def test_load_attaches_the_versions_record_and_caches_it_with_the_frame(fixture)
     snapshots, artifacts, frame_ref, digest = fixture()
     reader = _reader()
     _put_with_inputs(reader, frame_ref)
-    store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
+    store = build_store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
     first = store.load(frame_ref=frame_ref)
     second = store.load(frame_ref=frame_ref)
@@ -172,8 +172,10 @@ def test_an_absent_record_is_read_again_past_the_recheck_wait_without_refetching
     A load within the recheck wait serves the cached frame without reading the record."""
     snapshots, artifacts, frame_ref, digest = fixture()
     reader = _reader()
-    clock = _Clock()
-    store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader, now=clock)
+    clock = Clock()
+    store = build_store(
+        snapshots=snapshots, artifacts=artifacts, description_reader=reader, now=clock
+    )
 
     before = store.load(frame_ref=frame_ref)
     _put_with_inputs(reader, frame_ref)
@@ -192,9 +194,9 @@ def test_an_absent_record_is_read_again_past_the_recheck_wait_without_refetching
 
 
 def test_a_store_with_no_description_reader_loads_frames_without_a_record():
-    snapshots, artifacts, frame_ref, _ = _happy_path_fixture()
+    snapshots, artifacts, frame_ref, _ = happy_path_fixture()
 
-    resolved = _store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
+    resolved = build_store(snapshots=snapshots, artifacts=artifacts).load(frame_ref=frame_ref)
 
     assert resolved.description_record is None
 
@@ -205,11 +207,11 @@ def test_a_computed_record_without_steps_is_read_again_until_its_steps_arrive():
     recheck wait that reads the filled record, which is then cached."""
     rows: list[list[object]] = [["dcid:ops_per_income", "country/ETH", "2015", 1.0, None, None]]
     steps: list[dict[str, object]] = [
-        *_STEPS_WITHOUT_STAT_VAR[:2],
-        {**_STEPS_WITHOUT_STAT_VAR[2], "stat_var": "ops_per_income"},
+        *STEPS_WITHOUT_STAT_VAR[:2],
+        {**STEPS_WITHOUT_STAT_VAR[2], "stat_var": "ops_per_income"},
     ]
-    clock = _Clock()
-    store, frame_ref, _, reader = _computed_frame_store(rows=rows, steps=steps, clock=clock)
+    clock = Clock()
+    store, frame_ref, _, reader = computed_frame_store(rows=rows, steps=steps, clock=clock)
     settled = reader.record
     assert settled is not None
     reader.record = settled.model_copy(update={"steps": None})
@@ -234,9 +236,9 @@ def test_composed_entries_of_a_record_arriving_after_the_first_load_are_named_fr
     the frame was cached reads the labels of the sides the frame does not label before it names
     the variables. A failed side read caches the new record over the labels the frame held,
     and neither the record nor the labels are read again until the recheck wait passes."""
-    clock = _Clock()
-    store, frame_ref, graph, reader = _computed_frame_store(
-        rows=_COMPOSED_ROWS, composed=[_SUM_ENTRY, _QUOTIENT_ENTRY], clock=clock
+    clock = Clock()
+    store, frame_ref, graph, reader = computed_frame_store(
+        rows=COMPOSED_ROWS, composed=[SUM_ENTRY, QUOTIENT_ENTRY], clock=clock
     )
     record, reader.record = reader.record, None
     store.load(frame_ref=frame_ref)
@@ -265,5 +267,5 @@ def test_composed_entries_of_a_record_arriving_after_the_first_load_are_named_fr
     assert failed.labels["dcid:ops_quotient"] == "Education plus Count_Person per Count_Person"
     assert within is failed
     assert reads_within == (1, 0)
-    assert named.labels["dcid:ops_quotient"] == _QUOTIENT_LABEL
+    assert named.labels["dcid:ops_quotient"] == QUOTIENT_LABEL
     assert named.labels["dcid:ops_sum"] == "Education plus Total population"
