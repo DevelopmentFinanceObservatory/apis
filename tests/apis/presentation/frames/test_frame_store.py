@@ -45,12 +45,17 @@ from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.frames import decode, frame_store, refs
+from dfo_apis.presentation.frames import labels as frames_labels
+from dfo_apis.presentation.frames.cache import (
+    _CachedFrame,
+)
 from dfo_apis.presentation.frames.frame_store import (
     FRAME1_MEDIA_TYPE,
-    PRESENTATION_PIN_REFERENCE_KIND,
     LiveFrameStore,
-    _CachedFrame,
     frame_reads_bounded_by,
+)
+from dfo_apis.presentation.frames.pins import (
+    PRESENTATION_PIN_REFERENCE_KIND,
 )
 from dfo_apis.stores.artifacts.errors import (
     ArtifactIntegrityError,
@@ -1437,7 +1442,7 @@ def test_load_finds_its_unlisted_provenances_once_and_starts_no_pool(monkeypatch
 
     monkeypatch.setattr(provenance_doc, "unnamed_provenances", finding)
     monkeypatch.setattr(frame_store, "unnamed_provenances", finding)
-    monkeypatch.setattr(frame_store, "ThreadPoolExecutor", no_pool)
+    monkeypatch.setattr(frames_labels, "ThreadPoolExecutor", no_pool)
 
     resolved = store.load(frame_ref=frame_ref)
 
@@ -3361,7 +3366,7 @@ def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
     monkeypatch.setattr(
         frame_store,
         "_DESCRIPTION_PROBES",
-        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+        frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     nameless = _SUMMED_AID[:10]
@@ -3636,7 +3641,7 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
     monkeypatch.setattr(
         frame_store,
         "_DESCRIPTION_PROBES",
-        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+        frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
 
     thread, loaded = _load_on_a_thread(store, frame_ref, timeout_seconds=30)
@@ -3692,6 +3697,7 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
         offset[0] += 15.0
 
     monkeypatch.setattr(frame_store, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(frames_labels, "time", SimpleNamespace(monotonic=clock))
     # A pool whose one worker is held, so the description read stays queued.
     busy = ThreadPoolExecutor(max_workers=1)
     held = threading.Event()
@@ -3777,7 +3783,7 @@ def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monk
     monkeypatch.setattr(
         frame_store,
         "_DESCRIPTION_PROBES",
-        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+        frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
     fake = _FakeGraphReader()
     graph = cast("Any", fake)
@@ -3787,7 +3793,7 @@ def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monk
         frame_store.LiveFrameStore._described_labels(graph, ["dc/a"], time.monotonic() + 5)
     frame_store.LiveFrameStore._described_labels(graph, ["dc/a"], time.monotonic() + 5)
 
-    full = frame_store._DESCRIPTION_PROBE_SLOTS // frame_store._GRAPH_BACKENDS
+    full = frames_labels._DESCRIPTION_PROBE_SLOTS // frames_labels._GRAPH_BACKENDS
     assert fake.probe_budgets == [full, 0, full]
 
 
@@ -5202,9 +5208,8 @@ def _citation_requests(graph: _FakeGraphReader) -> list[tuple[tuple[str, ...], f
 
 def test_load_reads_citations_for_capped_refs_and_cites_the_rest_by_ref(monkeypatch):
     """Refs past the cap are never sent to the graph and are cited by their ref alone."""
-    import dfo_apis.presentation.frames.frame_store as frame_store_module
 
-    monkeypatch.setattr(frame_store_module, "_CITATION_READ_CAP", 1)
+    monkeypatch.setattr(frame_store, "_CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref = _two_source_ops_fixture()
     graph = _citing_graph()
     store = _store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -5243,9 +5248,8 @@ def test_load_reads_citations_for_capped_refs_and_cites_the_rest_by_ref(monkeypa
 def test_load_reads_a_root_frame_s_capped_sources_and_keeps_the_rest_as_stored(monkeypatch):
     """A root frame's stored sources past the cap are never read, neither their citation nor
     their documentation, and stand as stored; the sources within it are filled."""
-    import dfo_apis.presentation.frames.frame_store as frame_store_module
 
-    monkeypatch.setattr(frame_store_module, "_CITATION_READ_CAP", 1)
+    monkeypatch.setattr(frame_store, "_CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref, thin = _thin_spec_fixture()
     imf = {**thin["sources"][0], "ref": "src_imf", "label": "src_imf"}
     thin["sources"].append(imf)

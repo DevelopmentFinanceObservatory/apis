@@ -173,10 +173,9 @@ import logging
 import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Protocol, cast
 
 from dfo_frame_grammar import (
@@ -200,7 +199,6 @@ from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
-from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.versions.manifests.description_record import (
@@ -226,7 +224,27 @@ from dfo_apis.presentation.frames.admission import (
     frame_refusal,
     recorded_frame_rows,
 )
+from dfo_apis.presentation.frames.cache import _FRAME_CACHE_MAX_BYTES, _CachedFrame
+from dfo_apis.presentation.frames.citations import (
+    _CITATION_READ_CAP,
+    _documented,
+    _source_documents,
+)
 from dfo_apis.presentation.frames.decode import _decode_frame, _structural_view
+from dfo_apis.presentation.frames.labels import (
+    _DESCRIPTION_LABEL_POOL,
+    _DESCRIPTION_PROBES,
+    _PROVENANCE_NAME_POOL,
+    _description_deadline,
+    _joined_within_label_max,
+    _named_by_arcs,
+    _Words,
+)
+from dfo_apis.presentation.frames.locate import _revoked, drawable_frame
+from dfo_apis.presentation.frames.pins import (
+    PRESENTATION_PIN_REFERENCE_KIND,
+    PRESENTATION_PRINCIPAL_PREFIX,
+)
 from dfo_apis.presentation.frames.refs import (
     _DERIVED_SPEC_PREFIX,
     _FAMILY_REF_PREFIX,
@@ -262,7 +280,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryUnavailable,
 )
 from dfo_apis.stores.specs.reader import SpecReader
-from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.frame_view import (
     continuation_known,
     frame_continuation,
@@ -279,7 +297,6 @@ from dfo_data_tools.assembler.intents.bind import role_columns, series_label
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
-from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.citation import figures_processed
@@ -320,93 +337,13 @@ from dfo_data_tools.platform.wire.caller import Caller
 
 __all__ = [
     "FRAME1_MEDIA_TYPE",
-    "PRESENTATION_PIN_REFERENCE_KIND",
-    "PRESENTATION_PRINCIPAL_PREFIX",
     "DescriptionReader",
     "LiveFrameStore",
-    "drawable_frame",
     "frame_reads_bounded_by",
     "input_versions",
 ]
 
 logger = logging.getLogger(__name__)
-
-_FRAME_CACHE_MAX_BYTES = 64 * 1024 * 1024
-"""Provisional (`limits.py`'s own naming-constant convention, mirrored here
-rather than added there -- this bound is `presentation_store`'s own cache,
-not an assembler-core resource maximum): total raw frame bytes this store's
-per-instance cache holds before it evicts, oldest insertion first."""
-
-_DESCRIPTION_READ_SECONDS = 10.0
-_DESCRIPTION_READ_SHARE = 1 / 3
-"""The description label read (`_described_labels`) stops at whichever comes first: the
-load's deadline, `_DESCRIPTION_READ_SECONDS` after it starts, or `_DESCRIPTION_READ_SHARE` of
-the load's time left when it starts. On the default 30 s load budget (29 s after the grace)
-that is 9.7 s. The Datasets description door bounds the same label read, with its source
-reads, at 10 s (`datasets_api.doors.description._GRAPH_READ_SECONDS`). A join of two
-64-member sums sends three serial rounds: its 128 refs in three chunk POSTs at once, one
-group retry of the refs answered empty, and one round of at most `_DESCRIPTION_PROBE_SLOTS`
-probes, which leaves about 3 s a round on a cold graph. The anchor, World Development
-Indicators and citation reads that follow keep two thirds of the load's time."""
-
-_DESCRIPTION_PROBE_SLOTS = 8
-"""Description label probes in flight at once, process-wide: half the 16 workers of the graph
-client's shared probe pool, so description reads can never fill it ahead of a frame's row
-probes or search's. A description read takes what is free when it starts, up to all of it."""
-
-_GRAPH_BACKENDS = 2
-"""The backends one graph read can span. `OriginGraphClient` gives each of its two backends a
-read's whole `individual_probe_budget`, so a description read reserves this many probe slots
-for each probe its budget allows."""
-
-
-class _ProbeSlots:
-    """A process-wide count of probe slots, which description label reads reserve while they
-    run and return when they end."""
-
-    def __init__(self, slots: int) -> None:
-        self._lock = threading.Lock()
-        self._free = slots
-
-    @contextmanager
-    def budget(self) -> Generator[int]:
-        """The `individual_probe_budget` a read takes: the free slots divided among
-        `_GRAPH_BACKENDS`, reserved for the block. If the result is zero, skip group
-        retries and individual probes. The read fails with every empty dcid marked
-        unread (`LiveFrameStore._described_labels`)."""
-        with self._lock:
-            budget = self._free // _GRAPH_BACKENDS
-            self._free -= budget * _GRAPH_BACKENDS
-        try:
-            yield budget
-        finally:
-            with self._lock:
-                self._free += budget * _GRAPH_BACKENDS
-
-
-_DESCRIPTION_PROBES = _ProbeSlots(_DESCRIPTION_PROBE_SLOTS)
-
-_DESCRIPTION_LABEL_POOL = ThreadPoolExecutor(
-    max_workers=8, thread_name_prefix="frame-description-labels"
-)
-"""Threads, process-wide, that run a load's description label read beside the frame's own
-label read (`_label_refs`). A description read still queued when the frame's read ends is
-cancelled and made on the load's own thread, so a busy pool delays no load beyond a serial
-read."""
-
-_CITATION_READ_CAP = 300
-"""Distinct source refs `_cited_manifest` sends to `read_source_citations` in one `load()` call:
-a derived frame's provenance refs in row order, a root frame's stored citation sources in their
-order. On a derived frame a ref beyond the cap is cited by its ref alone, as a ref the graph does
-not hold is. On a root frame a source beyond the cap keeps its stored fields and documents
-nothing."""
-
-_PROVENANCE_NAME_POOL = ThreadPoolExecutor(
-    max_workers=8, thread_name_prefix="frame-provenance-names"
-)
-"""Threads, process-wide, that read a load's provenance names beside its label read
-(`_label_refs`). A name read still queued when the label read ends is cancelled and made on
-the load's own thread, so a busy pool delays no load beyond a serial read."""
 
 _RECHECK = datetime.timedelta(seconds=60)
 """How long a cached frame serves a description record that is not final, or words whose
@@ -417,23 +354,6 @@ _READ_BUDGET_SECONDS = 30.0
 """Default seconds a `load()` call may spend before its graph reads stop: the default of both
 `PRESENTATION_COMPONENTS_TIMEOUT_SECONDS` and `PRESENTATION_FRAMES_TIMEOUT_SECONDS`, the doors
 that call `load()`."""
-
-PRESENTATION_PIN_REFERENCE_KIND = "presentation_draft"
-"""This store's own `reference_kind` for `datasets.artifact_reference`
-(migration `0007_artifact_references.sql`) -- that column is free text (its
-own migration comment: "regardless of which reference_kind"), so this needs
-no datasets-series migration to admit it, unlike the pin door's own `"pin"`
-(`datasets_api.reference_store.PIN_REFERENCE_KIND`), a distinct kind: a
-presentation component referencing a frame is a different fact from a
-first-party principal pinning an artifact for its own retention."""
-
-PRESENTATION_PRINCIPAL_PREFIX = "presentation:"
-"""`pin()`'s own `datasets.artifact_reference.principal` prefix for a
-`PRESENTATION_PIN_REFERENCE_KIND` reference -- the full principal is
-`f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"`. Named so a reader of
-the reference table (e.g. `LivePresentationStore
-.list_orphaned_presentation_references`'s own caller) can invert it back to
-a `component_id` without duplicating the literal."""
 
 _door_deadline: ContextVar[float | None] = ContextVar(
     "presentation_frame_read_deadline", default=None
@@ -496,102 +416,11 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
         _door_deadline.reset(token)
 
 
-def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
-    """The servable stored frame of the version `stored` at `now`
-    (`dfo_apis.datasets.render.renditions.servable_frame_location`), the one `LiveFrameStore.load` reads, for
-    a dataset and an `ops_` version alike. The version is read already, so its revocation is
-    settled.
-
-    Raises:
-        FrameUnavailable: `expired` when no location of the version is servable, as for a
-            version whose working links aged out, and `missing_rendering` when no servable
-            location has a canonical frame or a frame1 document.
-    """
-    version = stored.version
-    if not stored.servable:
-        raise FrameUnavailable(
-            reason="expired",
-            detail=(
-                f"no servable artifact location for spec_id {version.subject_id!r} "
-                f"content_version {version.content_version!r}"
-            ),
-        )
-    canonical = servable_frame_location(stored.servable, now=now)
-    if canonical is None:
-        raise FrameUnavailable(
-            reason="missing_rendering",
-            detail=(
-                f"no servable stored frame for spec_id {version.subject_id!r} "
-                f"content_version {version.content_version!r}"
-            ),
-        )
-    return canonical
-
-
-def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> FrameUnavailable:
-    """Build a revoked-frame refusal using the requested IDs, including when its base was
-    revoked.
-    """
-    detail = f"{spec_id!r} at content_version {content_version!r} was taken down"
-    if reason is not None:
-        detail += f": {reason}"
-    return FrameUnavailable(reason="revoked", detail=detail)
-
-
-def _named_by_arcs(
-    arcs_by_bare: Mapping[str, Mapping[str, Sequence[str]] | None],
-    bare_to_refs: Mapping[str, Sequence[str]],
-) -> dict[str, str]:
-    """Each ref of `bare_to_refs` labelled by the `name` arcs of its bare dcid in
-    `arcs_by_bare` (`label_or_self_name`). A dcid with no name labels none of its refs."""
-    labels: dict[str, str] = {}
-    for bare, arcs in arcs_by_bare.items():
-        label = None if arcs is None else label_or_self_name(arcs.get("name", ()), bare)
-        if label is None or bare not in bare_to_refs:
-            continue
-        for ref in bare_to_refs[bare]:
-            labels[ref] = label
-    return labels
-
-
-def _description_deadline(deadline: float) -> float:
-    """The absolute monotonic time a description label read started now stops at
-    (`_DESCRIPTION_READ_SHARE`), never after the load's `deadline`."""
-    now = time.monotonic()
-    share = max(0.0, deadline - now) * _DESCRIPTION_READ_SHARE
-    return min(deadline, now + min(_DESCRIPTION_READ_SECONDS, share))
-
-
 def _settled(record: DescriptionRecord) -> bool:
     """Whether `record` has every member Datasets fills after the write. A computed record
     with `steps: null` does not, since a later publish fills its steps
     (`dfo_apis.datasets.versions.manifests.version_descriptions.PublishDescriber.settle`)."""
     return record.computed is None or record.steps is not None
-
-
-def _source_documents(live: Mapping[str, SourceCitation]) -> dict[str, SourceDocumentFacts]:
-    """What each documented source's document says, by provenance dcid, as the Datasets
-    description door reads it: its publisher, its last download and its next release."""
-    return {
-        ref: SourceDocumentFacts(
-            publisher=doc.source.ref if doc.source is not None else None,
-            last_downloaded=doc.last_update,
-            next_release=doc.next_expected_update,
-        )
-        for ref, cited in live.items()
-        if (doc := cited.documentation) is not None
-    }
-
-
-def _documented(live: Mapping[str, SourceCitation]) -> bool:
-    """Whether every documentation read behind `live` answered."""
-    return not any(cited.documentation_read_failed for cited in live.values())
-
-
-def _joined_within_label_max(first: str, joiner: str, second: str) -> str:
-    """Two sides of a variable's name joined within `LABEL_MAX` (`joined_label`), so both
-    sides and the joiner stay in the name."""
-    return joined_label(first, second, joiner=f" {joiner} ")
 
 
 def _dataset_rendering(
@@ -620,67 +449,6 @@ def _left_out_label(coordinates: Mapping[str, str], *, labels: Mapping[str, str]
     if STAT_VAR_COLUMN in coordinates or role_columns(columns=columns):
         return series_label(coordinates=coordinates, columns=columns, labels=labels)
     return ", ".join(f"{column}={value}" for column, value in coordinates.items())
-
-
-@dataclass(frozen=True, slots=True)
-class _CachedFrame:
-    """A cached load: the frame bytes' size, the resolved frame, when a load next retries a
-    citation read that did not complete (`None` once one has), whether its anchor is final, when
-    a load next reads its description record, and when its words were read. A citation read
-    that failed, or whose documentation read failed, is retried once `_RECHECK` has passed, and
-    the frame serves the citation that read left in between. The anchor of a derived frame is final
-    once its recipe has been read, and that of any other frame always. The description record
-    is final once a read finds every member Datasets fills later
-    (`_description_records`), and always for a store with no description reader. No load reads
-    a final record again (`None`). A load reads one that is not final once
-    `_RECHECK` has passed since its last read. The frame's words are its labels,
-    its anchor's left-out labels, its citation and its source documents, all read from the
-    graph and the origin catalogue under the frame's stamps (`LiveFrameStore._words_stale`).
-    `words_retry_at` is when a load next tries to refresh stale words whose last refresh
-    failed, `None` when none has. `unread_described` has the refs a card's description labels
-    that the last description label read left unread (`LiveFrameStore._read_described`).
-    While any ref is unread, `ref_labels` keeps the labels from before the computed
-    variables were named. A load from `described_retry_at` on reads only those refs again,
-    under the frame's stamps, and names the computed variables afresh. A failed refresh puts
-    the retry off with the words', so words gone stale on a moved graph generation or
-    catalogue build are always refreshed whole first (`LiveFrameStore._words_stale`)."""
-
-    size_bytes: int
-    resolved: ResolvedFrame
-    citation_retry_at: datetime.datetime | None
-    anchor_final: bool
-    description_recheck_at: datetime.datetime | None
-    words_read_at: datetime.datetime
-    words_retry_at: datetime.datetime | None = None
-    unread_described: tuple[str, ...] = ()
-    ref_labels: Mapping[str, str] | None = None
-    described_retry_at: datetime.datetime | None = None
-
-    def citation_due(self, now: datetime.datetime) -> bool:
-        """Whether a load at `now` retries the citation read."""
-        return self.citation_retry_at is not None and now >= self.citation_retry_at
-
-    def description_due(self, now: datetime.datetime) -> bool:
-        """Whether a load at `now` reads the description record again."""
-        return self.description_recheck_at is not None and now >= self.description_recheck_at
-
-    def described_due(self, now: datetime.datetime) -> bool:
-        """Whether a load at `now` reads the refs in `unread_described` again."""
-        return self.described_retry_at is not None and now >= self.described_retry_at
-
-
-@dataclass(frozen=True, slots=True)
-class _Words:
-    """A frame's labels as `LiveFrameStore._resolve_labels` reads them: every label, the ref
-    labels the computed variables' names were worded from, the World Development Indicators
-    descriptions, whether the frame's reads succeeded, and the refs a card's description labels
-    that their read left unread."""
-
-    labels: dict[str, str]
-    ref_labels: dict[str, str]
-    descriptions: dict[str, str]
-    resolved: bool
-    unread: tuple[str, ...]
 
 
 class LiveFrameStore:

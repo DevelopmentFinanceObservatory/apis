@@ -41,6 +41,8 @@ import pytest
 
 from dfo_apis.datasets.versions.manifests.description_facts import CHOICE_RANKING
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps
+from dfo_apis.presentation.frames import frame_store as frames_frame_store
+from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
 from dfo_data_tools.assembler.core.write_token import (
@@ -3217,16 +3219,15 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     read reads at most the probe budget its free probe slots allow of them again alone, logs the
     read's probes at INFO, and the card
     still draws, naming each summed variable by the label its record kept at mint."""
-    from dfo_apis.presentation.frames import frame_store as frame_store_module
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames import test_frame_store
     from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, wire_nodes
 
     budget = 8
     monkeypatch.setattr(
-        frame_store_module,
+        frames_frame_store,
         "_DESCRIPTION_PROBES",
-        frame_store_module._ProbeSlots(budget * frame_store_module._GRAPH_BACKENDS),
+        frames_labels._ProbeSlots(budget * frames_labels._GRAPH_BACKENDS),
     )
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()

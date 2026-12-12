@@ -631,7 +631,7 @@ first disposition that applies, in this order (`FrameReferenceDisposition`, judg
 `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its stored recipe takes a verdict
 (`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
 reads a pair's stored frame now is the load's rule
-(`dfo_apis.presentation.frames.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
+(`dfo_apis.presentation.frames.locate.drawable_frame`), for both kinds. `artifact_missing` is a pair
 nothing restores: no version row has a dataset pair, it or its base version is revoked under
 its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
 recipe is `Frozen`. `recipe_missing` is a derived pair apis has no recipe for, and may have no

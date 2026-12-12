@@ -146,7 +146,7 @@ def frame_disposition(
     whose frame the load refuses, so it is `recipe_missing` when apis has no recipe for it
     either, since a publish from the bucket restores the version with its recipe. A stored frame
     is judged by the card load's
-    rule (`dfo_apis.presentation.frames.frame_store.drawable_frame`), for a dataset and a derived pair alike,
+    rule (`dfo_apis.presentation.frames.locate.drawable_frame`), for a dataset and a derived pair alike,
     and is `artifact_missing` when the load's admission check refuses it
     (`dfo_apis.presentation.frames.admission.frame_refusal`) on its recorded size or the rows its version
     records. A published frame records no rows, and the publish door bounds its rows as the load
@@ -177,7 +177,7 @@ def stored_disposition(
         frame_refusal,
         recorded_frame_rows,
     )
-    from dfo_apis.presentation.frames.frame_store import (
+    from dfo_apis.presentation.frames.locate import (
         drawable_frame,
     )
     from dfo_data_tools.assembler.core.ports import FrameUnavailable
