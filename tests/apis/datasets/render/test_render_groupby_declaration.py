@@ -14,7 +14,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.frames.groupby import MemberCoverage
+from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
 from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message

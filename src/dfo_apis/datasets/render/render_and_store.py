@@ -13,7 +13,6 @@ from dfo_frame_grammar import Frame, derive_columns
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.frames.groupby import (
-    MemberCoverage,
     refuse_no_summable_axis,
     refuse_unknown_by_axes,
     selected_contributors,
@@ -30,6 +29,9 @@ from dfo_apis.datasets.frames.party_totals import (
     cut_frame,
     cut_party_totals,
     open_party_roles,
+)
+from dfo_apis.datasets.frames.reporter_checks import (
+    MemberCoverage,
 )
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import (

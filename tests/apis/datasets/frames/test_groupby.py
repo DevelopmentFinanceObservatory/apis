@@ -7,10 +7,8 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-import dfo_apis.datasets.frames.groupby as groupby_module
+from dfo_apis.datasets.frames import reporter_checks
 from dfo_apis.datasets.frames.groupby import (
-    MemberCoverage,
-    ReporterCheck,
     collapse_axes,
     contributing_dcids,
     kept_axes,
@@ -20,6 +18,10 @@ from dfo_apis.datasets.frames.groupby import (
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     yields_grammar_frame,
+)
+from dfo_apis.datasets.frames.reporter_checks import (
+    MemberCoverage,
+    ReporterCheck,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -717,13 +719,13 @@ class TestReporterCheck:
         ]
         check = _reporter_check(rows, members=("dcid:A", "dcid:B"), reads_zero=reads_zero)
         read: list[int] = []
-        python_rows = groupby_module._python_rows
+        python_rows = reporter_checks._python_rows
 
         def counting(table: pa.Table) -> list[dict[str, object]]:
             read.append(table.num_rows)
             return python_rows(table)
 
-        monkeypatch.setattr(groupby_module, "_python_rows", counting)
+        monkeypatch.setattr(reporter_checks, "_python_rows", counting)
 
         if reads_zero:
             check.refuse_unknown_absence()

@@ -9,7 +9,7 @@ A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_syst
 a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
 and a frame whose rows set those of two or more of them side by side with no value adding two
 raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
-them (`dfo_apis.datasets.render.reporter_counts`, `dfo_apis.datasets.frames.groupby.ReporterCheck`).
+them (`dfo_apis.datasets.render.reporter_counts`, `dfo_apis.datasets.frames.reporter_checks.ReporterCheck`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`dfo_apis.datasets.versions.manifests.description_record`), and nothing raises `revision_unavailable`. Those

@@ -1345,7 +1345,7 @@ def absence_reads_zero_over(
     `members`, no `years` and no `held_years`. Any other dataset reads as
     `absent_member_reads_zero` does. Search's `Slot.summable` reads absence through this
     function, so it marks a sum summable only where the Datasets collapse of the same frame
-    reads every missing row as zero (`dfo_apis.datasets.frames.groupby.ReporterCheck`). Under a dataset
+    reads every missing row as zero (`dfo_apis.datasets.frames.reporter_checks.ReporterCheck`). Under a dataset
     that reports overlapping accounts, empty `members` reads not summable, since the sum needs
     at least one filer and each filer must have every year."""
     if not absent_member_reads_zero(index, dataset):

@@ -306,7 +306,7 @@ def collapse_codes(
         splice: A spliced composite's checks.
         refuse_stat_vars: The check of the frame's statistical variables, raising before any stage does.
         after_first_stage: A check run once the `stat_var` stage and `splice`'s missing
-            members pass, such as `dfo_apis.datasets.frames.groupby.ReporterCheck.refuse_unknown_absence`
+            members pass, such as `dfo_apis.datasets.frames.reporter_checks.ReporterCheck.refuse_unknown_absence`
             over rows its caller noted as the slices passed.
         deadline: The instant of `clock` by which the fold must end, checked before each
             stage, `None` for none. A deadline leaves every answer and refusal of a fold that
