@@ -66,7 +66,7 @@ paths = {
     "pyarrow_read_csv_threads_off": _read_csv(False),
     "pyarrow_read_csv_threads_on": _read_csv(True),
 }
-base = common.spin_baseline(1.0)
+base = 0.0
 out = {"rows": N, "body_bytes": len(body), "spin_idle_rate": base, "paths": {}}
 paths = {"idle_control_sleep_1s": lambda: (time.sleep(1.0), N)[1], **paths}
 for name, fn in paths.items():
@@ -77,14 +77,13 @@ for name, fn in paths.items():
         times.append(time.perf_counter() - t)
         assert n == N, (name, n)
     reps = max(1, round(1.0 / statistics.median(times)))  # probe for about 1 s of work
-    probe = common.gil_probe(lambda: [fn() for _ in range(reps)])
+    probe = common.gil_probe(lambda: [fn() for _ in range(reps)], spin=False)
     out["paths"][name] = {
         "median_s": statistics.median(times),
         "runs_s": times,
         "probe_lag_p95_ms": probe["lag_p95_ms"],
         "probe_lag_max_ms": probe["lag_max_ms"],
         "probe_reps": reps,
-        "spin_retention": probe["spin_rate"] / base,
     }
     print(name, out["paths"][name], file=sys.stderr)
 print(json.dumps(out, indent=1))

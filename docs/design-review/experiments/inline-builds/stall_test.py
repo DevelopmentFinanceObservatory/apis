@@ -4,7 +4,8 @@ intended send time), and while that runs, POST /job to run builds or xlsx render
 threads of the server process.
 
 Run: /home/user/apis/.venv/bin/python stall_test.py SCENARIO [SCENARIO...]
-Scenarios (suffix _si: switch interval 0.5 ms): idle, build1, build2, xlsx1, xlsx2, build_xlsx, rows1, bundle1 (all at 100,000 rows),
+Scenarios (suffix _quota1: server in a cgroup with a CPU quota of 1.0 across all cores (create
+/sys/fs/cgroup/cpu/e3test with cfs_period_us=cfs_quota_us=100000 first). suffix _1cpu: server pinned to one CPU. suffix _si: switch interval 0.5 ms): idle, build1, build2, xlsx1, xlsx2, build_xlsx, rows1, bundle1 (all at 100,000 rows),
            xlsx_10k, xlsx_50k, xlsx_500k (xlsx at other sizes), build_500k
 Output: results/stall_<scenario>.json
 """
@@ -88,10 +89,16 @@ def summarise(x):
 
 
 async def run_scenario(name: str) -> dict:
-    rows, kinds, runs = SCEN[name]
-    port = 8700 + list(SCEN).index(name)
-    extra = ["0.0005"] if name.endswith("_si") else []  # _si: sys.setswitchinterval(0.0005)
-    srv = subprocess.Popen([PY, str(HERE / "stall_server.py"), str(port), str(rows), *extra], cwd=HERE,
+    base = name.replace("_1cpu", "").replace("_quota1", "")  # _1cpu: server pinned to one CPU (taskset -c 0), as `api` is 1 vCPU
+    rows, kinds, runs = SCEN[base]
+    port = 8700 + list(SCEN).index(base) + (100 if name != base else 0)
+    extra = ["0.0005"] if base.endswith("_si") else []  # _si: sys.setswitchinterval(0.0005)
+    pin = []
+    if name.endswith("_1cpu"):
+        pin = ["taskset", "-c", "0"]
+    elif name.endswith("_quota1"):  # CFS quota of 1 CPU over all cores, as Cloud Run's 1 vCPU
+        pin = ["sh", "-c", 'echo $$ > /sys/fs/cgroup/cpu/e3test/tasks; exec "$@"', "sh"]
+    srv = subprocess.Popen([*pin, PY, str(HERE / "stall_server.py"), str(port), str(rows), *extra], cwd=HERE,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         for _ in range(300):

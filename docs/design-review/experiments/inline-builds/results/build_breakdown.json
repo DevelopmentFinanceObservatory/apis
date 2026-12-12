@@ -1,0 +1,8 @@
+{
+ "1 parse (iter_data_csv_batches)": 0.054,
+ "2 arrange columns and cast value": 0.005,
+ "3 build_frame_from_arrow (validate, sort, check)": 0.108,
+ "4 write_canonical_frame (Parquet)": 0.03,
+ "5 write_csv": 0.495,
+ "total": 0.692
+}

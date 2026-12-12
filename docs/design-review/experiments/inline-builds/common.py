@@ -153,7 +153,7 @@ def sdmx_csv_body(n: int, seed: int = 11) -> bytes:
 
 
 # ---- GIL probe -------------------------------------------------------------------------
-def gil_probe(fn, *, sleep_s: float = 0.001):
+def gil_probe(fn, *, sleep_s: float = 0.001, spin: bool = True):
     """Run fn() in a worker thread while this thread (a) sleeps 1 ms in a loop and records how
     late each wake-up is, and (b) a spinner thread counts loop iterations.
 
@@ -166,7 +166,9 @@ def gil_probe(fn, *, sleep_s: float = 0.001):
     stop = threading.Event()
     count = [0]
 
-    def spin():
+    def spin_loop():
+        if not spin:
+            return
         c = 0
         while not stop.is_set():
             c += 1
@@ -181,7 +183,7 @@ def gil_probe(fn, *, sleep_s: float = 0.001):
         finally:
             result["wall"] = time.perf_counter() - t
 
-    spinner = threading.Thread(target=spin)
+    spinner = threading.Thread(target=spin_loop)
     worker = threading.Thread(target=run)
     lags = []
     spinner.start()

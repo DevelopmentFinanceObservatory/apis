@@ -1,0 +1,23 @@
+{
+ "scenario": "idle_quota1",
+ "rows": 100000,
+ "lanes": [],
+ "runs_per_lane": 0,
+ "job_spans_s": [],
+ "ping_ms_during_jobs": {
+  "n": 601,
+  "p50": 4.802244000529754,
+  "p95": 6.088206000640639,
+  "p99": 6.950994000362698,
+  "max": 9.41184300063469
+ },
+ "ping_ms_outside_jobs": null,
+ "loop_lag_ms_during_jobs": {
+  "n": 2931,
+  "p50": 0.19034000000829088,
+  "p95": 0.6433444998401681,
+  "p99": 2.5967021999713316,
+  "max": 4.7321419999570935
+ },
+ "loop_lag_ms_outside_jobs": null
+}

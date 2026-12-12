@@ -409,5 +409,19 @@
   "cpu_s_median": 0.8887512149999999,
   "peak_extra_mb_median": 12.83203125,
   "out_bytes": 460103
+ },
+ "bundle_xlsx_stored@100000": {
+  "fmt": "bundle_xlsx_stored",
+  "rows": 100000,
+  "runs": 3,
+  "wall_s_median": 8.57591691100015,
+  "wall_s_all": [
+   8.127,
+   8.699,
+   8.576
+  ],
+  "cpu_s_median": 8.448036797,
+  "peak_extra_mb_median": 18.3671875,
+  "out_bytes": 4356824
  }
 }
