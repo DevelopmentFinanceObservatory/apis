@@ -33,6 +33,7 @@ from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.plans import Needs
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
@@ -418,14 +419,14 @@ def _cut_refusal_held(*, sum_file_aged: bool = False, pinned: bool = True) -> _C
                     "WHERE artifact_digest = %s",
                     (datetime.now(UTC) - timedelta(days=31), summed),
                 )
-        recorded = LiveRootSource._recorded_refusal
+        recorded = VersionFacts.recorded_refusal
 
         def refused_at_the_base(self: Any, spec_id: str, version: str, options: Any) -> Any:
             if version != rig.content_version:
                 return {"axis": "testAxis", "precondition": "summable"}
             return recorded(self, spec_id, version, options)
 
-        monkeypatch.setattr(LiveRootSource, "_recorded_refusal", refused_at_the_base)
+        monkeypatch.setattr(VersionFacts, "recorded_refusal", refused_at_the_base)
         if pinned:
             root["artifact_digest"] = "sha256:" + "0" * 64
         return lambda: rig.client.post("/api/datasets/analysis", json={"tree": tree})
@@ -687,8 +688,8 @@ def test_a_request_offers_each_refill_once() -> None:
 # fold refused (version and options), and a head settled again after its frame was found
 # gone (version).
 _LEARNED = {
-    "sum_refused": ("_record_refusal", 3),
-    "head_settled": ("_settle_unreadable_head", 2),
+    "sum_refused": (VersionFacts, "record_refusal", 3),
+    "head_settled": (LiveRootSource, "_settle_unreadable_head", 2),
 }
 # The cases whose roots acquire while they resolve, each with what they acquire, so the bound
 # below is never checked over a corpus that acquires nothing. A verification makes its
@@ -782,8 +783,8 @@ def _acquiring(
     monkeypatch.setattr(LiveRootSource, "_planned", planning)
     monkeypatch.setattr(LiveRootSource, "_final", finishing)
     monkeypatch.setattr(LiveRootSource, "_acquire", acquiring)
-    for kind, (name, named_by) in _LEARNED.items():
-        method = getattr(LiveRootSource, name)
+    for kind, (owner, name, named_by) in _LEARNED.items():
+        method = getattr(owner, name)
 
         def learning(
             self: Any,
@@ -798,7 +799,7 @@ def _acquiring(
                 learned[(stack[-1]["source"], stack[-1]["root"], *fact)] += 1
             return _method(self, *args, **kw)
 
-        monkeypatch.setattr(LiveRootSource, name, learning)
+        monkeypatch.setattr(owner, name, learning)
     return acquired, learned, resolutions
 
 

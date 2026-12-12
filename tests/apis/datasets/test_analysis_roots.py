@@ -2116,7 +2116,9 @@ def test_a_failed_record_of_a_refusal_does_not_fail_the_read() -> None:
     """A refused sum's record is a cache: a store that fails its insert leaves the read going."""
     source = _refusing_source()
 
-    source._record_refusal(_SPEC, _CV, {"by": ["x"]}, {"axis": "a", "precondition": "p"})
+    source._version_facts.record_refusal(
+        _SPEC, _CV, {"by": ["x"]}, {"axis": "a", "precondition": "p"}
+    )
 
 
 def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
@@ -2131,11 +2133,10 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
         deadline=None,
     )
     location = SimpleNamespace(media_type="application/vnd.apache.parquet", size_bytes=1)
-    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: location)
+    monkeypatch.setattr(source._version_facts, "stat_vars_frame", lambda *_: location)
     monkeypatch.setattr(version_facts, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
-    monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
-    assert source._stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]
+    assert source._version_facts.stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]
 
 
 def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
@@ -2146,9 +2147,9 @@ def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_
     records any."""
     trace = {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}
     source = _refusing_source()
-    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: None)
+    monkeypatch.setattr(source._version_facts, "stat_vars_frame", lambda *_: None)
 
-    again = [source._contributing(_SPEC, _CV, trace) for _ in range(2)]
+    again = [source._version_facts.contributing(_SPEC, _CV, trace) for _ in range(2)]
 
     assert again == [["A", "B"], ["A", "B"]]
 
