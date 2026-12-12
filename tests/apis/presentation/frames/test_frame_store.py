@@ -44,6 +44,7 @@ from dfo_apis.datasets.versions.manifests.description_record import collapse_ste
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import decode, frame_store, refs
 from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_apis.presentation.frames.cache import (
@@ -3391,7 +3392,7 @@ def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
     assert {ref: last.labels.get(ref) for ref in summed} == {
         ref: None if ref in nameless else f"Member {ref}" for ref in summed
     }
-    cached = store._cache_get((frame_ref.spec_id, frame_ref.content_version))
+    cached = store._cache.get((frame_ref.spec_id, frame_ref.content_version))
     assert cached is not None and cached.described_retry_at is None
 
 
@@ -3654,7 +3655,7 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
     assert returned_while_held
     assert "country/ETH" not in loaded[0].labels
     assert graph.deadlines == reads
-    assert store._cache_get((frame_ref.spec_id, frame_ref.content_version)) is None
+    assert store._cache.get((frame_ref.spec_id, frame_ref.content_version)) is None
 
 
 class _SlowRowReadGraph(_FakeGraphReader):
@@ -3698,6 +3699,7 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
 
     monkeypatch.setattr(frame_store, "time", SimpleNamespace(monotonic=clock))
     monkeypatch.setattr(frames_labels, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(frames_cache, "time", SimpleNamespace(monotonic=clock))
     # A pool whose one worker is held, so the description read stays queued.
     busy = ThreadPoolExecutor(max_workers=1)
     held = threading.Event()
@@ -5578,7 +5580,7 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
     # A forced same-key double-put -- e.g. two concurrent resolves of the
     # same frame racing this store's own cache -- must not leave
     # `_cache_bytes` counting the evicted-by-overwrite prior entry too.
-    store._cache_put(
+    store._cache.put(
         cache_key,
         _CachedFrame(
             size_bytes=1_000,
@@ -5588,10 +5590,10 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
             description_recheck_at=None,
             words_read_at=_NOW,
         ),
-        expected=store._cache[cache_key],
+        expected=store._cache.get(cache_key),
     )
 
-    assert store._cache_bytes == sum(entry.size_bytes for entry in store._cache.values())
+    assert store._cache._bytes == sum(entry.size_bytes for entry in store._cache._entries.values())
 
 
 # -- load(): a derived frame's rolling anchor -------------------------------
