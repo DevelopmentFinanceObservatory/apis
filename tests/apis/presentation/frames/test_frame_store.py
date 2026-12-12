@@ -1442,7 +1442,7 @@ def test_load_finds_its_unlisted_provenances_once_and_starts_no_pool(monkeypatch
         raise AssertionError("a load starts no thread pool")
 
     monkeypatch.setattr(provenance_doc, "unnamed_provenances", finding)
-    monkeypatch.setattr(frame_store, "unnamed_provenances", finding)
+    monkeypatch.setattr(frames_labels, "unnamed_provenances", finding)
     monkeypatch.setattr(frames_labels, "ThreadPoolExecutor", no_pool)
 
     resolved = store.load(frame_ref=frame_ref)
@@ -1764,12 +1764,12 @@ def test_a_failed_description_read_is_logged_not_cached_and_read_again(caplog):
         description_reader=_world_bank_record(frame_ref, variable=_WDI_GDP),
     )
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames.frame_store"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames"):
         first = store.load(frame_ref=frame_ref)
     graph.raise_for_properties = None
     second = store.load(frame_ref=frame_ref)
 
-    [logged] = [r for r in caplog.records if r.name == "dfo_apis.presentation.frames.frame_store"]
+    [logged] = [r for r in caplog.records if r.name.startswith("dfo_apis.presentation.frames.")]
     assert _WDI_GDP in logged.getMessage()
     assert first.labels[f"dcid:{_WDI_GDP}"] == "GDP"
     assert first.descriptions == {}
@@ -3365,7 +3365,7 @@ def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
     retry reads only those still unread, and once every one is confirmed the frame is cached
     with no retry due, so a load once `_RECHECK` has passed reads the graph no more."""
     monkeypatch.setattr(
-        frame_store,
+        frames_labels,
         "_DESCRIPTION_PROBES",
         frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
@@ -3638,9 +3638,9 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
     # A pool and probe slots of the test's own, so the held read ends within the test, whether
     # it was cancelled, ran or is still starting, and holds no slot past it.
     pool = ThreadPoolExecutor(max_workers=8)
-    monkeypatch.setattr(frame_store, "_DESCRIPTION_LABEL_POOL", pool)
+    monkeypatch.setattr(frames_labels, "_DESCRIPTION_LABEL_POOL", pool)
     monkeypatch.setattr(
-        frame_store,
+        frames_labels,
         "_DESCRIPTION_PROBES",
         frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
@@ -3704,7 +3704,7 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
     busy = ThreadPoolExecutor(max_workers=1)
     held = threading.Event()
     busy.submit(held.wait, 30)
-    monkeypatch.setattr(frame_store, "_DESCRIPTION_LABEL_POOL", busy)
+    monkeypatch.setattr(frames_labels, "_DESCRIPTION_LABEL_POOL", busy)
     store, frame_ref, _, _ = _computed_frame_store(
         rows=_summed_rows(["country/ETH"]), steps=_joined_sums_steps()
     )
@@ -3767,12 +3767,12 @@ def test_a_description_label_read_logs_the_refs_it_leaves_unread(
     fake = _FakeGraphReader(labels={"dc/a": "A", "dc/b": "B", "dc/c": "C"}, raise_for=raise_for)
     fake.unread = unread
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.presentation.frames.frame_store"):
-        _, returned = frame_store.LiveFrameStore._described_labels(
+    with caplog.at_level(logging.INFO, logger="dfo_apis.presentation.frames"):
+        _, returned = frames_labels.described_labels(
             cast("Any", fake), ["dc/a", "dc/b", "dc/c"], time.monotonic() + 5
         )
 
-    [record] = [r for r in caplog.records if r.name == "dfo_apis.presentation.frames.frame_store"]
+    [record] = [r for r in caplog.records if r.name.startswith("dfo_apis.presentation.frames.")]
     assert len(returned) == logged
     assert record.__dict__["label_unread"] == logged
 
@@ -3783,17 +3783,17 @@ def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monk
     `_DESCRIPTION_PROBE_SLOTS` of the graph client's probe pool however many run at once: a
     read while another holds every slot sends no probe."""
     monkeypatch.setattr(
-        frame_store,
+        frames_labels,
         "_DESCRIPTION_PROBES",
         frames_labels._ProbeSlots(frames_labels._DESCRIPTION_PROBE_SLOTS),
     )
     fake = _FakeGraphReader()
     graph = cast("Any", fake)
 
-    frame_store.LiveFrameStore._described_labels(graph, ["dc/a"], time.monotonic() + 5)
-    with frame_store._DESCRIPTION_PROBES.budget():
-        frame_store.LiveFrameStore._described_labels(graph, ["dc/a"], time.monotonic() + 5)
-    frame_store.LiveFrameStore._described_labels(graph, ["dc/a"], time.monotonic() + 5)
+    frames_labels.described_labels(graph, ["dc/a"], time.monotonic() + 5)
+    with frames_labels._DESCRIPTION_PROBES.budget():
+        frames_labels.described_labels(graph, ["dc/a"], time.monotonic() + 5)
+    frames_labels.described_labels(graph, ["dc/a"], time.monotonic() + 5)
 
     full = frames_labels._DESCRIPTION_PROBE_SLOTS // frames_labels._GRAPH_BACKENDS
     assert fake.probe_budgets == [full, 0, full]
@@ -4521,12 +4521,12 @@ def test_load_leaves_an_ops_citation_out_when_the_graph_fails_and_reads_it_next_
     graph.raise_for = frozenset({"src_oecd_dac"})
     store = _store(snapshots=snapshots, artifacts=artifacts, graph=graph)
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames.frame_store"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames"):
         first = store.load(frame_ref=frame_ref)
     graph.raise_for = frozenset()
     second = store.load(frame_ref=frame_ref)
 
-    [record] = [r for r in caplog.records if r.name == "dfo_apis.presentation.frames.frame_store"]
+    [record] = [r for r in caplog.records if r.name.startswith("dfo_apis.presentation.frames.")]
     assert record.levelno == logging.WARNING
     assert record.exc_info is not None
     assert frame_ref.spec_id in record.getMessage()
@@ -4923,11 +4923,11 @@ def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validat
     reader = _FailingOnceDescriptionReader(record, raise_first=_invalid_stored_record)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames.frame_store"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.presentation.frames"):
         first = store.load(frame_ref=frame_ref)
     second = store.load(frame_ref=frame_ref)
 
-    [logged] = [r for r in caplog.records if r.name == "dfo_apis.presentation.frames.frame_store"]
+    [logged] = [r for r in caplog.records if r.name.startswith("dfo_apis.presentation.frames.")]
     assert logged.levelno == logging.ERROR
     assert frame_ref.spec_id in logged.getMessage()
     assert frame_ref.content_version in logged.getMessage()

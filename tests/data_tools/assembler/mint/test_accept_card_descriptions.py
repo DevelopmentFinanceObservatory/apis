@@ -41,7 +41,6 @@ import pytest
 
 from dfo_apis.datasets.versions.manifests.description_facts import CHOICE_RANKING
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps
-from dfo_apis.presentation.frames import frame_store as frames_frame_store
 from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
@@ -3225,7 +3224,7 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
 
     budget = 8
     monkeypatch.setattr(
-        frames_frame_store,
+        frames_labels,
         "_DESCRIPTION_PROBES",
         frames_labels._ProbeSlots(budget * frames_labels._GRAPH_BACKENDS),
     )
@@ -3242,7 +3241,7 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
         description_reader=test_frame_store._RecordReader(_kept(_joined_record(frame_ref), summed)),
     )
 
-    with caplog.at_level("INFO", logger="dfo_apis.presentation.frames.frame_store"):
+    with caplog.at_level("INFO", logger="dfo_apis.presentation.frames"):
         created = write_component(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
