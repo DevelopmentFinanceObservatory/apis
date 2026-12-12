@@ -1,0 +1,14 @@
+{
+ "largest_part_blocks_chars": [
+  1067,
+  950,
+  950,
+  934,
+  929,
+  822
+ ],
+ "six_part_stated_rule_chars": 6872,
+ "six_part_with_cut_chars": 1891,
+ "six_part_cut_step": 7,
+ "largest_corpus_answer_with_detail_stated_rule_chars": 6675
+}

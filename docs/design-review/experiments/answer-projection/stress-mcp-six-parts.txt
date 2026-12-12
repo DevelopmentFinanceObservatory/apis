@@ -1,0 +1,17 @@
+Answer (mixed), 6 part(s).
+Part 1 (definite): «Gross disbursements to the 54 countries in Africa from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a.»
+  dataset ds_55d8689f3c2e76ecf93572f4c30a127b
+  - departs: entity_unavailable, group_read_as_members, whole_total_read
+Part 2 (candidates): «3 readings. Germany's primary income for gross of fixed capital consumption. OECD DAC1 · 2015 to 2022 · Current US dollars. Germany's gross national income bas…»
+  - candidates ds_c0f61f3ca3558aac184973441a67601e, ds_403a96317ee8b97f1d8569c71015e5ce, ds_d94656e5d53b7b6c6b0c683145a1cd98
+Part 3 (candidates): «3 readings. Germany's primary income for gross of fixed capital consumption. OECD DAC1 · 2015 to 2022 · Current US dollars. Germany's gross national income bas…»
+  - candidates ds_c0f61f3ca3558aac184973441a67601e, ds_403a96317ee8b97f1d8569c71015e5ce, ds_d94656e5d53b7b6c6b0c683145a1cd98
+Part 4 (candidates): «3 readings. Climate-specific financial support provided via bilateral, regional and other channels worldwide. SDG Global Database · 2011 to 2022 · US dollars. …»
+  - candidates ds_48ee08ad2e2b9143a0acb8bd6091e6b1, ds_8380f22015251b410d800a2774893073, ds_b72484ee7111d83921fd4dd7809af89e
+Part 5 (definite): «Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars · OECD DAC2a.»
+  dataset ds_8fc6620e369cab584767603536cfa7ae
+  - assumed declared_default for how:dac2aAidType: DAC2aAidType206
+  - departs: year_unavailable, whole_total_read, official_donors_read
+Part 6 (definite) ds_a0bae43fbff80e08f0a6982e2bb88ce5 2 assumptions
+Warnings: direction_discarded, place_scope_defaulted, retrieval_score_weak, role_scope_defaulted, slot_defaulted, time_window_defaulted, un_system_unavailable
+Choose or confirm, then call get_data with a dataset id.

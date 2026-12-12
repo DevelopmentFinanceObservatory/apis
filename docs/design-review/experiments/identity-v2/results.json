@@ -1,8 +1,8 @@
 {
  "population": {
-  "distinct_v1_documents": 1582,
+  "distinct_v1_documents": 1586,
   "by_origin_group": {
-   "apis tests (runtime)": 592,
+   "apis tests (runtime)": 596,
    "ai evals/src": 535,
    "ai services/harness": 350,
    "apis tests/fixtures": 145,
@@ -20,21 +20,21 @@
   "positive_vectors_distinct_v1_ids": 48,
   "negative_vectors": 79,
   "taxonomy_position": {
-   "not_in_taxonomy": 567,
+   "not_in_taxonomy": 571,
    "pinned_stat_var": 3,
-   "in_taxonomy": 946,
-   "undecided": 66
+   "in_taxonomy": 970,
+   "undecided": 42
   },
   "family_source": {
-   "not_in_taxonomy": 567,
+   "not_in_taxonomy": 571,
    "pinned_stat_var": 3,
-   "keys": 833,
+   "keys": 862,
    "single": 13,
-   "provenance": 100
+   "provenance": 95
   },
   "documents_with_unbound_slots": 1083,
   "unbound_slots_per_document": {
-   "0": 499,
+   "0": 503,
    "1": 537,
    "2": 199,
    "3": 201,
@@ -51,7 +51,7 @@
   },
   "top_measures": {
    "amount": 1053,
-   "count": 185,
+   "count": 189,
    "attributedAmount": 109,
    "grantEquivalent": 48,
    "developmentFinanceFlow": 46,
@@ -73,13 +73,17 @@
   }
  },
  "mapping": {
-  "mapped": 1516,
-  "not_mapped": 66,
+  "mapped": 1544,
+  "not_mapped": 42,
   "not_mapped_reasons": {
-   "keys_in_no_family": 60,
-   "keys_fit_two_families": 6
+   "keys_in_no_family": 29,
+   "keys_fit_two_families": 8,
+   "bound properties ['crsPurpose'] lie outside family OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|": 1,
+   "bound properties ['dac2aAidType'] lie outside family InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|": 2,
+   "bound properties ['crsPurpose', 'crsTypeOfFlow'] lie outside family OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|": 1,
+   "bound properties ['dac1AidType'] lie outside family OECDCreditorReportingSystem@FinancialFlow|grantEquivalent|measuredValue|Nominal|": 1
   },
-  "distinct_v2_ids": 1467,
+  "distinct_v2_ids": 1495,
   "merge_groups": 39,
   "old_ids_in_merges": 88,
   "merge_differences": {
@@ -97,7 +101,16 @@
    "same_rows_on_fixture_release:crossing": 1
   },
   "invariant_bindings_dropped": 46,
-  "documents_binding_a_property_outside_their_family": 11
+  "documents_given_absent_slots": 87,
+  "criterion_a_classes": {
+   "computable:family_from_taxonomy": 883,
+   "computable:family_from_taxonomy:with_absent": 87,
+   "computable:pinned_stat_var": 3,
+   "needs_graph:five_tuple_not_in_code_taxonomy:data_commons_shape": 504,
+   "needs_graph:five_tuple_not_in_code_taxonomy:synthetic_test_shape": 67,
+   "needs_graph:keys_outside_code_taxonomy": 42
+  },
+  "documents_with_unbound_properties_outside_their_family": 35
  },
  "vectors": {
   "positive_vectors": 58,
@@ -168,11 +181,12 @@
   ]
  },
  "unbound_sensitivity_on_dev_index": {
-  "taxonomy_reading_same": 800,
-  "no_unbound_reading_same": 397,
-  "no_unbound_reading_differs": 406,
-  "v1_not_index_decided": 143,
-  "taxonomy_reading_differs": 3
+  "v2_reading_same": 810,
+  "taxonomy_reading_same": 809,
+  "no_unbound_reading_same": 406,
+  "no_unbound_reading_differs": 404,
+  "v1_not_index_decided": 160,
+  "taxonomy_reading_differs": 1
  },
  "unbound_sensitivity_examples": [
   {
@@ -190,55 +204,23 @@
     "provenance/OECDCreditorReportingSystem",
     257
    ]
-  },
-  {
-   "v1_id": "spec_0ead66e6f989b9ecf4257ebd071a0c6d",
-   "measure": "amount",
-   "unbound_v1": [
-    "nettingBasis"
-   ],
-   "v1": [
-    null,
-    0
-   ],
-   "taxonomy_reading": [
-    "graph_walk",
-    null,
-    null
-   ]
-  },
-  {
-   "v1_id": "spec_e5d83b90037c68beb4126839ed1050a0",
-   "measure": "grantEquivalent",
-   "unbound_v1": [
-    "financialFlowType"
-   ],
-   "v1": [
-    null,
-    0
-   ],
-   "taxonomy_reading": [
-    "graph_walk",
-    null,
-    null
-   ]
   }
  ],
  "canonical_identity_in_tests": {
-  "calls": 4563,
+  "calls": 7190,
   "calls_that_changed_the_document": 50,
   "distinct_documents_changed": 18
  },
  "undecided_examples": {
-  "spec_ca84cb9ee39782625481aba3fd7d736e": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family",
-  "spec_1e2c7653b785f582e907e654e6f991a0": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family",
   "spec_cf0874f2a2ef869149cb5b8e86fc16da": "slot keys ['financialObligationType', 'financingResource', 'guaranteeStatus'] lie in no single taxonomy family",
-  "spec_aafa54fc56ff7b8b5b27d7f890e98ff3": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family",
-  "spec_8deab44882bdc5c1a5a4b9bdeaae87a3": "slot keys ['financialFlowType', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'netOf', 'nettingBasis'] lie in no single taxonomy family",
-  "spec_f1312b09d272b027b54b7f6074afdb4b": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand', 'netOf', 'nettingBasis'] lie in no single taxonomy family",
-  "spec_bbe2afb604bce4cd4e031df5027e9af3": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family",
-  "spec_42b81ae7fbbf52f25c554872a8a77682": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family",
-  "spec_175c5f1757e0c35ceb629e34e3ab6c55": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsCreditorType', 'idsDebtorType'] lie in no single taxonomy family",
-  "spec_ebcba615751d342fb7761f347cf52f92": "slot keys ['financialFlowType', 'financingResource', 'guaranteeStatus', 'idsConcessionality', 'idsCreditorType', 'idsDebtorType', 'includesIMFCredit', 'maturityBand'] lie in no single taxonomy family"
+  "spec_aafa54fc56ff7b8b5b27d7f890e98ff3": "slot keys ['financialFlowType', 'financingResource', 'idsCreditorType'] lie in no single taxonomy family",
+  "spec_8deab44882bdc5c1a5a4b9bdeaae87a3": "slot keys ['financialFlowType', 'idsCreditorType', 'nettingBasis'] lie in no single taxonomy family",
+  "spec_f1312b09d272b027b54b7f6074afdb4b": "slot keys ['financialFlowType', 'financingResource', 'idsCreditorType', 'nettingBasis'] lie in no single taxonomy family",
+  "spec_175c5f1757e0c35ceb629e34e3ab6c55": "slot keys ['financialFlowType', 'financingResource', 'idsCreditorType'] lie in no single taxonomy family",
+  "spec_03b42195175578c8f336958e25020876": "slot keys ['financialObligationType', 'financingResource', 'guaranteeStatus'] lie in no single taxonomy family",
+  "spec_c6e9bc7c25aa7df6b59b6ed68c295720": "slot keys ['financialObligationType', 'financingResource', 'guaranteeStatus'] lie in no single taxonomy family",
+  "spec_4531d0f67527e7fe1b5bab62a1fda58f": "slot keys ['financialObligationType', 'financingResource', 'guaranteeStatus'] lie in no single taxonomy family",
+  "spec_576b5246a599ab52555a26accd4d361e": "slot keys ['financialFlowType', 'financingResource', 'idsCreditorType', 'nettingBasis'] lie in no single taxonomy family",
+  "spec_f43cc593e2e3f2943c646bc7bc1ddbd5": "slot keys ['financialFlowType', 'financingResource', 'idsCreditorType'] lie in no single taxonomy family"
  }
 }

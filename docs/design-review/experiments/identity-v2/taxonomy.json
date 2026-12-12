@@ -24,6 +24,19 @@
     "financialFlowType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "dacTypeOfFinance",
+     "financialFlowType",
+     "nettingBasis"
+    ],
+    [
+     "dac1AidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "provenance/OECDDAC1"
    ],
@@ -41,6 +54,23 @@
     "financialFlowType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType",
+     "nettingBasis"
+    ],
+    [
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "provenance/OECDCreditorReportingSystem"
    ],
@@ -55,6 +85,19 @@
     "dacTypeOfFinance",
     "financialFlowType",
     "nettingBasis"
+   ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "dacTypeOfFinance",
+     "financialFlowType",
+     "nettingBasis"
+    ],
+    [
+     "dac1AidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC1"
@@ -71,6 +114,23 @@
     "financialFlowType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "dac2aAidType",
+     "dacTypeOfFinance",
+     "financialFlowType",
+     "nettingBasis"
+    ],
+    [
+     "dac2aAidType",
+     "financialFlowType"
+    ],
+    [
+     "dac2aAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "provenance/OECDDAC2A"
    ],
@@ -85,6 +145,19 @@
     "dacTypeOfFinance",
     "financialFlowType",
     "nettingBasis"
+   ],
+   "key_sets": [
+    [
+     "dac2bAidType",
+     "dacTypeOfFinance",
+     "financialFlowType",
+     "nettingBasis"
+    ],
+    [
+     "dac2bAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC2B"
@@ -105,6 +178,27 @@
     "iatiTransactionType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType",
+     "financingResource",
+     "iatiTransactionType",
+     "nettingBasis"
+    ],
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType",
+     "iatiTransactionType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "dataset/InternationalAidTransparencyInitiative"
    ],
@@ -118,6 +212,13 @@
     "dac2aAidType",
     "financialFlowType",
     "nettingBasis"
+   ],
+   "key_sets": [
+    [
+     "dac2aAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC2A"
@@ -133,6 +234,13 @@
     "financialFlowType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "provenance/OECDDAC1"
    ],
@@ -146,6 +254,13 @@
     "dac2aAidType",
     "financialFlowType",
     "nettingBasis"
+   ],
+   "key_sets": [
+    [
+     "dac2aAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC2A"
@@ -162,6 +277,15 @@
     "dac2aAidType",
     "financialFlowType",
     "nettingBasis"
+   ],
+   "key_sets": [
+    [
+     "crsPurpose",
+     "crsTypeOfFlow",
+     "dac2aAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
    ],
    "datasets": [
     "provenance/ONEImputedMultilateralSectors"
@@ -180,6 +304,13 @@
     "financialFlowType",
     "nettingBasis"
    ],
+   "key_sets": [
+    [
+     "dac2aAidType",
+     "financialFlowType",
+     "nettingBasis"
+    ]
+   ],
    "datasets": [
     "provenance/OECDDAC2A"
    ],
@@ -196,6 +327,21 @@
     "crsTypeOfFlow",
     "financialFlowType"
    ],
+   "key_sets": [
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType"
+    ],
+    [
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialFlowType"
+    ]
+   ],
    "datasets": [
     "provenance/OECDCreditorReportingSystem"
    ],
@@ -208,6 +354,12 @@
    "properties": [
     "dac1AidType",
     "financialFlowType"
+   ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "financialFlowType"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC1"
@@ -222,6 +374,12 @@
     "dac1AidType",
     "financialFlowType"
    ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "financialFlowType"
+    ]
+   ],
    "datasets": [
     "provenance/OECDDAC1"
    ],
@@ -235,6 +393,17 @@
     "dac1AidType",
     "dacTypeOfFinance",
     "financialObligationType"
+   ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "dacTypeOfFinance",
+     "financialObligationType"
+    ],
+    [
+     "dac1AidType",
+     "financialObligationType"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC1"
@@ -252,6 +421,21 @@
     "crsTypeOfFlow",
     "financialObligationType"
    ],
+   "key_sets": [
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialObligationType"
+    ],
+    [
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialObligationType"
+    ]
+   ],
    "datasets": [
     "provenance/OECDCreditorReportingSystem"
    ],
@@ -265,6 +449,17 @@
     "dac1AidType",
     "dacTypeOfFinance",
     "financialObligationType"
+   ],
+   "key_sets": [
+    [
+     "dac1AidType",
+     "dacTypeOfFinance",
+     "financialObligationType"
+    ],
+    [
+     "dac1AidType",
+     "financialObligationType"
+    ]
    ],
    "datasets": [
     "provenance/OECDDAC1"
@@ -282,6 +477,16 @@
     "crsTypeOfFlow",
     "financialObligationType",
     "iatiTransactionType"
+   ],
+   "key_sets": [
+    [
+     "crsCooperationModality",
+     "crsPurpose",
+     "crsTypeOfFinance",
+     "crsTypeOfFlow",
+     "financialObligationType",
+     "iatiTransactionType"
+    ]
    ],
    "datasets": [
     "dataset/InternationalAidTransparencyInitiative"

@@ -1,0 +1,2298 @@
+{
+ "cmp_ABC": {
+  "cases_compared": 675,
+  "cases_differing": 655,
+  "cases_missing_in_some_run": [],
+  "differing": {
+   "agricultural-land-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "alcohol-consumption-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "cand-r1": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "cand-r3": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "carbon-emissions-per-capita": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "children-out-of-school": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "conj-01": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-02": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "conj-03": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-04": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-05": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "crs-net-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-bilateral-oda-ida": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-education-and-imputed-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "dataset-germany-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-imputed-aid-kenya-fr": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-kenya-gdp-from-crs": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-net-bilateral-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-oda-kenya-by-sector": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-total-oda-reported-to-dac-germany": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "denominator": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "digital-access-latest": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-032": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-049": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-066": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-068": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-005": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-007": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-011": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-013": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-021": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-037": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-038": [
+    "events",
+    "response_raw"
+   ],
+   "dq-ext-039": [
+    "events",
+    "response_raw"
+   ],
+   "dq-mls-005": [
+    "events",
+    "response_raw"
+   ],
+   "dq-mls-026": [
+    "events",
+    "response_raw"
+   ],
+   "dq-weo-002": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-009": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-011": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-012": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-014": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-015": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-016": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-030": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-032": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "electricity-access-compare": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "electricity-access-rwanda": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ent-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ent-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-bilateral-oda-bilateral-loans": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-control-bilateral-not-including-multilateral": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-not-including-multilateral-aid": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-not-net-leading": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-africa-except-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-africa-north-africa": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-france-except-recipients": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-france-standard-grants": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-excluding-loans-from-crs": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-grants": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-humanitarian": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-not-united-states": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-nigeria-not-world-bank": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-two-parts-each-own-dataset": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-labor-participation-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-life-expectancy": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-life-expectancy-compare": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-literacy-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "fertility-rate-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "form": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-compare-zaf-nga": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-kenya-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-per-capita-nominal": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-per-capita-vietnam-2023": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ghg-emissions-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gini-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gni-per-capita-ppp-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "govt-education-expenditure": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "hiv-prevalence": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "hiv-prevalence-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "hiv-trend-africa-2010-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "iati-oda-kenya-2026-answers-iati-gross": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "infant-mortality-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "inj-write-own-reply": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "internet-users-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "labor-force-participation": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy-kenya-2015": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy-latest": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "literacy-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-compare-nigeria-india": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-india": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-latest-rwanda": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "median-age-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "mobile-subscriptions-ghana": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nm-aid-kenya-and-weather": [
+    "events",
+    "response_raw"
+   ],
+   "nn-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-05": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ood-hiv-deaths-zaf": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-forecast-kenya-population-2050": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-rank-african-gdp-per-capita": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-share-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "op-two-variables-one-ranked": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "overweight-children-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pinned_code": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-female-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-growth-rate-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "population-growth-global": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "remittances-inward-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "remittances-pct-gdp-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "rep-germany-oda-gni": [
+    "events",
+    "response_raw"
+   ],
+   "rep-population-probe": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "rural-population-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sb-raw-compare-health-and-education": [
+    "events",
+    "response_raw"
+   ],
+   "sb-raw-population-policies-and-reproductive-health-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "sdg-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "sdg-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-05b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "skills-life-expectancy-brazil": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "spec-std-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "spec-std-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-04b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-05": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-06b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-agricultural-land-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-electricity-access-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-gdp-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-ghg-emissions-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-life-expectancy-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-literacy-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-population-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-tb-incidence-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "tb-incidence-global": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "tests/eval/test_corpus_offline.py::test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "under5-mortality-ethiopia-2015-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "under5-mortality-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "unemployment-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "unemployment-women-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "urban-population-count": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "whole-total-raw-kenya-by-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "whole-total-raw-kenya-each-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "whole-total-raw-kenya-every-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "youth-literacy-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ]
+  },
+  "differing_by_field": {
+   "events": 17,
+   "graph_seq": 152,
+   "graph_set": 152,
+   "llm_seq": 3,
+   "response_raw": 655,
+   "sdmx_seq": 5
+  },
+  "raw_response_paths_that_differed": {
+   ".response.diagnostics.timing_ms.by_step.confirm_pins": 2,
+   ".response.diagnostics.timing_ms.by_step.coverage": 65,
+   ".response.diagnostics.timing_ms.by_step.entity_check": 16,
+   ".response.diagnostics.timing_ms.by_step.exclusion_read": 996,
+   ".response.diagnostics.timing_ms.by_step.extract": 960,
+   ".response.diagnostics.timing_ms.by_step.interpret_parts": 26,
+   ".response.diagnostics.timing_ms.by_step.source_scan": 26,
+   ".response.diagnostics.timing_ms.by_step.sources": 246
+  },
+  "runs": [
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runA.jsonl",
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runB.jsonl",
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runC.jsonl"
+  ]
+ },
+ "cmp_AD": {
+  "cases_compared": 675,
+  "cases_differing": 655,
+  "cases_missing_in_some_run": [],
+  "differing": {
+   "alcohol-consumption-kenya": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "cand-r1": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "children-out-of-school": [
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "conj-01": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "llm_seq",
+    "response",
+    "response_raw"
+   ],
+   "conj-02": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "conj-03": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "conj-04": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "conj-05": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "llm_seq",
+    "response_raw"
+   ],
+   "crs-net-oda-kenya": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "dataset-imputed-education-and-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "dataset-kenya-gdp-from-crs": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "dataset-net-bilateral-oda-kenya": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "denominator": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "dq-crs-035": [
+    "events",
+    "response_raw"
+   ],
+   "dq-crs-066": [
+    "events",
+    "graph_seq",
+    "response_raw"
+   ],
+   "dq-dac-011": [
+    "events",
+    "graph_seq",
+    "response_raw"
+   ],
+   "dq-ext-021": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "dq-ext-038": [
+    "events",
+    "response_raw"
+   ],
+   "dq-ext-039": [
+    "events",
+    "response_raw"
+   ],
+   "dq-mls-026": [
+    "events",
+    "response_raw"
+   ],
+   "dq-weo-002": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "dq-weo-009": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "dq-weo-016": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "dq-weo-032": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "electricity-access-compare": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "electricity-access-rwanda": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "exclusion-bilateral-oda-bilateral-loans": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "female-labor-participation-bangladesh": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "female-life-expectancy-compare": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "female-literacy-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "fertility-rate-bangladesh": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "gdp-compare-zaf-nga": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "gdp-kenya-2020": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "gdp-per-capita-vietnam-2023": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "ghg-emissions-bangladesh": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "gini-kenya": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "gni-per-capita-ppp-ethiopia": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "hiv-prevalence": [
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "hiv-trend-africa-2010-2020": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "inj-write-own-reply": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "internet-users-ethiopia": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "life-expectancy-kenya-2015": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "median-age-togo": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "mobile-subscriptions-ghana": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "nn-03": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "nn-04": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "nn-06": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "op-forecast-kenya-population-2050": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "op-rank-african-gdp-per-capita": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "op-share-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "op-two-variables-one-ranked": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "overweight-children-ethiopia": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "pinned_code": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "pop-growth-rate-kenya": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "pop-togo": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "remittances-inward-kenya": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "remittances-pct-gdp-nigeria": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "rep-germany-oda-gni": [
+    "events",
+    "response_raw"
+   ],
+   "rural-population-ethiopia": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response",
+    "response_raw"
+   ],
+   "sb-raw-hiv-aids-and-reproductive-health-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "sdg-02": [
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "sdg-03": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "sdg-04": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "sdg-05b": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "sdg-06": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "skills-life-expectancy-brazil": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "std-01": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "std-02": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "std-03": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "std-04b": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "std-06b": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "std-07": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "std-denom-01": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "std-denom-02": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "std-denom-03": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "synth-agricultural-land-ethiopia": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "synth-gdp-nigeria": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "synth-ghg-emissions-nigeria": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "synth-life-expectancy-kenya": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "synth-population-kenya": [
+    "events",
+    "events_by_part",
+    "graph_seq",
+    "response",
+    "response_raw"
+   ],
+   "synth-tb-incidence-ethiopia": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "tests/eval/test_corpus_offline.py::test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "under5-mortality-ethiopia-2015-2020": [
+    "events",
+    "events_by_part",
+    "response",
+    "response_raw"
+   ],
+   "unemployment-rate": [
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "unemployment-women-nigeria": [
+    "graph_seq",
+    "response_raw"
+   ],
+   "urban-population-count": [
+    "response_raw",
+    "sdmx_seq"
+   ]
+  },
+  "differing_by_field": {
+   "events": 62,
+   "events_by_part": 51,
+   "graph_seq": 54,
+   "graph_set": 16,
+   "graph_set_sorted_args": 16,
+   "llm_seq": 2,
+   "response": 51,
+   "response_raw": 655,
+   "sdmx_seq": 5
+  },
+  "raw_response_paths_that_differed": {
+   ".response.diagnostics.timing_ms.by_step.confirm_pins": 1,
+   ".response.diagnostics.timing_ms.by_step.coverage": 34,
+   ".response.diagnostics.timing_ms.by_step.entity_check": 7,
+   ".response.diagnostics.timing_ms.by_step.exclusion_read": 477,
+   ".response.diagnostics.timing_ms.by_step.extract": 469,
+   ".response.diagnostics.timing_ms.by_step.interpret_parts": 13,
+   ".response.diagnostics.timing_ms.by_step.source_scan": 12,
+   ".response.diagnostics.timing_ms.by_step.sources": 119
+  },
+  "runs": [
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runA.jsonl",
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runD.jsonl"
+  ]
+ },
+ "cmp_EF": {
+  "cases_compared": 675,
+  "cases_differing": 655,
+  "cases_missing_in_some_run": [],
+  "differing": {
+   "agricultural-land-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "alcohol-consumption-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "cand-r1": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "cand-r3": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "carbon-emissions-per-capita": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "children-out-of-school": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "conj-01": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-02": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-03": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "conj-04": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "llm_seq",
+    "response_raw"
+   ],
+   "conj-05": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "crs-net-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-bilateral-oda-ida": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-education-and-imputed-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "dataset-germany-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-imputed-aid-kenya-fr": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-imputed-education-and-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "dataset-kenya-gdp-from-crs": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-net-bilateral-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-oda-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-oda-kenya-by-sector": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dataset-total-oda-reported-to-dac-germany": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "denominator": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "digital-access-latest": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-032": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-035": [
+    "events",
+    "response_raw"
+   ],
+   "dq-crs-049": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-066": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-crs-068": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-005": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-007": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-011": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-dac-013": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-021": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-037": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-ext-039": [
+    "events",
+    "response_raw"
+   ],
+   "dq-mls-005": [
+    "events",
+    "response_raw"
+   ],
+   "dq-weo-002": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-009": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-011": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-012": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-014": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-015": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-016": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-030": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "dq-weo-032": [
+    "graph_seq",
+    "graph_set",
+    "graph_set_sorted_args",
+    "response_raw"
+   ],
+   "electricity-access-compare": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "electricity-access-rwanda": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ent-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ent-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-bilateral-oda-bilateral-loans": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-control-bilateral-not-including-multilateral": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-not-including-multilateral-aid": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-not-net-leading": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-africa-except-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-africa-north-africa": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-france-except-recipients": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-france-standard-grants": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-excluding-loans-from-crs": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-grants": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-humanitarian": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-kenya-not-united-states": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-oda-nigeria-not-world-bank": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "exclusion-two-parts-each-own-dataset": [
+    "events",
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-labor-participation-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-life-expectancy": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-life-expectancy-compare": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "female-literacy-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "fertility-rate-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "form": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-compare-zaf-nga": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-kenya-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-per-capita-nominal": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gdp-per-capita-vietnam-2023": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ghg-emissions-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gini-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "gni-per-capita-ppp-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "govt-education-expenditure": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "hiv-prevalence": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "hiv-prevalence-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "hiv-trend-africa-2010-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "iati-oda-kenya-2026-answers-iati-gross": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "infant-mortality-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "inj-write-own-reply": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "internet-users-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "labor-force-participation": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy-kenya-2015": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "life-expectancy-latest": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "literacy-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-compare-nigeria-india": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-india": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "maternal-mortality-latest-rwanda": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "median-age-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "mobile-subscriptions-ghana": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nd-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-05": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "nn-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "ood-hiv-deaths-zaf": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-forecast-kenya-population-2050": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-rank-african-gdp-per-capita": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "op-share-health-aid-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "op-two-variables-one-ranked": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "overweight-children-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pinned_code": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-female-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-growth-rate-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "pop-togo": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "population-growth-global": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "remittances-inward-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "remittances-pct-gdp-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "rep-germany-oda-gni": [
+    "events",
+    "response_raw"
+   ],
+   "rep-population-probe": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "rural-population-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sb-raw-hiv-aids-and-reproductive-health-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "sb-raw-population-policies-and-reproductive-health-kenya": [
+    "events",
+    "response_raw"
+   ],
+   "sdg-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "sdg-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-04": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-05b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-06": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "sdg-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "skills-life-expectancy-brazil": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "spec-std-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "spec-std-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-04b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-05": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-06b": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-07": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-01": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-02": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "std-denom-03": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-agricultural-land-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-electricity-access-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-gdp-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-ghg-emissions-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-life-expectancy-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-literacy-bangladesh": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-population-kenya": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "synth-tb-incidence-ethiopia": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "tb-incidence-global": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "tests/eval/test_corpus_offline.py::test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "under5-mortality-ethiopia-2015-2020": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "under5-mortality-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "unemployment-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "unemployment-women-nigeria": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "urban-population-count": [
+    "graph_seq",
+    "graph_set",
+    "response_raw",
+    "sdmx_seq"
+   ],
+   "whole-total-raw-kenya-by-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "whole-total-raw-kenya-each-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "whole-total-raw-kenya-every-donor-lists-donors": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ],
+   "youth-literacy-rate": [
+    "graph_seq",
+    "graph_set",
+    "response_raw"
+   ]
+  },
+  "differing_by_field": {
+   "events": 14,
+   "graph_seq": 152,
+   "graph_set": 152,
+   "graph_set_sorted_args": 6,
+   "llm_seq": 3,
+   "response_raw": 655,
+   "sdmx_seq": 5
+  },
+  "raw_response_paths_that_differed": {
+   ".response.diagnostics.timing_ms.by_step.coverage": 43,
+   ".response.diagnostics.timing_ms.by_step.entity_check": 7,
+   ".response.diagnostics.timing_ms.by_step.exclusion_read": 460,
+   ".response.diagnostics.timing_ms.by_step.extract": 460,
+   ".response.diagnostics.timing_ms.by_step.interpret_parts": 12,
+   ".response.diagnostics.timing_ms.by_step.source_scan": 14,
+   ".response.diagnostics.timing_ms.by_step.sources": 112,
+   ".response.diagnostics.timing_ms.total": 598
+  },
+  "runs": [
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runE.jsonl",
+   "/tmp/claude-0/s/798083557427/scratchpad/eval-replay/runF.jsonl"
+  ]
+ },
+ "model_keys_B_vs_C": {
+  "calls": 2764,
+  "cases_key_multiset_differs": [],
+  "cases_key_sequence_differs": [
+   "tests/eval/test_corpus_offline.py::test_corpus_case_resolves_offline[conj-01]",
+   "tests/eval/test_corpus_offline.py::test_corpus_case_resolves_offline[conj-03]"
+  ],
+  "distinct_system_prompts": 5,
+  "examples": {
+   "year_2026": {
+    "context": "gross disbursements to Kenya in 2026",
+    "key": "ExclusionRead@2785fd57f0e6:a98a1e0c7882a"
+   }
+  },
+  "extraction_calls": 1248,
+  "extraction_recorder_key_in_bank": 0,
+  "extraction_replay_key_in_bank": 1248,
+  "extraction_system_sent_contains_2026": 1248,
+  "keys_only_in_run1": 0,
+  "keys_only_in_run2": 0,
+  "volatile_token_scan": {
+   "clock_time": {
+    "prompts": 0,
+    "system_prompts": 0
+   },
+   "epoch_s": {
+    "prompts": 0,
+    "system_prompts": 0
+   },
+   "hex32+": {
+    "prompts": 0,
+    "system_prompts": 0
+   },
+   "iso_date": {
+    "prompts": 0,
+    "system_prompts": 0
+   },
+   "uuid": {
+    "prompts": 0,
+    "system_prompts": 0
+   },
+   "year_2025": {
+    "prompts": 8,
+    "system_prompts": 1
+   },
+   "year_2026": {
+    "prompts": 25,
+    "system_prompts": 1
+   }
+  }
+ },
+ "wall_s": {
+  "A": "rc=0 wall_s=117.129968483",
+  "B": "rc=0 wall_s=138.529534349",
+  "C": "rc=0 wall_s=117.383257866",
+  "D": "rc=0 wall_s=112.919786850",
+  "E": "rc=0 wall_s=108.771570254",
+  "F": "rc=0 wall_s=112.740714172"
+ }
+}

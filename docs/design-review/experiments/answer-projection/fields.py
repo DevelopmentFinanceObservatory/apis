@@ -451,6 +451,19 @@ C: dict[str, tuple[str, str, str]] = {
 }
 
 # Container members and fields whose model the consumer type gives under another name.
+# Members found by the consumer-field build, checked by hand against the reading line.
+C.update(
+    {
+        "ParsedEntity.dcid": ("A", "tokens[].node", ""),
+        "PartAsked.measure": ("A", "tokens (kind measure).text", ""),
+        "CandidateSet.ordering": ("A", "parts[].candidates, in order", ""),
+        "ParsedPart.open_roles": ("D", "", OPEN_ROLES),
+        "BindingSet.refs": ("R", DEF + ".shape.slots and facets", ""),
+        "BindingValue.ref": ("R", DEF + ".shape.slots and facets", ""),
+        "BindingValue.state": ("R", DEF + ".shape.slots and facets", ""),
+    }
+)
+
 ALIASES = {
     "DefinitePart": "Part",
     "CandidatesPart": "Part",
@@ -462,6 +475,11 @@ ALIASES = {
     "Scope-Output": "Scope",
     "IdentityBindingValue": "BindingValue",
     "IdentityBindingSet": "BindingSet",
+    "Expansion": "SlotExpansion",
+    "PartScope": "ScopeChoices",
+    "Option": "ScopeOption",
+    "SourceMention": "ParsedSource",
+    "NearestRealSpec": "Spec",
 }
 
 # Definition-grammar models: every member maps to the dataset's definition (route 6).

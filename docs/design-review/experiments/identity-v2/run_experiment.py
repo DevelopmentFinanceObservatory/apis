@@ -267,7 +267,8 @@ def main(scratch: Path) -> None:
 
     # Does the unbound slot set carry data today? For each document the index decides
     # and the taxonomy places, compare its members with (B) every family property left
-    # unbound, the reading a fixed taxonomy gives, and (C) no unbound slot at all.
+    # unbound, the reading a fixed taxonomy gives, (C) no unbound slot at all, and (D) the
+    # version 2 document read back.
     sens = collections.Counter()
     sens_examples = []
     for sid, doc in docs.items():
@@ -295,6 +296,21 @@ def main(scratch: Path) -> None:
             ],
         )
         none = dict(doc, slots=bound)
+        # (D) the version 2 reading: its bound slots, `absent` left out, every other
+        # family property unbound, the version 1 grammar spelling it for today's code
+        v2doc, _n = v2_identity(doc)
+        v2_bound = [s for s in v2doc["slots"] if s["binding"]["state"] != "absent"]
+        v2_absent = {s["property"] for s in v2doc["slots"] if s["binding"]["state"] == "absent"}
+        v2_props = {s["property"] for s in v2_bound}
+        reading = {k: v for k, v in v2doc.items() if k != "family"}
+        reading["identity_version"] = "spec1"
+        reading["slots"] = v2_bound + [
+            {"property": p, "binding": {"state": "unbound"}}
+            for p in fam["properties"] if p not in v2_props and p not in v2_absent
+        ]
+        d = members_on_index(index, reading)
+        same_d = d[0] == "index" and (d[1], d[2]) == (a[1], a[2])
+        sens[f"v2_reading_{'same' if same_d else 'differs'}"] += 1
         b = members_on_index(index, full)
         c = members_on_index(index, none)
         same_b = b[0] == "index" and (b[1], b[2]) == (a[1], a[2])
@@ -375,7 +391,10 @@ def main(scratch: Path) -> None:
     suite_key = "|developmentFinanceFlow|||"
     by_five[suite_key] = [{
         "five_tuple": suite_key, "rank": 0, "id": "vector-suite@" + suite_key,
-        "properties": ["DevelopmentFinancePurpose", "DevelopmentFinanceScheme"],
+        "properties": sorted(
+            {sl["property"] for sid in vec_sids for sl in docs[sid]["slots"]
+             if five_key(docs[sid]["shape"]) == suite_key}
+        ),
         "datasets": [], "invariants": {},
     }]
     suite_new = {}
@@ -420,6 +439,27 @@ def main(scratch: Path) -> None:
         1 for s in docs if any(sl["binding"]["state"] == "unbound" for sl in docs[s]["slots"])
     )
     invariant_drops = sum(1 for n in notes_of.values() if n.dropped_invariant)
+    absent_docs = sum(1 for n in notes_of.values() if n.absent)
+    synthetic_measures = {"measuredProp", "MP", "testMeasuredProperty", "developmentFinanceFlow"}
+
+    def synthetic(doc):
+        props = [sl["property"] for sl in doc["slots"]]
+        return (doc["shape"].get("measured_property") in synthetic_measures
+                or any(p.startswith(("test/", "prop/")) for p in props))
+
+    classes = collections.Counter()
+    for sid, doc in docs.items():
+        n = notes_of.get(sid)
+        if sid in undecided:
+            classes["needs_graph:keys_outside_code_taxonomy"] += 1
+        elif n.family_source == "pinned_stat_var":
+            classes["computable:pinned_stat_var"] += 1
+        elif n.family_source == "not_in_taxonomy":
+            classes["needs_graph:five_tuple_not_in_code_taxonomy"
+                    + (":synthetic_test_shape" if synthetic(doc) else ":data_commons_shape")] += 1
+        else:
+            classes["computable:family_from_taxonomy"
+                    + (":with_absent" if n.absent else "")] += 1
     outside = sum(1 for n in notes_of.values() if n.outside_taxonomy)
 
     results = {
@@ -457,7 +497,9 @@ def main(scratch: Path) -> None:
             "merge_data_check": dict(verdicts),
             "merge_unbound_relation": {f"{k[0]}:{k[1]}": v for k, v in relations.items()},
             "invariant_bindings_dropped": invariant_drops,
-            "documents_binding_a_property_outside_their_family": outside,
+            "documents_given_absent_slots": absent_docs,
+            "criterion_a_classes": dict(sorted(classes.items())),
+            "documents_with_unbound_properties_outside_their_family": outside,
         },
         "vectors": {
             "positive_vectors": sum(len(v) for v in vector_names.values()),

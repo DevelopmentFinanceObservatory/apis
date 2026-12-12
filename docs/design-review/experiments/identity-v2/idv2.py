@@ -125,7 +125,13 @@ def five_key(shape: dict) -> str | None:
 
 
 def _choose_family(fams: list[dict], keys: set[str]) -> dict:
-    holding = [f for f in fams if keys <= set(f["properties"])]
+    """`CodeIndex.family_of` over the taxonomy's fixed data: the one family a row of which
+    declares only properties among `keys`; else, of those or of all families, the one
+    whose properties hold every key and are fewest."""
+    covered = [f for f in fams if any(set(k) <= keys for k in f.get("key_sets", []))]
+    if len(covered) == 1:
+        return covered[0]
+    holding = [f for f in (covered or fams) if keys <= set(f["properties"])]
     if not holding:
         raise FamilyUndecided(f"slot keys {sorted(keys)} lie in no single taxonomy family")
     fewest = [
@@ -201,11 +207,23 @@ def v2_identity(definition: dict) -> tuple[dict, Notes]:
             family = by_pin[0]
             notes.family_source = "provenance"
         else:
-            family = _choose_family(fams, keys)
+            # `code_index.members._deciding_keys`: bound keys, and the unbound keys some
+            # family of the five-tuple declares
+            declared = set().union(*(set(f["properties"]) for f in fams))
+            bound_keys = {s["property"] for s in slots if s["binding"]["state"] != "unbound"}
+            deciding = bound_keys | (keys & declared)
+            family = _choose_family(fams, deciding)
             notes.family_source = "keys"
     if family is not None:
         notes.family = family["id"]
         notes.outside_taxonomy = sorted(keys - set(family["properties"]))
+        bound_outside = {
+            s["property"] for s in slots if s["binding"]["state"] != "unbound"
+        } - set(family["properties"])
+        if bound_outside:
+            raise FamilyUndecided(
+                f"bound properties {sorted(bound_outside)} lie outside family {family['id']}"
+            )
 
     # 3. drop unbound; 5. drop invariant bindings of a named dataset
     pinned = set(_pinned({"facets": facets}))

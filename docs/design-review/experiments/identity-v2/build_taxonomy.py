@@ -67,6 +67,7 @@ def main() -> None:
                     "id": f"{(datasets[0] if datasets else 'undeclared').split('/')[-1]}"
                     f"@{five_key(ft)}",
                     "properties": sorted(fam.properties),
+                    "key_sets": sorted(sorted(k) for k in fam.key_sets),
                     "datasets": datasets,
                     "invariants": invariants,
                 }

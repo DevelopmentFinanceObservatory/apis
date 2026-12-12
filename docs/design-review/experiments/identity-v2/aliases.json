@@ -1,0 +1,4 @@
+{
+  "comment": "Node-alias table for the identity version 2 prototype: retired Data Commons id -> successor id. Empty: no rename was found between the two recorded code-index snapshots (see report.md, alias claim). Append-only.",
+  "aliases": {}
+}
