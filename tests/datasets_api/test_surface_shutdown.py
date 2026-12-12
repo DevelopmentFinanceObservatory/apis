@@ -3,9 +3,11 @@ time budget. The app builds live dependencies over a faked database and external
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -210,36 +212,42 @@ def test_composed_surface_shutdown_fits_the_shared_budget(
         definition=wire_definition_for(spec_id=spec_id, identity=identity)
     )
 
-    with TestClient(app, raise_server_exceptions=False) as client:
-        register_thread = threading.Thread(
-            target=lambda: client.post("/api/datasets/register", json=register_json)
-        )
-        register_thread.start()
-        assert blocking_store.entered.wait(timeout=5.0), (
-            "the register call never reached the blocking store"
-        )
+    async def scenario() -> float:
+        """The surface's lifespan and both requests on one event loop, as a server runs them.
+        A `TestClient` serves requests sent from other threads through the portal its `with`
+        block stops on exit, and a response that arrives after the stop is never read: its
+        app task waits forever on the zero-buffer body stream and the portal's thread never
+        joins. Here the shutdown runs with both calls in flight and each request is awaited
+        after it."""
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with app.router.lifespan_context(app):
+                register = asyncio.create_task(
+                    client.post("/api/datasets/register", json=register_json)
+                )
+                assert await asyncio.to_thread(blocking_store.entered.wait, 5.0), (
+                    "the register call never reached the blocking store"
+                )
+                pin = asyncio.create_task(
+                    client.post(
+                        "/api/datasets/spec_a/cv1/pin",
+                        json={"schema_version": 1, "artifact_digest": location.artifact_digest},
+                        headers={"x-dfo-principal": _PRINCIPAL},
+                    )
+                )
+                assert await asyncio.to_thread(blocking_writer.entered.wait, 5.0), (
+                    "the pin call never reached the blocking reference writer"
+                )
+                shutdown_start = time.monotonic()
+            elapsed = time.monotonic() - shutdown_start
+            blocking_store.release.set()
+            blocking_writer.release.set()
+            await asyncio.gather(register, pin)
+        return elapsed
 
-        pin_thread = threading.Thread(
-            target=lambda: client.post(
-                "/api/datasets/spec_a/cv1/pin",
-                json={"schema_version": 1, "artifact_digest": location.artifact_digest},
-                headers={"x-dfo-principal": _PRINCIPAL},
-            )
-        )
-        pin_thread.start()
-        assert blocking_writer.entered.wait(timeout=5.0), (
-            "the pin call never reached the blocking reference writer"
-        )
-
-        shutdown_start = time.monotonic()
-    elapsed = time.monotonic() - shutdown_start
+    elapsed = asyncio.run(scenario())
 
     assert elapsed < 2 * SHUTDOWN_BUDGET_SECONDS, (
         f"composed teardown took {elapsed:.1f}s -- expected it to fit inside "
         f"roughly one shared {SHUTDOWN_BUDGET_SECONDS:.1f}s budget, not one per door"
     )
-
-    blocking_store.release.set()
-    blocking_writer.release.set()
-    register_thread.join(timeout=5.0)
-    pin_thread.join(timeout=5.0)
