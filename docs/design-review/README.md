@@ -15,11 +15,12 @@ The target keeps the engine and rewrites what callers see:
 - **Six concepts under `/v2`:** answer, dataset, version, job, node, component. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
 - **One call for data.** A version request returns stored facts in the reply, or a job to wait on. An agent's `get_data` becomes one call.
 - **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from.
-- **Temporary by default.** A built version lasts 30 days. A signed-in caller's component keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
+- **Temporary by default.** A built version lasts 30 days. A signed-in caller's component keeps it, and a published citation makes it permanent. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
+- **API keys as shipped.** The website issues keys from the account panel, and a key is its account's credential on the signed-in tier.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
-The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirteen months for two engineers. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. That is about four months on the calendar with the team full-time, and six to nine months at the first build's rhythm of one week in three. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost, and the waits the plan asks for set a floor of about eight weeks. `07-migration.md` section 15 has the sizes by step. The sizes predate the journey-first order of the data path and the design changes that came with it, and are re-forecast from the first journey.
+The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirteen months for two engineers. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. Calendar time is an unmeasured estimate, with no floor and no launch date. The plan measures elapsed implementation, the lag between an `apis` release and every consumer's release, and the observation windows. The first three to five working days of step 0 go to a thin rehearsal of one question to one chart. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost. `07-migration.md` section 15 has the sizes by step. The sizes predate the journey-first order of the data path and the design changes that came with it, and are re-forecast from the first journey.
 
 | Part           | What                                                                                                                                                                                        | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
@@ -27,7 +28,7 @@ The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirt
 | Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                                                      | 5 to 7                    |
 | Core programme | Durable memo, one repository for the contract, identity, the data path with retention starting from one journey end to end, the answer shape, clean-up, then a go or no-go on a public host | 50 to 72                  |
 
-Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the component store, generated SDKs, tracing, and a refactor of the Search internals.
+Everything else waits for a trigger that the plan names: OAuth for hosted agents, a rewrite of the component store, generated SDKs, tracing, and a refactor of the Search internals.
 
 ## The options
 
@@ -87,7 +88,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 The one register of owner decisions, decided and open, is `07-migration.md` section 14. It gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 December 2026:
 
-- **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, no keys. A go or no-go check sits in front of it.
+- **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, and API keys verified by `api`. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
 - **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
 - **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
@@ -99,7 +100,7 @@ The open decisions, with what every one covers and when it is needed, are in the
 ## The first four weeks
 
 - **Week 1.** Run the day-one queries: keys by account, 30 days of requests by route and caller, slow graph reads. Delete the publish route and lift the FastAPI cap.
-- **Weeks 2 and 3.** The remaining deletions, apart from the guides and `graph_generation`. The nightly gate starts as a trend in week 2. Step 0 starts in week 3 with the per-call log line and the recording of a full model and data bank for the eval gate.
+- **Weeks 2 and 3.** The remaining deletions, apart from the guides and `graph_generation`. The nightly gate starts as a trend in week 2. Step 0 starts in week 3 with the thin rehearsal, the per-call log line and the recording of a full model and data bank for the eval gate.
 - **Week 4.** Guides as files. `graph_generation` goes with step 4's freshness work.
 
 `07-migration.md` section 12 gives the split between two engineers.

@@ -39,7 +39,7 @@ Dispositions:
 | 10  | GET datasets/capabilities           | merged      | 1                                                          | core    | ok          | Formats and limits                                                                                                            |
 | 11  | GET datasets/operations/{id}        | kept        | 12                                                         | core    | ok          | Long poll by `Prefer: wait`. Cancel is `later` (F-14)                                                                         |
 | 12  | POST datasets/register              | kept        | 5 `{"definition":...}`                                     | core    | ok          | `201` or `200` with the dataset, or `422`                                                                                     |
-| 13  | POST datasets (mint)                | kept        | 5 to store, 8 to build                                     | core    | partial     | Builds over 100,000 rows need a signed-in user's token. Scripts wait for the `later` API keys                                |
+| 13  | POST datasets (mint)                | kept        | 5 to store, 8 to build                                     | core    | ok          | Builds over 100,000 rows need a signed-in caller: a user token or an API key                                                 |
 | 14  | GET datasets/heads (1 to 64 ids)    | dropped     | 6 once per id                                              | core    | ok (stated) | Batch read of latest versions                                                                                                 |
 | 15  | GET datasets/{id}                   | kept        | 6                                                          | core    | ok          | Never builds. Route 8 builds                                                                                                  |
 | 16  | GET datasets/{id}/options           | merged      | 7                                                          | core    | ok          |                                                                                                                               |
@@ -63,7 +63,7 @@ Dispositions:
 | 34  | GET .../{cv}/files/{digest}         | merged      | 11                                                         | core    | ok          | `302` to a URL signed for 5 minutes                                                                                           |
 | 35  | GET .../{cv}/file (selector)        | merged      | 11 `format=`                                               | core    | ok (stated) | Pivots, `group_by` and column choice go. Files download as `<cv>.<format>`                                                    |
 | 36  | GET .../{cv}/observations           | merged      | 11 `format=json`, facts `preview`                          | core    | ok          | Paged, up to 500 rows a page                                                                                                  |
-| 37  | POST .../{cv}/pin                   | replaced    | 16, a `source` component                                   | core    | ok (stated) | Pins reduce to the keep action                                                                                                |
+| 37  | POST .../{cv}/pin                   | replaced    | 16, a `source` component                                   | core    | ok (stated) | Pins reduce to the keep action. A published `source` component is a citation and its version is permanent                     |
 | 38  | POST datasets/frames/publish        | dropped     | none                                                       | none    | ok          | No identified need (`02-needs.md` section 7). `07-migration.md` section 2 (D1) deletes it                                     |
 | 39  | POST datasets/exports               | merged      | 11 `format=bundle`, kept by a `source` component           | core    | ok          | `403 licence_not_redistributable`                                                                                             |
 | 40  | GET datasets/exports/{id}           | merged      | 11                                                         | core    | ok          |                                                                                                                               |
@@ -116,10 +116,10 @@ Dispositions:
 | 87  | GET codes/{code}                    | moved       | static page at the problem `type` URL, MCP `describe`      | outside | ok          |                                                                                                                               |
 
 Totals by disposition: kept 17, merged 47, replaced 5, dropped 9, moved 9 (87).
-Totals by mark: ok 60, ok (stated) 26, partial 1, gap 0 (87).
+Totals by mark: ok 61, ok (stated) 26, partial 0, gap 0 (87).
 Totals by tier: core 62, later 8, outside 9, none 8 (87).
 
-The one partial, row 13, is deferred to the `later` API keys. Of the 9 dropped routes, 05 section 10 gives the reason for 5 (rows 14, 21, 33, 68, 69). The other 4 (rows 29, 38, 78, 79) are on the "no identified need" list of `02-needs.md` section 7, and `07-migration.md` section 2 deletes them.
+Every route is marked ok or ok (stated). Of the 9 dropped routes, 05 section 10 gives the reason for 5 (rows 14, 21, 33, 68, 69). The other 4 (rows 29, 38, 78, 79) are on the "no identified need" list of `02-needs.md` section 7, and `07-migration.md` section 2 deletes them.
 
 ## Features
 
@@ -176,7 +176,7 @@ The one partial, row 13, is deferred to the `later` API keys. Of the 9 dropped r
 | F-49 | Token subject as owner                                              | core  | ok          | One issuer, the website                                                                                    |
 | F-50 | 17 `owner=me`, `listed=true`                                        | core  | partial     | No filters by kind, source, date or text. Deferred to the `later` components rewrite (06 section 2)        |
 | F-51 | Content ids, component create de-duplicated by owner and body       | core  | ok          | Datasets and versions by content, jobs by join                                                             |
-| F-52 | Version `citation`, `trace`                                         | core  | ok          |                                                                                                            |
+| F-52 | Version `citation`, `trace`                                         | core  | ok          | A published `source` component makes its version permanent (05 section 5 Retention)                        |
 | F-53 | Problem convention                                                  | core  | ok          | `code`, `action`, `pointer`, `alternatives`, `retry_after`, `next`                                         |
 | F-54 | Static page at the `type` URL, MCP `describe`                       | core  | ok          |                                                                                                            |
 | F-55 | `next`                                                              | core  | ok          | In answers, facts and problems                                                                             |
@@ -186,7 +186,7 @@ The one partial, row 13, is deferred to the `later` API keys. Of the 9 dropped r
 | F-59 | MCP fencing of text from data                                       | core  | ok          |                                                                                                            |
 | F-60 | 8 `priority=background`                                             | core  | ok          | Background queue (06 section 6)                                                                            |
 | F-61 | 2 with `x-sse-events`                                               | core  | partial     | Generated types wait for the `later` SDK generation (06 section 2)                                         |
-| F-62 | Tiers and daily limits in `GET /v2`                             | core  | partial     | Keys are `later` (05 section 10). No rate-limit headers (05 section 7)                                     |
+| F-62 | Tiers and daily limits in `GET /v2`                             | core  | ok          | API keys as shipped, issued by the website and verified by `api` (05 section 7). No rate-limit headers (05 section 7) |
 | F-63 | 1                                                                   | core  | ok          |                                                                                                            |
 | F-64 | Versioning convention                                               | core  | ok          | Preview, then additive only with `oasdiff`. `Deprecation` and `Sunset` on the first outside caller         |
 | F-65 | `GET /v2/graph/model`, 14 model neighbours                          | later | ok (stated) | The Graph Explorer keeps today's routes until the trigger                                                  |
@@ -199,10 +199,10 @@ The one partial, row 13, is deferred to the `later` API keys. Of the 9 dropped r
 | F-72 | One log line per request                                            | core  | ok          | 06 section 12                                                                                              |
 | F-73 | CI gates                                                            | core  | ok          | 06 section 12                                                                                              |
 
-Totals by mark: ok 57, ok (stated) 11, partial 5, gap 0 (73).
+Totals by mark: ok 58, ok (stated) 11, partial 4, gap 0 (73).
 Totals by tier: core 70, later 3 (73).
 
-Of the 5 partials, F-50, F-61 and F-62 are deferred to named `later` items, and F-22 and F-28 are losses 05 states with a reason.
+Of the 4 partials, F-50 and F-61 are deferred to named `later` items, and F-22 and F-28 are losses 05 states with a reason.
 
 ## Clauses
 
@@ -267,10 +267,10 @@ Every clause has a home or a stated reason for its retirement. The clauses on to
 | I-11  | First durable use is the first version request, component or `POST /v2/datasets`. Datasets an answer only names live in the memo for 7 days                 | 05 section 5 Retention, 06 sections 5 and 15       |
 | I-14  | Resubmit goes. `interpret.describe` composes the answer for a stored dataset without a model                                                                | 06 sections 7 and 15                               |
 | I-15  | `cv_` hashes the dataset id and the canonical row bytes, so a `cv_` belongs to one dataset                                                                                | 05 section 5 Version, 06 section 15                |
-| I-16  | A cited version reproduces while it lives or is kept. An unkept one expires at 30 days and rebuilds to the same `cv_` only from unchanged data              | 05 sections 5 Retention and 9                      |
+| I-16  | A version a published citation names is permanent. Any other version reproduces while it lives or is kept. An unkept one expires at 30 days and rebuilds to the same `cv_` only from unchanged data | 05 sections 5 Retention and 9                      |
 | I-17  | Reshapes on files go, so nothing renders after the hash. A sum over variables is a derive step                                                              | 05 section 10                                      |
-| I-18  | A component keeps a version in place of pins and tiers, and a kept version is copied to the pinned bucket. A component on an expired version is refused with `410 version_expired` | 05 section 5 Retention, 06 sections 5 and 15       |
-| I-19  | Takedown is a closure over derived versions, components and pages. The version columns are the audit record                                                 | 05 section 5 Version, 06 sections 13 and 15        |
+| I-18  | A component keeps a version in place of pins and tiers, and a kept version is copied to the pinned bucket. A published citation makes its version permanent. A component on an expired version is refused with `410 version_expired` | 05 section 5 Retention, 06 sections 5 and 15       |
+| I-19  | Takedown is a closure over derived versions, components and pages. A withdrawal record keyed by `cv_` is the audit record, kept for good, and the publication check refuses that `cv_` | 05 section 5 Version, 06 sections 13 and 15        |
 | I-20  | `prepared_at` becomes `built_at`. A rebuilt version has the same `cv_` and rows, a new `built_at` and a new 30 days. File digests can differ. Retention shows as `kept` and `expires_at` outside the facts    | 05 section 5 Retention, 06 section 5               |
 | I-21  | One release per build. A change under the build fails with `503 upstream_version_changed`                                                                   | 05 section 5 Job, 06 sections 6 and 15             |
 | I-27  | `confidence` goes, and a `declined` answer status comes                                                                                                     | 05 sections 5 Answer and 10, 06 section 15         |
@@ -316,4 +316,4 @@ The design drops these on purpose:
 - Component history by date, the versions a live component drew between revisions, redraw on a named frame, the component data bundle and the component catalogue version go (05 section 10).
 - Node relations `facets` and `countries`, and member filters, go (05 section 10).
 - Guides have no HTTP routes. They are files on the docs site and in `get_skill` (05 section 10).
-- Job cancel, the model and checks routes and API keys wait for their triggers (05 sections 4 and 10).
+- Job cancel and the model and checks routes wait for their triggers (05 sections 4 and 10).
