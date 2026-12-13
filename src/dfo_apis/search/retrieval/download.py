@@ -41,8 +41,9 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
+from dfo_apis.search.families.series.licences import provenance_licence
 from dfo_apis.search.models.spec.coverage import YearsWithData
-from dfo_apis.search.models.spec.spec import DownloadFacts, DownloadLicence
+from dfo_apis.search.models.spec.spec import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.plans.coverage import (
     counted_rows,
@@ -70,9 +71,7 @@ from dfo_apis.search.retrieval.units.conversion import (
     CountedConversion,
     counted_exact,
 )
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
-from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -504,12 +503,3 @@ def coverage_kept_years(
         return conversion.kept_years(entities)
 
     return kept
-
-
-def provenance_licence(provenance: str) -> DownloadLicence | None:
-    """The licence of `provenance`'s source-index entry (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.entry_ref`), or for
-    a declared dataset's id the licence its members' entries share
-    (`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`). None when the catalogue does not list any member, the
-    entries state none, or the members' entries name different ones."""
-    label = entry_licence(provenance, catalogue=current_catalogue())
-    return None if label is None else DownloadLicence(label=label)

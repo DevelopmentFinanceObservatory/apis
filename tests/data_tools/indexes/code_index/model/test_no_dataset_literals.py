@@ -66,6 +66,7 @@ _MOVED_ENGINE_FILES = tuple(
         "families/series/code_reads.py",
         "families/series/equivalent_series.py",
         "families/series/facts.py",
+        "families/series/licences.py",
         "families/series/member_facts.py",
         "families/series/reading_coverage.py",
         "families/series_declarations.py",

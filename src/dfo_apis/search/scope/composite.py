@@ -1079,11 +1079,11 @@ def _served_series(
 
 
 def _shared_licence(served: Sequence[ServedComponent]) -> DownloadLicence | None:
-    """The licence every component table of `served` names (`download.provenance_licence`),
+    """The licence every component table of `served` names (`licences.provenance_licence`),
     or None when they name different ones or one names none."""
     # download.py imports the unit conversion catalogue, which imports the graph client,
     # which imports scope.basis, which imports this module.
-    from dfo_apis.search.retrieval.download import provenance_licence
+    from dfo_apis.search.families.series.licences import provenance_licence
 
     licences = [provenance_licence(item.component.recipe.dataset) for item in served]
     first = licences[0] if licences else None
