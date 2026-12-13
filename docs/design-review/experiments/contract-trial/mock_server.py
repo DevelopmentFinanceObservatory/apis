@@ -9,6 +9,10 @@ Files are served under `/w/<world>/storage/...`, GET only, with a signature over
 Every request is appended to runs/<world>/http.jsonl. With --capture-bodies the log also
 holds the response headers and the JSON body (validate_mock.py and replay_journeys.py use it).
 A request the world has no fixture for answers 501 with code mock_miss.
+A fixture with `"apply_edits": true` applies an edit (set, clear or both) to its base definition
+when no `set_edits` rule matches, so roles merge by key as 05 section 5 says. Route 4 answers
+the problem named in an `X-Mock-Fault` header (capacity_exhausted or model_unavailable) so a
+replay can see the two 503s of journey (i), which the mock has no load or model to cause.
 """
 
 from __future__ import annotations
@@ -457,10 +461,40 @@ def facts(vid: str, entry: dict) -> dict:
         "warnings": entry.get("warnings", []),
         "next": [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}],
     }
+    if len(series) > 500:
+        out["next_page_token"] = "500"
     if entry.get("inputs"):
         out["inputs"] = entry["inputs"]
         out["resolved_periods"] = entry.get("resolved_periods", {})
     return out
+
+
+def series_chunk(vid: str, entry: dict, token: str) -> dict:
+    """The series of a version beyond the first 500, as route 10 pages them with page_token."""
+    body = facts(vid, entry)
+    start = int(token)
+    series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
+    body["series"] = series[start : start + 500]
+    if start + 500 < len(series):
+        body["next_page_token"] = str(start + 500)
+    else:
+        body.pop("next_page_token", None)
+    return body
+
+
+def with_retention(world: World, vid: str, entry: dict, body: dict) -> dict:
+    """Route 8 adds the members that change after the build: kept, expires_at, file state."""
+    ref = version_ref(world, vid, entry)
+    recent = NOW - parse_iso(entry["built_at"]) <= FRESH_BUILD
+    files = {}
+    for fmt, f in body["files"].items():
+        pending = (
+            fmt == "xlsx" and recent and world.reads[vid] < entry.get("xlsx_ready_after_reads", 0)
+        )
+        files[fmt] = {**f, "state": "pending" if pending else "stored"}
+        if pending:
+            files[fmt]["ready_in"] = 20
+    return {**body, "files": files, "kept": ref["kept"], "expires_at": ref["expires_at"]}
 
 
 def version_ref(world: World, vid: str, entry: dict) -> dict:
@@ -562,7 +596,16 @@ def answer_response(ctx: Ctx, body: dict) -> Response:
     return Response(text.encode(), media_type="text/event-stream", headers=ctx.headers("no-store"))
 
 
+FAULTS = {
+    "capacity_exhausted": ("Interpretation capacity is full.", 4),
+    "model_unavailable": ("The model that reads questions is unavailable.", 30),
+}
+
+
 def post_answers(ctx: Ctx) -> Response:
+    if fault := FAULTS.get(ctx.request.headers.get("x-mock-fault", "")):
+        code = ctx.request.headers["x-mock-fault"]
+        return ctx.problem(code, fault[0], retry_after=fault[1])
     data, bad = ctx.body_json()
     if bad:
         return bad
@@ -740,14 +783,71 @@ def post_datasets(ctx: Ctx) -> Response:
                     p = dict(rule["problem"])
                     return ctx.problem(p.pop("code"), p.pop("detail", None), **p)
                 return store(ctx, rule["result"])
+        if ctx.world.fixture.get("apply_edits"):
+            return store_edit(ctx, data)
         return ctx.miss(f"no edit of {data['base']} matches {canonical(data)}")
     return store_derive(ctx, data["derive"])
+
+
+def apply_edit(definition: dict, edit: dict) -> dict:
+    """The definition after an edit. roles and facets merge by key, window, unit and open_roles
+    are replaced whole, and clear returns the paths it names to unstated (05 section 5)."""
+    out = copy.deepcopy(definition)
+    for key, value in edit.get("set", {}).items():
+        if key in ("roles", "facets"):
+            out.setdefault(key, {}).update(value)
+        else:
+            out[key] = value
+    for path in edit.get("clear", []):
+        group, _, name = path.partition(".")
+        if group == "open_roles":
+            out["open_roles"] = [r for r in out.get("open_roles", []) if r != name]
+            if not out["open_roles"]:
+                del out["open_roles"]
+        else:
+            out.get(group, {}).pop(name, None)
+            if group in out and not out[group]:
+                del out[group]
+    return out
+
+
+def store_edit(ctx: Ctx, edit: dict) -> Response:
+    base = ctx.world.dataset(edit["base"])
+    definition = apply_edit(base["definition"], edit)
+    sid = "spec_" + sha(canonical({"definition": definition}))[:32]
+    if sid not in ctx.world.derived:
+        labels = ctx.world.fixture.get("labels", {})
+        roles = definition.get("roles", {})
+        members = [
+            {"id": node_id, "label": labels.get(node_id, node_id.rsplit("/", 1)[-1])}
+            for role in ("provider", "recipient", "place")
+            for node_id in roles.get(role, [])
+        ]
+        wording = "; ".join(
+            f"{role} {', '.join(i['label'] for i in members if i['id'] in ids)}"
+            for role, ids in roles.items()
+        )
+        ctx.world.derived[sid] = {
+            "definition": definition,
+            "sentence": f"Edit of {base['sentence'].rstrip('.')}: {wording}.",
+            "members": {"count": len(members), "items": members},
+            "request": {"kind": "stored"},
+        }
+    return store(ctx, sid)
 
 
 # ------------------------------------------------------------------ derive
 
 
-OPS_SERVED = {"rank", "growth", "share", "aggregate"}
+OPS_SERVED = {"rank", "growth", "share", "aggregate", "filter"}
+COMPARISONS = {
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    "=": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+}
 
 
 def store_derive(ctx: Ctx, derive: dict) -> Response:
@@ -772,7 +872,13 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
             )
         if step["op"] not in OPS_SERVED:
             return ctx.miss(
-                f"the mock computes rank, growth, share and aggregate, not {step['op']}"
+                f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
+            )
+        if step["op"] == "filter" and not filter_ok(step["where"]):
+            return ctx.problem(
+                "request_invalid",
+                "where is a column (value, period or series), a comparison and a value.",
+                pointer=f"/derive/steps/{i}/where",
             )
         names.add(step["as"])
     sid = "spec_" + sha(canonical({"derive": derive}))[:32]
@@ -783,6 +889,14 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
             "request": {"kind": "derive"},
         }
     return store(ctx, sid)
+
+
+def filter_ok(where: dict) -> bool:
+    return (
+        where.get("column") in ("value", "period", "series")
+        and where.get("comparison") in COMPARISONS
+        and "value" in where
+    )
 
 
 def derive_sentence(world: World, derive: dict) -> str:
@@ -801,7 +915,11 @@ def derive_sentence(world: World, derive: dict) -> str:
             word = "Top" if step.get("order", "desc") == "desc" else "Bottom"
             phrase = f"{word} {step.get('limit', 10)} by value, {step.get('period', 'latest')}, of: {base}"
         elif op == "growth":
-            phrase = f"Change from the first to the latest year of: {base}"
+            how = "Relative change" if step.get("operation") == "relative" else "Change"
+            phrase = f"{how} from the first to the latest year of: {base}"
+        elif op == "filter":
+            w = step["where"]
+            phrase = f"Rows where {w['column']} {w['comparison']} {w['value']} of: {base}"
         elif op == "share":
             how = "divided by" if step.get("operation") == "quotient" else "as a share of"
             phrase = f"{base}, {how} {source(step['of'])}, in percent"
@@ -854,10 +972,30 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             frames[step["as"]] = {**src, "points": out}
         elif op == "growth":
             out, unit = {}, src["unit"]
+            relative = step.get("operation") == "relative"
+            span = step.get("period") or {}
             for label, pts in src["points"].items():
-                out[label] = [[pts[-1][0], num(round(pts[-1][1] - pts[0][1], 6))]]
-                unit = f"{src['unit']}, change from {pts[0][0]} to {pts[-1][0]}"
-            frames[step["as"]] = {**src, "points": out, "unit": unit}
+                first = point_at(pts, span["from"]) if "from" in span else pts[0]
+                last = point_at(pts, span.get("to", "latest"))
+                if first is None or last is None or (relative and not first[1]):
+                    continue
+                change = (last[1] - first[1]) / first[1] if relative else last[1] - first[1]
+                out[label] = [[last[0], num(round(change, 6))]]
+                unit = f"{src['unit']}, {'relative ' if relative else ''}change from {first[0]} to {last[0]}"
+            frames[step["as"]] = {**src, "points": out, "unit": "ratio" if relative else unit}
+        elif op == "filter":
+            where = step["where"]
+            test = COMPARISONS[where["comparison"]]
+            column = {"value": 1, "period": 0}.get(where["column"])
+            out = {}
+            for label, pts in src["points"].items():
+                if where["column"] == "series":
+                    kept = pts if test(label, where["value"]) else []
+                else:
+                    kept = [p for p in pts if test(p[column], where["value"])]
+                if kept:
+                    out[label] = kept
+            frames[step["as"]] = {**src, "points": out}
         elif op == "share":
             of = frames[step["of"]]
             quotient = step.get("operation") == "quotient"
@@ -1014,7 +1152,7 @@ def rebuild_members(world: World, requested: str, vid: str) -> dict:
     if requested == vid:
         return {}
     out: dict = {"requested": requested}
-    if old := world.version(requested):
+    if (old := world.version(requested)) and "points" in old:
         out["rows_changed"] = rows_sha256(old) != rows_sha256(world.version(vid))
     out["changed"] = world.version(vid).get("changed", [])
     return out
@@ -1084,7 +1222,10 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         return version_gone(ctx, id, vid, entry)
     world.reads[vid] += 1
     href = f"/v2/datasets/{id}/versions/{vid}"
-    body = {**facts(vid, entry), **(rebuild_members(world, rebuild, vid) if rebuild else {})}
+    body = {
+        **with_retention(world, vid, entry, facts(vid, entry)),
+        **(rebuild_members(world, rebuild, vid) if rebuild else {}),
+    }
     if fmt:
         return Response(
             status_code=303,
@@ -1153,7 +1294,12 @@ def get_version(ctx: Ctx, id: str, cv: str) -> Response:
     if bad:
         return bad
     ctx.world.reads[cv] += 1
-    body = facts(cv, entry)
+    token = ctx.query.get("page_token")
+    if token is not None and not token.isdigit():
+        return ctx.problem(
+            "request_invalid", "page_token is not one this version gave.", pointer="/page_token"
+        )
+    body = series_chunk(cv, entry, token) if token else facts(cv, entry)
     return ctx.json(body, cache="stored", etag=f'"{cv[3:23]}"')
 
 

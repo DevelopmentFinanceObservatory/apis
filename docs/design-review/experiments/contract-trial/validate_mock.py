@@ -9,6 +9,7 @@ another fresh world, and checks:
 - every HTTP response: the status is declared for the route, the body is valid against the
   schema for that status, and Cache-Control matches the route's class where OpenAPI fixes it
 - every tool text is at most 2,000 characters (get_skill exempt)
+- every structuredContent has at most five series and at most 6,000 characters of compact JSON
 - no response is a mock_miss
 - the golden path's texts reach the task's pass line (`pass_check`, regexes)
 - `cut_expected`: the cut rule fired on a text over 2,000 characters
@@ -31,6 +32,7 @@ import yaml
 from referencing import Registry, Resource
 
 HERE = Path(__file__).resolve().parent
+STRUCTURED_SERIES, STRUCTURED_CHARS = 5, 6000
 PY = "/home/user/apis/.venv/bin/python"
 SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 REGISTRY = Registry().with_resource(
@@ -109,6 +111,10 @@ def check_http(record: dict) -> list[str]:
     return errors
 
 
+def structured_size(structured: object) -> int:
+    return len(json.dumps(structured, separators=(",", ":"), ensure_ascii=False))
+
+
 def last_record(world: str) -> dict:
     lines = (HERE / "runs" / world / "tools.jsonl").read_text().splitlines()
     return json.loads(lines[-1])
@@ -159,6 +165,17 @@ def check_world(world: str, records: list[dict], fixture: dict, golden: bool) ->
     for rec in records:
         if rec["tool"] != "get_skill" and rec["text_length"] > 2000:
             errors.append(f"{rec['tool']} text is {rec['text_length']} characters")
+        structured = rec["structuredContent"]
+        if not structured:
+            continue
+        if structured_size(structured) > STRUCTURED_CHARS:
+            errors.append(
+                f"{rec['tool']} structuredContent is {structured_size(structured)} characters, "
+                f"over {STRUCTURED_CHARS}"
+            )
+        series = structured.get("series") if isinstance(structured, dict) else None
+        if isinstance(series, list) and len(series) > STRUCTURED_SERIES:
+            errors.append(f"{rec['tool']} structuredContent has {len(series)} series")
     if not golden:
         return errors
     texts = "\n".join(r["text"] for r in records)
@@ -198,7 +215,7 @@ def main() -> int:
                 time.sleep(0.2)
         stamp = time.strftime("%H%M%S")
         failed = 0
-        totals = {"tasks": 0, "tool_calls": 0, "http_calls": 0, "max_text": 0}
+        totals = {"tasks": 0, "tool_calls": 0, "http_calls": 0, "max_text": 0, "max_structured": 0}
         for path in sorted((HERE / "fixtures").glob("T*.json")):
             tid = path.stem
             if ns.only and tid != ns.only:
@@ -214,6 +231,10 @@ def main() -> int:
                 totals["max_text"] = max(
                     [totals["max_text"]]
                     + [r["text_length"] for r in records if r["tool"] != "get_skill"]
+                )
+                totals["max_structured"] = max(
+                    [totals["max_structured"]]
+                    + [structured_size(r["structuredContent"]) for r in records]
                 )
             totals["tasks"] += 1
             totals["tool_calls"] += tools
