@@ -479,7 +479,7 @@ async def _read_stated_quantity(
     state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
 ) -> RegionResult | None:
     """Read the form and the base the variable phrase states, from its words, over the
-    denominators `shapes` divide by (`binders.Binder.read_quantity`), and record them
+    denominators `shapes` divide by (`binders.base.Binder.read_quantity`), and record them
     (`_read_quantity_answer`). Return a terminal result for a malformed reading.
 
     The read runs after the measure and role rules and before the form rule, so a form
