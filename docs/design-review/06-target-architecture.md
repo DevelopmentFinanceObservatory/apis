@@ -394,12 +394,12 @@ The website builds a preview only for the part on screen. A definite part over t
 
 ## 16. The boundary with the consumers
 
-| Consumer | Keeps                                                                                          | Deletes in core                                                                                                                                                                |
-| -------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Consumer | Keeps                                                                                     | Deletes in core                                                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | ai       | Agent loop, planner, plan cards, conversation store; the MCP server until the public host | Frame store, definition store, mint ledger (288 lines), early-build settle, most refusal mapping (about 5,000 lines) and digests (about 4,500); its MCP services with the host |
-| Website  | Pages, sign-in, guest cookie, the token issuer and JWKS, Library editorial content             | `view.ts` (2,897 lines) shrinks to a mapper; `proxy-codes.json`, the OpenAPI rewrite and download pin; the gateway shrinks to page concerns with the host                      |
-| SDK      | Hand-written client, deletes workarounds route by route                                        | `strict-fields.json`, the version walk and recovery ladder, the second Search call, code-to-action tables                                                                      |
-| spec-kit | Retired                                                                                        | Vectors, the code registry and the contract move into `apis/contract/`; ten pins go                                                                                            |
+| Website  | Pages, sign-in, guest cookie, the token issuer and JWKS, Library editorial content        | `view.ts` (2,897 lines) shrinks to a mapper; `proxy-codes.json`, the OpenAPI rewrite and download pin; the gateway shrinks to page concerns with the host                      |
+| SDK      | Hand-written client, deletes workarounds route by route                                   | `strict-fields.json`, the version walk and recovery ladder, the second Search call, code-to-action tables                                                                      |
+| spec-kit | Retired                                                                                   | Vectors, the code registry and the contract move into `apis/contract/`; ten pins go                                                                                            |
 
 ## 17. Cost
 
