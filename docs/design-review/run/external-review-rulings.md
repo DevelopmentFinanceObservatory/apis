@@ -109,7 +109,7 @@ Route numbers stay as they are. Route 3 is retired and its number is not reused,
 
 ## 7. Edits and MCP text
 
-7.1 [05][T] Edit semantics (`POST /v2/datasets` with `base`). In `set`, `roles` and `facets` merge by key: a named role or facet axis is replaced whole and every other one stays. `window`, `unit` and `open_roles` are replaced whole. `null` inside `facets` is a binding, as in a definition. Removal is a separate member, `clear`, a list of paths such as `["roles.sector","facets.provenance"]`, which returns a role or axis to unstated. `refine` takes `clear` beside `set`. The journey (b) example is then correct as written: setting recipients keeps Germany as provider. A test asserts it.
+7.1 [05][T] Edit semantics (`POST /v2/datasets` with `base`). In `set`, `roles` and `facets` merge by key: a named role or facet axis is replaced whole and every other one stays. `window`, `unit` and `open_roles` are replaced whole. `null` inside `facets` is a binding, as in a definition. Removal is a separate member, `clear`, a list of paths such as `["roles.recipient","facets.provenance"]`, which returns a role or axis to unstated. `refine` takes `clear` beside `set`. The journey (b) example is then correct as written: setting recipients keeps Germany as provider. A test asserts it.
 
 7.2 [05] MCP texts.
 
