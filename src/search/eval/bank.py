@@ -242,9 +242,12 @@ def data_reads(bank: Bank) -> Generator[None]:
     Install only inside the isolated eval process. Streaming SDMX responses must still
     expose an unread stream to the client.
     """
+    import cachetools
+
     from dfo_data_tools.datacommons.graph.client import GraphClient
     from dfo_data_tools.datacommons.graph.reads import node_arcs
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+    from search.engine.clients.graph_client import LiveGraphClient
 
     # Shared caches turn a batch into a race-dependent subset of its items.
     # Cache identical whole requests in the bank instead, in both modes.
@@ -253,6 +256,15 @@ def data_reads(bank: Bank) -> Generator[None]:
     def uncached(client: GraphClient, **options: Any) -> None:
         options.update(label_cache_size=0, type_cache_size=0, arcs_cache_size=0, obs_cache_size=0)
         init(client, **options)
+
+    search_init = LiveGraphClient.__init__
+
+    def uncached_subjects(client: LiveGraphClient, **options: Any) -> None:
+        search_init(client, **options)
+        # Search also caches individual subject pages above the shared client.
+        client._subjects_cache = cachetools.TLRUCache(  # noqa: SLF001 - isolated eval process only
+            maxsize=1, ttu=lambda _key, _page, now: now
+        )
 
     def direct_properties(**options: Any) -> SingleFlightCache:
         # NodeArcReads clamps capacity to one before constructing its flight.
@@ -268,6 +280,7 @@ def data_reads(bank: Bank) -> Generator[None]:
     with (
         patch.object(httpx.HTTPTransport, "handle_request", handle),
         patch.object(GraphClient, "__init__", uncached),
+        patch.object(LiveGraphClient, "__init__", uncached_subjects),
         patch.object(node_arcs, "SingleFlightCache", direct_properties),
     ):
         yield
