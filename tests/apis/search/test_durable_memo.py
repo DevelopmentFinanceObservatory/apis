@@ -258,3 +258,30 @@ def test_new_dated_answer_survives_old_undated_revision() -> None:
         assert await request().load() == b'{"new":true}'
 
     asyncio.run(run())
+
+
+def test_shadow_finishing_before_publication_cannot_change_answer_key() -> None:
+    from dfo_apis.search.binding.binders.shadow import _detach
+    from dfo_apis.search.runtime.durable_memo import active_request, current
+
+    async def comparison():
+        if (request := current()) is not None:
+            request.note_model("shadow", "jev-revision")
+
+    async def run():
+        rows = Rows()
+        scope = {"model": "served"}
+        served = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-13")
+        token = active_request.set(served)
+        try:
+            await _detach(comparison())
+            assert current() is served
+            served.note_model("served", "gemini-revision")
+            await served.publish(b"{}")
+        finally:
+            active_request.reset(token)
+        assert rows.versions == {"served": "gemini-revision"}
+        peer = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-13")
+        assert await peer.load() == b"{}"
+
+    asyncio.run(run())
