@@ -68,6 +68,8 @@ from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -76,8 +78,6 @@ from dfo_data_tools.materialise.reads import default_presence
 from search.engine.clients import materialise_bridge
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.extract import DateRequest
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_grounding,
     grounding,

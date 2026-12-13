@@ -10,11 +10,11 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest
 from search.engine.retrieval.retrieve import (
     Materialised,
     NoDataDraft,
@@ -621,7 +621,7 @@ def test_explicit_pre_floor_start_reports_the_floored_window(monkeypatch, search
 
 def test_open_end_window_caps_at_the_current_year(monkeypatch):
     """PINNED_DATE (tests.fixtures.PINNED_DATE, 2026-06-23) governs
-    search.engine.extract.date.today() for every test in this package, so an
+    dfo_apis.search.reading.model_reads.extract.date.today() for every test in this package, so an
     open-ended window caps at 2026."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(start_year=2024), latest=False)

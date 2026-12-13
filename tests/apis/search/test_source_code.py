@@ -45,6 +45,11 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
 )
+from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
+from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_denominator
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -82,11 +87,6 @@ from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text as raw_text_entry
-from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.interpretation import Interpretation
-from search.engine.qualifier_match import QualifierTie
-from search.engine.quantity import NamedDenominator, check_denominator
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise, phase_rank_bind, pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment

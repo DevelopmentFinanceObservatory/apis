@@ -12,6 +12,18 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import held_codes
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierSpan,
+    match_qualifiers,
+    recall_text,
+)
+from dfo_apis.search.reading.model_reads.extract import (
+    _EXTRACTION_SYSTEM_PROMPT,
+    Extraction,
+    ExtractionResult,
+    extract,
+)
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
@@ -20,13 +32,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction, ExtractionResult, extract
-from search.engine.qualifier_match import (
-    CodedQualifier,
-    QualifierSpan,
-    match_qualifiers,
-    recall_text,
-)
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
     _admit_qualifier_matches,

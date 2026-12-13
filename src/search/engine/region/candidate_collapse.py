@@ -37,6 +37,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
+from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -130,7 +131,6 @@ from search.engine.retrieval.coverage import served_rows
 from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.retrieval.standard import Narrow
-from search.engine.unit.bind import with_unit_lexicon_version
 from search.engine.unit.conversion import served_prices
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 

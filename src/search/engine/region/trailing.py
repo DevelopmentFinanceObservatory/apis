@@ -27,8 +27,8 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from search.engine.departures import shortened_trailing_fact, stale_trailing_fact
-from search.engine.extract import DateRequest
 from search.engine.region.facets import FilteredAnswer, plan_answer
 from search.engine.retrieval.read_plan import (
     current_year,

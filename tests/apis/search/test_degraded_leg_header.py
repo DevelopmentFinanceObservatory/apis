@@ -32,7 +32,7 @@ _REQUEST = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
 def client() -> Iterator[TestClient]:
     graph = FakeGraph()
     app = search_app(graph=graph, resolver=make_resolver(graph), llm=FakeLLM(), sdmx=EMPTY_SDMX)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         yield TestClient(app)

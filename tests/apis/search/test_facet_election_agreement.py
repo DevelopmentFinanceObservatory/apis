@@ -20,6 +20,7 @@ from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SCOPE_PARTIAL
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
@@ -39,7 +40,6 @@ from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
-from search.engine.extract import DateRequest
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval import role_resolve

@@ -9,10 +9,10 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_intake import _prune_shapes_by_admission
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet, PlaceSetKind

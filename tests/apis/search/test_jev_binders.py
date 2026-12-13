@@ -20,6 +20,11 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.reading.model_reads.quantity_read import (
+    _QUANTITY_SYSTEM_PROMPT,
+    QuantityOutput,
+    build_quantity_prompt,
+)
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import llm as llm_client
 from dfo_apis.search.runtime.clients.jev_client import JevError
@@ -63,11 +68,6 @@ from search.engine.binders.jev_request import (
     move_questions,
     quantity_request,
     restated_request,
-)
-from search.engine.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
-    QuantityOutput,
-    build_quantity_prompt,
 )
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.apis.search.support._builders import sv_arcs

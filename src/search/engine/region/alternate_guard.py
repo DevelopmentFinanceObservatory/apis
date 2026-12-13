@@ -54,19 +54,14 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     spans_ratio_twins,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
-from search.engine.bind import missing_value_reads_open
-from search.engine.extract import _words
-from search.engine.function_words import FUNCTION_WORDS
-from search.engine.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     _normalize,
     match_qualifier_readings,
     match_qualifiers,
 )
-from search.engine.quantity import (
+from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     NamedDenominator,
     NamedNormalisation,
@@ -77,9 +72,14 @@ from search.engine.quantity import (
     serves_every_form,
     serves_quantity,
 )
+from dfo_apis.search.reading.model_reads.extract import _words
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from search.engine.bind import missing_value_reads_open
 from search.engine.region.qualifier_readings import reading_for_shape
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
-from search.engine.unit.lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

@@ -20,19 +20,19 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from scripts.sentence_golden import golden_parts
-from search.engine import measure_verdict
-from search.engine.closest_match import closest_match_fact, reading_inputs, spec_closest_match_fact
-from search.engine.measure_verdict import (
+from dfo_apis.search.reading.matches import measure_verdict
+from dfo_apis.search.reading.matches.measure_verdict import (
     ReadingEvidence,
     measure_verdicts,
     property_evidence,
     reading_evidence,
 )
-from search.engine.qualifier_match import declared_measures_named
-from search.engine.quantity import DenominatorRead
+from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named
+from dfo_apis.search.reading.matches.quantity import DenominatorRead
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from scripts.sentence_golden import golden_parts
+from search.engine.closest_match import closest_match_fact, reading_inputs, spec_closest_match_fact
 from search.engine.region.admissibility import rule_four_verdicts
 
 pytestmark = pytest.mark.usefixtures(

@@ -34,6 +34,20 @@ from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierReadings,
+    declared_measures_named,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    DenominatorRead,
+    NamedDenominator,
+    quantity_requirement,
+)
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -43,11 +57,6 @@ from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _Universa
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.extract import DateRequest
-from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.qualifier_match import QualifierMatch, QualifierReadings, declared_measures_named
-from search.engine.quantity import DenominatorRead, NamedDenominator, quantity_requirement
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import alternate_guard
 from search.engine.region.admissibility import (
     judge_measure_and_roles,
@@ -70,7 +79,6 @@ from search.engine.region.qualifier_readings import shape_carries_measure_match
 from search.engine.region.state import ResolveState
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.role_text import DoorRole
 from tests.apis.search.families.test_count_units import MORTALITY, REPORTED_CASES
 from tests.apis.search.support._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
 from tests.apis.search.support._builders import place_sets

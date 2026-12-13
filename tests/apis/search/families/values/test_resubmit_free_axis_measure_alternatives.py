@@ -28,11 +28,11 @@ from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.resubmit import resolve_spec_resubmit
+from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.support._base_identity import destination_entity, make_identity
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import walk_options
 from tests.apis.search.support._index_slots import crs_flow_slot_keys, query_for
-from tests.apis.search.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,
     family_graph,

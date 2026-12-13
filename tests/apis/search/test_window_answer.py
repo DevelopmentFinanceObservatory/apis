@@ -20,6 +20,9 @@ from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -27,8 +30,6 @@ from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
 from search.engine.departures import DepartureFact
-from search.engine.extract import DateRequest, dates_to_request
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_answer
 from search.engine.region.facets import FacetAdmission, FilteredAnswer
 from search.engine.region.grounding import requested_window_from_date_request
@@ -41,7 +42,6 @@ from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_standar
 from search.engine.retrieval.retrieve import Materialised, MemberPopulation
 from search.engine.retrieval.role_resolve import _zero_observation_carrier
 from search.engine.retrieval.standard import _newest_year_ahead, _no_data_in_years
-from search.engine.time_bind import parse_time_text
 from search.engine.unit.conversion import ConversionPeriod
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

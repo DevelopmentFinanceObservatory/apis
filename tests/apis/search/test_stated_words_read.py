@@ -9,12 +9,12 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.families.shape import SlotKeyDraft
+from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import BindResult, GeminiBinder, JevBinder, StatedWordsRequest
 from search.engine.binders.jev_request import restated_request
-from search.engine.interpretation import Interpretation
 from search.engine.region import phase_rank_bind
 from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
 from search.engine.region.state import ResolveState

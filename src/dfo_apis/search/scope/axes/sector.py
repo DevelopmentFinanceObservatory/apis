@@ -50,7 +50,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
 
 if TYPE_CHECKING:
-    from search.engine.qualifier_match import QualifierMatch
+    from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 
 SECTOR_PROPERTIES: frozenset[str] = frozenset(g.code_system for g in SECTOR_GROUPINGS)
 """The code systems the sector axis binds: those the declared groupings bind."""

@@ -16,9 +16,8 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.qualifier_match import CodedQualifier
-from search.engine.quantity import (
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
+from dfo_apis.search.reading.matches.quantity import (
     DenominatorRead,
     NamedDenominator,
     check_denominator,
@@ -28,7 +27,8 @@ from search.engine.quantity import (
     serves_every_form,
     with_stated_form,
 )
-from search.engine.quantity_read import QuantityOutput
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.region.alternate_guard import (
     AlternateJudge,
     QueryPins,

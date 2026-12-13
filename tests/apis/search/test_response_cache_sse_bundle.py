@@ -989,7 +989,7 @@ def test_the_sse_route_serves_an_identical_request_from_the_cache() -> None:
     }
     with (
         TestClient(app, raise_server_exceptions=False) as client,
-        patch("search.engine.extract.date") as mock_date,
+        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
     ):
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)

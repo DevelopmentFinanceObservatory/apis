@@ -23,6 +23,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import StatVar
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -34,7 +35,6 @@ from search.engine.departures import (
     measure_not_applied,
     price_basis_not_applied,
 )
-from search.engine.qualifier_match import QualifierMatch
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.requirements import (
     answer_terms,

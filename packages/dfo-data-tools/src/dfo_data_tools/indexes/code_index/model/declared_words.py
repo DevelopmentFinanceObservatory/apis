@@ -759,7 +759,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 # (`dfo_data_tools.description.words.vocabulary.Vocabulary.measure`). A noun keyed on a price basis, on
 # `measurementQualifier` or on a constraint such as `currencyConversionBasis`, has a name that
 # states the basis ("GNI, PPP", "GDP, PPP"), and its names that state none name it only in a
-# request that names the basis too (`search.engine.qualifier_match.declared_measures_named`):
+# request that names the basis too (`dfo_apis.search.reading.matches.qualifier_match.declared_measures_named`):
 # "GDP" answered at purchasing power parity departs from the question, and "GDP per capita
 # PPP" applies.
 # No entry keys on `financialFlowType = Disbursement` alone, since CRS disbursements include

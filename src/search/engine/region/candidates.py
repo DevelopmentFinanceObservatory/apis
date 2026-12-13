@@ -52,6 +52,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatureError
@@ -63,7 +64,6 @@ from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementErro
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.extract import DateRequest
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source

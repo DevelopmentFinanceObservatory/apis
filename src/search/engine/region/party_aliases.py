@@ -11,6 +11,15 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Final
 
+from dfo_apis.search.reading.matches.qualifier_match import read_qualifiers
+from dfo_apis.search.reading.model_reads.extract import _span_occurrences
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.unit_lexicon import (
+    AMBIGUOUS_CURRENCY_NAMES,
+    CURRENCY_ALIASES,
+    MAX_PHRASE_WORDS,
+)
+from dfo_apis.search.reading.words.unit_lexicon import _name_key as currency_name_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
 from dfo_data_tools.indexes.entity_resolution.pack.pack import (
@@ -21,15 +30,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     stored_name_forms,
 )
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
-from search.engine.extract import _span_occurrences
-from search.engine.function_words import FUNCTION_WORDS
-from search.engine.qualifier_match import read_qualifiers
-from search.engine.unit.lexicon import (
-    AMBIGUOUS_CURRENCY_NAMES,
-    CURRENCY_ALIASES,
-    MAX_PHRASE_WORDS,
-)
-from search.engine.unit.lexicon import _name_key as currency_name_key
 
 type CharSpan = tuple[int, int]
 

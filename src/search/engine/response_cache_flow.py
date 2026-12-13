@@ -31,6 +31,23 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    match_qualifier_readings,
+    match_qualifier_ties,
+    match_qualifiers,
+    match_unsupported_qualifier_phrases,
+    qualifier_occurrences,
+)
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.words.role_text import (
+    DoorRole,
+    every_member_axis,
+    parsed_role_query,
+    role_contradicted,
+)
+from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -58,15 +75,6 @@ from search.engine.binders import Binder, Fallbacks
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import (
-    CodedQualifier,
-    match_qualifier_readings,
-    match_qualifier_ties,
-    match_qualifiers,
-    match_unsupported_qualifier_phrases,
-    qualifier_occurrences,
-)
 from search.engine.region.promote_relaunch import without_relaunches
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
@@ -88,15 +96,7 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
-from search.engine.role_text import (
-    DoorRole,
-    every_member_axis,
-    parsed_role_query,
-    role_contradicted,
-)
-from search.engine.stated_scope import intake_key_document, without_scope_phrases
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.written_phrase import written_phrase
 
 logger = logging.getLogger(__name__)
 

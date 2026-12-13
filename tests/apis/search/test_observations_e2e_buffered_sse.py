@@ -265,7 +265,7 @@ def test_sse_streams_trailing_observations_event_and_response_stays_null():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(
@@ -310,7 +310,7 @@ def test_sse_observations_default_off():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(

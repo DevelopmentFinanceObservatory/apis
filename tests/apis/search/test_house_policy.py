@@ -12,6 +12,10 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.frame import Frame, door_frame
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.scope.axes.basis import elect_basis, elect_part_basis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -27,10 +31,6 @@ from search.engine.binders.house_policy import (
     context_of,
     shape_facts,
 )
-from search.engine.extract import DateRequest
-from search.engine.frame import Frame, door_frame
-from search.engine.qualifier_match import QualifierMatch
-from search.engine.role_text import DoorRole
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

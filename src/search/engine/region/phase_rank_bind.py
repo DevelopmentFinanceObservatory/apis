@@ -75,6 +75,66 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.reading.frame import Frame, SlotDefault, with_recall
+from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
+from dfo_apis.search.reading.matches.measure_verdict import measure_verdicts
+from dfo_apis.search.reading.matches.qualifier_match import (
+    BREAKDOWN_CONNECTIVES,
+    BREAKDOWN_FILLER_NOUNS,
+    CONNECTIVES,
+    UNION_CONNECTIVES,
+    CodedQualifier,
+    GoverningConnective,
+    NamedMeasure,
+    QualifierMatch,
+    QualifierSpan,
+    QualifierTie,
+    TextReading,
+    _all_normalized_text_ranges,
+    _match_source,
+    _normalize,
+    _ranges_overlap,
+    _row_system,
+    bindable_codes,
+    breakdown_spans,
+    declared_measures_named,
+    governing_connectives,
+    holds_words,
+    joins,
+    match_unsupported_qualifier_phrases,
+    measure_value_names,
+    measure_values_named,
+    names_plain_name,
+    plural_forms,
+    read_by_vocabulary,
+    slot_noun_named,
+    token_occurrences,
+    with_role_preposition,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    PER_HEAD_RATE_BASE_RE,
+    SHARE_FORMS,
+    DenominatorKind,
+    DenominatorRead,
+    NamedDenominator,
+    names_only_form,
+    normalisation_class,
+    read_denominators,
+    statvar_denominators,
+    with_stated_form,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.function_words import (
+    AMOUNT_WORDS,
+    COUNT_WORDS,
+    DATA_WORDS,
+    FLOW_VERBS,
+    FUNCTION_WORDS,
+    PERSON_WORDS,
+    RATIO_WORDS,
+)
+from dfo_apis.search.reading.words.role_text import names_flow_parties, role_axis_for_text
+from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
@@ -178,64 +238,6 @@ from search.engine.clients.graph import (
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.events import Event, EventSink, FrameEvent
-from search.engine.frame import Frame, SlotDefault, with_recall
-from search.engine.function_words import (
-    AMOUNT_WORDS,
-    COUNT_WORDS,
-    DATA_WORDS,
-    FLOW_VERBS,
-    FUNCTION_WORDS,
-    PERSON_WORDS,
-    RATIO_WORDS,
-)
-from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import measure_verdicts
-from search.engine.qualifier_match import (
-    BREAKDOWN_CONNECTIVES,
-    BREAKDOWN_FILLER_NOUNS,
-    CONNECTIVES,
-    UNION_CONNECTIVES,
-    CodedQualifier,
-    GoverningConnective,
-    NamedMeasure,
-    QualifierMatch,
-    QualifierSpan,
-    QualifierTie,
-    TextReading,
-    _all_normalized_text_ranges,
-    _match_source,
-    _normalize,
-    _ranges_overlap,
-    _row_system,
-    bindable_codes,
-    breakdown_spans,
-    declared_measures_named,
-    governing_connectives,
-    holds_words,
-    joins,
-    match_unsupported_qualifier_phrases,
-    measure_value_names,
-    measure_values_named,
-    names_plain_name,
-    plural_forms,
-    read_by_vocabulary,
-    slot_noun_named,
-    token_occurrences,
-    with_role_preposition,
-)
-from search.engine.quantity import (
-    PER_HEAD_RATE_BASE_RE,
-    SHARE_FORMS,
-    DenominatorKind,
-    DenominatorRead,
-    NamedDenominator,
-    names_only_form,
-    normalisation_class,
-    read_denominators,
-    statvar_denominators,
-    with_stated_form,
-)
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.admissibility import (
     draft_evidence,
     judge_measure_and_roles,
@@ -305,9 +307,7 @@ from search.engine.region.value_labels import (
     value_names,
 )
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
-from search.engine.role_text import names_flow_parties, role_axis_for_text
 from search.engine.source_code import SeriesCodeMembers, names_only_code
-from search.engine.time_bind import parse_time_text
 
 logger = logging.getLogger(__name__)
 

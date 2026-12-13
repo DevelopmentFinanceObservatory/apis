@@ -69,6 +69,7 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
+from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
@@ -89,7 +90,6 @@ from search.engine.departures import (
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.retrieval.retrieve import MemberPopulation
-from search.engine.role_text import every_member_axis, every_member_breakdown
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.spec_build import RoleAxisFactInput
 

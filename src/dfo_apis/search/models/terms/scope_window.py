@@ -43,7 +43,7 @@ class ScopeWindowSettings(BaseSettings):
     scope_max_window_years: int = 80
 
     # How many years before the span it asks for a span counted back from now ("the last
-    # five years") may find its newest year (`search.engine.extract.DateRequest.judged`). An
+    # five years") may find its newest year (`dfo_apis.search.reading.model_reads.extract.DateRequest.judged`). An
     # answer whose newest year lies more than this many years before now departs
     # `year_unavailable`.
     trailing_stale_years: int = 3

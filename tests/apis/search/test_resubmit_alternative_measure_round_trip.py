@@ -15,17 +15,17 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from tests.apis.search.support._axis_doubles import axis_confirming_reader
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_candidates_measure_alternatives import (
+from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     EXTRA_SV,
     ROLE_RECIPIENT,
     ROLES,
     run,
     spec_for,
 )
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import walk_options
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

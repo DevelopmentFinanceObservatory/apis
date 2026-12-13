@@ -23,6 +23,12 @@ from pydantic import SecretStr
 
 import search.engine.app as app_module
 from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+)
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -52,8 +58,6 @@ from search.engine.core import (
 )
 from search.engine.entry import raw_text
 from search.engine.events import DoneEvent, DoneTelemetry, Event, StepEvent
-from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
-from search.engine.extract import Extraction
 from search.engine.parser_replay import (
     ARM_MODELS,
     FLASH_LITE_MODEL,

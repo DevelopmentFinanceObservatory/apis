@@ -56,6 +56,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
@@ -64,7 +65,6 @@ from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
-from search.engine.extract import DateRequest
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (

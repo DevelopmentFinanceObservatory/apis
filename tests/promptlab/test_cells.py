@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, RawTextInput
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInputError
 from promptlab.bindmenu import MenuEntry
@@ -39,7 +40,6 @@ from promptlab.store import (
     ExtractRecord,
     StoreError,
 )
-from search.engine.extract import Extraction
 from search.eval.cases import Case, load_cases, validate_case
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
@@ -92,7 +92,7 @@ async def _run_capture(
     tmp_path: Path, cases: list[Case], *, name: str = "capture", llm: SupportsLLM | None = None
 ) -> CaptureStore:
     store = CaptureStore.create(tmp_path / name, manifest=_capture_manifest())
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = None
         await run_capture(
@@ -166,8 +166,8 @@ def _fake_llm_for_bind_cell(capture: CaptureStore, rung: Rung) -> FakeLLM:
 
 def _fake_llm_for_extract_cell(capture: CaptureStore, rung: Rung) -> FakeLLM:
     """Build a FakeLLM that replays each captured extraction for the rung."""
+    from dfo_apis.search.reading.model_reads.extract import Extraction
     from promptlab.compose import compose
-    from search.engine.extract import Extraction
 
     extract_system = compose(rung.extract).replace("[[TODAY]]", PINNED_DATE.isoformat())
     responses = {}
@@ -504,7 +504,7 @@ def test_run_capture_resume_has_no_duplicates_and_matches_a_fresh_run(tmp_path: 
     # Close after one case to simulate an interrupted capture.
     partial_root = tmp_path / "partial"
     partial = CaptureStore.create(partial_root, manifest=_capture_manifest())
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = None
         asyncio.run(
@@ -521,7 +521,7 @@ def test_run_capture_resume_has_no_duplicates_and_matches_a_fresh_run(tmp_path: 
 
     # Resume with all cases; the stored key must not be duplicated.
     resumed = CaptureStore.open(partial_root)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = None
         asyncio.run(
@@ -569,7 +569,7 @@ def test_run_capture_resume_drops_stale_bind_before_a_different_split_lands(tmp_
     resumed = CaptureStore.open(root)
     assert resumed.done_bind_keys() == set()
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = None
         asyncio.run(

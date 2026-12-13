@@ -100,7 +100,7 @@ def _parse_sse(text: str) -> list[tuple[str, dict]]:
 
 
 def _pinned_date_patch():
-    p = patch("search.engine.extract.date")
+    p = patch("dfo_apis.search.reading.model_reads.extract.date")
     return p
 
 

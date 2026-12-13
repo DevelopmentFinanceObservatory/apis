@@ -14,11 +14,11 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.parts.envelope import QueryEcho
 from dfo_apis.search.models.terms.grammar import Slot
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from search.engine.assemble import build_no_data_part
 from search.engine.core import _quick_no_data
 from search.engine.envelope import make_diagnostics, make_response, now_ms
-from search.engine.extract import Extraction, ExtractionResult
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

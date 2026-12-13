@@ -11,11 +11,11 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
-from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import (
     MEMBER_VARIABLES_LABEL,
     CoverageForm,

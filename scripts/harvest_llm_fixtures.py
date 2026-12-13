@@ -225,7 +225,7 @@ def _schema_and_stage(
     Unknown names raise `HarvestError`.
     """
     if schema_name == "Extraction":
-        from search.engine.extract import Extraction
+        from dfo_apis.search.reading.model_reads.extract import Extraction
 
         return Extraction, "extract"
     if schema_name == "_UniversalBindOutput":
@@ -233,7 +233,7 @@ def _schema_and_stage(
 
         return _UniversalBindOutput, "bind"
     if schema_name == "QuantityOutput":
-        from search.engine.quantity_read import QuantityOutput
+        from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 
         return QuantityOutput, "quantity"
     if schema_name == "StatedWordsOutput":
@@ -241,7 +241,7 @@ def _schema_and_stage(
 
         return StatedWordsOutput, "stated_words"
     if schema_name == "ExclusionRead":
-        from search.engine.exclusion_read import ExclusionRead
+        from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
 
         return ExclusionRead, "exclusion_read"
     raise HarvestError(
@@ -365,9 +365,9 @@ def _direction_corpus_collect(*, harvest_path: Path) -> None:
     system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
     pinned date.
     """
+    from dfo_apis.search.reading.model_reads.extract import extract as _extract
     from dfo_data_tools.indexes.binding.release import bound_served_release
     from dfo_data_tools.release.serving.service import ReleaseService
-    from search.engine.extract import extract as _extract
     from tests.data_tools.release.support import build_session_release
     from tests.fixtures import FakeLLM
 

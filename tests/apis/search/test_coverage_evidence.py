@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
-from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard, plan_years
@@ -256,7 +256,7 @@ def test_sse_response_carries_facet_metadata_while_trailing_event_has_series():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(

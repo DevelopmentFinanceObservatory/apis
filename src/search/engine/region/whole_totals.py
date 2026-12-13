@@ -52,6 +52,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindow,
 )
 from dfo_apis.search.models.terms.scope_window import first_read_year
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import (
     WHOLE_MEMBER_NOUNS,
@@ -76,7 +77,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.engine.extract import DateRequest
 from search.engine.region.coverage_series import series_held
 from search.engine.retrieval.whole_reading import (
     WholeReading,

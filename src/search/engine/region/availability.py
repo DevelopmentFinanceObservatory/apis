@@ -45,12 +45,12 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.extract import DateRequest
 from search.engine.region.coverage_series import holds_series, requested_window
 from search.engine.region.place_roles import (
     PlaceAssignment,

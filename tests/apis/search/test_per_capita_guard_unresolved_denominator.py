@@ -20,14 +20,14 @@ import pytest
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
 from search.engine.bind import _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.conjoin import assemble_region
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.role_text import DoorRole
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

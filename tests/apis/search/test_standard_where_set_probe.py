@@ -10,8 +10,8 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import BindingSet
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import SlotBindingDraft
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised

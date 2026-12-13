@@ -22,8 +22,8 @@ from search.engine.binders.base import PolicyContractError
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
     from search.engine.binders.house_policy import PolicyChoice
-    from search.engine.qualifier_match import QualifierMatch
 
 
 def same_reading(a: ShapeDraft, b: ShapeDraft) -> bool:

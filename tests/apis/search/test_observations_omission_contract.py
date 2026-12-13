@@ -311,7 +311,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
             # Free the worker thread before `asyncio.run` waits for its executor.
             released.set()
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         events = asyncio.run(_body())

@@ -52,6 +52,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.reading.model_reads.extract import read_window
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import Withheld, counted_source
@@ -70,7 +71,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.extract import read_window
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.scope_decision import (
     READ_WINDOW_NOT_COVERED,
@@ -88,10 +88,10 @@ from search.engine.retrieval.retrieve import NoDataDraft
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
-    from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext
     from search.engine.retrieval.standard import FacetBatch
     from search.engine.spec_build import AnswerIdentity

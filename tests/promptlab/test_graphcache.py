@@ -961,7 +961,7 @@ def test_context_manager_closes_the_store_on_exit(tmp_path):
 
 def _resolve(graph) -> dict:
     req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         response = asyncio.run(

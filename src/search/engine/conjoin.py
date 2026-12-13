@@ -42,6 +42,13 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.reading.matches.entity_checks import part_entities
+from dfo_apis.search.reading.words.role_text import (
+    parsed_directions_contradicted,
+    role_axis_for_text,
+    role_text_for_axis,
+)
+from dfo_apis.search.reading.words.unit_text import unit_text_naming
 from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -60,22 +67,15 @@ from search.engine.assemble import (
     skills_index_unavailable_warning,
 )
 from search.engine.departures import surviving_facts
-from search.engine.entity_checks import part_entities
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
 from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
 from search.engine.region.source_choice import scope_records
-from search.engine.role_text import (
-    parsed_directions_contradicted,
-    role_axis_for_text,
-    role_text_for_axis,
-)
 from search.engine.same_shape import (
     FacetOptionsReader,
     ScopeReader,
     collapse_same_shape,
     fold_key,
 )
-from search.engine.unit.bind import unit_text_naming
 from search.engine.unit.conversion import conversion_unavailable_warning
 
 if TYPE_CHECKING:

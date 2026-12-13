@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from search.engine.entry.raw_text import _prepare_extraction
-from search.engine.extract import (
+from dfo_apis.search.reading.model_reads.extract import (
     ExtractedEntity,
     Extraction,
     ExtractionResult,
     _ground_roles,
 )
-from search.engine.role_text import DoorRole, Party
+from dfo_apis.search.reading.words.role_text import DoorRole, Party
+from search.engine.entry.raw_text import _prepare_extraction
 
 
 def linked(

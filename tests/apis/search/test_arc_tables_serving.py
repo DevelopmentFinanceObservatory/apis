@@ -47,6 +47,8 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.quantity import QuantityRequirement
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_apis.search.scope.state import ScopeState
@@ -79,8 +81,6 @@ from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.quantity import QuantityRequirement
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise
 from search.engine.region import state as region_state
 from search.engine.region.alternate_guard import AlternateJudge, query_pins

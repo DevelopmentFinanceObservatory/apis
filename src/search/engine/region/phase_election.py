@@ -42,6 +42,15 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierReadings,
+    QualifierTie,
+    _normalize,
+)
+from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+from dfo_apis.search.reading.model_reads.extract import slot_default_answers
+from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.config import settings
@@ -81,14 +90,6 @@ from search.engine.binders import StatedWordsRequest
 from search.engine.binders.house_policy import slot_values
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
 from search.engine.departures import whole_total_ended_fact
-from search.engine.exclusion_read import LeftOut
-from search.engine.extract import slot_default_answers
-from search.engine.qualifier_match import (
-    QualifierMatch,
-    QualifierReadings,
-    QualifierTie,
-    _normalize,
-)
 from search.engine.region.admissibility import draft_evidence
 from search.engine.region.coverage_series import holds_series, requested_window, series_reach
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
@@ -161,7 +162,6 @@ from search.engine.retrieval.standard import (
     family_totals,
     holds_broader_reading,
 )
-from search.engine.written_phrase import written_phrase
 
 logger = logging.getLogger(__name__)
 

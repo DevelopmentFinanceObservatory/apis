@@ -11,8 +11,8 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import SlotBindingDraft
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply

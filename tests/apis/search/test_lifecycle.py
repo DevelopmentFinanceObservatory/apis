@@ -101,7 +101,7 @@ class _TrackingGraph(FakeGraph):
 
 def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
     req = ResolveRequest(input=RawTextInput(query=query))
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         return asyncio.run(resolve_async(req, graph=graph, llm=_FAKE_LLM, sdmx=sdmx))

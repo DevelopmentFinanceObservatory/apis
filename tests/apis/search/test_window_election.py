@@ -23,14 +23,14 @@ from dfo_apis.datasets.identities.shape import StatVarShape
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.extract import DateRequest
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.convertibility import decide_spec_unit
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions

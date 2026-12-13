@@ -42,6 +42,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -54,7 +55,6 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
 from search.engine.bind import _build_universal_bind_prompt
 from search.engine.options import population as options_population_module
-from search.engine.qualifier_match import QualifierMatch
 from search.engine.region import promote_reread as promote_reread_module
 from search.engine.region.phase_rank_bind import _rank_key
 from search.engine.region.promote_edits import _phase_detect_edits

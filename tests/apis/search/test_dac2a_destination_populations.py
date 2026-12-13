@@ -48,6 +48,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -67,7 +68,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.events import ObservationsEvent
-from search.engine.quantity import NamedDenominator
 from search.engine.region import (
     candidates,
     phase_answer,

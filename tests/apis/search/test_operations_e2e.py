@@ -31,11 +31,16 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
+from dfo_apis.search.reading.model_reads.extract import (
+    ExtractedDate,
+    ExtractedEntity,
+    ExtractedOperation,
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_events
 from search.engine.events import ResponseEvent, SentenceEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity, ExtractedOperation, Extraction
-from search.engine.quantity_read import QuantityOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve

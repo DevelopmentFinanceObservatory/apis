@@ -16,6 +16,7 @@ from google.genai.types import GenerateContentConfig, ThinkingConfig, ThinkingLe
 from pydantic import BaseModel, create_model
 
 import dfo_apis.search.runtime.clients.llm as llm_module
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     LLMMemo,
@@ -28,7 +29,6 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from search.engine.bind import _UniversalBindOutput
-from search.engine.extract import Extraction
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
 

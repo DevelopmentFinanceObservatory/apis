@@ -20,10 +20,15 @@ from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
 )
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    recall_text,
+)
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
+from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
 from dfo_apis.search.runtime.config import settings
-from search.engine.exclusion_read import LeftOut
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
 from search.engine.response_cache_flow import compute_layer2_signals
 from search.engine.response_cache_keys import (
     KeyedExclusion,
@@ -33,7 +38,6 @@ from search.engine.response_cache_keys import (
     parsed_key,
     scope_document,
 )
-from search.engine.stated_scope import intake_key_document, part_scope_intakes
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -23,13 +23,13 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.bind_repair import apply_broad_readings
 from search.engine.core import resolve_async
-from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

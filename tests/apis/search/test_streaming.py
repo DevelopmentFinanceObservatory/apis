@@ -52,6 +52,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.reading.model_reads.extract import (
+    ExtractedEntity,
+    Extraction,
+    ExtractionResult,
+)
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -76,7 +81,6 @@ from search.engine.events import (
     SentenceEvent,
     StepEvent,
 )
-from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import EngineOptions

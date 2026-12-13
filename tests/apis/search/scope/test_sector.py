@@ -42,6 +42,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
@@ -51,8 +53,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GRO
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.bind import _UniversalBindOutput
-from search.engine.qualifier_match import QualifierMatch
-from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
@@ -655,7 +655,7 @@ def test_a_concept_beside_another_code_binds_the_grouping_beside_it():
 
 
 def test_every_declared_grouping_is_read_from_a_word_the_matcher_reads_on_its_system():
-    from search.engine.qualifier_match import match_qualifiers
+    from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
 
     for grouping in SECTOR_GROUPINGS:
         for word in grouping.words:

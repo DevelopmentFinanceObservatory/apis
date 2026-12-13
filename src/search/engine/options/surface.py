@@ -41,6 +41,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -79,7 +80,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.envelope import make_diagnostics, now_ms
-from search.engine.extract import DateRequest
 from search.engine.facet_refusals import (
     RELEVANT_FACET_AXES,
     facet_satisfies_bindings,

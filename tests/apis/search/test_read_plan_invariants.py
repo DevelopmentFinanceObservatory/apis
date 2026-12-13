@@ -23,6 +23,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import BreadthDim, CoverageBreadth, CoverageExact
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -30,7 +31,6 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import (
     CoverageForm,
     answer_coverage,

@@ -52,6 +52,8 @@ from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
+from dfo_apis.search.reading.model_reads import extract as _extract
+from dfo_apis.search.reading.model_reads.extract import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -75,9 +77,7 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.facets.group_facets import elect_probes, is_populated
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
-from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
-from search.engine.extract import read_window
 from search.engine.retrieval.elected_dataset import (
     elected_datasets,
     provenance_axis,
@@ -96,13 +96,13 @@ from search.engine.retrieval.facet_election import (
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
     from dfo_data_tools.materialise.facets.held_runs import HeldRun
     from search.engine.clients.sdmx import RoleFacetCandidate, RoleTuple
-    from search.engine.extract import DateRequest
     from search.engine.retrieval.facet_policy import DeclaredPolicies
 
 type PlanYears = CoverageYears
@@ -145,7 +145,7 @@ def _omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[s
 
 
 def current_year() -> int:
-    """Read through `search.engine.extract.date` so tests share its pinned clock."""
+    """Read through `dfo_apis.search.reading.model_reads.extract.date` so tests share its pinned clock."""
     return _extract.date.today().year
 
 

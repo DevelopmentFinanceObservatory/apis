@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions

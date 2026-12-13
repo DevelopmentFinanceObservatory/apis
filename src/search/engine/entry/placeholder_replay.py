@@ -29,6 +29,13 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.reading.matches.entity_checks import entity_count
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.unit_text import (
+    UnitDefaultPolicy,
+    UnitNotResolved,
+    bind_unit_text,
+)
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
@@ -46,15 +53,12 @@ from search.engine.binders.base import (
 )
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.entity_checks import entity_count
 from search.engine.entry.dataset_entries import resolve_parsed_entries
 from search.engine.entry.parsed import interpret_parts
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_place_materialise import unit_alternatives
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import RegionResult, with_entity_words
-from search.engine.unit.bind import UnitDefaultPolicy, UnitNotResolved, bind_unit_text
 
 logger = logging.getLogger(__name__)
 

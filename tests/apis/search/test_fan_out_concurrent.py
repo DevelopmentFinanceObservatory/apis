@@ -11,10 +11,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from dfo_apis.search.reading.model_reads.extract import (
+    ExtractedEntity,
+    Extraction,
+    ExtractionResult,
+)
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from search.engine.core import resolve_async
-from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

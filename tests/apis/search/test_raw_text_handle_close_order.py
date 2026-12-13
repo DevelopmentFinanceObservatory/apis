@@ -9,12 +9,12 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.entry import raw_text
 from search.engine.entry.params import EntryParams
-from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

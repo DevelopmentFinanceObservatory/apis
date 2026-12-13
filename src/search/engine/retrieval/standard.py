@@ -72,10 +72,10 @@ from search.engine.retrieval.read_plan import (
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient, Facet
-    from search.engine.extract import DateRequest
     from search.engine.retrieval.retrieve import (
         FamilyTotalAbsent,
         Materialised,

@@ -10,9 +10,9 @@ import asyncio
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve

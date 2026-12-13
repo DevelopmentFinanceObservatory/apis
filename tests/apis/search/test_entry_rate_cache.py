@@ -22,6 +22,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -29,7 +30,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.binders import GeminiBinder
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
-from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -40,6 +40,9 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
@@ -112,9 +115,7 @@ from search.engine.departures import (
 )
 from search.engine.envelope import now_ms
 from search.engine.events import Event, EventSink
-from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
-from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.coverage_series import (
@@ -196,7 +197,6 @@ from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
-from search.engine.role_text import DoorRole
 from search.engine.source_code import SeriesCodeMembers, pin_binding
 from search.engine.spec_build import measure_label_for_partition
 

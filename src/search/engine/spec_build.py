@@ -118,6 +118,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     QuantityForm,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
@@ -141,7 +142,6 @@ from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_lab
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.departures import members_left_out
-from search.engine.extract import DateRequest
 from search.engine.retrieval.derive import upstream_source
 from search.engine.retrieval.download import answer_years, download_facts, window_free
 from search.engine.retrieval.held_back import held_back, plan_runs

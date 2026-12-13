@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
@@ -26,7 +27,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
-from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from search.engine.resolve_trace import TraceOutcome
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
@@ -237,8 +237,8 @@ class TestResolveEndpoint:
     def test_503_on_llm_infra_error(self, failing):
         # An LLM that raises LLMInfraError at extract, or at the exclusion read while
         # extraction succeeds, routes to 503
+        from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
         from dfo_apis.search.runtime.errors import LLMInfraError
-        from search.engine.exclusion_read import ExclusionRead
 
         class _ErrorLLM:
             async def generate_structured(self, *, prompt, system, schema):

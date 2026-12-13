@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 from search.engine.bind import (
@@ -26,7 +27,6 @@ from search.engine.bind import (
     stated_reading,
 )
 from search.engine.binders.base import BindRequest
-from search.engine.qualifier_match import QualifierMatch
 from search.engine.stated_words_read import (
     bound_values_label,
     implied_values,

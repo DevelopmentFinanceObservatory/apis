@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_apis.search.families.series.facts import _dcids_for
+from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_data_tools.datacommons.graph.wire.arcs import (
@@ -57,7 +58,6 @@ from search.engine.clients.graph import (
     SubjectsPage,
     admit_legs,
 )
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 from tests.apis.search.support._fake_sdmx import scope_availability_of
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.fixtures.keys import fixture_key

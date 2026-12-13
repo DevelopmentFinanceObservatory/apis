@@ -19,6 +19,8 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
@@ -29,8 +31,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
-from search.engine.extract import DateRequest
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import availability, candidate_collapse, phase_place_materialise
 from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.pipeline import resolve_variable

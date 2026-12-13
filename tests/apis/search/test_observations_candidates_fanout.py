@@ -12,13 +12,13 @@ import pytest
 
 import search.engine.region.candidate_options as candidate_options_module
 import search.engine.region.observations.dispatch as region_dispatch
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import (
     GraphReader,
 )
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.state import EngineOptions

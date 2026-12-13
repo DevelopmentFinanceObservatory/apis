@@ -22,6 +22,7 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
@@ -37,7 +38,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     scope_of_places,
 )
 from search.engine.bind import SlotBindingDraft
-from search.engine.extract import DateRequest
 from search.engine.region import grounding as grounding_module
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.place_context import PlaceContext, PlaceMode, UnsettledPlace

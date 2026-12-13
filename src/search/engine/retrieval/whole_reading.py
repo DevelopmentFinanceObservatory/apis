@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.values.bound_values import identity_dataset
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
+from dfo_apis.search.reading.model_reads.extract import TrailingSpan
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
     POPULATION_CLASS,
@@ -28,7 +29,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeTotalSet,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
-from search.engine.extract import TrailingSpan
 
 
 def total_label(total: str) -> str:

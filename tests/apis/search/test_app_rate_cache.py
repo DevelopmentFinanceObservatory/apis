@@ -8,9 +8,9 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RequestRateTables
 from search.engine.app import create_app
-from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._search_app import search_app

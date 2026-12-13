@@ -8,12 +8,12 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import Facet
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES

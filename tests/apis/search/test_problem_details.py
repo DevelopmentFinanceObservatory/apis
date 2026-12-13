@@ -996,7 +996,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("search.engine.extract.date") as mock_date:
+        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = None
             resp = client.post(
@@ -1025,7 +1025,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("search.engine.extract.date") as mock_date:
+        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = None
             resp = client.post(

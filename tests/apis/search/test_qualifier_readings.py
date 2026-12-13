@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from search.engine.qualifier_match import QualifierMatch, QualifierReadings
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierReadings
 from search.engine.region.qualifier_readings import match_query_readings, reading_for_shape
 
 pytestmark = pytest.mark.usefixtures(

@@ -63,17 +63,17 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import NoDataReason
-from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
-from search.engine.interpretation import Interpretation
-from search.engine.measure_verdict import (
+from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.reading.matches.measure_verdict import (
     ReadingEvidence,
     Verdict,
     measure_verdicts,
     property_evidence,
     reading_evidence,
 )
-from search.engine.qualifier_match import NamedMeasure, QualifierMatch
-from search.engine.quantity import DenominatorRead, serves_every_form
+from dfo_apis.search.reading.matches.qualifier_match import NamedMeasure, QualifierMatch
+from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_every_form
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.region.alternate_guard import measure_class, shape_measure_class
 from search.engine.region.place_roles import lacks_query_axis, subject_shapes_refused
 from search.engine.region.state import ResolveState, for_shape, shape_vocabulary

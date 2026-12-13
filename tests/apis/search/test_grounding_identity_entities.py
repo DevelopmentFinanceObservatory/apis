@@ -22,9 +22,9 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.extract import DateRequest
 from search.engine.region.candidate_grounding import scopes_on_axis
 from search.engine.region.grounding import (
     bound_opposite_role_dcids,

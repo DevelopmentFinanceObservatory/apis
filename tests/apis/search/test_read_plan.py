@@ -15,6 +15,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.search.reading.model_reads.extract import DateRequest, TrailingSpan
 from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -34,7 +35,6 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest, TrailingSpan
 from search.engine.region.convertibility import _served_keys
 from search.engine.region.facets import FacetAdmission, answer_facets, filter_answer
 from search.engine.region.observations.bulk_role_series import (

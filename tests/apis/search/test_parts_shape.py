@@ -21,10 +21,10 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
+from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
@@ -303,7 +303,7 @@ def mixed_obs_app(graph, materialise_graph, materialise_sdmx):
 
 def post_mixed_sse(app) -> list[tuple[str, dict]]:
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(

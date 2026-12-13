@@ -67,6 +67,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, ExtractedOperation
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
@@ -76,7 +78,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders import BindRequest, BindResult, GeminiBinder
 from search.engine.departures import OPERATIONS_NOT_RUN
 from search.engine.entry import parsed as parsed_entry
-from search.engine.extract import ExtractedEntity, ExtractedOperation
 from search.engine.region import (
     candidate_collapse,
     phase_answer,
@@ -92,7 +93,6 @@ from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
 from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
-from search.engine.role_text import DoorRole
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage

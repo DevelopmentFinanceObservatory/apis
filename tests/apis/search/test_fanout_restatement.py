@@ -15,11 +15,15 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.reading.model_reads.extract import (
+    _EXTRACTION_SYSTEM_PROMPT,
+    Extraction,
+    ExtractionResult,
+)
+from dfo_apis.search.reading.words.role_text import _ROLE_TEXT_TO_AXIS, DoorRole, role_axis_for_text
 from search.engine.core import _quick_no_data
 from search.engine.envelope import now_ms
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction, ExtractionResult
 from search.engine.fanout import _leg_restatement, _placeholder_no_data
-from search.engine.role_text import _ROLE_TEXT_TO_AXIS, DoorRole, role_axis_for_text
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeLLM, _load_json
 from tests.fixtures.keys import fixture_key

@@ -48,6 +48,70 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    _all_normalized_text_ranges,
+    _normalize,
+    _ranges_overlap,
+    recall_text,
+)
+from dfo_apis.search.reading.matches.source_scan import (
+    SourceHit,
+    SourcesAlone,
+    SourceScan,
+    code_spans,
+    covered_entities,
+    find_organisations,
+    hit_references,
+    named_references,
+    scan_sources,
+    source_phrases,
+    sources_alone,
+)
+from dfo_apis.search.reading.matches.source_spans import (
+    read_sources,
+    unclaimed_stretches,
+    unclaimed_words,
+)
+from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes, without_scope_phrases
+from dfo_apis.search.reading.matches.surface_resolution import (
+    corrected_surfaces,
+    is_surface,
+    named_dcids,
+)
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    ExcludedSource,
+    LeftOut,
+    QueryReading,
+    SourceRequest,
+    admit_exclusions,
+    read_exclusions,
+    stored_exclusion_read,
+)
+from dfo_apis.search.reading.model_reads.extract import (
+    DateRequest,
+    ExtractedEntity,
+    Extraction,
+    ExtractionResult,
+    _dedupe_stripped,
+    _ground_roles,
+    _grounding_form,
+    cue_grounded_in_form,
+    cue_is_its_span,
+    dates_to_request,
+    extract,
+    scoped_measures,
+    veto_words,
+)
+from dfo_apis.search.reading.model_reads.studio_router import JevRead, RouteRecord, decide
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import (
+    DoorRole,
+    breakdown_axis,
+    every_member_breakdown_axis,
+    role_axis_for_text,
+)
+from dfo_apis.search.reading.words.unit_text import names_price_basis, names_unit_request
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
@@ -125,30 +189,6 @@ from search.engine.events import (
     RouteEvent,
     StepEvent,
 )
-from search.engine.exclusion_read import (
-    ExcludedSource,
-    LeftOut,
-    QueryReading,
-    SourceRequest,
-    admit_exclusions,
-    read_exclusions,
-    stored_exclusion_read,
-)
-from search.engine.extract import (
-    DateRequest,
-    ExtractedEntity,
-    Extraction,
-    ExtractionResult,
-    _dedupe_stripped,
-    _ground_roles,
-    _grounding_form,
-    cue_grounded_in_form,
-    cue_is_its_span,
-    dates_to_request,
-    extract,
-    scoped_measures,
-    veto_words,
-)
 from search.engine.fanout import (
     LegReading,
     PartyReading,
@@ -157,15 +197,7 @@ from search.engine.fanout import (
     _run_variables_streaming,
     leg_runs,
 )
-from search.engine.function_words import FUNCTION_WORDS
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.qualifier_match import (
-    CodedQualifier,
-    _all_normalized_text_ranges,
-    _normalize,
-    _ranges_overlap,
-    recall_text,
-)
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.phase_rank_bind import holds_words, names_value
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
@@ -187,32 +219,8 @@ from search.engine.region.state import (
 )
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
-from search.engine.role_text import (
-    DoorRole,
-    breakdown_axis,
-    every_member_breakdown_axis,
-    role_axis_for_text,
-)
 from search.engine.source_code import PartCode, compile_part_code, scan_source_codes
-from search.engine.source_scan import (
-    SourceHit,
-    SourcesAlone,
-    SourceScan,
-    code_spans,
-    covered_entities,
-    find_organisations,
-    hit_references,
-    named_references,
-    scan_sources,
-    source_phrases,
-    sources_alone,
-)
-from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
 from search.engine.sources.wire import listed_sources, with_entry
-from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
-from search.engine.studio_router import JevRead, RouteRecord, decide
-from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
-from search.engine.unit.bind import names_price_basis, names_unit_request
 
 logger = logging.getLogger(__name__)
 

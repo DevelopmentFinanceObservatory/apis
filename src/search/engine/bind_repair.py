@@ -20,6 +20,14 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CONNECTIVES,
+    UNION_CONNECTIVES,
+    QualifierMatch,
+    QualifierTie,
+    names_plain_name,
+)
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, INTERJECTION, NEGATORS
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -29,17 +37,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
 from search.engine.bind import SlotBindingDraft
-from search.engine.function_words import FUNCTION_WORDS, INTERJECTION, NEGATORS
-from search.engine.qualifier_match import (
-    CONNECTIVES,
-    UNION_CONNECTIVES,
-    QualifierMatch,
-    QualifierTie,
-    names_plain_name,
-)
 
 if TYPE_CHECKING:
-    from search.engine.exclusion_read import LeftOut
+    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 
 
 def _label_named_in_text(label: str, text: str) -> bool:

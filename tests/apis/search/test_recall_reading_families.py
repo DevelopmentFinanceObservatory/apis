@@ -18,6 +18,8 @@ import logging
 
 import pytest
 
+from dfo_apis.search.reading.matches import qualifier_match
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -28,10 +30,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from search.engine import qualifier_match
 from search.engine.clients.graph import DetectedSV, with_reading_families
 from search.engine.interpret import _code_phrases, recall
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index

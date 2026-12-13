@@ -13,10 +13,10 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply

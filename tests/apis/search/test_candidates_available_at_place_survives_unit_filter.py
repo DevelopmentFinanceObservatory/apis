@@ -15,7 +15,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
-from search.engine.quantity_read import QuantityOutput
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import (
     resolve_variable,
 )

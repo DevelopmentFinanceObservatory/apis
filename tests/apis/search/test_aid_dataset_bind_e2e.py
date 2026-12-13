@@ -48,6 +48,14 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.reading.model_reads import exclusion_read
+from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+from dfo_apis.search.reading.model_reads.extract import (
+    ExtractedEntity,
+    ExtractedOperation,
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm import AnyAgreement, FixedAgreement
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
@@ -74,13 +82,9 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine import exclusion_read
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder, JevBinder, jev_assemble
 from search.engine.entry import raw_text
-from search.engine.exclusion_read import ExclusionRead
-from search.engine.extract import ExtractedEntity, ExtractedOperation, Extraction
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind as rank_bind_module
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.decisions import PartyReadingWithdrawn

@@ -14,11 +14,11 @@ import pytest
 
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import _UniversalBindOutput
 from search.engine.binders import Binder
 from search.engine.events import Event, FrameEvent, ResponseEvent
-from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.quantity_read import QuantityOutput
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events

@@ -857,7 +857,7 @@ def measure_runs(
     """The runs of `text`'s words a query with `text` would lose to it, as `(start, end,
     names)` word ranges, left to right and longest first at each start.
 
-    The matcher (`search.engine.qualifier_match`) reads a query as `dfo_data_tools.indexes.code_index.tokens` words
+    The matcher (`dfo_apis.search.reading.matches.qualifier_match`) reads a query as `dfo_data_tools.indexes.code_index.tokens` words
     and separators, and a query with `text` matches it regardless of separators in `text`
     ("ODA: Total Net"). A matching `text` claims its every word, so it takes each run of its
     words that a measure text matches, exact or less one trailing "s". A `text` that is

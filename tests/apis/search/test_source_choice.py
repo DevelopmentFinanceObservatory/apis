@@ -50,6 +50,9 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
+from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_apis.search.scope.sources import (
     AmbiguousSource,
@@ -82,11 +85,9 @@ from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
 from search.engine.entry import raw_text
 from search.engine.entry.parsed import _dedupe_parts_with_indices
-from search.engine.exclusion_read import ExcludedSource, LeftOut
 from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import source_choice as source_choice_module
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.facets import _resolved_facets
@@ -101,7 +102,6 @@ from search.engine.region.source_choice import (
     with_idle_exclusions,
     with_withheld_composites,
 )
-from search.engine.role_text import DoorRole
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search import test_pool_election as pools

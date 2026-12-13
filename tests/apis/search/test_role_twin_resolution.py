@@ -21,10 +21,10 @@ from dfo_apis.search.families.shape import (
     required_role_names,
     role_names_by_axis,
 )
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.errors import RoleSignatureError
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import _UniversalBindOutput
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.candidate_measure_fold import _shapes_are_measure_siblings
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes

@@ -25,11 +25,11 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.terms.grammar import RequestedWindow, TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest
 from search.engine.retrieval.download import download_facts
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PlanSeries, plan_pairs, plan_years, role_years

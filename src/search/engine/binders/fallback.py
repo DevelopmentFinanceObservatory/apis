@@ -59,11 +59,11 @@ from search.engine.binders.jev import FallbackCause, JevCall, JevFailure
 from search.engine.binders.part_log import Call, elapsed_ms, log_binder_part
 
 if TYPE_CHECKING:
+    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import SlotBindingDraft
     from search.engine.binders.base import Binder
     from search.engine.binders.jev import JevBinder
-    from search.engine.quantity_read import QuantityOutput
 
 logger = logging.getLogger(__name__)
 

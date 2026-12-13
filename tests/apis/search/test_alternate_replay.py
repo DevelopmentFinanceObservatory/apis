@@ -18,6 +18,8 @@ import pytest
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import RoleKeys
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     note_unsettled_scope,
@@ -30,8 +32,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.qualifier_match import QualifierMatch
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import alternate_guard, phase_place_materialise
 from search.engine.region import candidates as candidates_module
 from search.engine.region import phase_election as phase_election_module

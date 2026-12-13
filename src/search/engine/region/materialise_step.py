@@ -19,6 +19,7 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
@@ -28,7 +29,6 @@ from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.closest_match import substituted_measure_fact
-from search.engine.extract import DateRequest
 from search.engine.region.grounding import (
     EntityRoles,
     carrier_flag_warnings,

@@ -32,10 +32,10 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from search.engine.bind import SlotBindingDraft
-from search.engine.extract import DateRequest
 from search.engine.retrieval.standard import standard_option_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -638,7 +638,7 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         resp = client.post(
@@ -709,7 +709,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
         response_seen = False
         probe_finished_at_response: bool | None = None
         slot_options_at: float | None = None
-        with patch("search.engine.extract.date") as mock_date:
+        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
             async for ev in resolve_events(
@@ -796,7 +796,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())
@@ -889,7 +889,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
         assert not pending, f"Orphaned tasks remain: {pending}"
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())
@@ -951,7 +951,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
             "'probed, nothing found' via a warning on the terminal event"
         )
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())

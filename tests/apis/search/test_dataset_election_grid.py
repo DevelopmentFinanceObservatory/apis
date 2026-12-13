@@ -118,6 +118,13 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
 )
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    _normalize,
+    declared_measures_named,
+)
+from dfo_apis.search.reading.matches.quantity import quantity_requirement
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -162,8 +169,6 @@ from search.engine.conjoin import _unbound_terms
 from search.engine.departures import WarningKey, warning_key
 from search.engine.interpret import Recall
 from search.engine.options.population import options_population
-from search.engine.qualifier_match import QualifierMatch, _normalize, declared_measures_named
-from search.engine.quantity import quantity_requirement
 from search.engine.region import option_coverage as option_coverage_module
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
@@ -227,7 +232,6 @@ from search.engine.retrieval.retrieve import (
     NoDataDraft,
 )
 from search.engine.retrieval.role_resolve import _admit_population, _AdmittedPopulation
-from search.engine.role_text import DoorRole
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

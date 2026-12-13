@@ -16,15 +16,15 @@ from dfo_apis.search.families.values.bound_values import (
     index_carries_shape,
     shape_carries_measure_value,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import _label_named_in_text
-from search.engine.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     _normalize,
     match_qualifier_readings,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from search.engine.bind import SlotBindingDraft
+from search.engine.bind_repair import _label_named_in_text
 from search.engine.region.place_spans import place_spans, readings_outside_places
 
 

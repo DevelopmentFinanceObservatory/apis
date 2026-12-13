@@ -22,6 +22,10 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierSpan
+from dfo_apis.search.reading.matches.quantity import NamedDenominator
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
@@ -39,10 +43,7 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _build_part
 from search.engine.departures import measure_not_applied, warning_key
-from search.engine.function_words import FUNCTION_WORDS
 from search.engine.interpret import Recall
-from search.engine.qualifier_match import QualifierMatch, QualifierSpan
-from search.engine.quantity import NamedDenominator
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.phase_election import (
     _install,
@@ -94,7 +95,6 @@ from search.engine.retrieval.retrieve import (
     MemberConflict,
     NoDataDraft,
 )
-from search.engine.role_text import DoorRole
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, keep_the_pick
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

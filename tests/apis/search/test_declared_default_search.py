@@ -65,7 +65,7 @@ def _post(graph: FakeGraph, body: dict):
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = None
         return TestClient(app, raise_server_exceptions=False).post("/api/search/resolve", json=body)

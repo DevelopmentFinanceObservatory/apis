@@ -13,7 +13,7 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from search.engine.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from search.engine.region import candidate_grounding, phase_answer, promote_ground
 from search.engine.region.candidate_grounding import _CandidateConversion
 from search.engine.region.candidates import _Candidate

@@ -78,6 +78,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     EntityRoleKey,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
@@ -104,7 +105,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.extract import DateRequest
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,

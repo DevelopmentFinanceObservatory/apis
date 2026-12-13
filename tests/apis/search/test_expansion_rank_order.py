@@ -9,6 +9,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -18,7 +19,6 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import Event, FrameEvent
 from search.engine.interpret import Recall
-from search.engine.interpretation import Interpretation
 from search.engine.region import phase_rank_bind, source_choice
 from search.engine.region.phase_rank_bind import (
     _declined_terminal,

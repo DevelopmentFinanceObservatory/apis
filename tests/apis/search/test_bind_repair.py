@@ -12,6 +12,15 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+    LeftOut,
+    admit_exclusions,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from search.engine.bind import (
@@ -30,15 +39,6 @@ from search.engine.bind_repair import (
     defaulted_slots_named,
     occurrence_negated,
 )
-from search.engine.exclusion_read import (
-    ExcludedItem,
-    Exclusion,
-    ExclusionRead,
-    LeftOut,
-    admit_exclusions,
-)
-from search.engine.qualifier_match import QualifierMatch, QualifierTie
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_rank_bind import _slot_defaults
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply

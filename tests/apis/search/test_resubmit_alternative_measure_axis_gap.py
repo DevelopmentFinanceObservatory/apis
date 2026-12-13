@@ -39,13 +39,16 @@ from search.engine.clients.graph import Facet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import _measure_alternatives
+from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
+    ROLE_NAMES,
+    ROLE_RECIPIENT,
+)
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._builders import binding_set_slot
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_candidates_measure_alternatives import ROLE_NAMES, ROLE_RECIPIENT
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,
     arcs_for_row,

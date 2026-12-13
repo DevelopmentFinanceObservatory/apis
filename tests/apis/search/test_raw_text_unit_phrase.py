@@ -13,16 +13,20 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.entry import raw_text
-from search.engine.extract import (
+from dfo_apis.search.reading.model_reads.extract import (
     _EXTRACTION_SYSTEM_PROMPT,
     Extraction,
     ExtractionResult,
     extract,
 )
-from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
+from dfo_apis.search.reading.words.unit_text import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    bind_unit_text,
+)
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_raw_text_handle_close_order import (
     fake_combined_regions,

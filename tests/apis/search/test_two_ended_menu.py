@@ -40,6 +40,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.scope.sources import SourceScope
@@ -57,7 +58,6 @@ from search.engine.binders.gemini_decision import DecisionAnswers, DecisionFailu
 from search.engine.binders.jev import JevCall, JevFailure
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import bind_request
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState

@@ -30,6 +30,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -63,10 +65,8 @@ from search.engine import response_cache_flow
 from search.engine.binders import Binder, Fallbacks, configured_binder
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent
-from search.engine.extract import ExtractedEntity
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import is_bundle_storable, is_storable, to_entry
-from search.engine.stated_scope import part_scope_intakes
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
     bound_conversion_catalogue,

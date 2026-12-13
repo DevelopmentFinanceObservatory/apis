@@ -20,12 +20,12 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import force_full_facets
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
     phase_answer,

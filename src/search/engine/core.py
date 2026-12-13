@@ -44,6 +44,11 @@ from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
+from dfo_apis.search.reading.model_reads.studio_router import (
+    RouteRecord,
+    asks_for_routing,
+    routing_for,
+)
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -115,7 +120,6 @@ from search.engine.response_cache_flow import CacheScope, PartMemoScope
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
-from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
 
 logger = logging.getLogger(__name__)
 

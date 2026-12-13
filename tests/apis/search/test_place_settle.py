@@ -31,6 +31,8 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
@@ -42,7 +44,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved
 from search.engine.region import place_roles
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
@@ -67,7 +68,6 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from search.engine.retrieval.whole_reading import total_label
-from search.engine.role_text import DoorRole
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 

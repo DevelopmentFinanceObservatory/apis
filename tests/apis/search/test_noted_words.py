@@ -49,6 +49,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -60,8 +62,6 @@ from search.engine.asked import (
     part_asked,
 )
 from search.engine.binders import GeminiBinder
-from search.engine.extract import DateRequest
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState

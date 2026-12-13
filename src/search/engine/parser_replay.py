@@ -18,10 +18,10 @@ from typing import Literal
 from fastapi import Request
 from pydantic import Field
 
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
 from dfo_apis.search.runtime.clients.llm import LLM, MistralLLM, ReplayGeminiLLM, mistral_clients
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.extract import ExtractedEntity, Extraction
 
 PARSER_REPLAY_HEADER = "X-DFO-Parser-Replay"
 PARSER_ARM_HEADER = "X-DFO-Parser-Arm"

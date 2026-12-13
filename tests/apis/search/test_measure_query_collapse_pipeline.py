@@ -17,6 +17,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import _named_free_values
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import TraceDefaultReading
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
@@ -26,7 +27,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key
-from search.engine.qualifier_match import QualifierMatch
 from search.engine.region.alternate_guard import leaves_price_basis_unread
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank

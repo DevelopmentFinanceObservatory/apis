@@ -55,10 +55,14 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    recall_text,
+)
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
 from search.engine.region.result import RegionResult
 
 # Warnings that mark an answer a dependency could not complete: the skills index not yet
@@ -89,7 +93,7 @@ _UNSTORABLE_WARNING_CODES = frozenset(
 _INTERNAL_WHITESPACE = re.compile(r"\s+")
 
 if TYPE_CHECKING:
-    from search.engine.exclusion_read import ExcludedSource, LeftOut
+    from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
 
 
 def normalise_query(query: str) -> str:

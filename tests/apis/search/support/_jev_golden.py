@@ -36,6 +36,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -58,7 +59,6 @@ from search.engine.binders.jev_request import bind_request, quantity_request
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
 from search.engine.region.state import ResolveState

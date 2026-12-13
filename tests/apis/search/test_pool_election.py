@@ -25,6 +25,8 @@ import pytest
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
+from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -35,8 +37,6 @@ from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutp
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
-from search.engine.qualifier_match import CodedQualifier, QualifierMatch
-from search.engine.quantity_read import NONE_OF_THESE, QuantityOutput
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
 from search.engine.region.pipeline import resolve_variable

@@ -54,17 +54,17 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     SlotValue,
 )
-from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.measure_verdict import (
+from dfo_apis.search.reading.matches.measure_verdict import (
     PropertyEvidence,
     ReadingEvidence,
     Verdict,
     measure_verdicts,
     reading_evidence,
 )
-from search.engine.qualifier_match import declared_measures_named, holds_words
+from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named, holds_words
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
 def closest_match_fact(

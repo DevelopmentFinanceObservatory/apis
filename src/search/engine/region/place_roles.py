@@ -64,6 +64,14 @@ from dfo_apis.search.models.terms.role_kinds import entity_kind_of, role_takes
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.reading.matches.qualifier_match import CONNECTIVES, read_by_vocabulary
+from dfo_apis.search.reading.words.function_words import (
+    AMOUNT_WORDS,
+    DATA_WORDS,
+    FLOW_VERBS,
+    FUNCTION_WORDS,
+)
+from dfo_apis.search.reading.words.role_text import asks_members, role_contradicted
 from dfo_apis.search.render.facts.departure_fact import UndirectedRule
 from dfo_apis.search.scope.axes.region import (
     REGION_RULE,
@@ -88,14 +96,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import word_stated
-from search.engine.function_words import (
-    AMOUNT_WORDS,
-    DATA_WORDS,
-    FLOW_VERBS,
-    FUNCTION_WORDS,
-)
 from search.engine.interpret import PinnedResolved
-from search.engine.qualifier_match import CONNECTIVES, read_by_vocabulary
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.place_set import PlaceNode, PlaceReading, PlaceSet
@@ -111,7 +112,6 @@ from search.engine.retrieval.whole_reading import (
     whole_population,
     whole_reading,
 )
-from search.engine.role_text import asks_members, role_contradicted
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

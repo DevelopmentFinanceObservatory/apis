@@ -64,9 +64,9 @@ from search.engine.binders.jev_request import (
 from search.engine.stated_words_read import implied_values, restricting, serves_beyond_label
 
 if TYPE_CHECKING:
+    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from dfo_apis.search.runtime.config import SearchSettings
-    from search.engine.quantity_read import QuantityOutput
 
 type FallbackCause = Literal[
     "timeout", "429", "5xx", "402", "breaker_open", "too_large", "span_budget", "error"

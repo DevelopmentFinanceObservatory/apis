@@ -26,6 +26,18 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierReadings,
+    QualifierTie,
+    bindable_codes,
+    declared_measures_named,
+    governing_connectives,
+    match_qualifier_ties,
+    match_qualifiers,
+)
+from dfo_apis.search.reading.matches.quantity import DenominatorRead
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -52,18 +64,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Recall
-from search.engine.qualifier_match import (
-    QualifierMatch,
-    QualifierReadings,
-    QualifierTie,
-    bindable_codes,
-    declared_measures_named,
-    governing_connectives,
-    match_qualifier_ties,
-    match_qualifiers,
-)
-from search.engine.quantity import DenominatorRead
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (

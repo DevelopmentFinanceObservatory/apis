@@ -32,12 +32,14 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     TimeWindow,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.role_text import DoorRole, parsed_directions_contradicted
+from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
 from search.engine.entry.parsed import _entity_roles_for_part
 from search.engine.envelope import now_ms
-from search.engine.extract import DateRequest, dates_to_request
 from search.engine.fanout import (
     _date_request_to_time_text,
     _leg_restatement,
@@ -46,8 +48,6 @@ from search.engine.fanout import (
     _success_directional,
 )
 from search.engine.region.result import RegionResult
-from search.engine.role_text import DoorRole, parsed_directions_contradicted
-from search.engine.time_bind import parse_time_text
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import shape_five_tuple as _shape
 from tests.apis.search.support._harness import (

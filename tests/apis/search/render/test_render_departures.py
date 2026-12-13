@@ -9,6 +9,7 @@ import pytest
 
 from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.terms.vocab import DEPARTURE_ORDER
+from dfo_apis.search.reading.words.role_text import breakdown_axis, every_member_breakdown_axis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, SummedCode, UnservedMembers
 from dfo_apis.search.render.parts.departures import (
     departure_text,
@@ -16,7 +17,6 @@ from dfo_apis.search.render.parts.departures import (
     no_data_limit_text,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.role_text import breakdown_axis, every_member_breakdown_axis
 
 _CASES: list[tuple[DepartureFact, str | None, str]] = [
     (

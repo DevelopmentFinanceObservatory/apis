@@ -83,7 +83,7 @@ def _post(exc: Exception, *, sse: bool):
 
     headers = {"Accept": "text/event-stream"} if sse else {}
     with (
-        patch("search.engine.extract.date") as mock_date,
+        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
         patch("search.engine.region.observations.fetch.materialise_preview", _raise),
     ):
         mock_date.today.return_value = PINNED_DATE

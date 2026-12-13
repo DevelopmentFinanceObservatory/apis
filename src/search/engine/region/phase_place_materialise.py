@@ -79,6 +79,19 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     FacetBasis,
 )
+from dfo_apis.search.reading.matches.quantity import (
+    NamedDenominator,
+    check_denominator,
+    schema_denominator_kind,
+    serves_quantity,
+    stated_denominator,
+)
+from dfo_apis.search.reading.words.unit_text import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    UnitNotResolved,
+    bind_unit_text,
+)
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -125,13 +138,6 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.interpret import PinnedResolved, Recall
-from search.engine.quantity import (
-    NamedDenominator,
-    check_denominator,
-    schema_denominator_kind,
-    serves_quantity,
-    stated_denominator,
-)
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
@@ -261,12 +267,6 @@ from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
 from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import (
-    BoundUnitRequest,
-    UnitDefaultPolicy,
-    UnitNotResolved,
-    bind_unit_text,
-)
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 

@@ -101,10 +101,10 @@ from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
+from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_candidates_measure_alternatives import ROLES
 from tests.apis.search.test_resubmit_alternative_measure_round_trip import (
     KEN,
     family_graph,

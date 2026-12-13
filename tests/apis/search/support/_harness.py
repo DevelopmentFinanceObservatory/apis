@@ -47,6 +47,8 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     TimeWindow,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
@@ -76,7 +78,6 @@ from search.engine.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import Event
-from search.engine.extract import DateRequest
 from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.facets import FacetAdmission, facet_admitted
@@ -104,7 +105,6 @@ from search.engine.retrieval.read_plan import (
     role_years,
 )
 from search.engine.retrieval.role_scope import role_index_for_named_entities
-from search.engine.role_text import DoorRole
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -860,7 +860,7 @@ def frozen_monotonic_clock(monkeypatch) -> FakeClock:
 
 
 def run_pinned(coro):
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         return asyncio.run(coro)
@@ -1195,7 +1195,7 @@ def _materialise_graph(
 def _offline(pac: bool | None) -> Iterator[None]:
     """Pin the extraction date, so fixture keys stay stable across calendar days, and set
     `seam_default` to `pac` when given."""
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         # Preserve real `date(*args)` construction during the patch.
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)

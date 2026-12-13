@@ -21,9 +21,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
-from search.engine.extract import Extraction, ExtractionResult
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE
 from tests.apis.search.support._options_fixtures import (
@@ -161,7 +161,7 @@ def test_a_streamed_search_reads_the_request_catalogue_on_its_pool_threads() -> 
     reads: list[_Read] = []
     with (
         TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch("search.engine.extract.date") as mock_date,
+        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
     ):
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)

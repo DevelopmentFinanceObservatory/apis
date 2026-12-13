@@ -17,6 +17,14 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+)
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.time_bind import TIME_TEXT_NOT_PARSED
 from dfo_apis.search.runtime.clients import jev_client
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
@@ -38,11 +46,7 @@ from search.engine.bind import _UniversalBindOutput
 from search.engine.binders import JevBinder
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
-from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
-from search.engine.quantity_read import QuantityOutput
 from search.engine.response_cache_keys import layer2_key
-from search.engine.time_bind import TIME_TEXT_NOT_PARSED
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import FakeAsk, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -113,7 +117,7 @@ def _run(
     """Run `resolve_async` with offline fakes and a pinned date. The mint's member walk reads
     `graph` unless `materialise_graph` replaces it."""
     graph = graph if graph is not None else FakeGraph()
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         return asyncio.run(
@@ -338,7 +342,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
             )
         ]
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         first = asyncio.run(_drain())
@@ -563,7 +567,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             )
         ]
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         events = asyncio.run(_drain())

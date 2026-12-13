@@ -22,6 +22,8 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -32,8 +34,6 @@ from search.engine.binders import GeminiBinder
 from search.engine.entry import dataset_resubmit, placeholder_replay
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent
-from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.core import resolve_events
 from search.engine.events import (
     ResponseEvent,
@@ -15,7 +16,6 @@ from search.engine.events import (
     ShapeEvent,
     StepEvent,
 )
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     make_request,

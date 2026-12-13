@@ -89,6 +89,33 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.reading.frame import Frame, door_frame
+from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
+from dfo_apis.search.reading.matches.measure_verdict import Verdict
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    NamedMeasure,
+    QualifierMatch,
+    QualifierReadings,
+    QualifierSpan,
+    QualifierTie,
+    _normalize,
+    read_qualifiers,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    DenominatorKind,
+    DenominatorRead,
+    NamedDenominator,
+    NamedNormalisation,
+    QuantityRequirement,
+    quantity_requirement,
+    share_numerator_requirement,
+    share_spans_variable,
+)
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
@@ -125,32 +152,7 @@ from search.engine.departures import (
     window_gap_fact,
 )
 from search.engine.events import EventSink
-from search.engine.extract import DateRequest
-from search.engine.frame import Frame, door_frame
-from search.engine.function_words import FUNCTION_WORDS
 from search.engine.interpret import Detected, PinnedResolved, Recall
-from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import Verdict
-from search.engine.qualifier_match import (
-    CodedQualifier,
-    NamedMeasure,
-    QualifierMatch,
-    QualifierReadings,
-    QualifierSpan,
-    QualifierTie,
-    _normalize,
-    read_qualifiers,
-)
-from search.engine.quantity import (
-    DenominatorKind,
-    DenominatorRead,
-    NamedDenominator,
-    NamedNormalisation,
-    QuantityRequirement,
-    quantity_requirement,
-    share_numerator_requirement,
-    share_spans_variable,
-)
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis
@@ -186,15 +188,13 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import role_members_served
 from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
-from search.engine.role_text import DoorRole
 from search.engine.source_code import SeriesCodeMembers, not_held
-from search.engine.unit.bind import BoundUnitRequest, RequestBasis
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
+    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.exclusion_read import LeftOut
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.alternate_guard import AlternateJudge
 

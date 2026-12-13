@@ -62,6 +62,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     Confidence,
 )
+from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -200,7 +201,6 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from search.engine.unit.bind import with_unit_lexicon_version
 from search.engine.unit.conversion import (
     ConversionPeriod,
     bound_prices,

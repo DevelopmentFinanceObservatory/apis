@@ -13,12 +13,12 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import observation_settings
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.sdmx import RoleFacetCandidate
-from search.engine.extract import DateRequest
 from search.engine.region.observations.bulk_role_series import (
     _bulk_role_series,
     _plan_role_bulk_fetch,

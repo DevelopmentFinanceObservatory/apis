@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+import dfo_apis.search.reading.model_reads.extract as extract_module
 import scripts.harvest_llm_fixtures as m
-import search.engine.extract as extract_module
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import _UniversalBindOutput, bind_schema
-from search.engine.extract import Extraction
-from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
 from tests._harvest_outcome_plugin import (
     OUTCOME_PATH_ENV,

@@ -77,6 +77,7 @@ from dfo_apis.search.models.doors.stated_scope_door import (
 from dfo_apis.search.models.spec.scope import (
     TextOrigin,
 )
+from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, build_memo
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
@@ -204,7 +205,6 @@ from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
-from search.engine.stated_scope import read_stated_scope
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
     ConversionCatalogueService,

@@ -19,6 +19,12 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.reading.model_reads.extract import (
+    EXTRACTION_CALLS,
+    Extraction,
+    dates_to_request,
+    extract,
+)
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, for_stage
 from dfo_apis.search.runtime.errors import EngineInputError
 from promptlab.bindmenu import MenuEntry, parse_menu, truncate_menu
@@ -38,7 +44,6 @@ from search.engine.bind import UNRESOLVED_DENOMINATOR, bind_schema, menu_denomin
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.core import resolve_async
-from search.engine.extract import EXTRACTION_CALLS, Extraction, dates_to_request, extract
 from search.eval.cases import Case, ShapeKey
 from search.eval.runner import build_request
 

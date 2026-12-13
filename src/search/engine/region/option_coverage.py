@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     ValueKind,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import facet_value_label
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
@@ -101,7 +102,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
-from search.engine.extract import DateRequest
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.refs import provenance_labels

@@ -939,7 +939,10 @@ def main() -> None:
     def resolve(case: Case) -> None:
         request = ResolveRequest.model_validate(build_request(case))
         # Pin the current year so recorded relative dates and forecast years match replay.
-        with bound_catalogue(catalogue), patch("search.engine.extract.date") as mock_date:
+        with (
+            bound_catalogue(catalogue),
+            patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        ):
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
             asyncio.run(resolve_async(request, graph=rec_graph, llm=rec_llm, sdmx=rec_sdmx))

@@ -15,6 +15,16 @@ from pydantic import ValidationError
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
+from dfo_apis.search.reading.frame import door_frame, with_recall
+from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.reading.matches.quantity import (
+    NamedDenominator,
+    quantity_requirement,
+    with_stated_form,
+)
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -38,17 +48,11 @@ from search.engine.bind import (
     split_stray_bindings,
 )
 from search.engine.binders import BindRequest, GeminiBinder
-from search.engine.extract import DateRequest
-from search.engine.frame import door_frame, with_recall
-from search.engine.interpretation import Interpretation
-from search.engine.quantity import NamedDenominator, quantity_requirement, with_stated_form
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
 from search.engine.region.value_labels import _worded_values, named_values
-from search.engine.role_text import DoorRole
 from tests.apis.search.support._binders import elected_reply, keep_the_pick
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -18,9 +18,9 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
     ResolveResponse,
 )
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.core import resolve_async
-from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.quantity_read import QuantityOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._harness import EMPTY_SDMX, offline_resolve
 from tests.apis.search.support._harness import make_request as _req

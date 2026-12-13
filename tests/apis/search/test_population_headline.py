@@ -13,9 +13,9 @@ import pytest
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SERIES_TRUNCATED
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search import test_role_scope_pipeline_e2e as role_scope
 from tests.apis.search.support._fake_coverage import (

@@ -57,9 +57,9 @@ from dataclasses import dataclass
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, is_un_shape, role_class
 from dfo_apis.search.models.terms.vocab import CandidateBasis
+from dfo_apis.search.reading.matches.quantity import denominator_meaning
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
-from search.engine.quantity import denominator_meaning
 
 _DEFAULT_STAT_TYPE = "measuredValue"
 

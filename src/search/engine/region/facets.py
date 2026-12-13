@@ -35,6 +35,8 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     FacetBasis,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.unit_lexicon import CURRENCY_DISPLAY_NAMES
 from dfo_apis.search.render.observations import (
     CURRENCY_DCID_PREFIX,
     currency_unit_ref,
@@ -50,7 +52,6 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet
-from search.engine.extract import DateRequest
 from search.engine.region.result import FacetAxisFilter
 from search.engine.retrieval.coverage import (
     answer_coverage,
@@ -68,7 +69,6 @@ from search.engine.retrieval.read_plan import (
     series_facets,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

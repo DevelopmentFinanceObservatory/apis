@@ -9,14 +9,15 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
 from search.engine.conjoin import assemble_region
-from search.engine.extract import DateRequest, dates_to_request
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.facets import FilteredAnswer
 from search.engine.region.trailing import settle_trailing
 from search.engine.retrieval.retrieve import (
@@ -29,7 +30,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.standard import Candidates, Keep, Narrow, breakdown_decision
 from search.engine.stated_words_read import StatedWordsOutput
-from search.engine.time_bind import parse_time_text
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -558,8 +558,8 @@ class TestUnrealisableValuesUnbound:
         phrase stays admitted, so the request-wide dropped-qualifier warning does not
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
+        from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
         from search.engine.assemble import _surviving_qualifier_warnings
-        from search.engine.qualifier_match import QualifierMatch
         from search.engine.region import phase_rank_bind
 
         phrase = "for women"

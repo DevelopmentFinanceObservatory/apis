@@ -78,6 +78,8 @@ from typing import Literal, get_args
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import shape_part_datasets
 from dfo_apis.search.models.spec.scope import Entry
+from dfo_apis.search.reading.frame import Frame
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.scope.axes.basis import (
     GRANT_EQUIVALENT_HEADLINE_FROM,
     BasisElection,
@@ -88,8 +90,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import stated_reading
-from search.engine.frame import Frame
-from search.engine.qualifier_match import QualifierMatch
 
 type PolicyName = Literal[
     "nominal_vs_va",

@@ -23,8 +23,8 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.bind import SlotBindingDraft
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

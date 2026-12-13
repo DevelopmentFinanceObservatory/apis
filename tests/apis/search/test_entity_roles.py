@@ -9,6 +9,14 @@ import pytest
 
 from dfo_apis.search.models.doors.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.reading.model_reads.extract import (
+    ExtractedEntity,
+    ExtractedOperation,
+    Extraction,
+    ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -21,15 +29,7 @@ from search.engine.entry.parsed import (
     interpret_parts,
 )
 from search.engine.entry.raw_text import _prepare_extraction
-from search.engine.extract import (
-    ExtractedEntity,
-    ExtractedOperation,
-    Extraction,
-    ExtractionResult,
-)
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from search.engine.role_text import DoorRole, Party, contradicts
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._entity_roles import linked, part_roles
 from tests.apis.search.support._fake_coverage import (

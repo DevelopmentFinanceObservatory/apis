@@ -469,7 +469,7 @@ python = ".venv"
 # heading_words_specs.json holds graph labels verbatim ("Assitance" in a UNICEF series).
 # "chanel" is the CHANEL Foundation, a private donor in the code index, and "ans"
 # is French for "years" in the relative-date phrases time_bind reads.
-# "exclues" is French query text in tests/apis/search/test_source_scan.py.
+# "exclues" is French query text in tests/apis/search/reading/matches/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
 skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
@@ -514,12 +514,12 @@ ban-relative-imports = "all"
 # spelling of "Tongan paʻanga") as data, or match/produce them in prose and
 # regexes describing that same data. RUF001/002/003 would otherwise flag the
 # exact characters these modules and their tests exist to handle.
-"src/search/engine/entity_text.py" = ["RUF001"]
-"src/search/engine/time_bind.py" = ["RUF001", "RUF002"]
-"src/search/engine/unit/bind.py" = ["RUF001"]
-"src/search/engine/unit/lexicon.py" = ["RUF001"]
-"tests/apis/search/test_time_bind.py" = ["RUF001"]
-"tests/apis/search/test_unit_bind.py" = ["RUF001", "RUF003"]
+"src/dfo_apis/search/reading/words/entity_text.py" = ["RUF001"]
+"src/dfo_apis/search/reading/words/time_bind.py" = ["RUF001", "RUF002"]
+"src/dfo_apis/search/reading/words/unit_text.py" = ["RUF001"]
+"src/dfo_apis/search/reading/words/unit_lexicon.py" = ["RUF001"]
+"tests/apis/search/reading/words/test_time_bind.py" = ["RUF001"]
+"tests/apis/search/reading/words/test_unit_bind.py" = ["RUF001", "RUF003"]
 # FastAPI's own body-parameter marker, the same idiom as `Depends()`, evaluated
 # once at route-registration time by construction, not a mutable-default bug.
 "tests/data_tools/platform/wire/test_validation.py" = ["B008"]

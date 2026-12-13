@@ -29,6 +29,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.scope.composite import CompositeMint, served_components
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -42,7 +43,6 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,

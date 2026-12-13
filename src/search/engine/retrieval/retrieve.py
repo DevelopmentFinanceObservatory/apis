@@ -34,11 +34,11 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.models.terms.identity import IdentityFacetBinding
+    from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.clients.sdmx import RoleFacetCandidate
-    from search.engine.extract import DateRequest
     from search.engine.retrieval.coverage import CoverageForm
     from search.engine.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from search.engine.retrieval.role_scope import DiscoveredScope

@@ -27,9 +27,9 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.asked import (
     AskedMeasure,
 )
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
 from dfo_apis.search.scope.state import ScopeState
 from search.engine.asked import named_measure_values
-from search.engine.extract import ExtractedDate, ExtractedEntity
 from tests.apis.search.scope._axes import carried
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

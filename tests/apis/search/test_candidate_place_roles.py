@@ -45,6 +45,9 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
@@ -61,9 +64,7 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_async
-from search.engine.extract import Extraction
 from search.engine.interpret import Recall
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_admission,
     candidate_collapse,
@@ -97,7 +98,6 @@ from search.engine.region.state import ResolveState
 from search.engine.region.undirected import settle_undirected_axis
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.read_plan import PairPlan, ReadPlan
-from search.engine.role_text import DoorRole
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._builders import place_sets, settled_place_roles
@@ -3362,7 +3362,7 @@ def _resolve_gni_request(
         finally:
             reset_trace_id(token)
 
-    with mock.patch("search.engine.extract.date") as mock_date:
+    with mock.patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         return asyncio.run(_resolve())

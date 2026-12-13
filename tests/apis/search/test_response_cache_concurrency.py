@@ -12,13 +12,13 @@ import pytest
 import search.engine.fanout as fanout_module
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.binders import Fallbacks
 from search.engine.core import resolve_async, resolve_events
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
-from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
 from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._binders import KeyedBinder
@@ -292,7 +292,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
         return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         r1, r2 = asyncio.run(asyncio.wait_for(_run_both(), timeout=10))

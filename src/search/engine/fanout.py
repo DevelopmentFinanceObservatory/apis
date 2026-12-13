@@ -30,6 +30,11 @@ from dfo_apis.search.models.terms.vocab import (
     EntryPath,
     NoDataReason,
 )
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
+from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
+from dfo_apis.search.reading.matches.surface_resolution import resolve_names
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
@@ -52,10 +57,8 @@ from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import Event, HeldEvents
-from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.qualifier_match import CodedQualifier, recall_text
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
@@ -73,15 +76,12 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import EngineOptions
-from search.engine.role_text import DoorRole, Party, asks_members, role_text_for
 from search.engine.source_code import (
     PartCode,
     SeriesCodeMembers,
     SourceCodeRefusal,
     without_code_words,
 )
-from search.engine.stated_scope import without_scope_phrases
-from search.engine.surface_resolution import resolve_names
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions

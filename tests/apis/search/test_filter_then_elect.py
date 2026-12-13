@@ -20,8 +20,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine.extract import DateRequest
 from search.engine.region.facets import FacetAdmission, filter_answer
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.resubmit import resolve_spec_resubmit

@@ -29,9 +29,9 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
-import search.engine.extract as extract
-from search.engine.extract import ExtractedEntity, Extraction, _ground_roles
-from search.engine.role_text import role_axis_for_text
+import dfo_apis.search.reading.model_reads.extract as extract
+from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction, _ground_roles
+from dfo_apis.search.reading.words.role_text import role_axis_for_text
 from tests.fixtures import HARVEST_MISS_PATH_ENV, _append_harvest_line
 from tests.fixtures.keys import fixture_key
 

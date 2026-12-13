@@ -31,6 +31,16 @@ from dfo_apis.search.families.values.bound_values import (
     shape_partly_stated,
 )
 from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.reading.matches.qualifier_match import (
+    _normalize,
+    bindable_codes,
+    names_plain_name,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    DenominatorKind,
+    denominator_meaning,
+    schema_denominator_kind,
+)
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import (
     SCHEMA_REFUSAL,
@@ -40,19 +50,13 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis
-from search.engine.qualifier_match import _normalize, bindable_codes, names_plain_name
-from search.engine.quantity import (
-    DenominatorKind,
-    denominator_meaning,
-    schema_denominator_kind,
-)
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+    from dfo_apis.search.reading.frame import Frame, FrameWindow
+    from dfo_apis.search.reading.interpretation import Interpretation, PinnedPart
+    from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
     from dfo_data_tools.indexes.code_index.model.types import CodeRow
-    from search.engine.frame import Frame, FrameWindow
-    from search.engine.interpretation import Interpretation, PinnedPart
-    from search.engine.qualifier_match import QualifierMatch, QualifierTie
 
 DraftBindingKind = Literal["value", "set", "unbound", "absent"]
 """The LLM's own four-valued binding vocabulary -- an INPUT signal, distinct

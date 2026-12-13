@@ -67,6 +67,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityWindowRange,
 )
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.scope.axes.basis import (
     applicable_convention,
@@ -90,7 +91,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders import JevBinder, StatedWordsRequest
 from search.engine.binders.base import Binder
 from search.engine.departures import served_datasets, spec_departure_facts
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState

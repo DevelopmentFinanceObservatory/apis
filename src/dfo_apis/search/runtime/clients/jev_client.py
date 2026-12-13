@@ -25,7 +25,7 @@ process's queue or the caller's deadline spent the ceiling.
 
 The breaker and the concurrency slots belong to a `JevLane`. The binder's calls take the
 process's default lane. A caller whose failures must not open the binder's breaker or take
-its slots, such as the Studio router (`search.engine.studio_router`), passes a separate lane.
+its slots, such as the Studio router (`dfo_apis.search.reading.model_reads.studio_router`), passes a separate lane.
 """
 
 from __future__ import annotations

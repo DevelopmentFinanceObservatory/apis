@@ -52,6 +52,8 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     FacetBasis,
 )
+from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.words.unit_text import RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
@@ -63,7 +65,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import WarningKey, warning_key
-from search.engine.extract import DateRequest
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.result import FacetAxisFilter
@@ -75,7 +76,6 @@ from search.engine.retrieval.retrieve import (
     UnsupportedDraft,
 )
 from search.engine.spec_build import RoleAxisFactInput
-from search.engine.unit.bind import RequestBasis
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.

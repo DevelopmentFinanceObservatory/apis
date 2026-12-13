@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import Pool, ShapeDraft
     from dfo_apis.search.models.terms.grammar import GraphRef
+    from dfo_apis.search.reading.frame import Frame
+    from dfo_apis.search.reading.interpretation import Interpretation
+    from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
+    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import CandidateMenu, SlotBindingDraft, _UniversalBindOutput
     from search.engine.binders.house_policy import PolicyChoice, PolicyName, PolicyPool
-    from search.engine.frame import Frame
-    from search.engine.interpretation import Interpretation
-    from search.engine.qualifier_match import QualifierMatch, QualifierTie
-    from search.engine.quantity_read import QuantityOutput
 
 
 class ApplyPolicies(Protocol):

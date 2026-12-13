@@ -291,8 +291,8 @@ def test_a_window_holding_only_unrecorded_points_is_no_disagreement(
     The answer raises no disagreement either, and as `Ids` holds no point in those years it
     answers `no_observations`."""
     from dfo_apis.search.models.terms.grammar import TimeWindow
+    from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-    from search.engine.extract import DateRequest
 
     world = _electing(monkeypatch, search_settings, route, provenance=IDS, recorded=(IDS,))
     window = DateRequest(window=TimeWindow(start_year=2022, end_year=2023), latest=False)

@@ -223,7 +223,7 @@ class SearchSettings(BaseSettings):
 
     # -- Studio router -----------------------------------------------------
     # Whether a raw_text request that sets `studio_routing` is routed to Studio
-    # (`search.engine.studio_router`): "on" asks Jev beside the first parse and routes on
+    # (`dfo_apis.search.reading.model_reads.studio_router`): "on" asks Jev beside the first parse and routes on
     # its answer. "off" answers such a request as one without the field and asks Jev
     # nothing, which turns routing off without a client deploy.
     studio_router: Literal["off", "on"] = "on"

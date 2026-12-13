@@ -7,9 +7,9 @@ import hashlib
 
 from pydantic import BaseModel
 
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import LLM, for_stage, reseeded
 from promptlab.llm import CallRecord, LadderLLM
-from search.engine.extract import Extraction
 
 
 def _sha1(text: str) -> str:

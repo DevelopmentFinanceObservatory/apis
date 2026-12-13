@@ -12,9 +12,9 @@ import threading
 
 import pytest
 
+from dfo_apis.search.reading.model_reads.extract import DateRequest
 from search.engine.bind import _UniversalBindOutput
 from search.engine.clients.graph import Facet, _force_full_facets
-from search.engine.extract import DateRequest
 from search.engine.region.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
