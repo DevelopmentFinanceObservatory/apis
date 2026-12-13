@@ -53,6 +53,7 @@ from typesafe_sdk import (
     TypeSafeError,
 )
 
+from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 from search.engine.binders.jev_split import split_questions
 from search.engine.clients.loop_local import LoopLocal
 from search.engine.config import JEV_POOL_CONNECTIONS
@@ -223,6 +224,20 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
             await pool.aclose()
 
 
+class _ModelTransport(httpx2.AsyncBaseTransport):
+    """Measure each chunk and SDK retry separately."""
+
+    def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
+        self._transport = transport
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        with timed_read("model"):
+            return await self._transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._transport.aclose()
+
+
 def build_client(
     settings: SearchSettings, *, transport: httpx2.AsyncBaseTransport | None = None
 ) -> AsyncTypeSafeClient:
@@ -242,7 +257,7 @@ def build_client(
             api_key=key,
             model=settings.jev_model,
             timeout=settings.jev_ceiling_s,
-            transport=transport or _LoopLocalTransport(),
+            transport=_ModelTransport(transport or _LoopLocalTransport()),
             compression="zstd",
         )
     except TypeSafeError as exc:

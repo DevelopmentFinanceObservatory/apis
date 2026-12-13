@@ -179,7 +179,13 @@ class ReadPolicy(BaseSettings):
             for future in pending:
                 future.cancel()
             if metrics is not None:
-                metrics.read(endpoint, (monotonic() - received) * 1000, hedged=hedged, cut=cut)
+                metrics.read(
+                    endpoint,
+                    (monotonic() - received) * 1000,
+                    hedged=hedged,
+                    cut=cut,
+                    hedge_eligible=self is not UNBOUNDED and _interactive.get(),
+                )
 
 
 # Observe all clients, but never read Search's rollout flags for other clients.

@@ -1240,10 +1240,9 @@ class LLM:
         and text the schema cannot read raise ``LLMInfraError``. An answer the
         schema refuses on purpose raises ``LLMOutputRefused``.
         """
+        config = self._resolve_config(system=system, schema=schema)
         with timed_read("model"):
-            text, usage = await self._fetch_text(
-                prompt=prompt, config=self._resolve_config(system=system, schema=schema)
-            )
+            text, usage = await self._fetch_text(prompt=prompt, config=config)
         return _parse(text, schema, model=self._model, usage=usage), usage
 
     async def _fetch_text(

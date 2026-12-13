@@ -229,6 +229,7 @@ from dfo_data_tools.materialise.vocabulary.progress import (
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace, StatedFamily
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 
 def check_work_deadline(deps: ServeDeps, step: str) -> None:
@@ -1034,7 +1035,7 @@ def serve_definition(
         coverage_index=coverage_index,
         head_content_version=expected_head.content_version if expected_head is not None else None,
     )
-    manifest = record_version(described, deps=deps, trace_id=trace_id)
+    manifest, created = record_version(described, deps=deps, trace_id=trace_id)
     head = _record_run(
         described,
         deps=deps,
@@ -1045,6 +1046,8 @@ def serve_definition(
             expected_head.materialisation_id if expected_head is not None else None
         ),
     )
+    if created and head is not None and (metrics := current_metrics.get()) is not None:
+        metrics.fields.update(built_subject=stored.spec_id, built_version=built.content_version)
     return ServedDefinition(
         manifest=manifest,
         head=head,
@@ -1166,13 +1169,12 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
 
 def record_version(
     described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
-) -> Manifest:
+) -> tuple[Manifest, bool]:
     """Write the version record of `described` and its canonical frame and statistics links in
-    one transaction (`VersionRecordWriter.write_version`), and return
-    what the serve answers: the described manifest when this call inserted the version, else
-    the stored body (`persisted_manifest`), whether the version was on record before the build
-    or a concurrent first mint recorded it since, with the output options its stored profile
-    offers (`recorded_output_options`)."""
+    one transaction (`VersionRecordWriter.write_version`). Return the manifest and whether
+    this call inserted the version. An insert returns the described manifest. If the version
+    was already on record or a concurrent mint inserted it, return the stored body
+    (`persisted_manifest`) with the options its stored profile offers (`recorded_output_options`)."""
     built = described.built
     check_work_deadline(deps, "recording the version")
     with phase("record"):
@@ -1188,7 +1190,7 @@ def record_version(
             trace_id=trace_id,
         )
     if written.created:
-        return described.manifest
+        return described.manifest, True
     stored = written.state.version
     served = described.manifest.model_copy(
         update={
@@ -1202,7 +1204,7 @@ def record_version(
             )
         }
     )
-    return persisted_manifest(stored=stored, served=served)
+    return persisted_manifest(stored=stored, served=served), False
 
 
 def _option_free(

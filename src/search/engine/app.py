@@ -335,6 +335,13 @@ class _Frame(NamedTuple):
 _PING = _Frame(": ping\n\n")
 
 
+def _has_preview_data(event: ObservationsEvent) -> bool:
+    preview = event.observations
+    return preview.omitted is None and any(
+        point.value is not None for series in preview.series for point in series.points
+    )
+
+
 async def _event_source(
     stream: AsyncGenerator[Event],
     *,
@@ -386,7 +393,7 @@ async def _event_source(
                             metrics.mark("first_definite_ms")
                         if metrics is not None and isinstance(ev, ObservationsEvent):
                             metrics.mark("observations_ms")
-                            if ev.observations.omitted is None:
+                            if _has_preview_data(ev):
                                 metrics.mark("preview_data_ms")
                         is_done = isinstance(ev, DoneEvent)
                         queue.put_nowait(_Frame(serialize_sse(ev), last=is_done))

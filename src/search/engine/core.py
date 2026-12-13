@@ -361,6 +361,8 @@ def _log_resolve(
         metrics.fields.update(
             cache_result=record.cache,
             problem_code=record.error_code,
+            answered=response is not None and done is not None,
+            timed_out=timed_out,
             degraded=done.degraded_leg if done is not None else None,
             query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
             model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)

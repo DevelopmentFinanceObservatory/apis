@@ -19,7 +19,15 @@ class RequestMetrics:
     def mark(self, name: str) -> None:
         self.fields.setdefault(name, round((monotonic() - self.started) * 1000))
 
-    def read(self, endpoint: str, milliseconds: float, *, hedged: bool, cut: bool) -> None:
+    def read(
+        self,
+        endpoint: str,
+        milliseconds: float,
+        *,
+        hedged: bool,
+        cut: bool,
+        hedge_eligible: bool = False,
+    ) -> None:
         # Keep even a large member walk below Cloud Logging's entry size limit.
         with self.lock:
             if len(self.reads) >= 1000:
@@ -30,6 +38,7 @@ class RequestMetrics:
                     "endpoint": endpoint,
                     "latency_ms": round(milliseconds, 2),
                     "hedged": hedged,
+                    "hedge_eligible": hedge_eligible,
                     "cut": cut,
                 }
             )

@@ -9,13 +9,20 @@ FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'request_metrics';
 
--- Daily tails. Size hedges from unhedged, uncut reads only.
+-- Daily tails. Size hedges from eligible interactive graph reads, even before rollout.
 SELECT day, JSON_VALUE(r.endpoint) AS endpoint, COUNT(*) AS reads,
-  APPROX_QUANTILES(IF(NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut),
+  COUNTIF(LAX_BOOL(r.hedge_eligible)) AS eligible_reads,
+  COUNTIF(LAX_BOOL(r.hedge_eligible) AND NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut)) AS p90_samples,
+  APPROX_QUANTILES(IF(LAX_BOOL(r.hedge_eligible) AND NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut),
     LAX_FLOAT64(r.latency_ms), NULL), 100)[SAFE_OFFSET(90)] AS p90_ms,
   COUNTIF(LAX_FLOAT64(r.latency_ms) > 2000) AS over_2s,
   COUNTIF(LAX_FLOAT64(r.latency_ms) > 25000) AS over_25s,
-  COUNTIF(LAX_BOOL(r.cut)) AS cuts, AVG(CAST(LAX_BOOL(r.hedged) AS INT64)) AS hedge_share
+  COUNTIF(LAX_BOOL(r.cut)) AS cuts,
+  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_FLOAT64(r.latency_ms) > 2000) AS eligible_over_2s,
+  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_FLOAT64(r.latency_ms) > 25000) AS eligible_over_25s,
+  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_BOOL(r.cut)) AS eligible_cuts,
+  SAFE_DIVIDE(COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_BOOL(r.hedged)),
+    COUNTIF(LAX_BOOL(r.hedge_eligible))) AS hedge_share
 FROM requests, UNNEST(JSON_QUERY_ARRAY(p.upstream_reads)) AS r
 GROUP BY day, endpoint ORDER BY day, endpoint;
 
@@ -40,6 +47,11 @@ WITH repeats AS (
     FROM UNNEST(JSON_QUERY_ARRAY(p.upstream_reads)) AS r) AS calls
   FROM requests
   WHERE wording IS NOT NULL AND release_id IS NOT NULL AND LAX_INT64(p.status) = 200
+    AND LAX_INT64(p.last_byte_ms) IS NOT NULL
+    AND LAX_BOOL(p.search.answered)
+    AND JSON_VALUE(p.search.problem_code) IS NULL
+    AND NOT LAX_BOOL(p.search.degraded)
+    AND NOT LAX_BOOL(p.search.timed_out)
 )
 SELECT day, COUNT(*) AS questions, COUNTIF(instance != prior_instance) AS cross_instance_repeats,
   SUM(IF(instance != prior_instance, calls, 0)) AS potential_model_calls_saved
@@ -69,7 +81,7 @@ WITH builds AS (
     LOGICAL_OR(LAX_BOOL(p.search.bundle)) AS bundle
   FROM builds LEFT JOIN requests
     ON subject = JSON_VALUE(p.search.file_subject)
-    AND version = JSON_VALUE(p.search.file_version)
+    AND version = COALESCE(JSON_VALUE(p.search.base_version), JSON_VALUE(p.search.file_version))
     AND timestamp BETWEEN built AND TIMESTAMP_ADD(built, INTERVAL 6 DAY)
     AND LAX_INT64(p.status) = 302
   GROUP BY subject, version

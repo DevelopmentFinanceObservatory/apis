@@ -209,6 +209,8 @@ def record_file(stored: StoredVersion, location: StoredArtifactLocation) -> None
             xlsx=location.rendering.get("format") == "xlsx",
             bundle=location.rendering.get("bundle") is True,
         )
+        if isinstance(stored.base_content_version, str):
+            metrics.fields["base_version"] = stored.base_content_version
     delivery.rows_served = _file_rows(location.rendering, rows=delivery.rows_available)
 
 

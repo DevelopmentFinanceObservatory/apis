@@ -61,7 +61,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
-from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 __all__ = [
     "fresh_head_version",
@@ -427,8 +426,6 @@ def _check_currency(
     # The turn ends once the head has advanced, so a caller that waited on it answers from the
     # head whatever rendering it asks for. The rendering this call asks for takes a render
     # separate flight (`head_rendering`), which a waiter asking for it joins.
-    if (metrics := current_metrics.get()) is not None:
-        metrics.fields.update(built_subject=subject_id, built_version=served.content_version)
     if on_materialised is not None:
         on_materialised(served.content_version)
     if trigger != "worker" and served.head is not None:

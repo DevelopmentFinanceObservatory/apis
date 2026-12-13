@@ -5,14 +5,17 @@ to the prior revision to back out. No database migration is needed.
 
 1. Enable `DFO_REQUEST_METRICS` and `DFO_STARTUP_TIMINGS` with the Terraform
    input `search_measurement`. Run [the weekly query](../scripts/step_zero_weekly.sql)
-   in each project's BigQuery console. Check for omitted reads before using
-   a percentile. The line holds up to 1,000 reads and counts any excess.
+   in the linked Log Analytics dataset (EU in production). Where the
+   dev link is absent, use Logs Explorer for a separate dev sample.
+   Check omitted reads and `p90_samples` before using a percentile.
+   Only eligible foreground Search reads contribute to hedge sizing. The line holds up to 1,000 reads and counts any excess.
    The instance clock starts when the telemetry module loads. It excludes
    container provisioning. Stream times measure the server, including sending
    the first and last bytes to ASGI. Client rendering needs a separate sample.
    Cross-instance wording repeats require the existing query HMAC setting.
    They estimate an upper bound because options can differ.
-2. Compare the daily slow counts and nightly degraded share before and after
+2. Compare `eligible_over_2s`, `eligible_over_25s`, `eligible_cuts` and the
+   nightly degraded share before and after
    `DFO_GRAPH_BOUND_READS`. Each foreground Search graph read gets 2.5 seconds
    after admission, including retries, or the remaining caller budget if
    shorter. Each client has its own slots. Datasets, Graph, startup, and
@@ -22,15 +25,20 @@ to the prior revision to back out. No database migration is needed.
    Use separate values for `/v2/node` and `un/v2/node`, and likewise for
    observation and resolve. Omit a key until it has enough baseline data.
    A definitive error ends the hedge. An optional cut skips cache storage.
-   Losing a group or set during resubmission marks the answer degraded.
+   A transport cut that drops a group or set during resubmission marks
+   the answer degraded and prevents memo storage. The shorter optional
+   metadata timeout keeps its existing quiet, uncached behavior.
    A required read can still refuse the request. Check the 503 rate
    alongside degraded answers and hedge volume before moving traffic.
 3. Follow [Graph warm startup](../src/dfo_apis/graph/README.md#warm-startup).
    Apply `graph_publish_documents` after both manifests exist. Wait for
    in-flight jobs with the previous settings to finish. Prepare
    documents for the current release and catalogue before enabling
-   `warm_before_ready`. Terraform checks that exact pair. Confirm the probe succeeds
-   before traffic moves. Check for schema-building failures and flag a
+   `warm_before_ready`. Record the slowest observed start in
+   `warm_start_sample_seconds`. Check the margin below 240 seconds on a
+   staged revision before traffic moves. Terraform requires the current
+   pair on activation and warns on later drift. Missing or mismatched
+   documents can cause cold startup. Check for schema-building failures and flag a
    young-instance share above 1%.
 4. Verify website and SDK compatibility before `SEARCH_STREAM_ACCEPTED`
    (`search_stream_accepted`). On validated SSE requests the first frame

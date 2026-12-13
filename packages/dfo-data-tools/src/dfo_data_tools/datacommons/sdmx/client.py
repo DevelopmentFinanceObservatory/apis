@@ -878,19 +878,19 @@ class SdmxClient:
             params["c[facetId]"] = or_list("facetId", facet_ids)
         if time_period is not None:
             params["c[TIME_PERIOD]"] = time_period_param(time_period)
-        with slot_lease(self._total_semaphore, guard, slot) as lease:
+        with (
+            slot_lease(self._total_semaphore, guard, slot) as lease,
+            timed_read("sdmx/data") as attempt,
+        ):
             try:
                 if guard is not None:
                     guard.preflight()
                 request_timeout = (
                     self._timeout if guard is None else min(self._timeout, guard.remaining())
                 )
-                with (
-                    timed_read("sdmx/data") as attempt,
-                    self._data_response(
-                        params, timeout=request_timeout, guard=guard, slot=lease, attempt=attempt
-                    ) as response,
-                ):
+                with self._data_response(
+                    params, timeout=request_timeout, guard=guard, slot=lease, attempt=attempt
+                ) as response:
                     if guard is not None:
                         guard.arm(response)
                     try:
@@ -1099,7 +1099,7 @@ class SdmxClient:
             params["c[TIME_PERIOD]"] = availability_time_period_param(time_period)
         path = f"{_AVAILABILITY_PATH_PREFIX}/{component}"
 
-        with slot_lease(self._total_semaphore, guard, slot):
+        with slot_lease(self._total_semaphore, guard, slot), timed_read("sdmx/availability"):
             try:
                 if guard is not None:
                     guard.open_window()
@@ -1107,16 +1107,13 @@ class SdmxClient:
                 request_timeout = (
                     self._timeout if guard is None else min(self._timeout, guard.remaining())
                 )
-                with (
-                    timed_read("sdmx/availability"),
-                    self._client.stream(
-                        "GET",
-                        path,
-                        params=params,
-                        headers={"Accept": _ACCEPT_AVAILABILITY_JSON},
-                        timeout=request_timeout,
-                    ) as response,
-                ):
+                with self._client.stream(
+                    "GET",
+                    path,
+                    params=params,
+                    headers={"Accept": _ACCEPT_AVAILABILITY_JSON},
+                    timeout=request_timeout,
+                ) as response:
                     if guard is not None:
                         guard.arm(response)
                     try:
