@@ -22,7 +22,7 @@ from graph_api.doors.members import MembersPage, Roots
 from graph_api.doors.variables import VariablesPage
 from graph_api.node_models import NodeResponse, NodesRequest, NodesResponse
 from graph_api.node_view_models import SchemaNodeView
-from graph_api.resolve_models import ResolveRequest, ResolveResponse
+from graph_api.resolve_models import GraphResolveRequest, ResolveResponse
 from graph_api.schema_models import (
     DatasetUsage,
     SchemaCheckRequest,
@@ -42,7 +42,7 @@ def served_wire_schemas() -> dict[str, dict[str, Any]]:
     """
     return {
         "health_response": HealthResponse.model_json_schema(mode="serialization"),
-        "resolve_request": ResolveRequest.model_json_schema(),
+        "resolve_request": GraphResolveRequest.model_json_schema(),
         "resolve_response": ResolveResponse.model_json_schema(mode="serialization"),
         "node_response": TypeAdapter(NodeResponse).json_schema(mode="serialization"),
         "nodes_request": NodesRequest.model_json_schema(),

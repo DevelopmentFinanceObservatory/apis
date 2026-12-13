@@ -60,8 +60,8 @@ from typing import cast
 
 import httpx
 
+from dfo_apis.stores.specs.identity import recompute_identity
 from search.eval.apis_auth import apis_auth
-from spec_registry.identity import recompute_identity
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _RECORDED_DEFINITIONS = _REPO_ROOT / "tests" / "render" / "heading_words_specs.json"

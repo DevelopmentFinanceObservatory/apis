@@ -16,7 +16,7 @@ from typing import Any, cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -99,11 +99,11 @@ from search.models import (
     SourceMention,
 )
 from search.models.identity import IdentityBindingSet
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

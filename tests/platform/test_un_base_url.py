@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from datasets_api.config import DatasetsSettings
+from dfo_apis.datasets.runtime.config import DatasetsSettings
 from dfo_data_tools.indexes.origin_catalogue.build.job import JobSettings
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     UN_BASE_URL,

@@ -1,7 +1,7 @@
 """The request examples the Presentation routes publish in the OpenAPI document.
 
 The cards chart net bilateral ODA disbursements from DAC providers to Kenya, the spec the Search and
-Datasets examples use (`datasets_api.openapi_examples`). A card identifies the spec alone, so each
+Datasets examples use (`dfo_apis.datasets.doors.examples`). A card identifies the spec alone, so each
 environment draws it on its newest version. The frame reads name the version stored in dev and
 production.
 

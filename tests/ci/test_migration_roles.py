@@ -11,13 +11,24 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOWS = sorted((_ROOT / ".github" / "workflows").glob("*.yml"))
-_STORES = ("dataset_store", "presentation_store")
+_STORES = (
+    pytest.param(
+        "src/dfo_apis/stores/database/migrations",
+        "dfo_apis.stores.database.migrate",
+        id="dataset_store",
+    ),
+    pytest.param(
+        "src/presentation_store/migrations",
+        "presentation_store.migrate",
+        id="presentation_store",
+    ),
+)
 
 
-def _granted_roles(store: str) -> set[str]:
-    """The roles `store`'s migrations grant to by a literal name."""
+def _granted_roles(migrations_dir: str) -> set[str]:
+    """The roles the migrations in `migrations_dir` grant to by a literal name."""
     granted: set[str] = set()
-    for migration in (_ROOT / "src" / store / "migrations").glob("*.sql"):
+    for migration in (_ROOT / migrations_dir).glob("*.sql"):
         code = "\n".join(
             line
             for line in migration.read_text().splitlines()
@@ -30,14 +41,16 @@ def _granted_roles(store: str) -> set[str]:
     return granted
 
 
-def _migrating(store: str) -> list[Path]:
-    return [path for path in _WORKFLOWS if f"python -m {store}.migrate up" in path.read_text()]
+def _migrating(migrate_module: str) -> list[Path]:
+    return [path for path in _WORKFLOWS if f"python -m {migrate_module} up" in path.read_text()]
 
 
-@pytest.mark.parametrize("store", _STORES)
-def test_each_workflow_migrating_a_store_creates_the_roles_its_migrations_grant_to(store: str):
-    roles = _granted_roles(store)
-    workflows = _migrating(store)
+@pytest.mark.parametrize(("migrations_dir", "migrate_module"), _STORES)
+def test_each_workflow_migrating_a_store_creates_the_roles_its_migrations_grant_to(
+    migrations_dir: str, migrate_module: str
+):
+    roles = _granted_roles(migrations_dir)
+    workflows = _migrating(migrate_module)
 
     assert "reference_gate_reader" in roles
     assert workflows

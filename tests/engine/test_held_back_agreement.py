@@ -1,5 +1,5 @@
 """Search's answer and the mint of the same request state the same held-back runs
-(`search.engine.retrieval.held_back`, `datasets_api.manifest.held_back_coverage`), whatever
+(`search.engine.retrieval.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
 the window.
 
 The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
@@ -24,9 +24,9 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from datasets_api.adapter import identity_requested_window
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.manifest import _window_holds, held_back_coverage
+from dfo_apis.datasets.identities.adapter import identity_requested_window
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -59,6 +59,12 @@ from search.engine.spec_build import build_spec
 from search.models import BaseIdentity, IdentityWindow, TimeWindow
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.runtime import test_composite_download as composite_download
+from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -66,12 +72,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.data_tools.indexes.source_facts import test_held_back as sources
 from tests.data_tools.materialise import _weo_recorded as weo
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api import test_composite_download as composite_download
-from tests.datasets_api import test_serve_groupby_collapse as collapse
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.datasets_api.test_definition_door import _client
 from tests.engine import test_facet_election_agreement as agreement
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._assemble_fixtures import make_coverage, make_spec
@@ -361,7 +361,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     (searched,) = window_held_back(TypeAdapter(IdentityWindow).validate_python(window), [run])
 
     assert searched.served is served
-    assert (run.kind in minted.include and _window_holds(minted, run)) is served
+    assert (run.kind in minted.include and window_holds(minted, run)) is served
 
 
 def _composite_identity() -> dict:

@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 
 import presentation_api.app as presentation_app
 import presentation_api.doors.components as components_door
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.testing.fakes import (
@@ -31,7 +32,6 @@ from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.newest_frames import NewestPending
 from presentation_store import GeneratedIdCollision, PresentationStoreUnavailable
-from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
 from tests.presentation_store.test_frame_store import _FakeSpecReader, _store
 

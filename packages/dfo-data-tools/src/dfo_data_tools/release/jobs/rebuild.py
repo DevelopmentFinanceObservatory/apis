@@ -50,71 +50,35 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
-# This file runs against trees from before and after the data-tools layout, so it imports
-# the data-tools layout first and the earlier top-level layout second.
-try:
-    from dfo_data_tools.datacommons.graph.client import GraphClient
-    from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-    from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
-    from dfo_data_tools.indexes.origin_catalogue.serving import graph_options as origin_graph
-    from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-    from dfo_data_tools.release import format as format_module
-    from dfo_data_tools.release.format import (
-        DFO,
-        FORMAT,
-        MANIFESTS_DIR,
-        PARTS_DIR,
-        Manifest,
-        Pointer,
-        ReleaseFormatError,
-        open_release,
-        pointer_path,
-    )
-    from dfo_data_tools.release.parts import declarations as declarations_module
-    from dfo_data_tools.release.parts import dfo as dfo_module
-    from dfo_data_tools.release.parts.declarations import DECLARATIONS, Declarations
-    from dfo_data_tools.release.parts.dfo import (
-        MissingBaseParties,
-        base_party_ids,
-        build_dfo_parts,
-        dfo_inputs,
-        read_base_parties,
-        stage_dfo_parts,
-    )
-    from dfo_data_tools.release.parts.platform import PlatformParts
-except ModuleNotFoundError as exc:
-    # Only a tree without the data-tools package reads the earlier layout; a module missing
-    # inside dfo_data_tools is a fault in this tree and raises.
-    if exc.name != "dfo_data_tools":
-        raise
-    from dc_graph import GraphClient, SubjectPage  # ty: ignore[import-not-found]
-    from dc_graph.errors import GraphCapExceededError, GraphReadError  # ty: ignore[import-not-found]
-    from graph_release import declarations as declarations_module  # ty: ignore[import-not-found]
-    from graph_release import dfo as dfo_module  # ty: ignore[import-not-found]
-    from graph_release import format as format_module  # ty: ignore[import-not-found]
-    from graph_release.declarations import DECLARATIONS, Declarations  # ty: ignore[import-not-found]
-    from graph_release.dfo import (  # ty: ignore[import-not-found]
-        MissingBaseParties,
-        base_party_ids,
-        build_dfo_parts,
-        dfo_inputs,
-        read_base_parties,
-        stage_dfo_parts,
-    )
-    from graph_release.format import (  # ty: ignore[import-not-found]
-        DFO,
-        FORMAT,
-        MANIFESTS_DIR,
-        PARTS_DIR,
-        Manifest,
-        Pointer,
-        ReleaseFormatError,
-        open_release,
-        pointer_path,
-    )
-    from graph_release.platform import PlatformParts  # ty: ignore[import-not-found]
-    from materialise.errors import UpstreamResponseError  # ty: ignore[import-not-found]
-    from origin_catalogue import graph as origin_graph  # ty: ignore[import-not-found]
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.serving import graph_options as origin_graph
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
+from dfo_data_tools.release import format as format_module
+from dfo_data_tools.release.format import (
+    DFO,
+    FORMAT,
+    MANIFESTS_DIR,
+    PARTS_DIR,
+    Manifest,
+    Pointer,
+    ReleaseFormatError,
+    open_release,
+    pointer_path,
+)
+from dfo_data_tools.release.parts import declarations as declarations_module
+from dfo_data_tools.release.parts import dfo as dfo_module
+from dfo_data_tools.release.parts.declarations import DECLARATIONS, Declarations
+from dfo_data_tools.release.parts.dfo import (
+    MissingBaseParties,
+    base_party_ids,
+    build_dfo_parts,
+    dfo_inputs,
+    read_base_parties,
+    stage_dfo_parts,
+)
+from dfo_data_tools.release.parts.platform import PlatformParts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

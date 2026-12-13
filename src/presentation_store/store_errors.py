@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataset_store.connection import default_is_broken
+from dfo_apis.stores.database.connection import default_is_broken
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 
@@ -34,7 +34,7 @@ class PresentationStoreUnavailable(Exception):
     after leaving `except`, so driver text and exception context stay out of the public error.
     A missing SQLSTATE includes failures with no underlying driver exception. Permanent failures
     map to non-retryable 500. Transient failures map to retryable 503. `connection_broken`
-    records whether `dataset_store.connection.default_is_broken` judged the driver failure a
+    records whether `dfo_apis.stores.database.connection.default_is_broken` judged the driver failure a
     dead connection. `is_broken` reads it so the pool discards that connection.
     """
 

@@ -21,16 +21,20 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from artifact_store import Tier
-from datasets_api import maintenance
-from datasets_api.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
-from datasets_api.principals import Grant, Principals
-from datasets_api.retention_admission import (
+from dfo_apis.datasets.admission.allowance import (
+    AllowanceExhausted,
+    AllowanceKind,
+    LiveAllowanceLedger,
+)
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.retention_admission import (
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
     copy_to_pinned,
 )
+from dfo_apis.maintenance import references
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
@@ -56,8 +60,8 @@ from presentation_api.doors.shares import MAX_SHARE_PAYLOAD_BYTES, build_shares_
 from presentation_api.live import LiveFrames
 from presentation_store import LiveShareStore, ShareCard, ShareRecord
 from presentation_store.ids import mint_share_id
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
 
 _SITE = "https://site.example"
@@ -1338,7 +1342,7 @@ def test_a_deleted_share_answers_not_found_on_every_route_but_its_holders_delete
     if by == "owner":
         assert door.unshare(share_id, token=token).status_code == 204
     else:
-        maintenance.run_take_down_share(share_store=door.share_store, share_id=share_id)
+        references.run_take_down_share(share_store=door.share_store, share_id=share_id)
 
     _assert_refused(door.read(share_id), status=404, code="not_found")
     _assert_refused(door.replace(share_id, ["cmp_b"], token=token), status=404, code="not_found")

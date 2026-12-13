@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from graph_api import version
 from graph_api.doors.json_schema import build_json_schema_door, served_wire_schemas
 from graph_api.node_models import NodesRequest
-from graph_api.resolve_models import ResolveRequest
+from graph_api.resolve_models import GraphResolveRequest
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 
 
@@ -65,7 +65,7 @@ def test_a_request_schema_keeps_a_defaulted_field_optional():
 
     assert schemas["nodes_request"] == NodesRequest.model_json_schema()
     assert schemas["nodes_request"]["required"] == ["dcids"]
-    assert schemas["resolve_request"] == ResolveRequest.model_json_schema()
+    assert schemas["resolve_request"] == GraphResolveRequest.model_json_schema()
     assert schemas["resolve_request"]["required"] == ["texts"]
 
 

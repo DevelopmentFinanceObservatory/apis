@@ -59,6 +59,7 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
+from tests.apis.datasets._release_doubles import bound_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     restrictive_catalogue,
@@ -72,7 +73,6 @@ from tests.data_tools.materialise._ledger import (
     SOUTH,
     ledger_index,
 )
-from tests.datasets_api._release_doubles import bound_index
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 

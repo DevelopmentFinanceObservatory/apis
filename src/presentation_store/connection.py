@@ -1,5 +1,5 @@
 """Connect to the `presentation` database with the IAM runtime role or password migrator
-role, using Cloud SQL Connector or TCP. Settings reuse `dataset_store.connection` under the
+role, using Cloud SQL Connector or TCP. Settings reuse `dfo_apis.stores.database.connection` under the
 `PRESENTATION_STORE_` prefix. Transport failures retain `DatasetStoreConnectionError`.
 """
 
@@ -10,7 +10,7 @@ from typing import ClassVar
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from dataset_store.connection import BaseConnectionSettings
+from dfo_apis.stores.database.connection import BaseConnectionSettings
 from presentation_store.errors import PresentationStoreConfigError
 
 __all__ = ["PresentationStoreSettings"]
@@ -18,7 +18,7 @@ __all__ = ["PresentationStoreSettings"]
 
 class PresentationStoreSettings(BaseConnectionSettings):
     """`BaseConnectionSettings` under the `PRESENTATION_STORE_` prefix.
-    Mirrors `dataset_store.connection.ConnectionSettings` field-for-field,
+    Mirrors `dfo_apis.stores.database.connection.ConnectionSettings` field-for-field,
     with its own `database` default and a smaller `pool_size` default.
     """
 

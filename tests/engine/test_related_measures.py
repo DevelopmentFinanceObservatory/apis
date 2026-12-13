@@ -22,7 +22,7 @@ from typing import Any, cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -54,10 +54,10 @@ from search.models import (
     Spec,
     TimeWindow,
 )
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
+from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
-from tests.datasets_api.test_resolve_definition_members_index import _STAMP
 from tests.engine._base_identity import make_base, subject_entity
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -10,7 +10,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from graph_api import version
-from graph_api.capabilities import Capabilities, DataBuilds, build_capabilities
+from graph_api.capabilities import DataBuilds, GraphCapabilities, build_capabilities
 from graph_api.config import (
     GRAPH_NODE_POOL_SIZE,
     GRAPH_NODE_TIMEOUT_SECONDS,
@@ -31,7 +31,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive
 from .conftest import FakeGraphNodeReader, make_app, make_client
 
 
-def _capabilities() -> Capabilities:
+def _capabilities() -> GraphCapabilities:
     return build_capabilities(capability_version=GRAPH_CAPABILITY_VERSION, build=build_commit())
 
 

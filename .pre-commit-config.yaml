@@ -6,10 +6,7 @@
 # Skip once:         git commit --no-verify
 
 # The two bundle fixtures are vendored upstream schemas (CFF 1.2.0, Data Package 2.0
-# profile), carried byte-authentic. tests/spec_registry/fixtures/collection_id_vectors.json
-# pins byte-exact canonical_bytes hex goldens, including an NFC-normalisation
-# vector whose two input members are only distinguishable by their exact
-# encoded form. tests/promptlab/fixtures/blocks/extract/00-alpha-blankline.md
+# profile), carried byte-authentic. tests/promptlab/fixtures/blocks/extract/00-alpha-blankline.md
 # pins a deliberate trailing blank line: the test compares its composed
 # output against a block with none, and end-of-file-fixer would strip the
 # very thing under test.
@@ -19,7 +16,6 @@ exclude: |
     tests/fixtures/.*\.json|
     tests/data_tools/materialise/fixtures/bundle-citation-cff-1\.2\.0-schema\.json|
     tests/data_tools/materialise/fixtures/bundle-datapackage-2\.0-profile\.json|
-    tests/spec_registry/fixtures/collection_id_vectors\.json|
     tests/promptlab/fixtures/blocks/extract/00-alpha-blankline\.md|
     uv\.lock
   )$

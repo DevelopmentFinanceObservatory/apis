@@ -26,7 +26,7 @@ from typing import Any, cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -84,6 +84,8 @@ from search.models import (
     Spec,
 )
 from search.models.response import Part
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -96,8 +98,6 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder, ReplyBinder, nominee_ratings
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

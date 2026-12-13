@@ -1,6 +1,6 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the door passes (`datasets_api.retention_admission`). Beside it comes a store over the
+ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
 same readers whose pins spend nothing, which the share import pins through. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
 Each door borrows the ref-counted dataset pool independently. This function closes the pool
@@ -11,15 +11,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store import LiveDatasetStore
-from dataset_store import close_shared_pool as close_dataset_pool
-from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
-from datasets_api.allowance import SharedAllowanceLedger
-from datasets_api.description_store import LiveDescriptionStore
-from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
-from datasets_api.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeReader
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
 )
@@ -33,7 +35,6 @@ from presentation_api.config import (
 )
 from presentation_store import LiveFrameStore
 from presentation_store.frame_store import DescriptionReader
-from spec_registry import LiveSpecReader
 
 __all__ = ["LiveFrames", "build_live_frame_store"]
 

@@ -19,7 +19,7 @@ from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.web.static_response import gapped_public_json
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from graph_api.capabilities import Capabilities, DataBuilds, build_capabilities
+from graph_api.capabilities import DataBuilds, GraphCapabilities, build_capabilities
 from graph_api.deps import GRAPH_DEPS_SLOT, GraphDepsNotSet
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 
@@ -73,6 +73,6 @@ def build_health_door() -> DoorContribution:
         "/api/graph/capabilities",
         get_capabilities,
         methods=["GET"],
-        response_model=Capabilities,
+        response_model=GraphCapabilities,
     )
     return DoorContribution(router=router, classify=classify_health_exception)

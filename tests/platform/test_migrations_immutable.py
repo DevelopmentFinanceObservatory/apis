@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dataset_store import migrate as dataset_migrate
+from dfo_apis.stores.database import migrate as dataset_migrate
 from presentation_store import migrate as presentation_migrate
 
 _DATASET_STORE = {
@@ -228,7 +228,7 @@ _PRESENTATION_STORE = {
 )
 def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinned: dict[str, str]):
     on_disk = {
-        path.name: dataset_migrate._content_hash(path)
+        path.name: dataset_migrate.migration_content_hash(path)
         for path in dataset_migrate.discover_migrations(directory)
     }
 

@@ -7,9 +7,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from dataset_store import connection as dataset_store_connection
-from dataset_store.errors import DatasetStoreError
-from dataset_store.migrate import apply_pending
+from dfo_apis.stores.database import connection as dataset_store_connection
+from dfo_apis.stores.database.errors import DatasetStoreError
+from dfo_apis.stores.database.migrate import apply_pending
 from presentation_store.connection import PresentationStoreSettings
 from presentation_store.errors import PresentationStoreConfigError
 

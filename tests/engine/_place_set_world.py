@@ -34,6 +34,8 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -64,14 +66,12 @@ from search.models import (
     ResubmitParsedEntry,
     Spec,
 )
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -29,14 +29,14 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from datasets_api.app import datasets_surface
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.deps import DepsOverrides, open_deps
-from datasets_api.ledger import ByteLedger, CallerClass
-from datasets_api.manifest import _code_index_stamp_entry
-from datasets_api.operation_store import LiveOperationStore
-from datasets_api.operations.oidc import FakeOidcVerifier
-from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
+from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -75,6 +75,9 @@ from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
 from graph_api.app import graph_surface
 from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import (
     build_test_release,
@@ -83,9 +86,6 @@ from tests.data_tools.release.support import (
     view_release_parts,
 )
 from tests.data_tools.release.test_format import publish_file
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._operation_store import FakeOperationDatasetStore
-from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
 
 _RECHECK = 60.0
 
@@ -1061,7 +1061,7 @@ class TestViewReuse:
             assert release.exported_at == exported_at
             with bound_release(release):
                 document = json.loads(documents.capabilities(get_index()).identity)
-                trace_stamp = _code_index_stamp_entry(get_index())
+                trace_stamp = code_index_stamp_entry(get_index())
             assert document["code_index"]["exported_at"] == exported_at
             assert trace_stamp["exported_at"] == exported_at
 

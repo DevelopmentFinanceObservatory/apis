@@ -20,7 +20,7 @@ import pytest
             id="search-api-fastapi",
         ),
         pytest.param(
-            ("datasets_api", "dataset_store", "spec_registry", "artifact_store", "openpyxl"),
+            ("dfo_apis.datasets", "dfo_apis.stores", "openpyxl"),
             False,
             id="application-store-format-extras",
         ),

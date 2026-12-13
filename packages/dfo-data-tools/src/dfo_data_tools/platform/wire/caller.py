@@ -48,7 +48,7 @@ names a `Caller` of `kind="conversation"` keyed on that value, so each conversat
 limits and the vouched path never reads the request's address.
 
 `delivery_identity` names the consumer of a request for its delivery log line
-(`datasets_api.delivery`), and never raises. `dfo_data_tools.platform.web.app` resolves it once per request and
+(`dfo_apis.datasets.runtime.delivery`), and never raises. `dfo_data_tools.platform.web.app` resolves it once per request and
 binds it for `current_delivery_identity`. A vouched request's caller is its `x-dfo-caller` (`ip:`,
 `user:` or `conversation:`), or none when that header is missing, repeated or malformed, since the
 request's address is the upstream's. An unvouched request's caller is its address key,

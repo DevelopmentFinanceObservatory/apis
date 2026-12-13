@@ -2135,7 +2135,7 @@ def _family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None
 
 def served_members(identity: BaseIdentity) -> frozenset[str] | None:
     """The statistical variables a Datasets mint of `identity` serves, when the code index resolves them
-    in memory as the mint does (`datasets_api.adapter.resolve_definition_members`).
+    in memory as the mint does (`dfo_apis.datasets.identities.adapter.resolve_definition_members`).
 
     An identity the index decides serves the antichain-minimal rows of the family the index
     resolves (`_index_served_rows`). Any other serves the members the index's listed rows
@@ -2653,7 +2653,7 @@ def apply_slot_summability(
     of `years` (``CoverageIndex.provenance_years``). The members judged are those
     the bound source scope admits among the filers of the read plan's member statistical variables
     `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
-    the Datasets collapse of the same frame can judge (``datasets_api.groupby.ReporterCheck``).
+    the Datasets collapse of the same frame can judge (``dfo_apis.datasets.frames.reporter_checks.ReporterCheck``).
     Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
     the collapse refuses whatever the years: an observation group a facet naming no provenance files,
     and a `StatVar` with coverage but no role names. A plan with no admitted filer
@@ -4686,7 +4686,7 @@ def undeclared_bound_roles(
     `role_keys`, mapped to its declared roles.
 
     The comparison is `dfo_data_tools.platform.vocabulary.roles.declared_role_for` alone, the same
-    rule `datasets_api.adapter.check_reproducible` applies at the mint door:
+    rule `dfo_apis.datasets.identities.adapter.check_reproducible` applies at the mint door:
     a member absent from the result declares every one of `role_keys` -- a
     key spelled as a declared property, or as a flow-axis alias placing a
     single declared role -- and a member present in it fails at least one,

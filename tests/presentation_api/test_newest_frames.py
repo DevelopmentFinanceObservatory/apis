@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 
 import presentation_api.newest_frames as newest_frames
-from datasets_api import analysis_roots
-from datasets_api.admission import within_sync_budget
-from datasets_api.analysis import (
+from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisPending,
     AnalysisRequest,
@@ -26,20 +27,19 @@ from datasets_api.analysis import (
     RecipeNotMigrated,
     SpecRoot,
 )
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.deps import DepsCell
-from datasets_api.doors import definition as definition_door
-from datasets_api.doors.analysis import RunningAnalyses
-from datasets_api.doors.refresh import (
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting import definition as definition_door
+from dfo_apis.datasets.doors.minting.refresh import (
     FrameMoved,
     FramePair,
     FramePending,
     RenderingNotRecorded,
     StoredRendering,
 )
-from datasets_api.operations import renewal
-from datasets_api.recorded_rendering import MintingOptions
-from datasets_api.replay_verdict import Frozen, FrozenReason
+from dfo_apis.datasets.render.recorded_rendering import MintingOptions
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations import renewal
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -49,8 +49,8 @@ from presentation_api.newest_frames import (
     NewestPending,
     NewestUnreplayable,
 )
-from tests.datasets_api._analysis_doubles import Stores, source
-from tests.datasets_api._verdict_cases import CASES, VerdictCase, hold, routed, stored_code
+from tests.apis.datasets._analysis_doubles import Stores, source
+from tests.apis.datasets._verdict_cases import CASES, VerdictCase, hold, routed, stored_code
 
 _DATASET = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _DATASET_NOW = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)

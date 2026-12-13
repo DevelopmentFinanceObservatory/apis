@@ -110,7 +110,7 @@ up() {
     "${COMPOSE[@]}" up -d --wait
     wait_for_gcs
     create_buckets
-    run python -m dataset_store.migrate up
+    run python -m dfo_apis.stores.database.migrate up
     run python -m presentation_store.migrate up
     run python scripts/local-stack/publish_inputs.py
     start_server

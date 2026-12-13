@@ -10,7 +10,7 @@ from concurrent.futures import wait
 
 import pytest
 
-from datasets_api.doors.mint_errors import classify_mint_exception
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )

@@ -6,9 +6,9 @@ import json
 import re
 from pathlib import Path
 
-from dataset_store.migrate import apply_pending
+from dfo_apis.stores.database.migrate import apply_pending
 from dfo_data_tools.assembler.catalogue import load_release
-from tests.dataset_store.conftest import RecordingConnection
+from tests.apis.stores.database.conftest import RecordingConnection
 
 MIGRATIONS_DIR = Path(__file__).parents[2] / "src" / "presentation_store" / "migrations"
 _BOOKKEEPING_TABLE = "presentation.presentation_store_schema_migrations"

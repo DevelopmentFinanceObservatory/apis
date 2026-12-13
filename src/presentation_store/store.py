@@ -35,8 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from dataset_store import DatasetStore
-from dataset_store.store import Transaction
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
     CompositionMembership,

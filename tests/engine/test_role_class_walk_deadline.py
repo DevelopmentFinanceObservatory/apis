@@ -25,7 +25,7 @@ from search.engine.retrieval.bound_values import (
     elected_role_class_shape,
     shape_query,
 )
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.engine.test_role_class_shapes import (
     DEBT_NODES,
     TOTAL,

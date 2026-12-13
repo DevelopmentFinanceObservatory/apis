@@ -5,7 +5,7 @@ the opt-in dataset's five-tuple, name a dataset, bind values no row holds togeth
 slots than any row carries. A slot binds a value, a set, or a set of one ref. The provenance
 facet binds a value, a set of one ref, a set of two, or a provenance the index does not hold.
 Some identities pin one StatVar. For each, every Search reader of a family agrees with
-`datasets_api.adapter.resolve_definition_members`, or both refuse. An identity that leaves
+`dfo_apis.datasets.identities.adapter.resolve_definition_members`, or both refuse. An identity that leaves
 unbound an invariant its canonical form binds (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`)
 resolves the family of its canonical form at the mint, and Search states that family for
 both, and the resubmit answers with a canonical identity.
@@ -35,8 +35,8 @@ from typing import override
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
-from datasets_api.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible, SpecNotExportable
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -95,6 +95,8 @@ from search.models import (
     IdentityShapeSchema,
     ResubmitIdentityPayload,
 )
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.family_grid import grid_identities
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     PLAIN,
@@ -104,8 +106,6 @@ from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     not_declared,
     statvar_row,
 )
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import walk_options
