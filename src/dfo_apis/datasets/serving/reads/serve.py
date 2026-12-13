@@ -1035,7 +1035,12 @@ def serve_definition(
         coverage_index=coverage_index,
         head_content_version=expected_head.content_version if expected_head is not None else None,
     )
-    manifest, created = record_version(described, deps=deps, trace_id=trace_id)
+    metrics = current_metrics.get()
+    if metrics is None:
+        manifest = record_version(described, deps=deps, trace_id=trace_id)
+        created = False
+    else:
+        manifest, created = _record_version_outcome(described, deps=deps, trace_id=trace_id)
     head = _record_run(
         described,
         deps=deps,
@@ -1046,7 +1051,7 @@ def serve_definition(
             expected_head.materialisation_id if expected_head is not None else None
         ),
     )
-    if created and head is not None and (metrics := current_metrics.get()) is not None:
+    if metrics is not None and created and head is not None:
         metrics.fields.update(built_subject=stored.spec_id, built_version=built.content_version)
     return ServedDefinition(
         manifest=manifest,
@@ -1168,6 +1173,14 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
 
 
 def record_version(
+    described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
+) -> Manifest:
+    """Return the canonical manifest for the version this request recorded or reused."""
+    manifest, _ = _record_version_outcome(described, deps=deps, trace_id=trace_id)
+    return manifest
+
+
+def _record_version_outcome(
     described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
 ) -> tuple[Manifest, bool]:
     """Write the version record of `described` and its canonical frame and statistics links in

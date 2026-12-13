@@ -735,7 +735,7 @@ def build_worker_app(
         if (metrics := current_metrics.get()) is not None:
             metrics.fields["submission_attempt"] = operation.submission_attempts
             if operation.claimed_at is not None and operation.submission_attempts == 1:
-                queued = operation.reset_at or operation.created_at
+                queued = operation.submitted_at
                 metrics.fields["submission_to_claim_ms"] = round(
                     (operation.claimed_at - queued).total_seconds() * 1000
                 )
