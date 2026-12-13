@@ -7,7 +7,8 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.spec.spec import RoleAxisFact
-from dfo_apis.search.retrieval.materialise.results import Materialised, materialise
+from dfo_apis.search.retrieval.materialise.dispatch import materialise
+from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.retrieval.materialise.role_scope import open_role_axis_members
 from dfo_data_tools.indexes.code_index.model.types import PartyRow

@@ -10,10 +10,12 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
-    materialise,
 )
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

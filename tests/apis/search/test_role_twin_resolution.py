@@ -24,7 +24,8 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft, materialise
+from dfo_apis.search.retrieval.materialise.dispatch import materialise
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.runtime.errors import RoleSignatureError
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

@@ -14,10 +14,12 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
-    materialise,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

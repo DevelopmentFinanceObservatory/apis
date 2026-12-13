@@ -26,7 +26,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.retrieval.materialise.results import Materialised, materialise
+from dfo_apis.search.retrieval.materialise.dispatch import materialise
+from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError

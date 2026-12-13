@@ -15,13 +15,15 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     FamilyTotalAbsent,
     Materialised,
     MemberConflict,
     NoDataDraft,
-    materialise,
 )
 from dfo_apis.search.retrieval.materialise.standard import (
     Candidates,

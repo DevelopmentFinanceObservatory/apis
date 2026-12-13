@@ -6,7 +6,8 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft, materialise
+from dfo_apis.search.retrieval.materialise.dispatch import materialise
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.apis.search.support._builders import bound_place_context, flow_place_roles
 from tests.apis.search.support._fake_coverage import (

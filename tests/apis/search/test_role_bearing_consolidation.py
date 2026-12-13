@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.materialise.results import materialise
+from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from search.engine.region.availability import read_menu_availability
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

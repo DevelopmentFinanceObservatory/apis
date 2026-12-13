@@ -56,13 +56,15 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
-    materialise,
 )
 from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
 from dfo_apis.search.retrieval.materialise.standard import FacetBatch, facets_at_own_places

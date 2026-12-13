@@ -27,13 +27,15 @@ from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
 from dfo_apis.search.retrieval.materialise.results import (
     FamilyTotalAbsent,
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
-    materialise,
 )
 from dfo_apis.search.retrieval.materialise.standard import (
     BreakdownDecision,

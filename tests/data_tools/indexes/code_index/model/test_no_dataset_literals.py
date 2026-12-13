@@ -119,6 +119,7 @@ _MOVED_ENGINE_FILES = tuple(
         "retrieval/graph_reads/related.py",
         "retrieval/graph_reads/skills.py",
         "retrieval/graph_reads/topics.py",
+        "retrieval/materialise/dispatch.py",
         "retrieval/materialise/merged_plan.py",
         "retrieval/materialise/results.py",
         "retrieval/materialise/role_resolve.py",

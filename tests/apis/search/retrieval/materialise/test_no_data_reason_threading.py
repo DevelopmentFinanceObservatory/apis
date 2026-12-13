@@ -15,8 +15,8 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
-from dfo_apis.search.retrieval.materialise.results import materialise as _real_materialise
 from dfo_apis.search.runtime.clients.llm import _parse
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
