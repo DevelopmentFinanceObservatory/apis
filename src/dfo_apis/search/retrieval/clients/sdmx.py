@@ -26,8 +26,8 @@ from typing import Literal, Protocol, runtime_checkable
 import httpx
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )

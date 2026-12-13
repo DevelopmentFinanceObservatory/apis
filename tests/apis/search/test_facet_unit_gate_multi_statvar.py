@@ -24,8 +24,8 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames

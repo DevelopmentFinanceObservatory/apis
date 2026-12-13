@@ -32,7 +32,6 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -40,6 +39,7 @@ from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.materialise.facets.candidates import UnitRequest

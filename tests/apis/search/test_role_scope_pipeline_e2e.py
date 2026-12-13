@@ -18,8 +18,8 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.conjoin import assemble_region

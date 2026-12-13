@@ -41,13 +41,13 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from dfo_apis.search.retrieval.clients.graph import Facet as EngineFacet
 from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as EngineFacet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

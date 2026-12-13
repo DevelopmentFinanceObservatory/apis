@@ -28,7 +28,7 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
-from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
@@ -75,6 +75,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleSignatureError
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import absent_readings
 from dfo_data_tools.indexes.statvar_members.role_elections import (

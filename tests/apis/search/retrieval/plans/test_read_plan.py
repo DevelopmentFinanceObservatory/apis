@@ -16,7 +16,6 @@ from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, TrailingSpan
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan
@@ -53,6 +52,7 @@ from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,

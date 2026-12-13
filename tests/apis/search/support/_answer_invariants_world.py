@@ -40,10 +40,10 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient

@@ -51,13 +51,13 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,

@@ -12,7 +12,7 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import Party
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve

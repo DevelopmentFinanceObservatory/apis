@@ -9,10 +9,10 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

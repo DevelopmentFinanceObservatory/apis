@@ -21,9 +21,9 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.scope.sources import SourceScope
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.conjoin import _build_part

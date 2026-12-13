@@ -75,7 +75,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.observations import facet_value_label
-from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.download import coverage_kept_years, series_rows
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -112,6 +112,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import current_convers
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (

@@ -27,7 +27,6 @@ from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -37,6 +36,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp, PartyRow, StatVarRow

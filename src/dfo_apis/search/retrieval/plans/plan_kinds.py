@@ -6,7 +6,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
 from dfo_apis.search.retrieval.plans.plan_series import (
     Admits,
@@ -38,6 +37,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     without,
     year_of,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, NationalCurrency
 from dfo_data_tools.materialise.vocabulary.window import latest_period
 

@@ -28,9 +28,9 @@ from dfo_apis.search.models.terms.entity import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

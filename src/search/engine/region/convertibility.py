@@ -37,7 +37,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import deflator_omissions
 from dfo_apis.search.retrieval.plans.elected_dataset import (
     NO_DATASETS,
@@ -80,6 +79,7 @@ from dfo_apis.search.retrieval.units.rate_years import FacetKey as _FacetKey
 from dfo_apis.search.retrieval.units.rate_years import converted_years, served_keys
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

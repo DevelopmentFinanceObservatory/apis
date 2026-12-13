@@ -38,9 +38,9 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.assemble import build_no_data_part
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, now_ms

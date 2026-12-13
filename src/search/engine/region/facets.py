@@ -42,7 +42,6 @@ from dfo_apis.search.render.observations import (
     currency_unit_ref,
     series_facet_map,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.coverage import (
     answer_coverage,
     answer_headline,
@@ -62,6 +61,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS

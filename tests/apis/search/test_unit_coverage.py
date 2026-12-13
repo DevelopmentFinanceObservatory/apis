@@ -19,7 +19,6 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
@@ -39,6 +38,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion import member_conversion

@@ -47,7 +47,7 @@ from dfo_data_tools.materialise.facets.candidates import bound_coverage_facets_o
 from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs, read_runs
 
 if TYPE_CHECKING:
-    from dfo_apis.search.retrieval.clients.graph import Facet
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 __all__ = [

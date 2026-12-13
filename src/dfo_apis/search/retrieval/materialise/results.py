@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.coverage import Coverage, Headline
 from dfo_apis.search.models.terms.vocab import NoDataReason
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.read_plan import preview_years
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

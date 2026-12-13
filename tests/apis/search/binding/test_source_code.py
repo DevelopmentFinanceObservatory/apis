@@ -81,12 +81,12 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_den
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.graph_reads import interpret
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple

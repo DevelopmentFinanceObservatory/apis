@@ -74,6 +74,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     destination_population,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BILATERAL_SOURCES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -81,7 +82,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.region.coverage_series import series_held, series_span
 
 _SIDE_AXIS: dict[ScopeAxis, RoleAxis] = {"donor": "origin", "recipient": "destination"}

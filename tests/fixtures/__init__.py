@@ -23,7 +23,6 @@ from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
     DetectLegs,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
     admit_legs,
@@ -36,6 +35,7 @@ from dfo_data_tools.datacommons.graph.wire.arcs import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import (
     DEFAULT_FACET_ARCS,
+    Facet,
     FacetDefaultPolicy,
     declared_facet_policies,
     declared_facet_policy,

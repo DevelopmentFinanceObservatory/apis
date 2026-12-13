@@ -14,7 +14,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from tests.apis.search.support._fake_coverage import (

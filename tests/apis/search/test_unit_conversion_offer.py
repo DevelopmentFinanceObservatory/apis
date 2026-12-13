@@ -29,7 +29,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan, PairPlan, ReadPlan
@@ -51,6 +50,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     load_conversion_catalogue,
 )
 from dfo_apis.search.retrieval.units.rate_years import request_rate_years
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE

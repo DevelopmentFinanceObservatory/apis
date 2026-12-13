@@ -76,12 +76,13 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extracted import DateRequest
-    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import (
         FamilyTotalAbsent,
         MaterialisedCandidates,
         NoDataDraft,
     )
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.materialise.reads.graph import GraphReader
 
 

@@ -13,8 +13,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.facet_refusals import (
     candidate_facet_refusal,
     facet_refusal,

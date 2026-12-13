@@ -11,10 +11,10 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard, served_provenances
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import build_observations_planned, dimensions_of
 from tests.apis.search.support._observations_doubles import (

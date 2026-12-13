@@ -12,7 +12,6 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import (
     materialise,
 )
@@ -22,6 +21,7 @@ from dfo_apis.search.retrieval.materialise.results import (
     UnsupportedDraft,
 )
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from tests.apis.search.support._fake_coverage import (

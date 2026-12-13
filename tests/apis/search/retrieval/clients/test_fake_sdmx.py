@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, StubSeriesReadError
 
 pytestmark = pytest.mark.usefixtures(

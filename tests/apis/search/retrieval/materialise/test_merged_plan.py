@@ -9,12 +9,12 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from search.engine import same_shape

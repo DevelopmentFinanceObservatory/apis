@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.extracted import DateRequest
-    from dfo_apis.search.retrieval.clients.graph import Facet
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 
 # SV, its facets, and positive probe entities (None for single-entity probes).

@@ -11,12 +11,12 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

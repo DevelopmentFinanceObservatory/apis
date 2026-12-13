@@ -17,13 +17,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import (
     RoleTimePeriod,
     assert_no_un_variables,
     validate_role_series_params,
 )
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.query import ContainedIn, EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from tests.data_tools.materialise._scope_availability import ScopeAvailability

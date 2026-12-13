@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import index_family

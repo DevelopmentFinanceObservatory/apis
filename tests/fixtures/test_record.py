@@ -8,8 +8,9 @@ from collections.abc import Sequence
 import pytest
 
 import tests.fixtures.record as record
-from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.reads.provenance_doc import PROVENANCE_NAME_PROPERTIES
 from search.eval.cases import Case, validate_case
 from search.eval.runner import build_request

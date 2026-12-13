@@ -59,7 +59,6 @@ from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     EngineGraphClient,
-    Facet,
     family_ref,
     with_entry_basis_siblings,
     with_rival_families,
@@ -71,6 +70,7 @@ from dfo_apis.search.scope.sources import (
     SourceScope,
     compile_sources,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
 from dfo_data_tools.indexes.code_index.model.shared import get_index

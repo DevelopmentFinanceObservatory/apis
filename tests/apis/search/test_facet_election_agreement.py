@@ -22,7 +22,6 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.retrieval.materialise.role_scope import member_probes
 from dfo_apis.search.retrieval.plans.facet_policy import (
@@ -45,8 +44,8 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     serves_continuation,
 )
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
-from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow

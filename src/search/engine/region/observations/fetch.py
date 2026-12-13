@@ -77,7 +77,7 @@ from dfo_apis.search.render.observations import (
     preview_mode,
     shared_reporter,
 )
-from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.plans.coverage import (
     answer_headline,
@@ -116,6 +116,7 @@ from dfo_apis.search.runtime.observation_settings import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.code_index.model.shared import get_index

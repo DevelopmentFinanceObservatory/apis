@@ -31,7 +31,6 @@ from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
     DetectLegs,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
     admit_un_candidates,
@@ -49,6 +48,7 @@ from dfo_apis.search.runtime.errors import (
     GraphReadFailure,
 )
 from dfo_data_tools.datacommons.graph.wire import facets, records
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index

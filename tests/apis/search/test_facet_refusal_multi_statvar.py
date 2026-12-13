@@ -9,8 +9,8 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.facet_refusals import candidate_facet_refusal
 from search.engine.region.resubmit import resolve_spec_resubmit

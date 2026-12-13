@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 from dfo_apis.search.retrieval.materialise.results import (
     Materialised,
@@ -67,6 +66,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     role_years,
     window_gap,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe

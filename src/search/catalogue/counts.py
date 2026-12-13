@@ -400,4 +400,4 @@ def _years(spans: Iterable[tuple[int, int]]) -> YearRange | None:
     return YearRange(first=min(first for first, _ in spans), last=max(last for _, last in spans))
 
 
-__all__ = ["COUNTRY_PREFIX", "CatalogueCounts", "catalogue_counts"]
+__all__ = ["CatalogueCounts", "catalogue_counts"]

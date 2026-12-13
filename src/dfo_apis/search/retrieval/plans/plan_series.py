@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.families.series.reading_coverage import CoverageYears
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.plans.facet_election import (
     RoleBulkCandidate,
@@ -18,6 +17,7 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     select_role_candidate,
     window_of,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.reads.held_cut import served_until
 from dfo_data_tools.materialise.facets.candidates import (
     FACET_AXES,

@@ -57,7 +57,6 @@ from dfo_apis.search.render.facts.departure_fact import (
     ordered_facts,
 )
 from dfo_apis.search.render.facts.words import content_words
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import (
     WindowGap,
@@ -81,6 +80,7 @@ from dfo_apis.search.retrieval.units.departures import (
     window_gap_fact,
     without_request_words,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.assemble import build_no_data_part, part_departure_facts
 from search.engine.entry.raw_text import _dropped_phrase_fact
 from search.engine.spec_build import with_members_left_out

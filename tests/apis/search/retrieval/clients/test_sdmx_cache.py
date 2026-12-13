@@ -8,9 +8,9 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

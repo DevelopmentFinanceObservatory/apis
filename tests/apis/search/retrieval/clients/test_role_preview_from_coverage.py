@@ -12,9 +12,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_SERIES_TRUNCATED,
 )
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.read_plan import minimal_constraint_svs
 from dfo_apis.search.runtime.observation_settings import observation_settings
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
 from tests.apis.search.support._fake_coverage import (

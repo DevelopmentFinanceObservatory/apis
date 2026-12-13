@@ -10,7 +10,7 @@ from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.spec.resolved_facts import SpecAlternativeMeasure
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.definition import SpecDefinition
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 from search.engine.spec_build import measure_axis_values, partition_bound_code_label

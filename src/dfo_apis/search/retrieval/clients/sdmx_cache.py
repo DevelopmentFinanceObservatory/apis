@@ -23,7 +23,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import (
     EngineSdmxClient,
     RoleTimePeriod,
@@ -31,6 +30,7 @@ from dfo_apis.search.retrieval.clients.sdmx import (
     validate_role_series_params,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.platform.generation.protocol import GenerationProvider

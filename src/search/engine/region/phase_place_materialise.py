@@ -109,7 +109,6 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import (
     EngineGraphClient,
-    Facet,
     force_full_facets,
     force_full_facets_var,
 )
@@ -149,6 +148,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin

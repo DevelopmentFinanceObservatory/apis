@@ -16,12 +16,12 @@ from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     EngineGraphClient,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
     force_full_facets,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
 from search.engine.core import resolve_async

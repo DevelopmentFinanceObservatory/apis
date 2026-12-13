@@ -26,7 +26,6 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import RequestedWindow, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -35,6 +34,7 @@ from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.plans.read_plan import plan_years, role_years
 from dfo_apis.search.retrieval.units.conversion import CountedConversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import RecipeTables
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES

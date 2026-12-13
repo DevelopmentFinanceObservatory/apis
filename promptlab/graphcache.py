@@ -31,7 +31,6 @@ from dfo_apis.search.retrieval.clients.graph import (
     Detection,
     DetectLegs,
     EngineGraphClient,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
     admit_legs,
@@ -39,7 +38,7 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arc_targets
-from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient

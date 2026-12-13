@@ -14,7 +14,7 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SERIES_TRUNC
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search import test_role_scope_pipeline_e2e as role_scope

@@ -53,7 +53,6 @@ from dfo_apis.search.models.terms.scope_window import role_read_years
 from dfo_apis.search.reading.model_reads import extract as _extract
 from dfo_apis.search.reading.model_reads.extracted import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.elected_dataset import (
     elected_datasets,
     provenance_axis,
@@ -84,6 +83,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     served_dates_hull,
     year_of,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES

@@ -25,7 +25,6 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.materialise.role_resolve import zero_observation_carrier
 from dfo_apis.search.retrieval.materialise.standard import newest_year_ahead, no_data_in_years
@@ -36,6 +35,7 @@ from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.retrieval.units.departures import DepartureFact
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.conjoin import _build_part

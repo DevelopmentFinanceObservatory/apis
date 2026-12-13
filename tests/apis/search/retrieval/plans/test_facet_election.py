@@ -13,7 +13,6 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.plans import facet_election
 from dfo_apis.search.retrieval.plans.facet_election import (
@@ -23,6 +22,7 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     rank_scope_candidates,
     role_continuation,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

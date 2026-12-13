@@ -21,8 +21,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.render.observations import series_facet_map
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.facets import (
     _resolved_facets,

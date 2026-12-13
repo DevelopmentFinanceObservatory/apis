@@ -13,10 +13,10 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard, plan_years
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.core import resolve_async
 from tests.apis.search.support._harness import (
     PINNED_DATE,

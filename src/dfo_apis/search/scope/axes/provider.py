@@ -123,6 +123,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     composite_ref,
     table_identity,
 )
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     PROVIDER_CONVENTIONS,
@@ -140,7 +141,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.catalogue.counts import COUNTRY_PREFIX
 
 
 def provider_rule(
