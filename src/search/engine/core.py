@@ -67,6 +67,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     sum_usage,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.durable_memo import active_request
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -962,6 +963,11 @@ async def _resolve_pipeline_events(
     # CacheScope.observe stores the answer and decides whether it is storable.
     # finally releases any unpublished lease if the request raises.
     lookup_ms: int | None = None
+    if scope.durable is not None:
+        scope.durable.scope["warn_index_drift"] = warn_index_drift
+        if include_skills:
+            scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
+    token = active_request.set(scope.durable)
     try:
         if isinstance(inp, RawTextInput):
             # Key the first lookup by raw query string. A hit skips extraction and binding.
@@ -1041,6 +1047,7 @@ async def _resolve_pipeline_events(
                     )
                 yield ev
     finally:
+        active_request.reset(token)
         record.cache = scope.outcome
         record.extraction_agreed = scope.extraction_agreed
         if record.parser_replay is not None:

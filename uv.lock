@@ -746,12 +746,14 @@ datasets = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 engine = [
+    { name = "cloud-sql-python-connector", extra = ["pg8000"] },
     { name = "dfo-data-tools", extra = ["coverage", "resolve", "sdmx", "surface"] },
     { name = "dfo-spec-kit" },
     { name = "fastapi" },
     { name = "google-genai", extra = ["httpx"] },
     { name = "httpx" },
     { name = "langfuse" },
+    { name = "pg8000" },
     { name = "pydantic" },
     { name = "starlette" },
     { name = "typesafe-sdk", extra = ["zstd"] },
@@ -801,6 +803,7 @@ typecheck = [
 requires-dist = [
     { name = "cachetools", specifier = ">=8.0.4" },
     { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'datasets'", specifier = ">=1.24.1" },
+    { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'engine'", specifier = ">=1.24.1" },
     { name = "dfo-analysis-engine", marker = "extra == 'datasets'", editable = "packages/dfo-analysis-engine" },
     { name = "dfo-apis", extras = ["api"], marker = "extra == 'datasets'" },
     { name = "dfo-apis", extras = ["api"], marker = "extra == 'engine'" },
@@ -826,6 +829,7 @@ requires-dist = [
     { name = "langfuse", marker = "extra == 'engine'", specifier = ">=5.2,<6.0" },
     { name = "langfuse", marker = "extra == 'eval'", specifier = ">=5.2,<6.0" },
     { name = "pg8000", marker = "extra == 'datasets'", specifier = ">=1.31.7" },
+    { name = "pg8000", marker = "extra == 'engine'", specifier = ">=1.31.7" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic", marker = "extra == 'engine'", specifier = ">=2.14.4" },
     { name = "pydantic-evals", marker = "extra == 'eval'", specifier = ">=2.77.0" },

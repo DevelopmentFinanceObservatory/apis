@@ -164,6 +164,7 @@ _DATASET_STORE = {
     "0065_operation_resume_state.sql": (
         "3d62f147f72da8b6cc7aa428a86eafdb2790b408e44536f8ac46acc574dd7acd"
     ),
+    "1000_memo.sql": "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
 }
 
 _PRESENTATION_STORE = {

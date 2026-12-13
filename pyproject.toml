@@ -67,6 +67,9 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
+    # The optional durable memo uses the Datasets database pool.
+    "cloud-sql-python-connector[pg8000]>=1.24.1",
+    "pg8000>=1.31.7",
     # `httpx`: dfo_apis.search.runtime.clients.llm hands google-genai its own httpx.AsyncClient, and
     # google-genai 3 installs only httpx2 unless this extra is named.
     "google-genai[httpx]>=3.6.1",

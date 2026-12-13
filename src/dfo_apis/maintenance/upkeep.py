@@ -25,10 +25,12 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
+from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 
@@ -192,11 +194,36 @@ def age_operations() -> int:
     except ValidationError as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="age-operations", error=str(exc))
         return 1
+    store = LiveDatasetStore(connections=shared_pool())
     try:
-        return run_age_operations(
-            store=LiveDatasetStore(connections=shared_pool()),
+        status = run_age_operations(
+            store=store,
             deadline=timedelta(seconds=settings.operation_deadline_seconds),
         )
+        # Memo maintenance is independent of the operation ledger. Keep its failure
+        # visible without changing the existing task's result during a rollback.
+        try:
+            removed = delete_expired_memos(store)
+        except Exception as exc:
+            emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
+        else:
+            emit("datasets_memo_aged", deleted_memos=removed)
+        return status
+    finally:
+        close_shared_pool()
+
+
+def purge_memo(*, question: str | None, dataset: str | None) -> int:
+    """Remove a wrong reading or answer without reporting its text."""
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        removed = purge(
+            store,
+            question=normalise_query(question) if question is not None else None,
+            dataset=dataset,
+        )
+        emit("datasets_memo_purged", deleted_memos=removed)
+        return 0
     finally:
         close_shared_pool()
 

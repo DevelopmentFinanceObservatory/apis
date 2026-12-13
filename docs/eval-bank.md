@@ -88,6 +88,35 @@ prompts and response schemas. Review a changed model contract and record a new
 bank before copying its `stages` object into that file. Keep the previous bank
 for rollback.
 
+## Check the durable memo
+
+Run both commands against the same full bank in separate processes.
+
+```sh
+DFO_V2_ANSWER_MEMO=false .venv/bin/python -m search.eval.bank_cli replay "$bank"
+DFO_V2_ANSWER_MEMO=true .venv/bin/python -m search.eval.bank_cli replay "$bank"
+```
+
+Both runs must match every recorded answer. The second runs the Search memo
+with an in-memory store so the network stays blocked. Each case starts with
+an empty store. When Search stores an answer, the runner repeats the request
+and checks every field against the first reply. A hit must report
+`extract_skipped: true` and zero model tokens. A memo fault, a different
+answer, or a run with no verified hits fails the check.
+
+Measure database latency separately. Apply migration `1000_memo.sql` on the
+isolated v2 clone and set `DFO_REQUEST_METRICS=true` and
+`DFO_V2_ANSWER_MEMO=true` on the API. Run the weekly sample across instances
+and read `scripts/step_one_weekly.sql` in the linked log dataset. Check the
+hit, miss, and fault counts and require a lookup p95 below 20 ms. Compare
+release changes with changes in content and the hit rate.
+
+The memo defaults to off. Switch it off to stop lookups and writes.
+The daily `age-operations` task deletes expired rows even after rollback.
+Use `datasets-maintenance admin purge --question TEXT` or
+`datasets-maintenance admin purge --dataset ID` to remove a wrong answer.
+Use a private shell for questions. The argument can appear in shell history.
+
 ## Pull requests
 
 CI runs the full comparison in the first test shard once the repository

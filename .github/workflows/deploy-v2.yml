@@ -1,0 +1,30 @@
+name: Deploy v2
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only successful pushes to the integration branch
+    workflows: [CI]
+    types: [completed]
+    branches: [v2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-v2
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
+    with:
+      environment: v2
+    secrets: inherit # zizmor: ignore[secrets-inherit] the callee uses the v2 environment

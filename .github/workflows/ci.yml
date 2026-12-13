@@ -11,7 +11,7 @@ on:
   # through a pull request whose own run tested the merge, so a push there
   # runs nothing.
   push:
-    branches: [dev]
+    branches: [dev, v2]
   pull_request:
     # The globs cover every branch-type prefix this repository uses, because
     # stacked PRs take sibling branches as bases and this filter matches the
@@ -19,7 +19,7 @@ on:
     # and reports no checks at all, which reads as "not yet run" rather than as
     # a failure. Adding a prefix here is part of adopting it for a branch that
     # anything can stack on.
-    branches: [dev, main, "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
+    branches: [dev, v2, main, "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
     # `edited` is deliberately absent, and a stacked PR pays for it: when its
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted) the only activity emitted is
@@ -158,6 +158,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -168,6 +169,14 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group lint --group typecheck --extra engine --extra eval --extra datasets --extra graph
+
+      - name: Check answer version and migration numbering
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          uv run python scripts/check_answer_version.py "$BASE_SHA"
+          uv run python scripts/check_migration_numbers.py "$BASE_SHA"
 
       - name: Ruff check
         run: uv run ruff check .
@@ -265,7 +274,9 @@ jobs:
           tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
       - name: Compare all eligible answers without cloud credentials
         if: matrix.group == 1 && vars.SEARCH_BANK_SHA256 != ''
-        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
+        env:
+          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$CHECK_MEMO" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
 
       # The per-test durations `--shard` weighs each test file by, as
       # `passed-tree` read them for this run. A file with no recorded test
