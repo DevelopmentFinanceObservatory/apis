@@ -2,7 +2,7 @@
 
 `stamp()` reads an immutable snapshot without I/O and starts at most one refresh thread per
 60-second poll interval. With a catalogue, each stamp also includes the build id of the catalogue
-the calling request is bound to, and a change of the loaded build clears every registered cache.
+the calling request is bound to, and a change of the loaded build clears registered caches by default.
 A token change clears them too and marks a heap refreeze due (`dfo_data_tools.platform.runtime.heap`), so their
 frozen cycles are collected.
 Polling is request-triggered because `cpu_idle=true` starves idle loops. Requests can await `refresh_if_stale`. The default wait is 1 second.
@@ -130,8 +130,12 @@ class GraphGeneration:
         *,
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
+        clear_on_catalogue_swap: bool = True,
     ) -> RegistrationHandle:
-        handle = self._registry.register(name, stats=stats, clear=clear)
+        """Only bounded caches keyed and prepared by catalogue build may survive its swap."""
+        handle = self._registry.register(
+            name, stats=stats, clear=clear, clear_on_catalogue_swap=clear_on_catalogue_swap
+        )
         # Report current state without starting a refresh or staleness warning.
         snapshot = self._snapshot
         now = self._clock()
@@ -184,8 +188,8 @@ class GraphGeneration:
     def _on_catalogue_swap(self) -> None:
         """Entries under the old build are unreachable from requests bound to the new one, so
         this clears them instead of waiting for their lifetime to end."""
-        logger.info("graph generation: origin catalogue build changed; clearing every cache")
-        self._registry.clear_all()
+        logger.info("graph generation: origin catalogue build changed; clearing caches")
+        self._registry.clear_all(catalogue_swap=True)
 
     def _run_refresh_thread(self, future: concurrent.futures.Future[None]) -> None:
         try:

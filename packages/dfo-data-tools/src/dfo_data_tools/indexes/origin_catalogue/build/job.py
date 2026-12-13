@@ -214,6 +214,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     DEFAULT_MAX_RESIDENT_BYTES,
     CatalogueArtifactError,
+    CataloguePublishDeferred,
     EncodedBuild,
     budget_bytes,
     format_root,
@@ -1317,7 +1318,12 @@ def _build(
                     for request in fitted.dropped
                 ],
             )
-        if not _publish(settings, build, expected_generation=published_generation):
+        published_build_landed = _try_publish(
+            settings, build, expected_generation=published_generation, started=started
+        )
+        if published_build_landed is None:
+            return
+        if not published_build_landed:
             emit(
                 "origin_catalogue_job_lost_publish_race",
                 identity=identity,
@@ -1378,6 +1384,36 @@ def _build(
     _prune(settings.artifact_uri, clock)
 
 
+def _try_publish(
+    settings: JobSettings,
+    build: EncodedBuild,
+    *,
+    expected_generation: str | None,
+    started: float,
+) -> bool | None:
+    """Return None on a retryable deferral, distinct from losing a pointer race.
+
+    A candidate without an existing catalogue has no previous build to verify. Give
+    the release tick time to finish, while reserving time for publication itself.
+    Scheduled refreshes with a current catalogue can wait for their next tick.
+    """
+    wait_until = min(time.monotonic() + 300, started + MAX_RUN_SECONDS - PUBLISH_RESERVE_SECONDS)
+    while True:
+        try:
+            return _publish(settings, build, expected_generation=expected_generation)
+        except CataloguePublishDeferred as exc:
+            fields = {"reason": exc.reason, "build_id": build.manifest.build_id}
+            if (
+                expected_generation is not None
+                or exc.reason not in {"release_lease_held", "serving_revision_moved"}
+                or time.monotonic() + 30 > wait_until
+            ):
+                emit("origin_catalogue_job_skipped", **fields)
+                return None
+            emit("origin_catalogue_job_waiting", **fields)
+            time.sleep(30)
+
+
 def _publish(
     settings: JobSettings, build: EncodedBuild, *, expected_generation: str | None
 ) -> bool:
@@ -1386,10 +1422,15 @@ def _publish(
     if settings.publish_documents:
         (provider,) = entry_points(group="dfo.catalogue", name="prepare")
         guard = provider.load()(
-            build, graph_base_url=settings.graph_base_url, ttl_seconds=MAX_RUN_SECONDS
+            build, graph_base_url=settings.graph_base_url, ttl_seconds=PUBLISH_RESERVE_SECONDS
         )
-    with guard:
-        return publish_build(settings.artifact_uri, build, expected_generation=expected_generation)
+    with guard as before_commit:
+        return publish_build(
+            settings.artifact_uri,
+            build,
+            expected_generation=expected_generation,
+            before_commit=before_commit,
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

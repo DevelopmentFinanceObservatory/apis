@@ -129,7 +129,10 @@ def _datasets_factory(shared: _Shared) -> Surface:
 def _graph_factory(shared: _Shared) -> Surface:
     from dfo_apis.graph.app import graph_surface
 
-    return graph_surface(warm_before_ready=shared.warm_before_ready)
+    return graph_surface(
+        warm_before_ready=shared.warm_before_ready,
+        cold_on_mixer_mismatch=shared.warm_before_ready,
+    )
 
 
 def build_presentation_surface(

@@ -73,6 +73,7 @@ __all__ = [
     "DEFAULT_MAX_RESIDENT_BYTES",
     "BuildUnTables",
     "CatalogueArtifactError",
+    "CataloguePublishDeferred",
     "CatalogueTooLargeError",
     "EncodedBuild",
     "budget_bytes",
@@ -272,6 +273,14 @@ ALL_FILES: Final[dict[str, str]] = {
 """Every file `load_catalogue` reads, so it reads them in one concurrent batch."""
 
 
+class CataloguePublishDeferred(RuntimeError):
+    """The graph release cannot yet be paired with this catalogue."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class CatalogueArtifactError(Exception):
     """A published catalogue is missing, malformed, or disagrees with its manifest."""
 
@@ -375,7 +384,13 @@ def check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> 
         )
 
 
-def publish_build(base_uri: str, build: EncodedBuild, *, expected_generation: str | None) -> bool:
+def publish_build(
+    base_uri: str,
+    build: EncodedBuild,
+    *,
+    expected_generation: str | None,
+    before_commit: Callable[[], None] | None = None,
+) -> bool:
     """Writes the build directory, manifest last, then commits `current.json`
     if its generation still equals `expected_generation` (`None` means absent).
     Every build file is create-only, and an existing one raises
@@ -391,6 +406,10 @@ def publish_build(base_uri: str, build: EncodedBuild, *, expected_generation: st
                 "created it"
             )
     pointer = CataloguePointer(build_id=build.manifest.build_id, identity=build.manifest.identity)
+    # A slow upload may have exhausted the caller's lease. Check at the pointer
+    # write, after all files have landed. Unreferenced builds are pruned as usual.
+    if before_commit is not None:
+        before_commit()
     return write_uri_bytes_if_unchanged(
         join_uri(root, POINTER_FILE),
         pointer.to_json().encode("utf-8"),

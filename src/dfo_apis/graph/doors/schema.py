@@ -466,7 +466,8 @@ def new_schema_cache[K, V](
     `SCHEMA_FLIGHT_TIMEOUT_SECONDS`, with a key that includes `generation`'s stamp and entry
     lifetimes measured on `clock`. `GraphDeps.schema` has two, so a request stamped with an
     unknown generation keeps the entry of the known one, `GraphDeps.dataset_usage` caches
-    one, the UN terms cache one, and `GraphDeps.origin_usage` two, one per origin."""
+    one per catalogue, the UN terms cache one, and `GraphDeps.origin_usage` two per
+    catalogue, one per origin. Warm swaps keep two catalogues of usage documents."""
     return SingleFlightCache(
         maxsize=entries,
         flight_timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS,

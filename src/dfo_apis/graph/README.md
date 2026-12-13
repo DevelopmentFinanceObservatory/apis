@@ -17,21 +17,37 @@ UN terms, and variables before serving and before release or catalogue swaps.
    Match the API's mixer URL and UN settings in both jobs. Set
    `graph_publish_documents` in Terraform to supply `DFO_PUBLISH_DOCUMENTS=true`,
    the two bucket roots, and job permissions. The existing job commands load
-   the installed application hooks, including on deploy retries.
+   the installed application hooks, including on deploy retries. Wait for
+   release, scheduled catalogue and candidate executions started under the
+   old configuration to finish before preparing the current pair.
 2. Run `python -m dfo_apis.graph.doors.release_documents --current` with the
    release job's environment to prepare the existing pair. Subsequent
    publications take the same release lease. Each writes a compressed file
    under `GRAPH_RELEASE_URI/graph-documents-v1/` before moving its pointer.
    These files need separate retention while the corresponding releases can
-   still serve. A process that missed both pointer changes can retain an old
-   pair if a required intermediate pair never existed. Restart that revision
-   to load the latest pair.
-3. Enable warm startup only after publication. The runtime needs a known
-   graph generation matching the release's mixer revision. Missing or
-   mismatched documents fail startup or leave the previous release serving.
-   Check the startup logs, instance age, schema-building 503s and peak memory
+   still serve.
+3. Enable warm startup only after publication. With a matching mixer revision,
+   missing, invalid or mismatched documents fail startup. If the mixer has
+   moved ahead of the release or its revision is unknown, the deployed API
+   logs `starting cold`, skips the published documents and warms in the
+   background. The probe can succeed while schema requests still return
+   `schema_building` 503s. Check these counts, instance age and peak memory
    during a release swap before moving traffic.
-4. To back out, restore the previous probe and revision, then disable
+
+   On a release change the deployed API checks the catalogue pointer first.
+   If an idle instance missed both changes, the latest catalogue may have no
+   documents for the old release. The catalogue can advance cold in that
+   case only if the release pointer has also moved. The release then loads
+   the latest pair. When the mixer has changed or its revision is unknown,
+   either swap can proceed cold and requests build documents on demand.
+   With a matching revision, a missing current pair or invalid documents
+   still block the corresponding swap.
+
+   Each schema and usage cache entry includes the bound catalogue build in
+   its key. A catalogue swap preserves the prepared entries. A mixer
+   revision change clears them.
+4. Before holding an older release, verify it has a document for the current
+   catalogue or disable warm startup first. To back out, restore the previous probe and revision, then disable
    `graph_publish_documents` on both jobs. The published files leave release ids intact.
 
 ## Architecture

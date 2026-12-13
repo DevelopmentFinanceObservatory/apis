@@ -39,7 +39,10 @@ from dfo_apis.graph.schema.un_terms import build_un_terms
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release, release_uri
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import candidate_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import EncodedBuild
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    CataloguePublishDeferred,
+    EncodedBuild,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
@@ -49,14 +52,15 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     release_catalogue_service,
 )
 from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin
-from dfo_data_tools.platform.publication.jobs import acquire_lease, release_lease
+from dfo_data_tools.platform.publication.jobs import LEASE_FILE, acquire_lease, release_lease
 from dfo_data_tools.platform.publication.uri import (
     join_uri,
     read_uri_bytes,
+    read_uri_bytes_and_generation,
     write_uri_bytes_if_unchanged,
 )
 from dfo_data_tools.platform.web.static_response import FrozenJSON
-from dfo_data_tools.release.format import LoadedRelease, open_release
+from dfo_data_tools.release.format import LoadedRelease, open_release, read_pointer
 from dfo_data_tools.release.serving.origin import release_origin
 from dfo_data_tools.release.serving.service import Release, build_release_views
 
@@ -160,16 +164,28 @@ def _prepare(root: str, loaded: LoadedRelease, catalogue: CatalogueSnapshot) -> 
 @contextmanager
 def prepare_catalogue(
     build: EncodedBuild, *, graph_base_url: str, ttl_seconds: float
-) -> Generator[None]:
+) -> Generator[Callable[[], None]]:
     """Serialize both producers so each publishes documents for the pair it creates."""
     root = release_uri()
     if not root:
         raise RuntimeError("GRAPH_RELEASE_URI is required to publish Graph documents")
     if GraphSettings.from_env().dcp_base_url.rstrip("/") != graph_base_url.rstrip("/"):
         raise ValueError("The Graph documents and catalogue job must use the same mixer")
+    # Match the release hold's safety margin. Allow two 180s GCS operations
+    # (conditional upload and confirming read) and 60s of clock skew.
+    write_by = time.monotonic() + ttl_seconds - 420
     lease = acquire_lease(root, build_id=build.manifest.build_id, ttl_seconds=ttl_seconds)
     if lease is None:
-        raise RuntimeError("Graph release publication in progress, retry catalogue publication")
+        raise CataloguePublishDeferred(
+            "release_lease_held",
+            "Graph release publication in progress, retry catalogue publication",
+        )
+
+    def before_commit() -> None:
+        current = read_uri_bytes_and_generation(join_uri(root, LEASE_FILE))
+        if current is None or current[1] != lease.generation or time.monotonic() >= write_by:
+            raise CataloguePublishDeferred("release_lease_expired", "No safe time to publish")
+
     try:
         with (
             TemporaryDirectory() as directory,
@@ -177,15 +193,19 @@ def prepare_catalogue(
         ):
             loaded = open_release(root, local_dir=Path(directory))
             if admin.serving().token != loaded.manifest.dc_serving_revision:
-                raise RuntimeError("The mixer is no longer serving the current release")
+                raise CataloguePublishDeferred(
+                    "serving_revision_moved", "The mixer is no longer serving the current release"
+                )
             catalogue = candidate_catalogue(
                 build, un_system_enabled=CatalogueSettings().un_system_enabled
             )
             write = _prepare(root, loaded, catalogue)
             if admin.serving().token != loaded.manifest.dc_serving_revision:
-                raise RuntimeError("The mixer changed while building Graph documents")
+                raise CataloguePublishDeferred(
+                    "serving_revision_moved", "The mixer changed while building Graph documents"
+                )
             write()
-        yield
+        yield before_commit
     finally:
         release_lease(root, lease)
 
@@ -207,24 +227,42 @@ def _read(root: str) -> Documents:
     return bundle
 
 
+class MixerMismatch(RuntimeError):
+    """The serving generation cannot safely consume this release's documents."""
+
+
+class MissingPair(FileNotFoundError):
+    """No published documents exist for the bound release and catalogue."""
+
+
+def release_pointer_moved() -> bool:
+    """Check only the pointer, without acquiring the release service's swap lock."""
+    root = release_uri()
+    pointer = read_pointer(root) if root else None
+    return pointer is not None and pointer.release_id != current_release().release_id
+
+
 def _seed(deps: GraphDeps, root: str) -> tuple[Documents, FrozenJSON | None]:
-    bundle = _read(root)
     release = current_release()
-    index = release.views.code_index.stamp.content_hash
     stamp = deps.generation.stamp()
-    if stamp.token != release.manifest.dc_serving_revision:
-        raise RuntimeError("Graph documents do not match the serving mixer")
+    if stamp.token is None or stamp.token != release.manifest.dc_serving_revision:
+        raise MixerMismatch("Graph documents do not match the serving mixer")
+    try:
+        bundle = _read(root)
+    except FileNotFoundError as exc:
+        raise MissingPair(str(exc)) from exc
+    index = release.views.code_index.stamp.content_hash
     key = SchemaKey(release.manifest.dc_serving_revision, index, bundle.catalogue_id)
     # A release swap can reuse a previous key. Leave its live entry intact.
     if not deps.schema.offer(
         key, freeze_schema(bundle.model), stamp_key=stamp.key
     ) and key not in deps.schema.cached_many([key]):
-        raise RuntimeError("Graph generation changed while loading the schema")
+        raise MixerMismatch("Graph generation changed while loading the schema")
     usage_key = UsageKey(index, release.release_id)
     if not deps.dataset_usage.offer(
         usage_key, freeze(bundle.usage), stamp_key=stamp.key
     ) and usage_key not in deps.dataset_usage.cached_many([usage_key]):
-        raise RuntimeError("Graph generation changed while loading usage")
+        raise MixerMismatch("Graph generation changed while loading usage")
     for origin, usage in bundle.origins.items():
         deps.origin_usage.offer(
             OriginUsageKey(origin, release.content_key),

@@ -80,6 +80,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import CatalogueArtifactError
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
@@ -808,16 +809,25 @@ def _build_phases(
         if prepare is not None:
             # Give the application the gated release without moving the pointer. The
             # staged files already have their final names, so open_release maps them in place.
-            with phases("prepare"):
-                local = Path(scratch).resolve().as_uri()
-                path = manifest_uri(local, manifest.release_id)
-                if not write_uri_bytes_if_unchanged(
-                    path, manifest.to_json(), expected_generation=None
+            try:
+                with (
+                    phases("prepare"),
+                    _needs(Dependency.BUCKET, *_BUCKET_ERRORS, CatalogueArtifactError),
+                    _needs(Dependency.MIXER, *_MIXER_ERRORS, TimeoutError),
                 ):
-                    raise RuntimeError("The staging manifest already exists")
-                write_documents = prepare(
-                    root, open_release(local, local_dir=staging, release_id=manifest.release_id)
-                )
+                    local = Path(scratch).resolve().as_uri()
+                    path = manifest_uri(local, manifest.release_id)
+                    if not write_uri_bytes_if_unchanged(
+                        path, manifest.to_json(), expected_generation=None
+                    ):
+                        raise RuntimeError("The staging manifest already exists")
+                    write_documents = prepare(
+                        root, open_release(local, local_dir=staging, release_id=manifest.release_id)
+                    )
+            except Unavailable as exc:
+                if (moved := _serving_moved(admin, inputs, pending=exc)) is not None:
+                    return moved
+                raise
             if (moved := _serving_moved(admin, inputs)) is not None:
                 return moved
             with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):

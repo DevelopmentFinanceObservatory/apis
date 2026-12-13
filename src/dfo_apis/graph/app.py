@@ -172,6 +172,7 @@ from dfo_data_tools.platform.generation.protocol import (
 )
 from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
+    GraphGeneration,
 )
 from dfo_data_tools.platform.generation.registry import (
     RegistrationHandle,
@@ -241,6 +242,7 @@ def _classify_deps_exception(exc: BaseException) -> ProblemSpec | None:
 def graph_surface(
     *,
     warm_before_ready: bool = False,
+    cold_on_mixer_mismatch: bool = False,
     graph: GraphNodeReader | None = None,
     resolver: EntityResolver | None = None,
     node_pool_size: int | None = None,
@@ -255,6 +257,10 @@ def graph_surface(
 ) -> Surface:
     """Build the Graph surface.
 
+    With warm startup, the deployed app sets `cold_on_mixer_mismatch` so a revision
+    change or unknown token defers warming without loading stale documents. Standalone
+    surfaces reject this mismatch by default. The deployed app can also advance past
+    a missing intermediate catalogue and release pair after both pointers moved.
     Inject `graph` or `resolver` to bypass their live startup resources.
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
@@ -482,10 +488,21 @@ def graph_surface(
             node_entries_registration = resolved_generation.register(
                 "graph_api.node_entries", stats=node_entries.stats, clear=node_entries.clear
             )
+            # A candidate catalogue has already populated these bounded caches by the time
+            # generation receives the swap. Each cache key includes the bound build id.
+            register_document = resolved_generation.register
+            # A request still bound to the previous catalogue can finish after preparation.
+            # Allow both sets of usage documents so that request cannot evict the new one.
+            prepare_documents_before_swap = warm_before_ready and live_reader is not None
+            usage_generations = 2 if prepare_documents_before_swap else 1
+            if prepare_documents_before_swap and isinstance(resolved_generation, GraphGeneration):
+                register_document = functools.partial(
+                    resolved_generation.register, clear_on_catalogue_swap=False
+                )
             schema = new_schema_cache(
                 entries=2, executor=dcp_executor, generation=resolved_generation
             )
-            schema_registration = resolved_generation.register(
+            schema_registration = register_document(
                 "graph_api.schema", stats=schema.stats, clear=schema.clear
             )
             # A single-flight cache needs a pool no caller runs on.
@@ -493,9 +510,9 @@ def graph_surface(
                 max_workers=1, thread_name_prefix="graph-dataset-usage"
             )
             dataset_usage = new_schema_cache(
-                entries=1, executor=usage_executor, generation=resolved_generation
+                entries=usage_generations, executor=usage_executor, generation=resolved_generation
             )
-            usage_registration = resolved_generation.register(
+            usage_registration = register_document(
                 "graph_api.dataset_usage", stats=dataset_usage.stats, clear=dataset_usage.clear
             )
             un_reader = live_reader.un_graph() if live_reader is not None else un_graph
@@ -518,7 +535,9 @@ def graph_surface(
                 max_workers=1, thread_name_prefix="graph-origin-usage"
             )
             origin_usage = new_schema_cache(
-                entries=2, executor=origin_usage_executor, generation=CatalogueGeneration()
+                entries=2 * usage_generations,
+                executor=origin_usage_executor,
+                generation=CatalogueGeneration(),
             )
             mixer_view = live_reader.mixer_graph() if live_reader is not None else view_graph
             un_view = live_reader.un_graph() if live_reader is not None else un_view_graph
@@ -638,25 +657,61 @@ def graph_surface(
         warming: asyncio.Task[None] | None = None
         stop_preparing = contextlib.ExitStack()
         try:
+            warm_in_background = not warm_before_ready
             if live_reader is not None and warm_before_ready:
-                from dfo_apis.graph.doors.release_documents import load
+                from dfo_apis.graph.doors.release_documents import (
+                    MissingPair,
+                    MixerMismatch,
+                    load,
+                    release_pointer_moved,
+                )
+
+                def prepare_swap(*, catalogue_swap: bool) -> None:
+                    try:
+                        asyncio.run(load(deps, startup=False))
+                    except MixerMismatch:
+                        if not cold_on_mixer_mismatch:
+                            raise
+                        logger.warning("Graph mixer revision unknown or changed, swapping cold")
+                    except MissingPair:
+                        # Two independent publishers need never have produced this intermediate
+                        # pair. Only cross it when the served release is itself behind.
+                        if not (
+                            cold_on_mixer_mismatch and catalogue_swap and release_pointer_moved()
+                        ):
+                            raise
+                        logger.warning("Graph release pointer advanced, swapping catalogue cold")
 
                 def prepare_documents(candidate: Release) -> None:
-                    # The release service runs preparers in its recheck thread. Keep the
-                    # previous release serving until the new documents are also ready.
-                    with bound_catalogue(catalogue.snapshot()), bound_release(candidate):
-                        asyncio.run(load(deps, startup=False))
+                    # Recheck the catalogue first in the release recheck thread. The reverse
+                    # callback reads the served release without waiting for this swap.
+                    snapshot = (
+                        catalogue.snapshot_current()
+                        if cold_on_mixer_mismatch and isinstance(catalogue, CatalogueService)
+                        else catalogue.snapshot()
+                    )
+                    with bound_catalogue(snapshot), bound_release(candidate):
+                        prepare_swap(catalogue_swap=False)
 
                 def prepare_catalogue(candidate: Catalogue) -> None:
                     with bound_catalogue(candidate), bound_served_release(release):
-                        asyncio.run(load(deps, startup=False))
+                        prepare_swap(catalogue_swap=True)
 
                 stop_preparing.callback(release.before_serve(prepare_documents))
                 if isinstance(catalogue, CatalogueService):
                     stop_preparing.callback(catalogue.before_serve(prepare_catalogue))
                 with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
-                    await load(deps)
-            elif live_reader is not None:
+                    try:
+                        await load(deps)
+                    except MixerMismatch:
+                        if not cold_on_mixer_mismatch:
+                            raise
+                        logger.warning(
+                            "Graph serving mixer revision unknown or different from release, "
+                            "starting cold and warming in the background"
+                        )
+                        warm_in_background = True
+            if live_reader is not None and warm_in_background:
                 # Run beside serving, so the Datasets surface answers without waiting for the
                 # schema. A schema request joins the running build's flight, or answers a
                 # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
