@@ -8,7 +8,7 @@ The API works and its domain rules are sound. It has three kinds of weight that 
 
 - **The contract grew route by route.** 87 operations across five surfaces, three ways to wait for a job, answers that expose 788 fields of engine state, and ids that move when the graph is rebuilt. The consumers compensate, with about 10,000 lines in `ai`, a 6,131-line gateway in the website and recovery ladders in the SDK. One wire change touches four repositories.
 - **Latency has an unbounded tail.** The median answer (2.7 s in the engine) sits near its floor. The slow cases have four causes. Graph reads have no bound (30 s recorded). Caches are kept per instance. A new instance does work lazily. An agent makes six to nine serial calls to fetch one dataset.
-- **Code that has served its purpose sits in the path.** A publish route with no caller, backfills that have run, 156 settings nothing sets, three copies of several rules.
+- **Code that has served its purpose sits in the path.** A publish route with no caller, backfills that have run, about 150 settings nothing sets [measured, 147 to 151], three copies of several rules.
 
 The target keeps the engine and rewrites what callers see:
 
@@ -21,7 +21,7 @@ The target keeps the engine and rewrites what callers see:
 - **What readers use stays.** A feature a consumer acts on today stays in v2's shape. That brings back the answer's alternatives, open axes and licence, party totals and roll-up by level, enrichment columns in files, component history, stated scope and redirects from old ids. `05-target-contract.md` section 10 lists what goes, and why.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
-The plan is about 63 to 91 conventional engineer-weeks [estimate]. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. The plan states no calendar time, and has no floor and no launch date. The plan measures elapsed implementation, the lag between an `apis` release and every consumer's release, and the observation windows. The first three to five working days of step 0 go to a thin rehearsal of one question to one chart. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost. `07-migration.md` section 15 has the sizes by step. The work is built through pull requests into a `v2` branch in `apis`, `ai`, `website` and `sdk`, read on a separate v2 environment, and merges into `dev` once, when the owner signs it as done (`08-implementation.md`).
+The plan is about 63 to 91 conventional engineer-weeks [estimate]. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. The plan states no calendar time, and has no floor and no launch date. The plan measures elapsed implementation, the lag between an `apis` release and every consumer's release, and the observation windows. The first three to five working days of step 0 go to a thin rehearsal of one question to one chart. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost. `07-migration.md` section 15 has the sizes by step. The work is built through pull requests into a `v2` branch in `apis`, `ai`, `website` and `sdk` and read on a separate v2 environment. `v2` merges into `dev` at every passed gate with its settings off, and `/v2` turns on in production once the done checklist is true (`08-implementation.md`).
 
 | Part           | What                                                                                                                                                                                        | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
@@ -60,7 +60,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 | `05-target-contract.md`     | The `/v2` contract: rules, routes, shapes, worked journeys, limits, errors, what is dropped from today                                                  |
 | `06-target-architecture.md` | Units, stores, retention, builds, answers, limits, edge, modules, performance budgets with arithmetic, cost, risks                                      |
 | `07-migration.md`           | Deletions, step 0, the core programme step by step, later items with triggers, options appraisal, the first four weeks                                  |
-| `08-implementation.md`      | How v2 is built: the `v2` branch, the v2 environment, the two kinds of change, gates, the checklist for the merge into `dev`, and the releases after it |
+| `08-implementation.md`      | How v2 is built: the `v2` branch, the v2 environment, the two kinds of change, gate merges into `dev`, the done checklist, and the turning-on releases  |
 | `appendix-a-disposition.md` | Where today's 87 routes, 73 features, 488 conformance clauses and invariants go                                                                         |
 | `appendix-c-codes.md`       | The `/v2` code, status and action for all 140 of today's problem codes                                                                                  |
 | `experiments/`              | Eight experiments on the target's riskiest assumptions, with scripts and results. Start with its `README.md`                                            |
@@ -83,7 +83,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 45 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
+The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 47 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, and API keys verified by `api`. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
@@ -91,8 +91,10 @@ The one register of owner decisions, decided and open, is `07-migration.md` sect
 - **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
 - **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after it was last checked. A DFO dataset goes stale 7 days after it was last checked, which catches edits made to the graph without an import.
 - **The website draws its preview chart from the version**, after the answer. That means a build for every definite answer it shows.
-- **The work is built on a `v2` branch and merges into `dev` once, when it is done.** The deletions and step 0's measurement land on `dev` as today. `08-implementation.md` gives the rules.
-- **A new definition leaves party totals out,** the website cites every bundle a visitor downloads, and the v2 environment runs on a full clone of production.
+- **The work is built on a `v2` branch and merges into `dev` at every passed gate, with its settings off.** Every `/v2` route group is unreachable in production until its setting turns on. The deletions and step 0's measurement land on `dev` as today. `08-implementation.md` gives the rules.
+- **A new definition leaves party totals out,** the website cites every bundle a visitor downloads, and the v2 environment runs on a production clone scrubbed of sessions, OAuth tokens and key secrets.
+- **Search's answer state freezes from the `v2` cut,** so the recorded eval bank stays valid on both branches.
+- **The design documents stay on the design branch.** A gate's record and the done checklist are pull request descriptions.
 
 The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
 
