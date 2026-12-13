@@ -302,7 +302,7 @@ class TestCapabilityVersionPerturbation:
 
     def test_changing_the_unit_ref_source_marker_moves_the_capability_version(self, monkeypatch):
         # The unit-ref answer is a graph read
-        # (search.engine.unit.refs, EngineGraphClient.currency_units()) that
+        # (dfo_apis.search.retrieval.units.unit_refs, EngineGraphClient.currency_units()) that
         # cannot run at import time, so it cannot be hashed directly -- see
         # config.py's own comment on SEARCH_UNIT_REF_SOURCE. These two fixed
         # markers stand in for it and must each individually be wired into

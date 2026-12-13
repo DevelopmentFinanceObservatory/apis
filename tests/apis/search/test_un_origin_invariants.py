@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
-from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

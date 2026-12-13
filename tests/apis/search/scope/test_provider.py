@@ -60,6 +60,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
+from dfo_apis.search.retrieval.units import departures
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes import provider
 from dfo_apis.search.scope.axes.basis import BASIS_RULE
@@ -96,7 +97,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine import departures
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
 from search.engine.entry import dataset_resubmit

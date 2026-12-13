@@ -18,7 +18,7 @@ import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
-from dfo_apis.search.retrieval.facet_policy import read_declared_policies
+from dfo_apis.search.retrieval.plans.facet_policy import read_declared_policies
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )

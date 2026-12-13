@@ -44,13 +44,13 @@ import numpy as np
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.retrieval.coverage import (
+from dfo_apis.search.retrieval.plans.coverage import (
     counted_rows,
     coverage_exclusions,
     held_rows,
     latest_election,
 )
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.read_plan import (
     PairPlan,
     PlanSeries,
     PlanYears,
@@ -64,15 +64,15 @@ from dfo_apis.search.retrieval.read_plan import (
     series_points,
     year_of,
 )
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
-from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
-from search.engine.unit.conversion import (
+from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
     CountConversion,
     CountedConversion,
     counted_exact,
 )
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
+from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

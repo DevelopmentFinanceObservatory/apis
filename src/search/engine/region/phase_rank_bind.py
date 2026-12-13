@@ -196,7 +196,8 @@ from dfo_apis.search.retrieval.clients.graph import (
     family_ref,
     house_family_rows,
 )
-from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
+from dfo_apis.search.retrieval.units.departures import qualifier_property
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -237,7 +238,6 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.events import Event, EventSink, FrameEvent
 from search.engine.region.admissibility import (

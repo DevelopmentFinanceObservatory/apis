@@ -37,7 +37,7 @@ from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError

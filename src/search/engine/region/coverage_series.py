@@ -35,7 +35,7 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_apis.search.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS
+from dfo_apis.search.retrieval.materialise.role_scope import _COVERAGE_ROLE_FOR_AXIS
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.region.place_set import PlaceSet

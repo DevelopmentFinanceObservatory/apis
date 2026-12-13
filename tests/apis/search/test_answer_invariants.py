@@ -56,6 +56,7 @@ from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
+from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
@@ -65,7 +66,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.departures import spec_departure_facts
 from search.engine.region.result import RegionResult
 from tests._covering_array import Grid, uncovered
 from tests.apis.search.support import _answer_invariants_record, _grid_cells

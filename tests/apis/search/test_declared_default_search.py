@@ -20,7 +20,9 @@ from dfo_data_tools.materialise.facets.candidates import FACET_AXES
 from promptlab.graphcache import GraphCache
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.search import test_measure_election_inapplicable_slots as measure_election
+from tests.apis.search.retrieval.clients import (
+    test_measure_election_inapplicable_slots as measure_election,
+)
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, door_roles_for_test_query

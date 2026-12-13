@@ -22,11 +22,11 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.departures import warning_key
 from search.engine.region.alternate_guard import leaves_price_basis_unread
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank

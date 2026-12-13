@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import ALTERNATES_UNEVALUATED
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.degraded_reads import carry
 from search.engine.region.availability import _shape_group_key
 from search.engine.region.candidates import _Alternate, _Candidate, _materialise_alt_shapes

@@ -50,6 +50,13 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDir
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected
+from dfo_apis.search.retrieval.units.departures import (
+    dataset_defaulted,
+    measure_shown_instead,
+    spec_departure_facts,
+    warning_key,
+)
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
@@ -108,15 +115,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
-from search.engine.departures import (
-    dataset_defaulted,
-    measure_shown_instead,
-    spec_departure_facts,
-    warning_key,
-)
 from search.engine.envelope import now_ms
 from search.engine.events import Event, EventSink
-from search.engine.interpret import Detected
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.coverage_series import (

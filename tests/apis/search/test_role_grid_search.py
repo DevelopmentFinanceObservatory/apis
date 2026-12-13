@@ -60,8 +60,8 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
-from dfo_apis.search.retrieval.role_resolve import (
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
+from dfo_apis.search.retrieval.materialise.role_resolve import (
     _admit_population,
     _AdmittedPopulation,
     graph_confirm_resolve,

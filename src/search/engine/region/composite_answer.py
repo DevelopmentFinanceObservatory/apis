@@ -92,7 +92,7 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.held_back import window_held_back
+from dfo_apis.search.retrieval.plans.held_back import window_held_back
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
     create_owned_task,

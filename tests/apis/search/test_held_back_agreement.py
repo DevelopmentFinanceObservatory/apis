@@ -1,5 +1,5 @@
 """Search's answer and the mint of the same request state the same held-back runs
-(`dfo_apis.search.retrieval.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
+(`dfo_apis.search.retrieval.plans.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
 the window.
 
 The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
@@ -30,9 +30,9 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, wi
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.held_back import held_back, held_runs, window_held_back
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs, window_held_back
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PlanSeries,
     PlanYears,

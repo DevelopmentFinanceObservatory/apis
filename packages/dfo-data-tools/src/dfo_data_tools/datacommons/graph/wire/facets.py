@@ -78,7 +78,7 @@ class Facet:
     dates_complete: bool = True
     # True when the dates are coverage's years rather than the graph's dates: they are bare
     # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.candidates.facet_from_coverage_candidate`,
-    # `dfo_apis.search.retrieval.role_scope.facet_from_coverage`).
+    # `dfo_apis.search.retrieval.materialise.role_scope.facet_from_coverage`).
     dates_coarsened: bool = False
     annual_evidence: bool | None = None
     first_series_end: str | None = None

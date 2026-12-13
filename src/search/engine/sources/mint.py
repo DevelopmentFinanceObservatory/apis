@@ -55,7 +55,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.retrieval.coverage import ServedRow
+from dfo_apis.search.retrieval.plans.coverage import ServedRow
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilateral_default
 from dfo_apis.search.scope.axes.region import published_residuals

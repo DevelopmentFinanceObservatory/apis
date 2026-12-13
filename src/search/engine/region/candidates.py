@@ -56,7 +56,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
     MaterialisedCandidates,
@@ -64,8 +64,8 @@ from dfo_apis.search.retrieval.retrieve import (
     UnsupportedDraft,
     materialise,
 )
-from dfo_apis.search.retrieval.role_resolve import unrealisable_bound_values
-from dfo_apis.search.retrieval.standard import FacetBatch, facets_at_own_places
+from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.materialise.standard import FacetBatch, facets_at_own_places
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatureError

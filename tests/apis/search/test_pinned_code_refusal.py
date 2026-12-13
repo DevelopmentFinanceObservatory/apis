@@ -28,14 +28,19 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.retrieve import BoundValuesUnrealisable, Materialised, MemberConflict
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
-from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.departures import (
+from dfo_apis.search.retrieval.materialise.results import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MemberConflict,
+)
+from dfo_apis.search.retrieval.units.conversion import bound_prices, served_prices
+from dfo_apis.search.retrieval.units.departures import (
     measure_not_applied,
     price_basis_not_applied,
 )
+from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.requirements import (
     answer_terms,
@@ -57,7 +62,6 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.unit.conversion import bound_prices, served_prices
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.conftest import minimal_spec
 from tests.fixtures import FakeGraph

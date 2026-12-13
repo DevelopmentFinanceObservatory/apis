@@ -55,7 +55,7 @@ def election_window(
     Each door applies it once, where it turns a requested window into the window it reads:
     the datasets adapter when it builds a request from an identity
     (`dfo_apis.datasets.identities.adapter.to_materialisation_request`), and Search when it builds a read
-    plan's years (`dfo_apis.search.retrieval.read_plan.read_range`). An answer and a dataset
+    plan's years (`dfo_apis.search.retrieval.plans.read_plan.read_range`). An answer and a dataset
     minted from its Spec therefore elect and read under the same years. An identity keeps
     the open end it was given, and the returned window marks its end as unstated.
     """
@@ -103,7 +103,7 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
     A `StatVar` serves its one period on every read, place-keyed and role-bearing alike, and
     only from groups with a row in that period. A Datasets
     read reduces a `StatVar`'s rows by it (`columnar.latest_rows`, `columnar.elected_rows`), and
-    Search reduces its plan (`dfo_apis.search.retrieval.read_plan.PairPlan.served`) and the
+    Search reduces its plan (`dfo_apis.search.retrieval.plans.read_plan.PairPlan.served`) and the
     preview it reads (`observations.fetch._at_latest_periods`) by it."""
     newest: tuple[int, str] | None = None
     for period in periods:

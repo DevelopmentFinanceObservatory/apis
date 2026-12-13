@@ -83,13 +83,14 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.coverage import citable_source_ids
-from dfo_apis.search.retrieval.elected_dataset import elected_datasets
-from dfo_apis.search.retrieval.standard import (
+from dfo_apis.search.retrieval.materialise.standard import (
     FacetBatch,
     standard_option_coverage,
     standard_resolve,
 )
+from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_apis.search.runtime.errors import (
@@ -135,13 +136,12 @@ from search.engine.spec_build import (
     inapplicable_property_dcid,
     pair_slot_drafts,
 )
-from search.engine.unit.refs import unit_currency, unit_prices
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
-    from dfo_apis.search.retrieval.read_plan import ReadPlan
-    from dfo_apis.search.retrieval.retrieve import Materialised
-    from dfo_apis.search.retrieval.role_scope import DiscoveredScope
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
+    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
     from dfo_apis.search.scope.sources import SourceScope
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -1350,8 +1350,8 @@ def _relaxed_binding_suggestion(
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
-    from dfo_apis.search.retrieval.retrieve import Materialised
-    from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
     from search.engine.region.place_context import settle_sets, settled_shape, with_where
     from search.engine.region.reading import (
         ElectedReads,

@@ -63,9 +63,23 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
 )
 from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
-from dfo_apis.search.retrieval.elected_dataset import elected_datasets
-from dfo_apis.search.retrieval.read_plan import ReadPlan, plan_probes
-from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
+from dfo_apis.search.retrieval.materialise.results import (
+    Materialised,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.plans.read_plan import ReadPlan, plan_probes
+from dfo_apis.search.retrieval.units.conversion import (
+    ConversionPeriod,
+    bound_prices,
+    counted_conversion,
+    pins_facets,
+    served_prices,
+    with_unit_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -201,16 +215,6 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from search.engine.unit.conversion import (
-    ConversionPeriod,
-    bound_prices,
-    counted_conversion,
-    pins_facets,
-    served_prices,
-    with_unit_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import unit_currency, unit_prices
 
 if TYPE_CHECKING:
     from search.engine.region.candidates import _Candidate

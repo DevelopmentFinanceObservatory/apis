@@ -29,13 +29,13 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     WITHHELD_BY_REGISTRY,
 )
+from dfo_apis.search.retrieval.units.departures import unavailable_entity_facts, warning_key
 from dfo_apis.search.runtime.budgets.concurrency import current_scope
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.departures import unavailable_entity_facts, warning_key
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import RegionResult, with_departure_facts
 

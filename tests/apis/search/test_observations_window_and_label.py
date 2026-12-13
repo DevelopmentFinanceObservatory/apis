@@ -16,14 +16,15 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import (
     PlanSeries,
     current_year,
     plan_pairs,
     read_in_years,
     serves_continuation,
 )
+from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.scope.composite import (
     CompositeMint,
     component_preview,
@@ -34,7 +35,6 @@ from dfo_apis.search.scope.composite import (
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.departures import spec_departure_facts
 from search.engine.region.observations import fetch
 from search.engine.region.observations.fetch import _no_points_in_years
 from search.engine.region.observations.served_years import (

@@ -387,7 +387,7 @@ def test_options_beside_a_national_currency_pin_are_each_places_own_currency_val
     unit axis lists every currency, since a unit option replaces the pin."""
     from types import MappingProxyType
 
-    from search.engine.unit.conversion_catalogue import (
+    from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )

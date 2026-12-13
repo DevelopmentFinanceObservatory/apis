@@ -18,7 +18,7 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
 from dfo_apis.search.models.terms.identity import IdentityShapeSchema
-from dfo_apis.search.retrieval.derive import group_shape_id, member_group_class
+from dfo_apis.search.retrieval.graph_reads.derive import group_shape_id, member_group_class
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,

@@ -132,15 +132,20 @@ from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import PairPlan
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall
+from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
     MemberConflict,
     NoDataDraft,
 )
-from dfo_apis.search.retrieval.role_resolve import _admit_population, _AdmittedPopulation
+from dfo_apis.search.retrieval.materialise.role_resolve import (
+    _admit_population,
+    _AdmittedPopulation,
+)
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan
+from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -175,8 +180,6 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.conjoin import _unbound_terms
-from search.engine.departures import WarningKey, warning_key
-from search.engine.interpret import Recall
 from search.engine.options.population import options_population
 from search.engine.region import option_coverage as option_coverage_module
 from search.engine.region import phase_election as phase_election_module

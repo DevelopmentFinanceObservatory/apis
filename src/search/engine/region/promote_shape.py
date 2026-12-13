@@ -19,7 +19,11 @@ from dfo_apis.search.families.values.bound_values import (
     identity_query,
     walked_family_label,
 )
-from dfo_apis.search.retrieval.derive import index_shape_label, member_group_class, value_labels_of
+from dfo_apis.search.retrieval.graph_reads.derive import (
+    index_shape_label,
+    member_group_class,
+    value_labels_of,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,

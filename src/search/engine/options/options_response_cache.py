@@ -84,6 +84,7 @@ import rfc8785
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -100,7 +101,6 @@ from search.engine.options.surface import (
     _directional_bound,
     _entities_with_role,
 )
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 # ---------------------------------------------------------------------------
 # The response cache's key

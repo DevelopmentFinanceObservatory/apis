@@ -39,10 +39,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import deflator_omissions
-from dfo_apis.search.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
-from dfo_apis.search.retrieval.rate_years import FacetKey as _FacetKey
-from dfo_apis.search.retrieval.rate_years import converted_years, served_keys
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.elected_dataset import (
+    NO_DATASETS,
+    ElectedDatasets,
+    provenance_axis,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     Omissions,
     PairPlan,
@@ -57,6 +59,21 @@ from dfo_apis.search.retrieval.read_plan import (
     serves_nothing,
     year_of,
 )
+from dfo_apis.search.retrieval.units.conversion import (
+    UNDECIDED,
+    ConversionPeriod,
+    CountedConversion,
+    conversion_period,
+    counted_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+from dfo_apis.search.retrieval.units.departures import (
+    conversion_period_fact,
+    deflator_omission_fact,
+    deflator_omission_undecided_fact,
+)
+from dfo_apis.search.retrieval.units.rate_years import FacetKey as _FacetKey
+from dfo_apis.search.retrieval.units.rate_years import converted_years, served_keys
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -99,27 +116,14 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
 )
-from search.engine.departures import (
-    conversion_period_fact,
-    deflator_omission_fact,
-    deflator_omission_undecided_fact,
-)
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
-from search.engine.unit.conversion import (
-    UNDECIDED,
-    ConversionPeriod,
-    CountedConversion,
-    conversion_period,
-    counted_conversion,
-)
-from search.engine.unit.conversion_catalogue import ConversionCatalogue
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
-    from dfo_apis.search.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.materialise.results import Materialised
 
 logger = logging.getLogger(__name__)
 

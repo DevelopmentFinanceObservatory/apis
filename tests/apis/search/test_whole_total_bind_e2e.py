@@ -72,12 +72,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.departures import OPERATIONS_NOT_RUN
 from search.engine.entry import parsed as parsed_entry
 from search.engine.region import (
     candidate_collapse,

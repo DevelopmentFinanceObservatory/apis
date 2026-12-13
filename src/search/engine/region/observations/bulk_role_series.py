@@ -69,11 +69,11 @@ from dfo_apis.search.retrieval.clients.sdmx import (
     RoleTuple,
     official_role_series,
 )
-from dfo_apis.search.retrieval.elected_dataset import provenance_axis
-from dfo_apis.search.retrieval.facet_election import (
+from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.plans.facet_election import (
     RoleBulkCandidate,
 )
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     YearBounds,
     kept_points,

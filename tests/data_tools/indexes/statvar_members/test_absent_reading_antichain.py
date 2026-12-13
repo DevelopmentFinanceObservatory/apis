@@ -20,7 +20,7 @@ _SLOTS = {"purpose": ("unbound",), "modality": ("unbound",)}
 
 # ---------------------------------------------------------------------------
 # dominates_constraint_keys: pure domination-rule unit tests, independent of
-# a live enumeration. dfo_apis.search.retrieval.read_plan.minimal_constraint_svs
+# a live enumeration. dfo_apis.search.retrieval.plans.read_plan.minimal_constraint_svs
 # reduces a preview's members by this predicate.
 # ---------------------------------------------------------------------------
 

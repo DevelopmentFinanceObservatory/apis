@@ -14,8 +14,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.read_plan import BulkPlan
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission

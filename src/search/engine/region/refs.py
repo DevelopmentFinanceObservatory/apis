@@ -23,6 +23,7 @@ from dfo_apis.search.models.terms.role_kinds import RoleKindRefused, TypesRead, 
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.retrieval.graph_reads.ground import _ref_from_label
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.presence import presence_checked
@@ -31,7 +32,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.ground import _ref_from_label
 
 
 def _ref_or_miss(dcid: str, labels: dict[str, str]) -> GraphRef:

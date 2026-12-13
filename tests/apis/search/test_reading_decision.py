@@ -35,6 +35,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -58,7 +59,6 @@ from search.engine.region.scope_decision import (
     ScopeDecision,
     build_part_scope,
 )
-from search.engine.unit.conversion import ConversionPeriod
 from tests.apis.search.support._builders import slow_related_reads
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

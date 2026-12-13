@@ -45,7 +45,8 @@ from dfo_apis.search.models.terms.vocab import (
     elect_no_data_reason,
 )
 from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.units.departures import measure_not_applied, price_basis_not_applied
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -61,7 +62,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.departures import measure_not_applied, price_basis_not_applied
 from search.engine.region.convertibility import served_units
 from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (
@@ -102,7 +102,7 @@ from search.engine.spec_build import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.retrieval.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
 

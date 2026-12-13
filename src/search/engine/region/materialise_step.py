@@ -26,7 +26,7 @@ from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.materialise.results import (
     FamilyTotalAbsent,
     Materialised,
     MaterialisedCandidates,
@@ -34,7 +34,12 @@ from dfo_apis.search.retrieval.retrieve import (
     UnsupportedDraft,
     materialise,
 )
-from dfo_apis.search.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
+from dfo_apis.search.retrieval.materialise.standard import (
+    BreakdownDecision,
+    FacetBatch,
+    Keep,
+    Narrow,
+)
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.closest_match import substituted_measure_fact

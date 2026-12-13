@@ -39,7 +39,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.retrieval.retrieve import UnsupportedDraft
+from dfo_apis.search.retrieval.materialise.results import UnsupportedDraft
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import related_read as related_read_module

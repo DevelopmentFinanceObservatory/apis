@@ -44,19 +44,20 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
-from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
-from dfo_apis.search.retrieval.elected_dataset import published
-from dfo_apis.search.retrieval.facet_policy import (
+from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
+from dfo_apis.search.retrieval.plans.elected_dataset import published
+from dfo_apis.search.retrieval.plans.facet_policy import (
     NO_DECLARED_POLICIES,
     DeclaredPolicies,
     read_declared_policies,
 )
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.read_plan import (
     confirming_years,
     plan_standard,
     plan_years,
     reads_dates,
 )
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -109,7 +110,6 @@ from search.engine.region.resubmit_request import (
     pinned_provenance_scope,
 )
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 from .resolve import ResolvedOptionsTarget
 

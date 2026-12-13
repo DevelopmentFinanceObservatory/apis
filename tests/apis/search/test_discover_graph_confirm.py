@@ -114,7 +114,7 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
     """The StatVar matching both bound constraints sorts before its sibling, on a debtor
     flow confirmed against coverage."""
     from dfo_apis.search.families.shape import shape_draft_from
-    from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
+    from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 
     PROP_A = "prop:A"
     PROP_B = "prop:B"
@@ -177,7 +177,7 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
     ]
 
     g = FakeGraph(obs=obs, nodes={}, detect={}, resolve={})
-    from dfo_apis.search.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.materialise.results import Materialised
 
     result = graph_confirm_resolve(
         shape=shape,

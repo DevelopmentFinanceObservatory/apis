@@ -20,7 +20,8 @@ from dfo_apis.search.retrieval.clients.graph import (
     force_full_facets,
     with_entry_basis_siblings,
 )
-from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall, recall
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     carry,
@@ -48,7 +49,6 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.interpret import Recall, recall
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.place_roles import (
     PlaceAssignment,

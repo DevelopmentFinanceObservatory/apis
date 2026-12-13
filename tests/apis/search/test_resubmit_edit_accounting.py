@@ -327,7 +327,7 @@ _NATIONAL_CURRENCIES = {"country/KEN": "KES", "country/USA": "USD", "country/PAN
 def _resubmit_national_currency(places: list[str]):
     from types import MappingProxyType
 
-    from search.engine.unit.conversion_catalogue import (
+    from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
@@ -421,12 +421,12 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     facet, and the IMF still leads, since its facets together serve every place."""
     from types import MappingProxyType
 
-    from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
-    from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-    from search.engine.unit.conversion_catalogue import (
+    from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
+    from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
+    from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from tests.data_tools.materialise._weo_recorded import (
         PLACES,
         preview,

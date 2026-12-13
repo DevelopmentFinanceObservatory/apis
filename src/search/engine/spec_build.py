@@ -126,11 +126,10 @@ from dfo_apis.search.models.terms.vocab import (
     QuantityForm,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_apis.search.retrieval.derive import upstream_source
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
-from dfo_apis.search.retrieval.held_back import held_back, plan_runs
-from dfo_apis.search.retrieval.rate_years import request_rate_years
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
+from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs
+from dfo_apis.search.retrieval.plans.read_plan import (
     NoYearsToRead,
     data_years,
     plan_years,
@@ -143,6 +142,10 @@ from dfo_apis.search.retrieval.read_plan import (
     unserved_entities,
     unserved_members,
 )
+from dfo_apis.search.retrieval.units.conversion import counted_conversion
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import members_left_out
+from dfo_apis.search.retrieval.units.rate_years import request_rate_years
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
@@ -164,9 +167,6 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.departures import members_left_out
-from search.engine.unit.conversion import counted_conversion
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -179,7 +179,7 @@ if TYPE_CHECKING:
         BindingKind,
         BindingProvenance,
     )
-    from dfo_apis.search.retrieval.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
     from dfo_apis.search.scope.composite import CompositeMint

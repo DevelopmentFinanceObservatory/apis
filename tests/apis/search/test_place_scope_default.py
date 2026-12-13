@@ -31,12 +31,12 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import place_scope
-from search.engine.departures import spec_departure_facts
 from search.engine.region.pipeline import (
     resolve_variable,
 )

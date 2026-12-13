@@ -14,8 +14,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
-from dfo_apis.search.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets
-from dfo_apis.search.retrieval.read_plan import PlanYears, plan_window
+from dfo_apis.search.retrieval.plans.elected_dataset import NO_DATASETS, ElectedDatasets
+from dfo_apis.search.retrieval.plans.read_plan import PlanYears, plan_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

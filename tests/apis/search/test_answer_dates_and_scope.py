@@ -20,8 +20,8 @@ import threading
 import httpx
 import pytest
 
-import dfo_apis.search.retrieval.role_resolve as role_resolve
-import dfo_apis.search.retrieval.role_scope as role_scope
+import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
+import dfo_apis.search.retrieval.materialise.role_scope as role_scope
 import search.engine.region.candidate_options as candidate_options
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
@@ -49,19 +49,19 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_re
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
-from dfo_apis.search.retrieval.coverage import CoverageForm, scope_members
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.coverage import CoverageForm, scope_members
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PairPlan,
     ReadPlan,
     role_years,
     served_dates,
 )
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.departures import spec_departure_facts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import (

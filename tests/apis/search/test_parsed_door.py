@@ -14,6 +14,7 @@ import dfo_apis.search.models.doors.schema as schema_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
+from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_PART_ENTITIES,
@@ -31,7 +32,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import parsed as parsed_entry
-from search.engine.unit.base_year import TABLE_PROVENANCES
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
 from tests.apis.search.support._refusal_detail import assert_names_plainly

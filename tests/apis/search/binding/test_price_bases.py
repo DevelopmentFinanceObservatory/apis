@@ -22,11 +22,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
+from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
+from dfo_apis.search.retrieval.units.unit_refs import PRICES_UNREAD, UnitPrices
 from search.engine.region.facets import _facet_prices
 from search.engine.same_shape import _merged_prices
-from search.engine.unit.conversion import with_unit_conversion
-from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
-from search.engine.unit.refs import PRICES_UNREAD, UnitPrices
 from tests.apis.search.render._helpers import _spec
 from tests.apis.search.test_unit_conversion_offer import (
     CATALOGUE,

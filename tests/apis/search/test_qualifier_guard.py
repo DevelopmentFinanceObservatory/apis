@@ -30,12 +30,14 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall
+from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
     MemberConflict,
     NoDataDraft,
 )
+from dfo_apis.search.retrieval.units.departures import measure_not_applied, warning_key
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
@@ -48,8 +50,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
 from search.engine.conjoin import _build_part
-from search.engine.departures import measure_not_applied, warning_key
-from search.engine.interpret import Recall
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.phase_election import (
     _install,

@@ -53,9 +53,10 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
-from dfo_apis.search.retrieval.facet_election import merge_role_candidates
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
+from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PairPlan,
     PlanRoles,
@@ -68,7 +69,6 @@ from dfo_apis.search.retrieval.read_plan import (
     role_election,
     role_years,
 )
-from dfo_apis.search.retrieval.role_scope import role_index_for_named_entities
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.llm import SupportsLLM

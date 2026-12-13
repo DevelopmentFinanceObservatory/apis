@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures(
 # ---------------------------------------------------------------------------
 
 # unit dcid -> ISO 4217 alpha-3, standing in for this deployment's graph
-# (search.engine.unit.refs reads it live via graph.currency_units()).
+# (dfo_apis.search.retrieval.units.unit_refs reads it live via graph.currency_units()).
 _GRAPH = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
 
 

@@ -53,9 +53,9 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.derive import derive_shapes, member_group_class
-from dfo_apis.search.retrieval.retrieve import NoDataDraft
-from dfo_apis.search.retrieval.standard import (
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.retrieval.materialise.standard import (
     _admit_standard_members,
     _AdmittedStandardMembers,
     default_scope_members,
@@ -290,7 +290,7 @@ def test_every_recalled_hit_is_grouped_and_only_unmirrored_hits_are_read_live(
     monkeypatch.setattr(httpx.Client, "send", send)
     hits = [*held, *unmirrored]
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.retrieval.derive"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.retrieval.graph_reads.derive"):
         shapes = derive_shapes(
             confirmed_svs=hits,
             graph=client,

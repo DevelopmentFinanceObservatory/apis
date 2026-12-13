@@ -13,13 +13,14 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
+from dfo_apis.search.retrieval.units import departures
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from search.engine import departures, spec_build
+from search.engine import spec_build
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.spec_build import NamedGroup
+from tests.apis.search.retrieval.units.test_departures import served_spec
 from tests.apis.search.support._base_identity import DECLARING_SHAPE, origin_entity
-from tests.apis.search.test_departures import served_spec
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

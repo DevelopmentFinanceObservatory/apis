@@ -15,8 +15,8 @@ from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, Ide
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries
 from search.engine.region.facets import answer_facet_dcids, answer_facets
 from tests.apis.search.render._helpers import _spec
 

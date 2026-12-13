@@ -219,7 +219,7 @@ class ElectedDataset:
 
     def publishes(self, provenance_id: str | None) -> bool:
         """Whether `provenance_id` belongs to the elected dataset's set of provenances. The mint (`dataset_candidates`) and a Search read plan
-        (`dfo_apis.search.retrieval.read_plan.in_elected_datasets`) both keep a member's
+        (`dfo_apis.search.retrieval.plans.read_plan.in_elected_datasets`) both keep a member's
         candidates by this test before any ranking, so they elect within one dataset."""
         return provenance_id in self.provenances
 
@@ -237,7 +237,7 @@ class ElectedDataset:
         the code index records under none of its datasets. The mint
         (`dataset_candidates`) keeps candidates through this method, and Search runs it over
         the members a mint of its answer serves
-        (`dfo_apis.search.retrieval.elected_dataset.check_elected_datasets`), so both refuse
+        (`dfo_apis.search.retrieval.plans.elected_dataset.check_elected_datasets`), so both refuse
         the same members."""
         candidates = list(candidates)
         kept = [c for c in candidates if self.publishes(c.provenance_id)]

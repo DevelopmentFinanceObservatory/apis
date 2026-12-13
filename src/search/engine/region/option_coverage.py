@@ -74,14 +74,17 @@ from dfo_apis.search.render.observations import facet_value_label
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.download import coverage_kept_years, series_rows
-from dfo_apis.search.retrieval.elected_dataset import (
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.role_scope import open_role_axis_members
+from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
+from dfo_apis.search.retrieval.plans.elected_dataset import (
     NO_DATASETS,
     ElectedDatasets,
     elected_datasets,
     published,
     publishes,
 )
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PairPlan,
     PlanYears,
@@ -91,9 +94,13 @@ from dfo_apis.search.retrieval.read_plan import (
     points_in_years,
     served_role_entities,
 )
-from dfo_apis.search.retrieval.retrieve import Materialised
-from dfo_apis.search.retrieval.role_scope import open_role_axis_members
-from dfo_apis.search.retrieval.standard import standard_option_coverage
+from dfo_apis.search.retrieval.units.conversion import (
+    CountConversion,
+    CountedConversion,
+    counted_exact,
+    merged_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
@@ -128,13 +135,6 @@ from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.spec_build import RoleAxisFactInput
-from search.engine.unit.conversion import (
-    CountConversion,
-    CountedConversion,
-    counted_exact,
-    merged_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 logger = logging.getLogger(__name__)
 

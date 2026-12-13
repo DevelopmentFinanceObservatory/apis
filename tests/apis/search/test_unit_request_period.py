@@ -12,13 +12,13 @@ import pytest
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries, served_dates
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries, served_dates
+from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
+from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue, RecipeTables
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.region.convertibility import unit_request_period
-from search.engine.unit.conversion import ConversionPeriod
-from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

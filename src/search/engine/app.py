@@ -83,6 +83,12 @@ from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    ConversionCatalogueService,
+    bound_conversion_catalogue,
+    load_conversion_catalogue,
+)
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, build_memo
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
@@ -205,12 +211,6 @@ from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
-from search.engine.unit.conversion_catalogue import (
-    ConversionCatalogue,
-    ConversionCatalogueService,
-    bound_conversion_catalogue,
-    load_conversion_catalogue,
-)
 
 logger = logging.getLogger(__name__)
 

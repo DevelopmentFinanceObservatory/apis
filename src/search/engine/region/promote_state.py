@@ -58,20 +58,20 @@ from dfo_apis.search.reading.words.unit_text import RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.read_plan import ReadPlan
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.materialise.results import (
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
 )
+from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.departures import WarningKey, warning_key
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.result import FacetAxisFilter

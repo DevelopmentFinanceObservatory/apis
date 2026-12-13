@@ -25,10 +25,10 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_re
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.units.departures import DepartureFact, spec_departure_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from search.engine.departures import DepartureFact, spec_departure_facts
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit_request import (
     _date_request_for_resubmit,
@@ -601,7 +601,7 @@ def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, sear
 
 def _counting_runs(monkeypatch) -> list[object]:
     """Every plan whose runs are read (`held_back.held_runs`), wherever they are read."""
-    import dfo_apis.search.retrieval.held_back as held_back_module
+    import dfo_apis.search.retrieval.plans.held_back as held_back_module
     import search.engine.region.facets as facets_module
 
     calls: list[object] = []

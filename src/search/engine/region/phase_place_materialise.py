@@ -108,15 +108,20 @@ from dfo_apis.search.retrieval.clients.graph import (
     force_full_facets,
 )
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved, Recall
+from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
 )
-from dfo_apis.search.retrieval.role_resolve import unrealisable_bound_values
-from dfo_apis.search.retrieval.standard import Candidates, FacetBatch, Narrow
+from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.materialise.standard import Candidates, FacetBatch, Narrow
+from dfo_apis.search.retrieval.units.base_year import declared_base_year
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import direction_inferred
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_satisfies
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
@@ -145,9 +150,7 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
-from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.interpret import PinnedResolved, Recall
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
@@ -266,9 +269,6 @@ from search.engine.region.status_rule import (
 )
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.region.value_labels import held_value_labels, named_values
-from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import satisfies as _unit_satisfies
 
 logger = logging.getLogger(__name__)
 

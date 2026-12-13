@@ -22,12 +22,12 @@ from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_option
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.region.result import RegionResult
+from tests.apis.search.retrieval.materialise.test_option_coverage import fertility_kenya_materialise
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_option_coverage import fertility_kenya_materialise
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

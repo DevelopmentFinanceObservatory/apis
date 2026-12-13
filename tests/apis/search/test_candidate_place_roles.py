@@ -50,8 +50,9 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
-from dfo_apis.search.retrieval.derive import derive_shapes
-from dfo_apis.search.retrieval.read_plan import PairPlan, ReadPlan
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan, ReadPlan
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -66,7 +67,6 @@ from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.core import resolve_async
-from search.engine.interpret import Recall
 from search.engine.region import (
     candidate_admission,
     candidate_collapse,

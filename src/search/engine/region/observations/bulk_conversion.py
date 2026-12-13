@@ -48,7 +48,7 @@ from dfo_apis.search.render.observations import (
     currency_unit_ref,
 )
 from dfo_apis.search.retrieval.clients.sdmx import RoleTuple
-from dfo_apis.search.retrieval.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord

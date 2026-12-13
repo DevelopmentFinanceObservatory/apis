@@ -48,7 +48,9 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall
+from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -62,9 +64,7 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.departures import warning_key
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.interpret import Recall
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (

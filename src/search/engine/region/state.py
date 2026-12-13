@@ -122,16 +122,27 @@ from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBas
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.read_plan import ReadPlan, minimal_constraint_svs
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected, PinnedResolved, Recall
+from dfo_apis.search.retrieval.materialise.results import (
     FamilyTotalAbsent,
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
 )
-from dfo_apis.search.retrieval.role_resolve import role_members_served
-from dfo_apis.search.retrieval.standard import BreakdownDecision, Keep, default_scope_members
+from dfo_apis.search.retrieval.materialise.role_resolve import role_members_served
+from dfo_apis.search.retrieval.materialise.standard import (
+    BreakdownDecision,
+    Keep,
+    default_scope_members,
+)
+from dfo_apis.search.retrieval.plans.read_plan import ReadPlan, minimal_constraint_svs
+from dfo_apis.search.retrieval.units.departures import (
+    WarningKey,
+    measure_not_applied,
+    warning_key,
+    window_gap_fact,
+)
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -156,14 +167,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.departures import (
-    WarningKey,
-    measure_not_applied,
-    warning_key,
-    window_gap_fact,
-)
 from search.engine.events import EventSink
-from search.engine.interpret import Detected, PinnedResolved, Recall
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis

@@ -58,6 +58,11 @@ from dfo_apis.search.retrieval.clients.graph import (
     late_families_of,
     with_rival_families,
 )
+from dfo_apis.search.retrieval.units.departures import (
+    dataset_defaulted,
+    measure_not_applied,
+    spec_departure_facts,
+)
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -102,11 +107,6 @@ from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine import response_cache_flow
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.departures import (
-    dataset_defaulted,
-    measure_not_applied,
-    spec_departure_facts,
-)
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.options.population import _widen_hierarchical_slots

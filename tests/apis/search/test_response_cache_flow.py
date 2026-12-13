@@ -33,6 +33,10 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    bound_conversion_catalogue,
+)
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -67,10 +71,6 @@ from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import is_bundle_storable, is_storable, to_entry
-from search.engine.unit.conversion_catalogue import (
-    ConversionCatalogue,
-    bound_conversion_catalogue,
-)
 from tests.apis.search.support._binders import KeyedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (

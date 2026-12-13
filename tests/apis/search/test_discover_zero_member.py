@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.errors import RoleSignatureError
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -69,7 +69,7 @@ class TestDeriveShapesZeroMemberGroup:
         }
         graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
-        with caplog.at_level(logging.DEBUG, logger="dfo_apis.search.retrieval.derive"):
+        with caplog.at_level(logging.DEBUG, logger="dfo_apis.search.retrieval.graph_reads.derive"):
             shapes = derive_shapes(confirmed_svs=[zero_member_sv, real_sv], graph=graph)
 
         assert len(shapes) == 1

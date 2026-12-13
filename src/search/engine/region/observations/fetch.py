@@ -80,7 +80,7 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.coverage import (
+from dfo_apis.search.retrieval.plans.coverage import (
     answer_headline,
     counted_rows,
     coverage_exclusions,
@@ -90,8 +90,8 @@ from dfo_apis.search.retrieval.coverage import (
     latest_missing_year,
     latest_unread_at,
 )
-from dfo_apis.search.retrieval.facet_election import ranked_facet
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.plans.facet_election import ranked_facet
+from dfo_apis.search.retrieval.plans.read_plan import (
     Admits,
     BulkPlan,
     PairPlan,

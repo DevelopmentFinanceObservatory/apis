@@ -35,8 +35,8 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.coverage import citable_source_ids
-from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan, facets_served
+from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
+from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan, ReadPlan, facets_served
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

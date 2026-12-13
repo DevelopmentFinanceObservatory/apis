@@ -74,8 +74,9 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.retrieval.derive import derive_shapes
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.errors import (
     EngineInputError,
     FamilyNotResolvableError,
@@ -102,7 +103,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import core as search_core
-from search.engine.departures import warning_key
 from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
 from search.engine.options.population_memo import _population_key

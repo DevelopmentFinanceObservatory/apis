@@ -67,7 +67,10 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
-from dfo_apis.search.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS, facet_from_coverage
+from dfo_apis.search.retrieval.materialise.role_scope import (
+    _COVERAGE_ROLE_FOR_AXIS,
+    facet_from_coverage,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -258,7 +261,7 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 
     The read serves the newest period any group's facets reach, and one point from
     each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
-    `dfo_apis.search.retrieval.read_plan.PairPlan.served` applies). An observation group whose selected facets end
+    `dfo_apis.search.retrieval.plans.read_plan.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
     group reaches is a branch: every observation group takes a group ending no later than `p`, and at
     least one takes a group ending at it.
@@ -287,7 +290,7 @@ def _elected_totals(
     possible facet selections.
 
     An observation group serves one point when its selected facets include a point in `year` and nothing
-    otherwise (`dfo_apis.search.retrieval.read_plan.PairPlan.served`), so an observation group left with
+    otherwise (`dfo_apis.search.retrieval.plans.read_plan.PairPlan.served`), so an observation group left with
     several groups branches on each. A year outside `window` gives nothing.
     """
     if not in_window(str(year), window):
@@ -500,7 +503,7 @@ def _held_kinds(include: object) -> list[HeldKind] | None:
 
 def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
     """The coverage window's years with the opt-in of the requested window, which coverage
-    states on the identity alone (`dfo_apis.search.retrieval.coverage.stated_window`), so a
+    states on the identity alone (`dfo_apis.search.retrieval.plans.coverage.stated_window`), so a
     range that opts in to projected years counts the projections continuing its observations."""
     start = spec.read("resolved.coverage.window.start_year", ctx)
     end = spec.read("resolved.coverage.window.end_year", ctx)

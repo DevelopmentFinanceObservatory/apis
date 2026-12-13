@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.retrieval.units.departures import served_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -57,7 +58,6 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 from tests.apis.search.scope import test_basis as basis

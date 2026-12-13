@@ -26,12 +26,12 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
+from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
-from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
 from search.engine.events import (
     Event,
     FacetOptionsEvent,

@@ -14,12 +14,7 @@ import pytest
 from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from tests.apis.search.support._binders import elected_reply
-from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_measure_election_inapplicable_slots import (
+from tests.apis.search.retrieval.clients.test_measure_election_inapplicable_slots import (
     COVERAGE_ROWS,
     DETECT,
     EXTRA_PURPOSE,
@@ -33,9 +28,14 @@ from tests.apis.search.test_measure_election_inapplicable_slots import (
     QUERY,
     ROLE_NAMES,
 )
-from tests.apis.search.test_measure_election_inapplicable_slots import (
+from tests.apis.search.retrieval.clients.test_measure_election_inapplicable_slots import (
     run as _run_purpose_only,
 )
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import door_roles_for_test_query
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

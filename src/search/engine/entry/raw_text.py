@@ -118,6 +118,14 @@ from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.units.departures import (
+    WarningKey,
+    exclusion_not_applied,
+    measure_not_applied,
+    names_request,
+    price_basis_not_applied,
+    warning_key,
+)
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
     UNCOUNTED_CALLS,
@@ -162,14 +170,6 @@ from search.engine.assemble import (
     unapplied_qualifier_warnings,
 )
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
-from search.engine.departures import (
-    WarningKey,
-    exclusion_not_applied,
-    measure_not_applied,
-    names_request,
-    price_basis_not_applied,
-    warning_key,
-)
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams

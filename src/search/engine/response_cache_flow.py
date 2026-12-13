@@ -53,6 +53,7 @@ from dfo_apis.search.reading.words.role_text import (
     role_contradicted,
 )
 from dfo_apis.search.reading.words.written_phrase import written_phrase
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -96,7 +97,6 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from search.engine.departures import warning_key
+from dfo_apis.search.retrieval.units.departures import warning_key
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,

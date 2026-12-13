@@ -22,7 +22,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.retrieval.standard import standard_option_coverage
+from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
 from search.engine.region import materialise_step as region_materialise_step
@@ -161,8 +161,8 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
     starts at `materialise()` to exclude the earlier existence-only probe.
     """
     from dfo_apis.search.retrieval.clients.graph import _force_full_facets
+    from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
     from search.engine.region import related_read
-    from search.engine.related import NO_RELATED
 
     # The related-measures reads read summary facets of other StatVars, which the answer
     # never reads again (`related.read_related`), so they are left out.

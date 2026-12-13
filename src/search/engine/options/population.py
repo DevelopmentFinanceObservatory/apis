@@ -49,7 +49,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentitySlot,
 )
-from dfo_apis.search.retrieval.elected_dataset import ElectedDatasets, elected_datasets
+from dfo_apis.search.retrieval.plans.elected_dataset import ElectedDatasets, elected_datasets
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen

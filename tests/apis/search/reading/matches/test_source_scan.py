@@ -74,6 +74,7 @@ from dfo_apis.search.reading.model_reads.extract import (
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import FixedAgreement
@@ -110,7 +111,6 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.interpret import Detected
 from search.engine.region import phase_election, source_choice
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_place_materialise import _election_refusal

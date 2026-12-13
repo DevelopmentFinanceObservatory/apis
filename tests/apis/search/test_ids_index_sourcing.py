@@ -44,7 +44,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.retrieval.derive import derive_shapes, member_group_class
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

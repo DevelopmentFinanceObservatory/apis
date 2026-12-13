@@ -53,7 +53,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.reading.model_reads.extract import read_window
-from dfo_apis.search.retrieval.retrieve import NoDataDraft
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import Withheld, counted_source
@@ -90,7 +90,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
-    from dfo_apis.search.retrieval.standard import FacetBatch
+    from dfo_apis.search.retrieval.materialise.standard import FacetBatch
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.place_context import PlaceContext

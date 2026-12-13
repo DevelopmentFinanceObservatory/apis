@@ -26,23 +26,23 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.held_back import held_back, held_runs
-from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries, plan_standard
-from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
-from dfo_apis.search.retrieval.role_resolve import _zero_observation_carrier
-from dfo_apis.search.retrieval.standard import _newest_year_ahead, _no_data_in_years
+from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
+from dfo_apis.search.retrieval.materialise.role_resolve import _zero_observation_carrier
+from dfo_apis.search.retrieval.materialise.standard import _newest_year_ahead, _no_data_in_years
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries, plan_standard
+from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
+from dfo_apis.search.retrieval.units.departures import DepartureFact
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.conjoin import _build_part
-from search.engine.departures import DepartureFact
 from search.engine.region import phase_answer
 from search.engine.region.facets import FacetAdmission, FilteredAnswer
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.trailing import settle_trailing
-from search.engine.unit.conversion import ConversionPeriod
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._binders import ReplyBinder, elected_reply

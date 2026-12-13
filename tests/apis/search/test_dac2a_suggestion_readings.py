@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.interpretation import Interpretation
-from dfo_apis.search.retrieval import role_resolve
+from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region import (

@@ -28,14 +28,15 @@ from dfo_apis.search.families.values.bound_values import applies_value, shape_da
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_match import _normalize, bindable_codes
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
-from search.engine.departures import (
+from dfo_apis.search.retrieval.units.conversion import PriceBasis
+from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
     measure_not_applied,
     qualifier_property,
     warning_key,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
 from search.engine.region.materialise_step import Departed
 from search.engine.region.phase_rank_bind import judge_value_requirements
 from search.engine.region.qualifier_readings import answer_reads_measure, shape_reads_measure_axis
@@ -51,7 +52,6 @@ from search.engine.region.state import (
     shape_vocabulary,
     with_requirement,
 )
-from search.engine.unit.conversion import PriceBasis
 
 if TYPE_CHECKING:
     from search.engine.region.promote_state import _PromoteState

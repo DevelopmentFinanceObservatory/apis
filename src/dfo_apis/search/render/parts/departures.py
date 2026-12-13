@@ -16,7 +16,7 @@ A measure phrase the answer does not apply is the user's words and is quoted
 ("You asked for "gross"."). `Departure.asked` keeps the recorded wording in every case.
 
 A fact missing a value its code's text states raises `ValueError`. Every constructor in
-`search.engine.departures` sets them.
+`dfo_apis.search.retrieval.units.departures` sets them.
 """
 
 from __future__ import annotations

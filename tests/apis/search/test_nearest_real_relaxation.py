@@ -24,10 +24,10 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_apis.search.retrieval import role_resolve as role_resolve_module
-from dfo_apis.search.retrieval.coverage import citable_source_ids
-from dfo_apis.search.retrieval.read_plan import facets_served
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.materialise import role_resolve as role_resolve_module
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
+from dfo_apis.search.retrieval.plans.read_plan import facets_served
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState

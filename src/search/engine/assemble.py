@@ -83,6 +83,17 @@ from dfo_apis.search.render.parts.no_data import (
 )
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import plan_words, sentence_from_plan
+from dfo_apis.search.retrieval.graph_reads.skills import match_spec_skills
+from dfo_apis.search.retrieval.units.departures import (
+    NO_ENTITY_WORDS,
+    member_unavailable_fact,
+    merged_entity_facts,
+    merged_year_facts,
+    scope_limited_fact,
+    spec_departure_facts,
+    stated_facts,
+    without_request_words,
+)
 from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -94,17 +105,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.asked import QuestionInputs, part_asked
 from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
-from search.engine.departures import (
-    NO_ENTITY_WORDS,
-    member_unavailable_fact,
-    merged_entity_facts,
-    merged_year_facts,
-    scope_limited_fact,
-    spec_departure_facts,
-    stated_facts,
-    without_request_words,
-)
-from search.engine.skills import match_spec_skills
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.source_code import SourceCodeRefusal

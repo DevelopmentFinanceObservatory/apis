@@ -126,7 +126,7 @@ def row_terms(prices: Literal["current", "constant"]) -> tuple[RowTerm, ...]:
     """Every term a row converted at `prices` reads, in the order a conversion looks them
     up. A row converts exactly when every term is found under `converted_facets`. The
     conversion (`_gather_terms`) and the search engine's conversion offers and periods
-    (`search.engine.unit.conversion.ConversionAvailability`) both read the terms here."""
+    (`dfo_apis.search.retrieval.units.conversion.ConversionAvailability`) both read the terms here."""
     return _ROW_TERMS[prices]
 
 

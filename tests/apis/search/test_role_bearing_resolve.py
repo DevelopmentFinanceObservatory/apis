@@ -11,8 +11,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, materialise
-from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft, materialise
+from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

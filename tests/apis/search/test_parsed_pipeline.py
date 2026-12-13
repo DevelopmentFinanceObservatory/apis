@@ -22,6 +22,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
+from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -34,9 +36,7 @@ from search.engine.entry.parsed import (
     confirm_part_pins,
     interpret_parts,
 )
-from search.engine.interpret import PinnedResolved
 from search.engine.region.result import RegionResult
-from search.engine.unit.base_year import TABLE_PROVENANCES
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (

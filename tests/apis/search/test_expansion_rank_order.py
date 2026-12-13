@@ -10,17 +10,17 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.interpretation import Interpretation
-from dfo_apis.search.retrieval import derive
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
+from dfo_apis.search.retrieval.graph_reads import derive
+from dfo_apis.search.retrieval.graph_reads.derive import _EXPANSION_RANK_EPSILON, derive_shapes
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.events import Event, FrameEvent
-from search.engine.interpret import Recall
 from search.engine.region import phase_rank_bind, source_choice
 from search.engine.region.phase_rank_bind import (
     _declined_terminal,

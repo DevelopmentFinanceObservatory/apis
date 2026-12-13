@@ -36,7 +36,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.read_plan import PairPlan
+from dfo_apis.search.retrieval.plans.read_plan import PairPlan
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
@@ -60,7 +60,7 @@ from search.engine.region.observations.bulk_conversion import (
 from search.engine.region.result import FacetAxisFilter
 
 if TYPE_CHECKING:
-    from dfo_apis.search.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.materialise.results import Materialised
     from search.engine.region.place_context import PlaceContext
 
 logger = logging.getLogger(__name__)

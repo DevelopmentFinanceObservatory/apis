@@ -42,7 +42,8 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.read_plan import current_year
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
+from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import settings
@@ -83,7 +84,6 @@ from search.engine.fanout import (
     answered_provenance,
     restated_sources,
 )
-from search.engine.interpret import PinnedResolved
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options

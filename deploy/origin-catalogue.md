@@ -71,7 +71,7 @@ The stage turns each answer into table rows as it lands (`dfo_data_tools.indexes
 
 ## Family tables
 
-Search groups recalled variables by five-tuple and role class. A group whose membership the code index does not decide takes its slot keys, slot taxonomy and label from every member of its family the catalogue holds (`dfo_apis.search.retrieval.derive.held_family`). `encode_build` computes those summaries from the arc tables and the UN tables (`dfo_data_tools.indexes.origin_catalogue.tables.families.family_tables`) and writes them to `families.parquet`, one row per family:
+Search groups recalled variables by five-tuple and role class. A group whose membership the code index does not decide takes its slot keys, slot taxonomy and label from every member of its family the catalogue holds (`dfo_apis.search.retrieval.graph_reads.derive.held_family`). `encode_build` computes those summaries from the arc tables and the UN tables (`dfo_data_tools.indexes.origin_catalogue.tables.families.family_tables`) and writes them to `families.parquet`, one row per family:
 
 - the family key: `population_type`, `measured_property`, `stat_type`, `measurement_qualifier`, `measurement_denominator`, `denominator_unresolved` and `role_bearing`, read from each variable's arcs as search reads them (`dfo_apis.search.families.series.facts.read_five_tuple`), and `un`, true for a family of the admitted UN variables and false for one of the `dfo` and `base` variables;
 - `members`, the member count;

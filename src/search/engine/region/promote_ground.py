@@ -44,9 +44,18 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.elected_dataset import elected_datasets, published
-from dfo_apis.search.retrieval.read_plan import plan_probes, serves_nothing
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets, published
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes, serves_nothing
+from dfo_apis.search.retrieval.units.conversion import (
+    ConversionPeriod,
+    counted_conversion,
+    pins_facets,
+    with_unit_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import window_gap_fact
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -64,7 +73,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
 )
-from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs
 from search.engine.region.convertibility import (
@@ -139,14 +147,6 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from search.engine.unit.conversion import (
-    ConversionPeriod,
-    counted_conversion,
-    pins_facets,
-    with_unit_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import unit_currency, unit_prices
 
 
 def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) -> None:

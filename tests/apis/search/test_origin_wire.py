@@ -57,6 +57,7 @@ from dfo_apis.search.retrieval.clients.sdmx import (
     assert_dfo_role_variables,
 )
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
+from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -79,7 +80,6 @@ from dfo_data_tools.materialise.reads.provenance_doc import read_source_citation
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.core import _with_stale_catalogue_warning
-from search.engine.departures import warning_key
 from search.engine.events import ResponseEvent
 from search.engine.region import option_coverage, resubmit, withheld
 from search.engine.region.facets import _resolved_facets

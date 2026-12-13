@@ -28,7 +28,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -366,7 +366,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
             IdentityCurrencyRole,
             IdentityFacetValueNationalCurrency,
         )
-        from search.engine.unit.conversion_catalogue import (
+        from dfo_apis.search.retrieval.units.conversion_catalogue import (
             ConversionCatalogue,
             bound_conversion_catalogue,
         )

@@ -28,10 +28,26 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.facet_election import merge_role_candidates
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.rate_years import request_rate_years
-from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, ReadPlan
+from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan, PlanSeries, ReadPlan
+from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
+from dfo_apis.search.retrieval.units.conversion import (
+    UNDECIDED,
+    CountedConversion,
+    conversion_unavailable_warning,
+    counted_conversion,
+    unit_conversion,
+    with_unit_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    ConversionCatalogueService,
+    RecipeTables,
+    bound_conversion_catalogue,
+    load_conversion_catalogue,
+)
+from dfo_apis.search.retrieval.units.rate_years import request_rate_years
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
@@ -50,22 +66,6 @@ from dfo_data_tools.materialise.rates.recipes import (
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.unit.base_year import TABLE_PROVENANCES
-from search.engine.unit.conversion import (
-    UNDECIDED,
-    CountedConversion,
-    conversion_unavailable_warning,
-    counted_conversion,
-    unit_conversion,
-    with_unit_conversion,
-)
-from search.engine.unit.conversion_catalogue import (
-    ConversionCatalogue,
-    ConversionCatalogueService,
-    RecipeTables,
-    bound_conversion_catalogue,
-    load_conversion_catalogue,
-)
 from tests.apis.search.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 from tests.apis.search.support._builders import conjoin_spec
 from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE
@@ -1100,7 +1100,7 @@ def test_a_failed_load_logs_an_error_and_is_retried_until_one_succeeds(caplog):
         return CATALOGUE
 
     # The app's `search` logger may stop propagating, so attach the capture directly.
-    logger = logging.getLogger("search.engine.unit.conversion_catalogue")
+    logger = logging.getLogger("dfo_apis.search.retrieval.units.conversion_catalogue")
     logger.addHandler(caplog.handler)
     try:
         service.start(flaky)

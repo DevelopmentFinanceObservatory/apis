@@ -35,13 +35,13 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import official_role_series
-from dfo_apis.search.retrieval.facet_election import (
+from dfo_apis.search.retrieval.plans.facet_election import (
     merge_role_candidates,
     rank_role_candidates,
     role_n_obs,
 )
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import BulkPlan, PlanRoles, read_in_years
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PlanRoles, read_in_years
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -2763,7 +2763,8 @@ def test_a_bulk_window_wholly_before_the_epoch_year_answers_no_observations_unre
     """1800 to 1850 ends before BUILD_EPOCH_YEAR (1960), the first year coverage can
     represent, so the read holds no year (`read_plan.role_years` raises `NoYearsToRead`):
     the answer is `no_observations` and no SDMX read is made."""
-    from dfo_apis.search.retrieval import read_plan, role_resolve, role_scope
+    from dfo_apis.search.retrieval.materialise import role_resolve, role_scope
+    from dfo_apis.search.retrieval.plans import read_plan
 
     assert BUILD_EPOCH_YEAR > 1850
     search_settings(obs_preview_max_pairs=1)

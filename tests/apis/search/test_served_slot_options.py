@@ -45,6 +45,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    RecipeTables,
+    bound_conversion_catalogue,
+)
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -62,11 +67,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
-from search.engine.unit.conversion_catalogue import (
-    ConversionCatalogue,
-    RecipeTables,
-    bound_conversion_catalogue,
-)
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
     destination_entity,
@@ -1003,7 +1003,7 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
     no open axis both picks count."""
     from typing import cast
 
-    from dfo_apis.search.retrieval.read_plan import PairPlan
+    from dfo_apis.search.retrieval.plans.read_plan import PairPlan
     from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
 
     picks = {

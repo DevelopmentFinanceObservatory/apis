@@ -4120,7 +4120,7 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     family's rows are listed, so the mint's walk elects them from the index
     (`elected_role_class_shape`)."""
     # derive imports this module, so its shape id rule is read at call time.
-    from dfo_apis.search.retrieval.derive import group_shape_id
+    from dfo_apis.search.retrieval.graph_reads.derive import group_shape_id
 
     denominator = ratio_class.denominator
     five_tuple = shape_five_tuple(shape)._replace(meas_denom_dcid=denominator)

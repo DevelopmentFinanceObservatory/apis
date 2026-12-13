@@ -37,7 +37,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowRange,
 )
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -817,7 +817,7 @@ class TestObservationAboutFacetBoundMembership:
         Guatemala and the United States."""
         from types import MappingProxyType
 
-        from search.engine.unit.conversion_catalogue import (
+        from dfo_apis.search.retrieval.units.conversion_catalogue import (
             ConversionCatalogue,
             bound_conversion_catalogue,
         )

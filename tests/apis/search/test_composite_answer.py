@@ -58,6 +58,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowLatest,
     IdentityWindowRange,
 )
+from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -98,7 +99,6 @@ from search.engine.region.composite_answer import (
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.response_cache_memo import PartMemo
-from search.engine.unit.conversion import ConversionPeriod
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_basis import _graph, _PickingLLM

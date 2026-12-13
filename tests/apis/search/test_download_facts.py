@@ -25,17 +25,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_apis.search.retrieval import read_plan
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.rate_years import (
-    FacetKey,
-    converted_years,
-    request_rate_years,
-    served_keys,
-)
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.plans import read_plan
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PairPlan,
     PlanRoles,
@@ -45,7 +40,19 @@ from dfo_apis.search.retrieval.read_plan import (
     plan_standard,
     role_years,
 )
-from dfo_apis.search.retrieval.role_resolve import _role_plan
+from dfo_apis.search.retrieval.units.conversion import (
+    UNDECIDED,
+    CountConversion,
+    CountedConversion,
+    counted_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue, RecipeTables
+from dfo_apis.search.retrieval.units.rate_years import (
+    FacetKey,
+    converted_years,
+    request_rate_years,
+    served_keys,
+)
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
@@ -62,13 +69,6 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
 from search.engine.region.convertibility import _reads_tables, facet_selections
-from search.engine.unit.conversion import (
-    UNDECIDED,
-    CountConversion,
-    CountedConversion,
-    counted_conversion,
-)
-from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

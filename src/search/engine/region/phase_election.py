@@ -68,8 +68,8 @@ from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 from dfo_apis.search.reading.model_reads.extract import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.retrieval.retrieve import Materialised
-from dfo_apis.search.retrieval.standard import (
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.standard import (
     BreakdownDecision,
     Narrow,
     bind_named_member_values,
@@ -78,6 +78,7 @@ from dfo_apis.search.retrieval.standard import (
     family_totals,
     holds_broader_reading,
 )
+from dfo_apis.search.retrieval.units.departures import whole_total_ended_fact
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -99,7 +100,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
-from search.engine.departures import whole_total_ended_fact
 from search.engine.region.admissibility import draft_evidence
 from search.engine.region.coverage_series import holds_series, requested_window, series_reach
 from search.engine.region.named_source import with_named_source, without_dataset_drafts

@@ -51,7 +51,8 @@ from dfo_apis.search.models.terms.grammar import RequestedWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
-from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.graph_reads.related import Related, read_related, related_measures
+from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import ReadBudget, note_lost_read
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -59,7 +60,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.state import MeasureFamily, ResolveState
-from search.engine.related import Related, read_related, related_measures
 
 logger = logging.getLogger(__name__)
 

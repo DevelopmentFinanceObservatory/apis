@@ -15,8 +15,8 @@ from dataclasses import replace
 import httpx
 import pytest
 
-import dfo_apis.search.retrieval.read_plan as read_plan
-import dfo_apis.search.retrieval.role_resolve as role_resolve
+import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
+import dfo_apis.search.retrieval.plans.read_plan as read_plan
 import search.engine.region.observations.fetch as region_fetch
 import search.engine.region.phase_answer as phase_answer
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
@@ -26,23 +26,24 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.coverage import (
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
+from dfo_apis.search.retrieval.plans.coverage import (
     CoverageForm,
     answer_coverage,
     answer_headline,
     citable_source_ids,
 )
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan
-from dfo_apis.search.retrieval.retrieve import Materialised
-from dfo_apis.search.retrieval.role_resolve import _role_plan
-from dfo_apis.search.retrieval.role_scope import discover_role_scope
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan, ReadPlan
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
+from tests.apis.search.retrieval.clients.test_population_headline import yearly
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -57,7 +58,6 @@ from tests.apis.search.support._harness import (
     csv_row,
 )
 from tests.apis.search.test_facet_election_agreement import role_materialise_sdmx
-from tests.apis.search.test_population_headline import yearly
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(

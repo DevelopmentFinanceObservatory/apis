@@ -44,7 +44,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts import pins as heading_pins_module
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
-from dfo_apis.search.retrieval.retrieve import NoDataDraft
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (

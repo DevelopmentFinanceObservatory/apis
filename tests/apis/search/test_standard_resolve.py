@@ -15,7 +15,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.search.retrieval.retrieve import (
+from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     FamilyTotalAbsent,
     Materialised,
@@ -23,7 +23,12 @@ from dfo_apis.search.retrieval.retrieve import (
     NoDataDraft,
     materialise,
 )
-from dfo_apis.search.retrieval.standard import Candidates, Keep, Narrow, breakdown_decision
+from dfo_apis.search.retrieval.materialise.standard import (
+    Candidates,
+    Keep,
+    Narrow,
+    breakdown_decision,
+)
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
@@ -1744,7 +1749,7 @@ def test_a_family_with_a_total_answers_by_one_member(monkeypatch, with_data, ser
     whose arcs are empty. The total answers alone where it holds data, though the mint
     keeps the other three. With no data for it, the first member holding data answers in
     its place, and the result names both, so the part warns that the total had no data."""
-    from dfo_apis.search.retrieval import standard
+    from dfo_apis.search.retrieval.materialise import standard
 
     monkeypatch.setattr(standard, "absent_readings", lambda _index: {"gender": "not_declared"})
     shape = replace(
@@ -1826,7 +1831,7 @@ class TestRootElection:
         """Read as not_declared, an absent disabilityStatus keeps the disabled member in the
         mint's family beside the root, while the urban member stays dominated. With the
         root missing at the place, the disabled member answers with a notice."""
-        from dfo_apis.search.retrieval import standard
+        from dfo_apis.search.retrieval.materialise import standard
 
         monkeypatch.setattr(
             standard, "absent_readings", lambda _index: {"disabilityStatus": "not_declared"}
@@ -1886,7 +1891,7 @@ class TestRootElection:
     def test_a_set_binding_keeps_a_member_whose_extra_property_reads_not_declared(
         self, monkeypatch
     ):
-        from dfo_apis.search.retrieval import standard
+        from dfo_apis.search.retrieval.materialise import standard
 
         monkeypatch.setattr(
             standard,
@@ -2449,7 +2454,7 @@ class TestFamilyTotalRule:
         """A hierarchical binding admits the stated value and its descendants. Only the
         member asserting the stated value is the total, and it sorts first."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.standard import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard import _elect_family
 
         member_facts = {
             "child": ArcsMemberFacts(_person_arcs(sector="Child")),
@@ -2465,7 +2470,7 @@ class TestFamilyTotalRule:
         """Domination compares property keys, as in the mint, so the member with an
         unresolved gender drops the one asserting gender and residence. It is no total."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.standard import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard import _elect_family
 
         member_facts = {
             "unresolved": ArcsMemberFacts(_unresolved_gender_arcs()),
@@ -2481,7 +2486,7 @@ class TestFamilyTotalRule:
 
     def test_a_member_with_no_arcs_mapping_is_unknown(self):
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.standard import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard import _elect_family
 
         member_facts = {"sv_none": ArcsMemberFacts(arcs=None)}  # ty: ignore[invalid-argument-type]
 
@@ -2494,7 +2499,7 @@ class TestFamilyTotalRule:
         """A member with no facts stays electable after every known member. It never stands
         for the family, and it leaves the constrained member beside it in the kept set."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.standard import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard import _elect_family
 
         member_facts = {
             "sv_unknown": ArcsMemberFacts(arcs={}),
@@ -2651,7 +2656,7 @@ def _activity_shape(
     recalled: tuple[str, ...] = (_GDP_NOMINAL,),
 ) -> ShapeDraft:
     """The shape "GDP" derives over the held family of `arcs`, recall scoring `recalled`."""
-    from dfo_apis.search.retrieval.derive import derive_shapes
+    from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 
     _hold_activity_family(bind_catalogue, arcs)
     (shape,) = derive_shapes(
@@ -2724,7 +2729,7 @@ class TestPartitionSlotBinding:
     ):
         """A Topic expansion is no recall evidence, so a member it lists ahead of the
         scored one states nothing (`ShapeDraft.scored_members`)."""
-        from dfo_apis.search.retrieval.standard import bind_partition_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_partition_values
 
         shape = _activity_shape(bind_catalogue, recalled=recalled)
         if scored is not None:
@@ -2757,7 +2762,7 @@ class TestPartitionSlotBinding:
     def test_leaves_a_family_no_slot_partitions_alone(self, bind_catalogue, arcs):
         """A member stating no activity source leaves the slot no partition, whether it is
         the family's total or a narrower member that still lets a stand-in answer."""
-        from dfo_apis.search.retrieval.standard import bind_partition_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_partition_values
 
         shape = _activity_shape(bind_catalogue, arcs)
         bindings = [_activity_source("unbound")]
@@ -2767,7 +2772,7 @@ class TestPartitionSlotBinding:
     def test_leaves_a_recall_sample_alone(self):
         """A recall sample may lack the family's total, so its members stating the slot
         prove no partition."""
-        from dfo_apis.search.retrieval.standard import bind_partition_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_partition_values
 
         shape = replace(
             _person_shape(),
@@ -3020,7 +3025,10 @@ class TestNamedMemberBinding:
         """dq-ids-047: "net transfers on external debt" is the name of one of two members
         that differ on what they net, and no member totals the two."""
         from dfo_apis.search.families.values.bound_values import RoleKeys
-        from dfo_apis.search.retrieval.standard import _served_under, bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import (
+            _served_under,
+            bind_named_member_values,
+        )
 
         shape = _named_shape(_net_members(roles))
         keys = RoleKeys(bound=frozenset({"destination"})) if roles else RoleKeys()
@@ -3060,7 +3068,7 @@ class TestNamedMemberBinding:
         debt net flows", which equals no member's name. The request writes the net flows
         name."""
         from dfo_apis.search.families.values.bound_values import RoleKeys
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
 
         bound, added = bind_named_member_values(
             _named_shape(_net_members()),
@@ -3076,7 +3084,7 @@ class TestNamedMemberBinding:
         """A set naming both nettings narrows nothing, so the named member's value
         replaces it."""
         from dfo_apis.search.families.values.bound_values import RoleKeys
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
 
         spanning = _net_of("set", "ServicingPayment", "PrincipalRepayment")
 
@@ -3148,7 +3156,7 @@ class TestNamedMemberBinding:
     )
     def test_binds_nothing(self, members, bindings, variable):
         from dfo_apis.search.families.values.bound_values import RoleKeys
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
 
         shape = _named_shape(members)
 
@@ -3167,7 +3175,7 @@ class TestNamedMemberBinding:
     )
     def test_a_written_stretch_equal_to_no_name_binds_nothing(self, written):
         from dfo_apis.search.families.values.bound_values import RoleKeys
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
 
         bindings = [_net_of("unbound")]
 
@@ -3184,7 +3192,7 @@ class TestNamedMemberBinding:
         phrase that names one member."""
         from dfo_apis.search.families.values.bound_values import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
         from search.engine.region.phase_rank_bind import _open_operation_slots
 
         shape = _named_shape(
@@ -3228,7 +3236,7 @@ class TestNamedMemberBinding:
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.bound_values import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
-        from dfo_apis.search.retrieval.standard import bind_named_member_values
+        from dfo_apis.search.retrieval.materialise.standard import bind_named_member_values
         from search.engine.region.phase_rank_bind import operation_slot_phrases
 
         modality = {"crsCooperationModality": "CRSCooperationModalityC01"}

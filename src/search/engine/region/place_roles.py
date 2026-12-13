@@ -81,6 +81,7 @@ from dfo_apis.search.reading.words.function_words import (
 )
 from dfo_apis.search.reading.words.role_text import asks_members, role_contradicted
 from dfo_apis.search.render.facts.departure_fact import UndirectedRule
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.scope.axes.region import (
     REGION_RULE,
     counts_oecd_region,
@@ -102,7 +103,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     axis_for_role,
 )
-from search.engine.interpret import PinnedResolved
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.place_set import PlaceNode, PlaceReading, PlaceSet

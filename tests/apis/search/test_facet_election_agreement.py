@@ -22,10 +22,14 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.retrieval import role_resolve
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
-from dfo_apis.search.retrieval.read_plan import (
+from dfo_apis.search.retrieval.materialise import role_resolve
+from dfo_apis.search.retrieval.materialise.role_scope import member_probes
+from dfo_apis.search.retrieval.plans.facet_policy import (
+    NO_DECLARED_POLICIES,
+    read_declared_policies,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
     PairPlan,
     PlanSeries,
@@ -36,7 +40,7 @@ from dfo_apis.search.retrieval.read_plan import (
     series_facets,
     serves_continuation,
 )
-from dfo_apis.search.retrieval.role_scope import member_probes
+from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -53,7 +57,6 @@ from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.departures import spec_departure_facts
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_latest_projection_facet as latest_projection

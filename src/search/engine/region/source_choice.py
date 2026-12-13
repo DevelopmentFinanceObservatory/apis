@@ -58,7 +58,14 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, EngineGraphClient
-from dfo_apis.search.retrieval.topics import is_topic_candidate
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected, detect_measure
+from dfo_apis.search.retrieval.graph_reads.topics import is_topic_candidate
+from dfo_apis.search.retrieval.units.departures import (
+    organisation_read_as_party,
+    organisation_read_as_source,
+    served_datasets,
+    warning_key,
+)
 from dfo_apis.search.scope.sources import (
     NamedSource,
     SourceCollection,
@@ -77,13 +84,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleNoun, role_key_axis, role_wording
-from search.engine.departures import (
-    organisation_read_as_party,
-    organisation_read_as_source,
-    served_datasets,
-    warning_key,
-)
-from search.engine.interpret import Detected, detect_measure
 from search.engine.region.flow_governance import governs
 from search.engine.region.result import with_departure_facts
 

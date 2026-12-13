@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,
     MeasureIndex,
@@ -34,7 +35,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import _measure_alternatives
-from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
 from tests.apis.search.test_resubmit_promote_elected_unit_narrowing import (
     ENTITY,
     SV_A,

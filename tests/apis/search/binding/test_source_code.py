@@ -79,8 +79,9 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_den
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.derive import derive_shapes
-from dfo_apis.search.retrieval.retrieve import NoDataDraft
+from dfo_apis.search.retrieval.graph_reads import interpret
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -101,7 +102,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from search.engine import fanout, interpret
+from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text as raw_text_entry
@@ -2572,7 +2573,7 @@ def _weo_answer(
     """The answer to GDP under `code` at `places`, stating `unit_text` and `time_text`,
     through the parsed door, with each place's national currency loaded and the facets of
     other provenances `others` names beside WEO's, over `years` (`_weo_graph`)."""
-    from search.engine.unit.conversion_catalogue import (
+    from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
@@ -2800,16 +2801,16 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
+    from dfo_apis.search.retrieval.units.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
     from dfo_data_tools.materialise.facets.candidates import (
         NationalCurrency as MintNationalCurrency,
     )
     from dfo_data_tools.materialise.facets.facets import subject_probe
     from dfo_data_tools.materialise.facets.national_currency import narrow_to_currencies
-    from search.engine.unit.conversion_catalogue import (
-        ConversionCatalogue,
-        bound_conversion_catalogue,
-    )
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     graph = _weo_graph(others={place: [(_DAC1, "CurrencyKES"), (_DAC1, "CurrencyUSD")]})
@@ -2906,8 +2907,8 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
     detail is the one place the conditions are stated. `held` are the members holding a
     facet in the read."""
-    from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
-    from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries
+    from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+    from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries
     from search.engine.region.facets import national_currency_unservable
 
     plan = PairPlan(

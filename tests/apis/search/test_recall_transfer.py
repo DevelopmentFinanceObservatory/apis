@@ -20,7 +20,7 @@ from dfo_apis.search.retrieval.clients.graph import (
     admit_candidates,
     standing_dcid,
 )
-from dfo_apis.search.retrieval.topics import expand_topics
+from dfo_apis.search.retrieval.graph_reads.topics import expand_topics
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.region import phase_intake

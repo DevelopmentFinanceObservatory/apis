@@ -67,6 +67,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
+from dfo_apis.search.retrieval.units.unit_refs import expressible as _unit_request_expressible
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request_satisfies
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
@@ -112,8 +114,6 @@ from search.engine.region.grounding import (
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.whole_totals import containing_reading, with_containing_total
-from search.engine.unit.refs import expressible as _unit_request_expressible
-from search.engine.unit.refs import satisfies as _unit_request_satisfies
 
 logger = logging.getLogger(__name__)
 
