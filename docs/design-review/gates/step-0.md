@@ -1,7 +1,7 @@
 # Step 0 · Measure v1 and stabilise the eval gate
 
 Claimed by Jorge Rivera with Codex on 13 December 2026. Work starts from
-`apis` dev `426aaf5a` against design `cb46eafd`. Status **stopped for owner review after two offline misses**.
+`apis` dev `426aaf5a` against design `cb46eafd`. Status **offline replay passed, v2 gate pending**.
 
 ## Brief
 
@@ -34,8 +34,9 @@ consumer revisions and timings here. Persist no new id.
 ## Local implementation based on dev
 
 Codex reviewed these results on 13 December 2026. The implementation is
-on `feat/step-0` in apis at `5dc837564` and `codex/step-0-ready` in infra
-at `c5a2ddb`. It has no database migration.
+in [apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
+at `3fce668b9` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
+at `622f388`. It has no database migration.
 Nothing has been deployed. Follow `docs/step-zero.md` and
 `docs/eval-bank.md` in the API checkout.
 
@@ -124,8 +125,8 @@ refusal for XDR. No answer reported a degraded leg. These are response
 counts. The nightly run scores correctness separately.
 
 After upstream errors the recorder reused successful requests, prioritised
-unfinished cases, and allowed 240 seconds for slow Gemini calls. The private
-archive contains 3,336 model entries, 6,811 HTTP responses, four rate
+unfinished cases, and allowed 240 seconds for slow Gemini calls. The original private
+archive contained 3,336 model entries, 6,811 HTTP responses, four rate
 versions, and the skills index. Its SHA-256 is
 `d46175711a93ce18bdd69dd70cbb40ed17060d6dcbff943f230675cee0784649`.
 **Keep this archive out of CI.** It is incomplete.
@@ -146,10 +147,27 @@ dev and production passed.
 
 ## Gate
 
-**Stopped for owner review after two offline replay failures.** The proposed
-repair is to await all second samples in the recorder and replayer, reuse
-the saved successful inputs, and repeat both checks on a fresh bank.
-Keep all cases and the missing-input check intact.
+**Offline replay passed on 13 December 2026.** The owner approved a repair
+after the two misses. In the isolated eval process, the recorder and
+replayer now wait for a second sample once its first sample supplies the
+judge. They also finish a speculative extraction before counting its usage
+and discarding it. Live request cleanup is unchanged.
+
+At four queries in flight, the repair reused the existing inputs and
+captured 59 additional extraction and six exclusion responses. Only model
+usage diagnostics changed in 30 answers. All other fields matched the
+original recording. The new private archive has SHA-256
+`1f47454c98cb1bad3a24aaac0d0283aa86cce1402d8ef231b2c5281c0fb76b79`.
+
+| Hash seed | Source | Answers matched | Missing inputs | Degraded |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Repaired bank | 645/645 | 0 | 0 |
+| 987654 | Freshly unpacked archive | 645/645 | 0 | 0 |
+
+Both runs blocked network access and used a clean environment without
+cloud credentials. All 104 focused tests passed after the repair. Both
+Terraform stacks validated on the infra review commit. Archive distribution
+for PR checks still needs approval.
 
 No v2 environment gate or tag. After the Search move and environment setup,
 rehearse one question through a version to a chart on isolated fixtures.
