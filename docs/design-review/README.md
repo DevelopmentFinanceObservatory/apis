@@ -12,20 +12,20 @@ The API works and its domain rules are sound. It has three kinds of weight that 
 
 The target keeps the engine and rewrites what callers see:
 
-- **Six concepts under `/v2`:** answer, dataset, version, job, node, card. 20 routes and one agent endpoint, against 87 today. Six more routes wait for a named trigger.
+- **Six concepts under `/v2`:** answer, dataset, version, job, node, card. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
 - **One call for data.** A version request returns stored facts in the reply, or a job to wait on. An agent's `get_data` becomes one call.
-- **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content.
+- **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from.
 - **Temporary by default.** A built version lasts 30 days. Saving a card on it keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
-The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirteen months for two engineers. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. That is about four months on the calendar with the team full-time, and six to nine months at the first build's rhythm of one week in three. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost, and the waits the plan asks for set a floor of about eight weeks. `07-migration.md` section 15 has the sizes by step.
+The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirteen months for two engineers. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. That is about four months on the calendar with the team full-time, and six to nine months at the first build's rhythm of one week in three. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost, and the waits the plan asks for set a floor of about eight weeks. `07-migration.md` section 15 has the sizes by step. The sizes predate the journey-first order of the data path and the design changes that came with it, and are re-forecast from the first journey.
 
-| Part           | What                                                                                                                                                   | Engineer-weeks [estimate] |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
-| Deletions      | Six removals that pay whatever is decided about `/v2`                                                                                                  | 7 to 11                   |
-| Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                 | 5 to 7                    |
-| Core programme | Durable memo, one repository for the contract, identity, the data path with retention, the answer shape, clean-up, then a go or no-go on a public host | 50 to 72                  |
+| Part           | What                                                                                                                                                                                        | Engineer-weeks [estimate] |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Deletions      | Six removals that pay whatever is decided about `/v2`. One of them goes with step 4's freshness work                                                                                        | 7 to 11                   |
+| Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                                                      | 5 to 7                    |
+| Core programme | Durable memo, one repository for the contract, identity, the data path with retention starting from one journey end to end, the answer shape, clean-up, then a go or no-go on a public host | 50 to 72                  |
 
 Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the card store, generated SDKs, tracing, and a refactor of the Search internals.
 
@@ -79,11 +79,13 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 **Claim check.** Every step and deletion in the plan was then checked against the code of `apis` and the four consumers. Most steps had dependants the plan had not named. Consumers release one at a time in the order their pins force, one deletion was deferred and one dropped. A cold read of the contract against its sibling documents removed thirteen contradictions. A threat model of the public surface found fifteen threats, and the design adopts its hardening list, a spend ceiling split by tier and guests on the anonymous tier (`reviews/threat-model.md`). The estimate rose from 40 to 62 engineer-weeks to 63 to 91.
 
+**Independent review.** An independent review of the design led to seven changes. They are the identity round-trip rule, the derived version id that hashes its inputs, shared recovery for inline builds, and a `hold` row for every live card. They are also withdrawal by reference, spend written before a model call, and the single `POST` entry point for answers, which leaves 19 routes.
+
 **What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what the design drops on purpose.
 
 ## Decisions for the owner
 
-Six are decided, on 12 December 2026:
+The one register of owner decisions, decided and open, is `07-migration.md` section 14. It gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, no keys. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
@@ -92,19 +94,12 @@ Six are decided, on 12 December 2026:
 - **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after a build. A DFO dataset goes stale after 7 days, which catches edits made to the graph without an import.
 - **The website draws its preview chart from the version**, after the answer. That means a build for every definite answer it shows.
 
-Six are open. `07-migration.md` section 14 says which step needs every one.
-
-1. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
-2. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
-3. **Postgres.** Whether to pay for high availability (about double the instance) before the memo sits on the answer path, and the recovery targets.
-4. **The v1 freeze date**, once the day-one queries are in.
-5. **The Graph Explorer's model and checks.** Whether they are ever public.
-6. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
+The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
 
 ## The first four weeks
 
 - **Week 1.** Run the day-one queries: keys by account, 30 days of requests by route and caller, slow graph reads. Delete the publish route and lift the FastAPI cap.
-- **Weeks 2 and 3.** The remaining deletions.
+- **Weeks 2 and 3.** The remaining deletions, apart from `graph_generation`, which goes with step 4's freshness work.
 - **Week 4.** Guides as files. Start step 0 with the per-call log line and the recording of a full model and data bank for the eval gate.
 
 `07-migration.md` section 12 gives the split between two engineers.
