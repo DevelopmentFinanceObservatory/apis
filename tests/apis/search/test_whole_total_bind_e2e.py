@@ -27,7 +27,9 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.models.terms.scope_window as scope_window_module
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import BindRequest, BindResult, GeminiBinder
+from dfo_apis.search.binding.whole_reading import YearsAsked, whole_reading
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.doors.request import (
@@ -75,7 +77,6 @@ from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.bind import SlotBindingDraft
 from search.engine.departures import OPERATIONS_NOT_RUN
 from search.engine.entry import parsed as parsed_entry
 from search.engine.region import (
@@ -92,7 +93,6 @@ from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
-from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage

@@ -15,6 +15,7 @@ from typing import Literal, cast
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.binding.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import BindRequest, GeminiBinder, JevBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.outcomes import NoData
@@ -38,7 +39,6 @@ from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
-from search.engine.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _build_part

@@ -8,6 +8,7 @@ from typing import Literal
 
 import pytest
 
+from dfo_apis.search.binding.price_bases import servable_price_bases
 from dfo_apis.search.models.spec.spec import (
     MeasureAxisValue,
     PriceBasisRoute,
@@ -25,7 +26,6 @@ from search.engine.region.facets import _facet_prices
 from search.engine.same_shape import _merged_prices
 from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
-from search.engine.unit.price_bases import servable_price_bases
 from search.engine.unit.refs import PRICES_UNREAD, UnitPrices
 from tests.apis.search.render._helpers import _spec
 from tests.apis.search.test_unit_conversion_offer import (

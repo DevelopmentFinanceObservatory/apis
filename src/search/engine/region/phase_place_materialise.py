@@ -16,6 +16,14 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
+from dfo_apis.search.binding.bind import (
+    SlotBindingDraft,
+    grounded_drafts,
+    left_to_the_engine,
+    narrows_at,
+    sole_option_properties,
+)
+from dfo_apis.search.binding.source_code import pin_binding, unit_refusal
 from dfo_apis.search.families.places.place import (
     ConsultedPresence,
     earth_countries,
@@ -121,13 +129,6 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
-from search.engine.bind import (
-    SlotBindingDraft,
-    grounded_drafts,
-    left_to_the_engine,
-    narrows_at,
-    sole_option_properties,
-)
 from search.engine.clients.graph import (
     EngineGraphClient,
     Facet,
@@ -265,7 +266,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
-from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.unit.base_year import declared_base_year
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies

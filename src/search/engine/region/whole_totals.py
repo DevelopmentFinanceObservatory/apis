@@ -29,6 +29,14 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.binding.whole_reading import (
+    WholeReading,
+    YearsAsked,
+    identity_years,
+    total_label,
+    whole_reading,
+    whole_total_set_of,
+)
 from dfo_apis.search.families.values.bound_values import (
     identity_dataset,
     identity_variables,
@@ -78,14 +86,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_key_axis,
 )
 from search.engine.region.coverage_series import series_held
-from search.engine.retrieval.whole_reading import (
-    WholeReading,
-    YearsAsked,
-    identity_years,
-    total_label,
-    whole_reading,
-    whole_total_set_of,
-)
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

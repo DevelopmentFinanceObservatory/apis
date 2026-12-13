@@ -31,7 +31,7 @@ from dfo_apis.search.binding.binders.base import (
     QuantityRequest,
     StatedWordsRequest,
 )
-from dfo_apis.search.binding.binders.jev_assemble import (
+from dfo_apis.search.binding.binders.jev.assemble import (
     JevAnswers,
     Population,
     SpanSearchExhausted,
@@ -40,12 +40,17 @@ from dfo_apis.search.binding.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from dfo_apis.search.binding.binders.jev_menu import jev_menu
-from dfo_apis.search.binding.binders.jev_request import (
+from dfo_apis.search.binding.binders.jev.menu import jev_menu
+from dfo_apis.search.binding.binders.jev.request import (
     bind_request,
     quantity_request,
     restated_request,
     unread_id,
+)
+from dfo_apis.search.binding.stated_words_read import (
+    implied_values,
+    restricting,
+    serves_beyond_label,
 )
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
@@ -61,7 +66,6 @@ from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.stated_words_read import implied_values, restricting, serves_beyond_label
 
 if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput

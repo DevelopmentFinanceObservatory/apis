@@ -10,10 +10,10 @@ from collections.abc import Mapping, Sequence
 
 from langfuse import Evaluation
 
+from dfo_apis.search.binding.bind import menu_denominator
 from dfo_apis.search.families.series.facts import read_five_tuple
 from promptlab.bindmenu import MenuEntry
 from promptlab.expectations import LegExpectation
-from search.engine.bind import menu_denominator
 from search.engine.clients.graph import EngineGraphClient
 from search.eval.runner import Sample, modal_sample
 

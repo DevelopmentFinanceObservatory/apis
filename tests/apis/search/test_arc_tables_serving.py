@@ -21,6 +21,7 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
+from dfo_apis.search.binding.bind import PopulationKind, SlotBindingDraft, population_kind
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.representative import _shape_disagreement_props
 from dfo_apis.search.families.series.facts import (
@@ -77,7 +78,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import MultiValuedCons
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

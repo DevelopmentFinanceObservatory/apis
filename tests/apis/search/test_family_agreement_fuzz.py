@@ -37,6 +37,7 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible, SpecNotExportable
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
     ResubmitWalk,
@@ -95,7 +96,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     OverCeilingError,
 )
-from search.engine.bind import SlotBindingDraft
 from search.engine.options.population import options_population
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

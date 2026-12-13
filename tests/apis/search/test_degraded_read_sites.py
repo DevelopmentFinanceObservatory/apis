@@ -21,6 +21,7 @@ import pydantic
 import pytest
 
 import dfo_apis.search.families.places.place as place
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
@@ -54,7 +55,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.region import convertibility, grounding, related_read
 from search.engine.region import phase_place_materialise as materialise

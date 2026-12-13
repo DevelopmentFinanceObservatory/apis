@@ -14,6 +14,8 @@ from typing import cast
 import httpx
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
@@ -27,7 +29,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.reads import default_presence, place_scope
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
@@ -41,7 +42,6 @@ from search.engine.retrieval.standard import (
     _admit_standard_members,
     _AdmittedStandardMembers,
 )
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

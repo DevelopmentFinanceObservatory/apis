@@ -12,6 +12,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import _named_free_values
@@ -23,7 +24,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -26,7 +27,6 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.tokens import sentence_from_plan
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.render._helpers import assert_round_trip
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._binders import elected_reply

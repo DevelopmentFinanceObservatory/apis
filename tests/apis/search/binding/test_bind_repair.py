@@ -11,6 +11,22 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.binding.bind import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
+)
+from dfo_apis.search.binding.bind_repair import (
+    FiredDefault,
+    _label_named_in_text,
+    _label_negated_in_text,
+    apply_declared_defaults,
+    apply_named_exclusions,
+    declared_default_slots_named,
+    defaulted_slot_notes,
+    defaulted_slots_named,
+    occurrence_negated,
+)
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
 from dfo_apis.search.reading.model_reads.exclusion_read import (
@@ -23,22 +39,6 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
-from search.engine.bind import (
-    DraftBindingEvidence,
-    DraftBindingKind,
-    SlotBindingDraft,
-)
-from search.engine.bind_repair import (
-    FiredDefault,
-    _label_named_in_text,
-    _label_negated_in_text,
-    apply_declared_defaults,
-    apply_named_exclusions,
-    declared_default_slots_named,
-    defaulted_slot_notes,
-    defaulted_slots_named,
-    occurrence_negated,
-)
 from search.engine.region.phase_rank_bind import _slot_defaults
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply

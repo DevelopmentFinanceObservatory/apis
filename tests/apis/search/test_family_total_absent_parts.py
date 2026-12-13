@@ -12,6 +12,7 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
@@ -21,7 +22,6 @@ from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval import standard
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search import test_equivalent_readings_divert as twins
 from tests.apis.search import test_zero_observation_election as reelection
 from tests.apis.search.support._binders import ReplyBinder, elected_reply

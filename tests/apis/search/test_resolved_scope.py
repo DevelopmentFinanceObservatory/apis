@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -33,7 +34,6 @@ from search.engine.region.result import (
 from search.engine.region.scope import build_scope
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import shape_five_tuple

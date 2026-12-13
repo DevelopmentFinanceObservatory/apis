@@ -13,6 +13,7 @@ from typing import Literal, cast
 
 import pytest
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.bound_values import identity_query, shape_for_part, shape_query
 from dfo_apis.search.models.doors.options_door import (
@@ -103,7 +104,6 @@ from search.engine.region.source_choice import (
     with_withheld_composites,
 )
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

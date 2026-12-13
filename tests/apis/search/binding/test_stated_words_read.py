@@ -8,26 +8,26 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import BindResult, GeminiBinder, JevBinder, StatedWordsRequest
-from dfo_apis.search.binding.binders.jev_request import restated_request
-from dfo_apis.search.families.shape import SlotKeyDraft
-from dfo_apis.search.reading.interpretation import Interpretation
-from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.errors import LLMInfraError
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.region import phase_rank_bind
-from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
-from search.engine.region.state import ResolveState
-from search.engine.stated_words_read import (
+from dfo_apis.search.binding.binders.jev.request import restated_request
+from dfo_apis.search.binding.stated_words_read import (
     STATED_WORDS_SYSTEM_PROMPT,
     StatedWord,
     StatedWordsOutput,
     build_stated_words_prompt,
     word_ratings,
 )
+from dfo_apis.search.families.shape import SlotKeyDraft
+from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.errors import LLMInfraError
+from search.engine.region import phase_rank_bind
+from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
+from search.engine.region.state import ResolveState
+from tests.apis.search.binding.test_bind import shape_draft
 from tests.apis.search.support._binders import FakeAsk, FixedBinder
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.test_bind import shape_draft
 from tests.apis.search.test_qualifier_guard import READER_PERSONS, qualifier_state, run, served_read
 from tests.fixtures import FakeLLM
 

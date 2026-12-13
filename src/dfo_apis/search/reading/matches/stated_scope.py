@@ -53,6 +53,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from dfo_apis.search.binding.bind_repair import occurrence_negated
 from dfo_apis.search.models.spec.scope import Entry, TextOrigin
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
@@ -60,7 +61,6 @@ from dfo_apis.search.reading.words.time_bind import fold_accents, scan_named_yea
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id, provider_option_id
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
-from search.engine.bind_repair import occurrence_negated
 from search.engine.response_cache_keys import normalise_query
 
 # Words that, after a basis word, make it part of another measure ("net worth", "gross

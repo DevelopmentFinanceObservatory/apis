@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
@@ -38,7 +39,6 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.assemble import build_no_data_part
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, now_ms

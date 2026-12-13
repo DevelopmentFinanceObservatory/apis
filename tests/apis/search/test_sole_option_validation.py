@@ -12,12 +12,12 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.binding.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from search.engine.region.phase_election import (
     _keep_the_noun_pinned_property,
     _settle_sole_options,

@@ -12,6 +12,17 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.binding import bind as bind_module
+from dfo_apis.search.binding.bind import (
+    SlotBindingDraft,
+    _build_universal_bind_prompt,
+    _UniversalBindOutput,
+    bind_universal,
+    covered_leaves,
+    rank_elected,
+    reads_bound_values_alike,
+    split_stray_bindings,
+)
 from dfo_apis.search.binding.binders import BindRequest, GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -37,17 +48,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
-from search.engine import bind as bind_module
-from search.engine.bind import (
-    SlotBindingDraft,
-    _build_universal_bind_prompt,
-    _UniversalBindOutput,
-    bind_universal,
-    covered_leaves,
-    rank_elected,
-    reads_bound_values_alike,
-    split_stray_bindings,
-)
 from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet

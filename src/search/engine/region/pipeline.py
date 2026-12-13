@@ -11,7 +11,9 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, pin_binding
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
@@ -104,7 +106,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, late_families_of
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (
@@ -197,7 +198,6 @@ from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
-from search.engine.source_code import SeriesCodeMembers, pin_binding
 from search.engine.spec_build import measure_label_for_partition
 
 logger = logging.getLogger(__name__)
@@ -324,7 +324,7 @@ async def resolve_variable(
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
     (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code
-    (`search.engine.source_code`), which recall reads in place of the embedding resolve
+    (`dfo_apis.search.binding.source_code`), which recall reads in place of the embedding resolve
     (`ResolveState.source_code`). Such a part does not get any UN pass (`_un_pass_skip`). It reads
     only the dataset that files the code, every member of it, as a part naming that source
     does, and each answer's identity binds it (`_read_scope`, `_pin_scope`); its scope and stated sources stay the ones its

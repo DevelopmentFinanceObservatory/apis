@@ -12,13 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.binding.binders.base import BindRequest
-from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.terms.vocab import Axis
-from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
-from search.engine.bind import (
+from dfo_apis.search.binding.bind import (
     _MAX_TAXONOMY_VALUES_SHOWN,
     SlotBindingDraft,
     _display_taxonomy_values,
@@ -27,13 +21,19 @@ from search.engine.bind import (
     _QualifierMenu,
     stated_reading,
 )
-from search.engine.stated_words_read import (
+from dfo_apis.search.binding.binders.base import BindRequest
+from dfo_apis.search.binding.stated_words_read import (
     bound_values_label,
     implied_values,
     restricting,
     served_series,
     serves_beyond_label,
 )
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 
 type Prop = tuple[Axis, str]
 """A constraint slot: its axis and property dcid."""

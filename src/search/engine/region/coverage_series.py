@@ -41,9 +41,9 @@ from search.engine.region.place_set import PlaceSet
 from search.engine.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.bind import SlotBindingDraft
     from search.engine.region.state import ResolveState
 
 

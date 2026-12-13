@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.binding.bind_repair import _label_named_in_text
 from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -23,8 +25,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     match_qualifier_readings,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import _label_named_in_text
 from search.engine.region.place_spans import place_spans, readings_outside_places
 
 

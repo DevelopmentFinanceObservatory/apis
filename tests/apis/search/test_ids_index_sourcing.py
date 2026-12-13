@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.series.facts import FiveTuple as ShapeFiveTuple
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values import bound_values as bound_values_module
@@ -53,7 +54,6 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
-from search.engine.bind import _build_universal_bind_prompt
 from search.engine.options import population as options_population_module
 from search.engine.region import promote_reread as promote_reread_module
 from search.engine.region.phase_rank_bind import _rank_key

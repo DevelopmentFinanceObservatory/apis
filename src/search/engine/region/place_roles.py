@@ -30,6 +30,14 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.binding.bind_repair import word_stated
+from dfo_apis.search.binding.whole_reading import (
+    WholeReading,
+    total_label,
+    whole_population,
+    whole_reading,
+)
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import (
@@ -94,8 +102,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     axis_for_role,
 )
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import word_stated
 from search.engine.interpret import PinnedResolved
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
@@ -105,12 +111,6 @@ from search.engine.region.whole_totals import (
     covers_unpublished,
     named_whole_label,
     requested_years,
-)
-from search.engine.retrieval.whole_reading import (
-    WholeReading,
-    total_label,
-    whole_population,
-    whole_reading,
 )
 
 if TYPE_CHECKING:

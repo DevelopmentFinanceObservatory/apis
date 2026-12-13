@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -90,11 +91,10 @@ from search.engine.departures import (
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.retrieval.retrieve import MemberPopulation
-from search.engine.source_code import SourceCodeRefusal
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
-    from search.engine.bind import SlotBindingDraft
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch

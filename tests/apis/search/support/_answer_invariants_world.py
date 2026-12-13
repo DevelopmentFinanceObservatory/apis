@@ -32,6 +32,7 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.spec import Spec
@@ -53,7 +54,6 @@ from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.runtime import executor as platform_executor
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.events import SentenceEvent

@@ -10,6 +10,13 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, slot_label
+from dfo_apis.search.binding.source_code import stands_for_code
+from dfo_apis.search.binding.whole_reading import (
+    total_label,
+    unread_whole_group,
+    whole_groups_over_identity,
+)
 from dfo_apis.search.families.places import multilaterals
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.series.member_facts import (
@@ -140,7 +147,6 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.departures import members_left_out
 from search.engine.retrieval.derive import upstream_source
 from search.engine.retrieval.download import answer_years, download_facts, window_free
@@ -159,12 +165,6 @@ from search.engine.retrieval.read_plan import (
     unserved_entities,
     unserved_members,
 )
-from search.engine.retrieval.whole_reading import (
-    total_label,
-    unread_whole_group,
-    whole_groups_over_identity,
-)
-from search.engine.source_code import stands_for_code
 from search.engine.unit.conversion import counted_conversion
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 

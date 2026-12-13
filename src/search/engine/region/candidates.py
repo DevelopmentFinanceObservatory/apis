@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.representative import shape_agreement_representative
 from dfo_apis.search.families.series.facts import read_constraints
@@ -61,7 +62,6 @@ from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError

@@ -15,6 +15,8 @@ from typing import NamedTuple
 
 import pytest
 
+from dfo_apis.search.binding.bind import _UniversalBindOutput
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -52,8 +54,6 @@ from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.bind import _UniversalBindOutput
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

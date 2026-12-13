@@ -22,6 +22,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.families.values.bound_values import (
     MEASURE_AXIS_SHAPE_FIELDS,
@@ -90,7 +91,6 @@ from search.engine.region.resubmit_request import (
     served_posted_identity,
 )
 from search.engine.retrieval.coverage import ServedRow
-from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
 
 logger = logging.getLogger(__name__)

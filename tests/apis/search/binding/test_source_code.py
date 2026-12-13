@@ -17,6 +17,12 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.bind import (
+    CandidateMenu,
+    ShapeRating,
+    SlotBindingDraft,
+    _UniversalBindOutput,
+)
 from dfo_apis.search.binding.binders import (
     Binder,
     BindRequest,
@@ -24,10 +30,21 @@ from dfo_apis.search.binding.binders import (
     FallbackBinder,
     GeminiBinder,
     JevBinder,
-    jev_assemble,
 )
 from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.binders.jev import (
+    assemble as jev_assemble,
+)
+from dfo_apis.search.binding.source_code import (
+    SeriesCodeMembers,
+    SourceCodeRefusal,
+    compile_part_code,
+    scan_source_codes,
+    stands_for_code,
+    without_code_words,
+)
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import role_class
 from dfo_apis.search.families.values.bound_values import (
@@ -82,7 +99,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout, interpret
-from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
@@ -93,16 +109,7 @@ from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.source_code import (
-    SeriesCodeMembers,
-    SourceCodeRefusal,
-    compile_part_code,
-    scan_source_codes,
-    stands_for_code,
-    without_code_words,
-)
 from search.engine.spec_build import build_shape_model
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder
@@ -1427,7 +1434,9 @@ def test_a_code_both_members_of_a_dataset_hold_is_one_holder_under_the_dataset(m
         code="LEDGER.CD", provenance=LEDGER, dcids=("sv/north", "sv/south")
     )
     named = SourceScope(allowed=frozenset({LEDGER}), named=True)
-    monkeypatch.setattr("search.engine.source_code.elects_within", lambda _identity, _dcids: True)
+    monkeypatch.setattr(
+        "dfo_apis.search.binding.source_code.elects_within", lambda _identity, _dcids: True
+    )
 
     def stands(read: str) -> bool:
         return stands_for_code(
@@ -2790,13 +2799,13 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
+    from dfo_apis.search.binding.source_code import SeriesCodeMembers
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
     from dfo_data_tools.materialise.facets.candidates import (
         NationalCurrency as MintNationalCurrency,
     )
     from dfo_data_tools.materialise.facets.facets import subject_probe
     from dfo_data_tools.materialise.facets.national_currency import narrow_to_currencies
-    from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,

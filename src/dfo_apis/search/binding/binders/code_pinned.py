@@ -17,17 +17,17 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from dfo_apis.search.binding.binders.assembly import anchored_draft, elected_result
-from dfo_apis.search.binding.binders.base import BindRequest, BindResult
-from dfo_apis.search.binding.binders.house_policy import PolicyPool
-from dfo_apis.search.families.values.bound_values import member_constraint_values
-from search.engine.bind import (
+from dfo_apis.search.binding.bind import (
     SlotBindingDraft,
     _listed_slots,
     _qualifier_menu,
     _UniversalBindOutput,
     ground_bind_output,
 )
+from dfo_apis.search.binding.binders.assembly import anchored_draft, elected_result
+from dfo_apis.search.binding.binders.base import BindRequest, BindResult
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.families.values.bound_values import member_constraint_values
 
 CODE_PINNED_BINDER = "code"
 """The binder name a code-pinned bind states (`BindResult.binder`)."""

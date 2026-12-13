@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.grounding import _ground_answer, _shape_with_taxonomy
 from tests.fixtures import FakeGraph
 

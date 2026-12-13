@@ -10,12 +10,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import shape_population_arcs
 from dfo_apis.search.models.terms.grammar import Slot
-from search.engine.bind import SlotBindingDraft
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

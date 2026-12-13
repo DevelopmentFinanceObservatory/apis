@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
@@ -46,7 +47,6 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractedOperation,
     Extraction,
 )
-from search.engine.bind import SlotBindingDraft
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_operations_e2e import (
     EMPTY_SDMX,

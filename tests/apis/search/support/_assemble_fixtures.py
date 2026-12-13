@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.envelope import (
     Diagnostics,
@@ -24,7 +25,6 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from search.engine.bind import SlotBindingDraft
 from search.engine.spec_build import build_shape_model, build_slot, build_spec
 
 

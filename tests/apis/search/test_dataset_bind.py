@@ -13,6 +13,11 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.binding import bind as bind_module
+from dfo_apis.search.binding.bind import (
+    SlotBindingDraft,
+    _build_universal_bind_prompt,
+)
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.families.values.bound_values import (
@@ -52,11 +57,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
     canonical_identity,
     family_for_five_tuple,
     invariant_bindings,
-)
-from search.engine import bind as bind_module
-from search.engine.bind import (
-    SlotBindingDraft,
-    _build_universal_bind_prompt,
 )
 from search.engine.region import candidates as candidates_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module

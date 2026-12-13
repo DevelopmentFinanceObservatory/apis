@@ -16,6 +16,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -28,7 +29,6 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (

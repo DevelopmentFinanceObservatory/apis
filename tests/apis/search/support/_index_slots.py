@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import shape_query, vocabulary_datasets
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.phase_rank_bind import (
     _match_query_qualifiers,
     _QueryQualifiers,

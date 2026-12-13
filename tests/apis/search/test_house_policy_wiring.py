@@ -21,26 +21,39 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from dfo_apis.search.binding import bind as bind_module
+from dfo_apis.search.binding.bind import (
+    _MEASURING_BIND_SYSTEM_PROMPT,
+    ShapeRating,
+    SlotBindingDraft,
+    _UniversalBindOutput,
+    bind_schema,
+    bind_universal,
+    ground_bind_output,
+    rank_elected,
+)
 from dfo_apis.search.binding.binders import (
     BindRequest,
     BindResult,
     GeminiBinder,
     JevBinder,
-    gemini_decision,
 )
-from dfo_apis.search.binding.binders import jev as jev_module
 from dfo_apis.search.binding.binders.base import PolicyContractError
 from dfo_apis.search.binding.binders.election import held_on_move, reelect
 from dfo_apis.search.binding.binders.gemini import (
+    decision as gemini_decision,
+)
+from dfo_apis.search.binding.binders.gemini.binder import (
     RATED_POOL_FRACTION,
     rated_pool,
     shape_ratings,
     with_valid_requested_all,
 )
-from dfo_apis.search.binding.binders.gemini_decision import DecisionAnswers
+from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
 from dfo_apis.search.binding.binders.house_policy import context_of as policy_context_of
 from dfo_apis.search.binding.binders.house_policy import shape_facts as policy_shape_facts
+from dfo_apis.search.binding.binders.jev import binder as jev_module
 from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import shape_vocabulary
 from dfo_apis.search.models.doors.request import Operation
@@ -74,17 +87,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine import bind as bind_module
-from search.engine.bind import (
-    _MEASURING_BIND_SYSTEM_PROMPT,
-    ShapeRating,
-    SlotBindingDraft,
-    _UniversalBindOutput,
-    bind_schema,
-    bind_universal,
-    ground_bind_output,
-    rank_elected,
-)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
@@ -93,10 +95,10 @@ from search.engine.region.admissibility import rule_four_verdicts
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
 from search.engine.region.state import ResolveState
+from tests.apis.search.binding.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

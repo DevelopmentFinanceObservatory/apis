@@ -17,6 +17,12 @@ from typing import TYPE_CHECKING, get_args
 from pydantic import ValidationError
 
 from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.source_code import (
+    PartCode,
+    SeriesCodeMembers,
+    SourceCodeRefusal,
+    without_code_words,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
@@ -76,12 +82,6 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import EngineOptions
-from search.engine.source_code import (
-    PartCode,
-    SeriesCodeMembers,
-    SourceCodeRefusal,
-    without_code_words,
-)
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions

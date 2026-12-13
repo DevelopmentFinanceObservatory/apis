@@ -13,6 +13,7 @@ from typing import ClassVar, cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.reading_coverage import observed_years
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
@@ -28,7 +29,6 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.region import availability
 from search.engine.region.availability import (

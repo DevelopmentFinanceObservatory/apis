@@ -10,6 +10,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Collection, Mapping, Sequence
 
+from dfo_apis.search.binding.bind import (
+    ShapeRating,
+    SlotBindingDraft,
+    _UniversalBindOutput,
+    bind_universal,
+)
 from dfo_apis.search.binding.binders import (
     Binder,
     BindRequest,
@@ -19,9 +25,8 @@ from dfo_apis.search.binding.binders import (
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
-from dfo_apis.search.binding.binders.jev_request import UNREAD_PREFIX
+from dfo_apis.search.binding.binders.jev.request import UNREAD_PREFIX
 from dfo_apis.search.runtime.clients.jev_client import JevResponse, JevUsage
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput, bind_universal
 from search.engine.region.state import ResolveState
 from tests.fixtures import FakeLLM
 

@@ -32,6 +32,7 @@ import dataclasses
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.reading_coverage import (
     ReadingCoverage,
@@ -49,7 +50,6 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.region.coverage_series import holds_series, requested_window
 from search.engine.region.place_roles import (

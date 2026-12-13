@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
@@ -98,7 +99,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent

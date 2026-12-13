@@ -14,8 +14,8 @@ from dfo_apis.search.binding.binders.base import (
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.fallback import FallbackBinder, Fallbacks, recording_fallbacks
-from dfo_apis.search.binding.binders.gemini import GeminiBinder
-from dfo_apis.search.binding.binders.jev import JevBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.binders.part_log import DirectBinder
 from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.runtime.config import settings

@@ -45,7 +45,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 if TYPE_CHECKING:
-    from search.engine.source_code import SourceCodeRefusal
+    from dfo_apis.search.binding.source_code import SourceCodeRefusal
 
 # The next step a role_not_resolved refusal gives.
 _NAME_A_DIRECTION = 'Put "from" or "to" before a name.'

@@ -23,8 +23,8 @@ pytestmark = pytest.mark.usefixtures(
 
 def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() -> None:
     """A label miss leaves binder bytes intact and humanizes the response Slots."""
+    from dfo_apis.search.binding.bind import _build_universal_bind_prompt
     from dfo_apis.search.families.shape import shape_draft_from
-    from search.engine.bind import _build_universal_bind_prompt
     from search.engine.region.grounding import _ground_answer
 
     properties = [
@@ -169,7 +169,7 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
     )
 
     # Bind A to A1 and B to B1.
-    from search.engine.bind import SlotBindingDraft
+    from dfo_apis.search.binding.bind import SlotBindingDraft
 
     bindings = [
         SlotBindingDraft(axis="what", property_dcid=PROP_A, kind="value", value_dcids=["A1"]),

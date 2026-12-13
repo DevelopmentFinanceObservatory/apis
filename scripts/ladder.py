@@ -41,6 +41,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 sys.path.insert(0, str(_REPO_ROOT))
 
+from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.runtime import config  # noqa: E402
 from dfo_apis.search.runtime.clients.llm import LLM  # noqa: E402
@@ -59,7 +60,6 @@ from promptlab.store import (  # noqa: E402
     CellStore,
     StoreError,
 )
-from search.engine.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
 from search.eval.cases import Case, expectation_hash, load_case_files  # noqa: E402
 from search.eval.live_clients import live_engine_clients  # noqa: E402
 

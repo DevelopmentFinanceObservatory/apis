@@ -391,7 +391,7 @@ async def recall(
     A family of a recalled five-tuple that reads a code of `variable` no recalled family
     there reads joins the pool (`_with_reading_families`).
 
-    `members` are the statistical variables a part's publisher code names (`search.engine.source_code`).
+    `members` are the statistical variables a part's publisher code names (`dfo_apis.search.binding.source_code`).
     They are the candidates, each at score 1.0 and admitted by the request's catalogue as a
     resolve's hits are, and neither resolver is asked, so the part has no UN candidate.
 

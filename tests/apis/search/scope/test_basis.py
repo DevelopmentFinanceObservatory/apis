@@ -24,8 +24,10 @@ import httpx
 import pytest
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import JevBinder, StatedWordsRequest
 from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -89,12 +91,10 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.assemble import with_scope_choices
-from search.engine.bind import SlotBindingDraft
 from search.engine.departures import served_datasets, spec_departure_facts
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,

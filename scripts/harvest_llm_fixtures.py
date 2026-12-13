@@ -229,7 +229,7 @@ def _schema_and_stage(
 
         return Extraction, "extract"
     if schema_name == "_UniversalBindOutput":
-        from search.engine.bind import _UniversalBindOutput
+        from dfo_apis.search.binding.bind import _UniversalBindOutput
 
         return _UniversalBindOutput, "bind"
     if schema_name == "QuantityOutput":
@@ -237,7 +237,7 @@ def _schema_and_stage(
 
         return QuantityOutput, "quantity"
     if schema_name == "StatedWordsOutput":
-        from search.engine.stated_words_read import StatedWordsOutput
+        from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 
         return StatedWordsOutput, "stated_words"
     if schema_name == "ExclusionRead":

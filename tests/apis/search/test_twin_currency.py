@@ -15,13 +15,13 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

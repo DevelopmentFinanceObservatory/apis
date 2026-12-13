@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_apis.search.runtime.config as config
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     LLMMemo,
@@ -31,7 +32,6 @@ from dfo_apis.search.runtime.clients.llm import (
     generate_structured_async,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
-from search.engine.bind import _UniversalBindOutput
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

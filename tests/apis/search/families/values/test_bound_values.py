@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.binding.bind import DraftBindingEvidence, DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.families.values.bound_values import (
     _resolved_family,
@@ -24,7 +25,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.bind import DraftBindingEvidence, DraftBindingKind, SlotBindingDraft
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

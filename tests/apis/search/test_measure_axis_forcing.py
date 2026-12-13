@@ -13,6 +13,7 @@ import pytest
 
 import search.engine.region.phase_election as phase_election_module
 import search.engine.region.phase_rank_bind as phase_rank_bind_module
+from dfo_apis.search.binding.bind import DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -25,7 +26,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.bind import DraftBindingKind, SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall

@@ -12,9 +12,10 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import ApplyPolicies, BindRequest
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
-from dfo_apis.search.binding.binders.jev_assemble import (
+from dfo_apis.search.binding.binders.jev.assemble import (
     ASK_TEXT,
     SPAN_SEARCH_BUDGET,
     Confidence,
@@ -29,8 +30,8 @@ from dfo_apis.search.binding.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from dfo_apis.search.binding.binders.jev_menu import asked_values, jev_menu
-from dfo_apis.search.binding.binders.jev_request import (
+from dfo_apis.search.binding.binders.jev.menu import asked_values, jev_menu
+from dfo_apis.search.binding.binders.jev.request import (
     SPAN_MEASURE,
     bind_request,
     quantity_request,
@@ -47,7 +48,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.region.phase_rank_bind import _HousePolicyStep
 
 pytestmark = pytest.mark.usefixtures(

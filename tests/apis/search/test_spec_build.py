@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -48,7 +49,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import antichain_minimal_rows
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.statvar_members.digest import member_family_of
-from search.engine.bind import SlotBindingDraft
 from search.engine.spec_build import (
     NO_MEASURE_LABEL,
     MeasureLabel,

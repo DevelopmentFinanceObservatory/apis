@@ -8,6 +8,7 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.shape import ShapeDraft
@@ -61,7 +62,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import WarningKey, warning_key

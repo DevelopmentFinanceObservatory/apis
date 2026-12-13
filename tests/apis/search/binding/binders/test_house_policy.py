@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-_AUDIT_CASES = Path(__file__).parents[2] / "fixtures" / "house_policy" / "policy_audit_cases.json"
+_AUDIT_CASES = Path(__file__).parents[4] / "fixtures" / "house_policy" / "policy_audit_cases.json"
 
 _CASE_SYSTEMS: Mapping[str, HouseDefaultCase] = {"purposeCode": "sector"}
 _WANTED: Mapping[HouseDefaultCase, str] = {

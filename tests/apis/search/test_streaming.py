@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 import search.engine.app as app_module
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
@@ -70,7 +71,6 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from search.engine.app import _ENVELOPE, classify_search_exception
-from search.engine.bind import _UniversalBindOutput
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async, resolve_events
 from search.engine.events import (

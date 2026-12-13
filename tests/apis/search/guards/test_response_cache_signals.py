@@ -46,8 +46,8 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 # - "request": building a binder request (`BindRequest.query_text`,
 #   `QuantityRequest.query_text`), each of whose readers is listed here.
 _COVERED = {
-    ("jev.py", "quantity", "request.query_text"): (1, "jev"),
-    ("jev_request.py", "bind_request", "request.query_text"): (3, "jev"),
+    ("binder.py", "quantity", "request.query_text"): (1, "jev"),
+    ("request.py", "bind_request", "request.query_text"): (3, "jev"),
     ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_default_disclosures", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_query_rule_facts", "state.query_text"): (1, "whole text"),

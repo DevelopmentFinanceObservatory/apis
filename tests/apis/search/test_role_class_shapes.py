@@ -20,7 +20,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput, restricting
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -98,7 +100,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import core as search_core
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.departures import warning_key
 from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
@@ -128,7 +129,6 @@ from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.stated_words_read import StatedWordsOutput, restricting
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply

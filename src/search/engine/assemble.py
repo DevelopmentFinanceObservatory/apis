@@ -107,6 +107,7 @@ from search.engine.departures import (
 from search.engine.skills import match_spec_skills
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.source_code import SourceCodeRefusal
     from dfo_apis.search.models.spec.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
         NearestRealSpec,
         Spec,
@@ -115,7 +116,6 @@ if TYPE_CHECKING:
         GraphRef,
     )
     from search.engine.region.result import RegionResult
-    from search.engine.source_code import SourceCodeRefusal
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"

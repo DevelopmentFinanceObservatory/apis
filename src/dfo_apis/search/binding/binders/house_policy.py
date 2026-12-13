@@ -75,6 +75,7 @@ from dataclasses import dataclass, replace
 from operator import attrgetter
 from typing import Literal, get_args
 
+from dfo_apis.search.binding.bind import stated_reading
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import shape_part_datasets
 from dfo_apis.search.models.spec.scope import Entry
@@ -89,7 +90,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.bind import stated_reading
 
 type PolicyName = Literal[
     "nominal_vs_va",

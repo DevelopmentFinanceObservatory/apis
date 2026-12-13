@@ -16,6 +16,23 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import (
+    CandidateMenu,
+    SlotBindingDraft,
+    _slot_name,
+    _UniversalBindOutput,
+    grounded_drafts,
+    rank_elected,
+    sole_option_properties,
+    split_stray_bindings,
+    stated_reading,
+)
+from dfo_apis.search.binding.bind_repair import (
+    _label_has_negated_occurrence,
+    _label_named_in_text,
+    _label_negated_in_text,
+    _names_trigger_word,
+)
 from dfo_apis.search.binding.binders import (
     BindRequest,
     BindResult,
@@ -33,7 +50,7 @@ from dfo_apis.search.binding.binders.election import (
     same_reading,
     still_unplaced,
 )
-from dfo_apis.search.binding.binders.gemini_decision import DecisionFailure, decide
+from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
 from dfo_apis.search.binding.binders.house_policy import (
     POLICY_ORDER,
     Context,
@@ -47,10 +64,11 @@ from dfo_apis.search.binding.binders.house_policy import (
     differ_on_basis,
     shape_facts,
 )
-from dfo_apis.search.binding.binders.jev import JevFailure
-from dfo_apis.search.binding.binders.jev_menu import describe
-from dfo_apis.search.binding.binders.jev_request import move_questions
+from dfo_apis.search.binding.binders.jev.binder import JevFailure
+from dfo_apis.search.binding.binders.jev.menu import describe
+from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.binders.part_log import elapsed_ms
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, names_only_code
 from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple, read_name
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -211,23 +229,6 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.bind import (
-    CandidateMenu,
-    SlotBindingDraft,
-    _slot_name,
-    _UniversalBindOutput,
-    grounded_drafts,
-    rank_elected,
-    sole_option_properties,
-    split_stray_bindings,
-    stated_reading,
-)
-from search.engine.bind_repair import (
-    _label_has_negated_occurrence,
-    _label_named_in_text,
-    _label_negated_in_text,
-    _names_trigger_word,
-)
 from search.engine.clients.graph import (
     DetectedSV,
     default_families_of,
@@ -307,7 +308,6 @@ from search.engine.region.value_labels import (
     value_names,
 )
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
-from search.engine.source_code import SeriesCodeMembers, names_only_code
 
 logger = logging.getLogger(__name__)
 

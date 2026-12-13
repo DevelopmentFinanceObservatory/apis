@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     Operation,
@@ -67,7 +68,6 @@ from search.engine.region.whole_totals import named_whole_label
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
-from search.engine.retrieval.whole_reading import total_label
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 

@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.terms.grammar import Binding, BindingSet, BindingUnbound, BindingValue
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.config import settings
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import FixedBindReplyLLM, RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft
 from dfo_apis.search.families.values.bound_values import _expand_values
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
@@ -94,7 +95,6 @@ from dfo_data_tools.materialise.output.reshape import (
 )
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine import response_cache_flow
-from search.engine.bind import ShapeRating, SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord

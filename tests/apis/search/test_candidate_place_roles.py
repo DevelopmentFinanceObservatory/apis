@@ -31,6 +31,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
@@ -62,7 +63,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_async
 from search.engine.interpret import Recall
 from search.engine.region import (

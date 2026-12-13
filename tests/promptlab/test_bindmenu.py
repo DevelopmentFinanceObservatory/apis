@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding import bind as bind_module
+from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.frame import door_frame
 from dfo_apis.search.reading.interpretation import Interpretation
@@ -11,8 +13,6 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from promptlab.bindmenu import BindMenuError, parse_menu, truncate_menu
-from search.engine import bind as bind_module
-from search.engine.bind import _build_universal_bind_prompt
 
 VARIABLE = "gdp per capita"
 

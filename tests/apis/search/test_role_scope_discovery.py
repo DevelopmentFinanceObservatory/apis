@@ -8,12 +8,12 @@ import functools
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.retrieve import (
     Materialised,

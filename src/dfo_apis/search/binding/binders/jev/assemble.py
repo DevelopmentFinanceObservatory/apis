@@ -26,6 +26,15 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from dfo_apis.search.binding.bind import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
+    _UniversalBindOutput,
+    ground_bind_output,
+    stated_reading,
+    validate_requested_all_bindings,
+)
 from dfo_apis.search.binding.binders.assembly import anchored_draft, elected_result
 from dfo_apis.search.binding.binders.base import BindResult
 from dfo_apis.search.binding.binders.election import (
@@ -33,7 +42,7 @@ from dfo_apis.search.binding.binders.election import (
     holds_requested_slots,
     mentioned_drafts,
 )
-from dfo_apis.search.binding.binders.gemini import (
+from dfo_apis.search.binding.binders.gemini.binder import (
     RATED_POOL_FRACTION,
     near_best,
     nominated_near_best,
@@ -44,14 +53,14 @@ from dfo_apis.search.binding.binders.house_policy import (
     PolicyName,
     PolicyPool,
 )
-from dfo_apis.search.binding.binders.jev_menu import (
+from dfo_apis.search.binding.binders.jev.menu import (
     AXIS_FIELDS,
     JevMenu,
     Prop,
     asked_values,
     prop_id,
 )
-from dfo_apis.search.binding.binders.jev_request import (
+from dfo_apis.search.binding.binders.jev.request import (
     NONE,
     NONE_OF_THESE,
     SPAN_MEASURE,
@@ -70,15 +79,6 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.bind import (
-    DraftBindingEvidence,
-    DraftBindingKind,
-    SlotBindingDraft,
-    _UniversalBindOutput,
-    ground_bind_output,
-    stated_reading,
-    validate_requested_all_bindings,
-)
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."
 

@@ -53,6 +53,7 @@ from typing import Final, Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
 
+from dfo_apis.search.binding.price_bases import with_price_bases
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -98,7 +99,6 @@ from search.engine.unit.conversion_catalogue import (
     conversion_catalogue_unavailable,
     current_conversion_catalogue,
 )
-from search.engine.unit.price_bases import with_price_bases
 
 type PriceBasis = Literal["current", "constant"]
 type YearRun = tuple[int, int]

@@ -15,6 +15,8 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.binding import bind as bind_module
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import RoleKeys
@@ -29,8 +31,6 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine import bind as bind_module
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.region import alternate_guard, phase_place_materialise
 from search.engine.region import candidates as candidates_module

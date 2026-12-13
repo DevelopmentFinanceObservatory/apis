@@ -6,6 +6,7 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import NoDataReason
@@ -18,7 +19,6 @@ from dfo_apis.search.render.parts.no_data import (
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.scope.sources import SourceReference
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
-from search.engine.source_code import SourceCodeRefusal
 
 # Refusal wording by reason.
 

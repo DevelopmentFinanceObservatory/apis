@@ -18,16 +18,16 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from dfo_apis.search.binding.bind import stated_reading
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import SupportsLLM, for_stage, generate_structured_async
 from dfo_data_tools.indexes.code_index.model.scope_conventions import grouping_of
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
-from search.engine.bind import stated_reading
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
-    from search.engine.bind import SlotBindingDraft
 
 
 class StatedWord(BaseModel):

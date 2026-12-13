@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, SourceCodeRefusal
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
@@ -135,7 +136,6 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import ResolveState
-from search.engine.source_code import SeriesCodeMembers, SourceCodeRefusal
 from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

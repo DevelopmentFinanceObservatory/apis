@@ -32,10 +32,10 @@ from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition
+from tests.apis.search.binding.test_llm_transport import install_scripted_models
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.apis.search.support._options_fixtures import options_request
-from tests.apis.search.test_llm_transport import install_scripted_models
 from tests.conftest import OfflineContractViolation
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 

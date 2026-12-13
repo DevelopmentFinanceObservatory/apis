@@ -12,6 +12,7 @@ import string
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import (
     BindRequest,
     BindResult,
@@ -23,15 +24,16 @@ from dfo_apis.search.binding.binders import (
     ShadowBinder,
     StatedWordsRequest,
     configured_binder,
-    jev_assemble,
     recording_fallbacks,
     routes_to_jev,
 )
-from dfo_apis.search.binding.binders import jev as jev_module
 from dfo_apis.search.binding.binders.base import PolicyContractError
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
-from dfo_apis.search.binding.binders.jev import JevCall, member_population, member_populations
-from dfo_apis.search.binding.binders.jev_assemble import (
+from dfo_apis.search.binding.binders.jev import (
+    assemble as jev_assemble,
+)
+from dfo_apis.search.binding.binders.jev import binder as jev_module
+from dfo_apis.search.binding.binders.jev.assemble import (
     Confidence,
     JevAnswers,
     assemble,
@@ -40,8 +42,13 @@ from dfo_apis.search.binding.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from dfo_apis.search.binding.binders.jev_menu import jev_menu
-from dfo_apis.search.binding.binders.jev_request import (
+from dfo_apis.search.binding.binders.jev.binder import (
+    JevCall,
+    member_population,
+    member_populations,
+)
+from dfo_apis.search.binding.binders.jev.menu import jev_menu
+from dfo_apis.search.binding.binders.jev.request import (
     bind_request,
     move_questions,
     quantity_request,
@@ -68,11 +75,10 @@ from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine import core
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
+from tests.apis.search.binding.test_stated_words_read import COMPLETION, FEMALE, LIFE_EXPECTANCY
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.apis.search.support._builders import sv_arcs
 from tests.apis.search.support._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
-from tests.apis.search.test_stated_words_read import COMPLETION, FEMALE, LIFE_EXPECTANCY
 from tests.data_tools.indexes.statvar_members.role_grid import synthetic_index
 from tests.data_tools.release.support import serving_index
 

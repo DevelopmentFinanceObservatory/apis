@@ -70,13 +70,13 @@ from search.engine.retrieval.role_scope import (
 from search.engine.retrieval.standard import _bind_aware_order
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.bind import SlotBindingDraft
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.engine.retrieval.retrieve import (
         BoundValuesUnrealisable,

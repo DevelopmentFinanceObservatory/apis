@@ -12,9 +12,9 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.alternate_guard import AlternateJudge, offered_alternates, query_pins
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes

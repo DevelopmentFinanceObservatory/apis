@@ -13,15 +13,11 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.pipeline import resolve_variable
-from tests.apis.search.support._binders import ReplyBinder, elected_reply
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_candidates_member_count_ordering import (
+from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,
     MEAS_PROP_1,
     MEAS_QUAL_1,
@@ -32,6 +28,10 @@ from tests.apis.search.test_candidates_member_count_ordering import (
     real_row,
     sv_node,
 )
+from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
     E2E_SV_DCID,

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, slot_label
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.facts import read_declared_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft
@@ -25,7 +26,6 @@ from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.closest_match import substituted_measure_fact

@@ -17,6 +17,8 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.runtime.clients.llm as llm_module
+from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.binding.bind_repair import apply_named_exclusions
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
@@ -47,8 +49,6 @@ from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import apply_named_exclusions
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry import raw_text

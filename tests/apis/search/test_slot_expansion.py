@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
     bound_values_from_bindings,
@@ -13,7 +14,6 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

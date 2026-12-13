@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.bound_values import (
     _expand_values,
@@ -10,7 +11,6 @@ from dfo_apis.search.families.values.bound_values import (
     source_binding,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.promote_state import _PromoteState

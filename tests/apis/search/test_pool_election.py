@@ -22,7 +22,9 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
@@ -34,7 +36,6 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import DetectedSV, Detection
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
 from search.engine.region import phase_intake, pipeline
@@ -42,7 +43,6 @@ from search.engine.region.phase_rank_bind import _dataset_candidates
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPool
-from search.engine.stated_words_read import StatedWord, StatedWordsOutput
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -44,6 +44,7 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date
 
+from dfo_apis.search.binding.whole_reading import identity_years, whole_reading
 from dfo_apis.search.families.values.bound_values import identity_dataset, served_members
 from dfo_apis.search.models.spec.scope import (
     Option,
@@ -81,7 +82,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.region.coverage_series import series_held, series_span
-from search.engine.retrieval.whole_reading import identity_years, whole_reading
 
 _SIDE_AXIS: dict[ScopeAxis, RoleAxis] = {"donor": "origin", "recipient": "destination"}
 _REBOUND = {row.dataset: row.rebound for row in BILATERAL_SOURCES}

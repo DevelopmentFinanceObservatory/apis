@@ -8,10 +8,10 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import Binder, GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.phase_rank_bind import _open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

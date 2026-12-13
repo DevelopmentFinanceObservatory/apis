@@ -47,8 +47,8 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-    from search.engine.bind import SlotBindingDraft
 
 # Where a context's probe places come from: the shape's bound places, the members a
 # role-bearing shape's materialisation discovered, or a default scope, which is every place

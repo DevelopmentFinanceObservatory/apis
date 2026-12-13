@@ -619,7 +619,7 @@ def test_a_codeindex_built_with_no_datasets_at_all_reads_unknown():
 
 
 def test_every_constraint_property_of_the_fixture_index_has_a_plain_name():
-    """A slot is named by its plain name (`search.engine.bind.slot_label`), so every
+    """A slot is named by its plain name (`dfo_apis.search.binding.bind.slot_label`), so every
     constraint property of a StatVar row declares one, as a code system or a slot."""
     index = load_index(INDEX_FIXTURE)
     properties = {

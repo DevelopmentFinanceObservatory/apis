@@ -45,6 +45,11 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
+from dfo_apis.search.binding.bind import (
+    SlotBindingDraft,
+    _build_universal_bind_prompt,
+    _UniversalBindOutput,
+)
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -158,11 +163,6 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.bind import (
-    SlotBindingDraft,
-    _build_universal_bind_prompt,
-    _UniversalBindOutput,
-)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _unbound_terms

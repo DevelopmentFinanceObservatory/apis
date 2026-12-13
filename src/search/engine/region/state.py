@@ -19,7 +19,9 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
 from dfo_apis.search.binding.binders import Binder, BindResult, GeminiBinder
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
@@ -142,7 +144,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (
@@ -188,7 +189,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import role_members_served
 from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
-from search.engine.source_code import SeriesCodeMembers, not_held
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
@@ -1371,7 +1371,7 @@ class ResolveState:
     # (`composite_answer.ComponentReads.catalogue`). `resolve_variable` captures it. A state
     # built elsewhere contains None, and its reads use the catalogue bound when they run.
     request_catalogue: Catalogue | None = None
-    # The statistical variables the part's publisher code names (`search.engine.source_code`), which recall
+    # The statistical variables the part's publisher code names (`dfo_apis.search.binding.source_code`), which recall
     # reads in place of the embedding resolve (`interpret.recall`), or `None` when the part
     # names no code.
     source_code: SeriesCodeMembers | None = None

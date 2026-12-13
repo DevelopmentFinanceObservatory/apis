@@ -11,6 +11,20 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import (
+    SlotBindingDraft,
+    claim_needs_walk,
+    validate_requested_all_bindings,
+)
+from dfo_apis.search.binding.bind_repair import (
+    FiredDefault,
+    apply_broad_readings,
+    apply_declared_defaults,
+    apply_named_exclusions,
+    apply_shape_slot_defaults,
+    defaulted_slot_notes,
+    defaulted_slots_named,
+)
 from dfo_apis.search.binding.binders import StatedWordsRequest
 from dfo_apis.search.binding.binders.house_policy import slot_values
 from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
@@ -74,20 +88,6 @@ from dfo_apis.search.scope.vocabulary import measure_basis_option_id
 from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
-from search.engine.bind import (
-    SlotBindingDraft,
-    claim_needs_walk,
-    validate_requested_all_bindings,
-)
-from search.engine.bind_repair import (
-    FiredDefault,
-    apply_broad_readings,
-    apply_declared_defaults,
-    apply_named_exclusions,
-    apply_shape_slot_defaults,
-    defaulted_slot_notes,
-    defaulted_slots_named,
-)
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
 from search.engine.departures import whole_total_ended_fact
 from search.engine.region.admissibility import draft_evidence

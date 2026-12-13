@@ -14,12 +14,12 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.search.binding.bind import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import RoleKeys
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.scope.sources import SourceScope
-from search.engine.bind import DraftBindingEvidence, SlotBindingDraft
 from search.engine.region.alternate_guard import (
     AlternateJudge,
     DerivedReading,

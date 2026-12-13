@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
@@ -15,7 +16,6 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
-from search.engine.bind import SlotBindingDraft
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, offline_resolve

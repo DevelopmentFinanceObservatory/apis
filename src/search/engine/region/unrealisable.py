@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, slot_label, sole_option_properties
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import without_values
 from dfo_apis.search.models.parts.envelope import Warning
@@ -37,7 +38,6 @@ from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft, slot_label, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.region.materialise_step import Departed
 from search.engine.region.phase_election import _settle_sole_options

@@ -48,6 +48,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import default_place_scope_message
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
@@ -57,7 +58,6 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
-from search.engine.bind import SlotBindingDraft
 from search.engine.region import (
     candidate_grounding,
     grounding,

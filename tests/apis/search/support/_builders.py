@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role
 from dfo_apis.search.families.values.bound_values import (
     MeasurePartition,
@@ -40,7 +41,6 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft
 from search.engine.region import related_read as related_read_module
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.candidates import (

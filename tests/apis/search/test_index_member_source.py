@@ -14,6 +14,7 @@ import pytest
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from search.engine.bind import SlotBindingDraft
 from search.engine.options.population import options_population
 from search.engine.options.population_memo import _population_key
 from search.engine.region.grounding import _shape_with_taxonomy

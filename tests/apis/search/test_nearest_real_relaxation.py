@@ -10,6 +10,7 @@ import functools
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
@@ -37,7 +38,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPresence,
     scope_of_places,
 )
-from search.engine.bind import SlotBindingDraft
 from search.engine.region import grounding as grounding_module
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.place_context import PlaceContext, PlaceMode, UnsettledPlace

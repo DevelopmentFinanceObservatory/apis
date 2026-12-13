@@ -7,6 +7,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
+from dfo_apis.search.binding.whole_reading import (
+    plain_whole_set,
+    total_label,
+    whole_groups_over_identity,
+)
 from dfo_apis.search.families.axis import classify_axis
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
@@ -107,11 +112,6 @@ from search.engine.region.grounding import (
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.whole_totals import containing_reading, with_containing_total
-from search.engine.retrieval.whole_reading import (
-    plain_whole_set,
-    total_label,
-    whole_groups_over_identity,
-)
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
 

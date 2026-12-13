@@ -22,6 +22,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.binding.source_code import PartCode, SeriesCodeMembers
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import shape_datasets, shape_listed_rows
 from dfo_apis.search.models.doors.request import (
@@ -85,7 +86,6 @@ from search.engine.interpret import Detected, detect_measure
 from search.engine.region.flow_governance import governs
 from search.engine.region.result import with_departure_facts
 from search.engine.retrieval.topics import is_topic_candidate
-from search.engine.source_code import PartCode, SeriesCodeMembers
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact

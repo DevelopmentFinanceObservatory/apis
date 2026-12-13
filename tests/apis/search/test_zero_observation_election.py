@@ -14,7 +14,9 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, Operation, ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
@@ -24,7 +26,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import force_full_facets
 from search.engine.region import (
     candidate_collapse,
@@ -36,7 +37,6 @@ from search.engine.region.pipeline import (
     resolve_variable,
 )
 from search.engine.region.state import EngineOptions, ResolveState
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

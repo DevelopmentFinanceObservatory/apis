@@ -18,6 +18,10 @@ from functools import cached_property
 from typing import Literal
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.binding.bind_repair import (
+    declared_default_slots_named,
+    declared_default_words_named,
+)
 from dfo_apis.search.binding.binders import Binder, Fallbacks
 from dfo_apis.search.models.doors.request import (
     Operation,
@@ -67,10 +71,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-)
-from search.engine.bind_repair import (
-    declared_default_slots_named,
-    declared_default_words_named,
 )
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms

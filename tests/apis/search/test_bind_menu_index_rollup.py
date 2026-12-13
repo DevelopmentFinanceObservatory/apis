@@ -13,12 +13,12 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, _build_universal_bind_prompt
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
-from search.engine.bind import SlotBindingDraft, _build_universal_bind_prompt
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._binders import elected_reply
@@ -325,8 +325,8 @@ def _synthetic_flat_index() -> CodeIndex:
 
 
 def test_a_flat_index_sourced_systems_menu_is_its_values_unrolled(monkeypatch):
+    from dfo_apis.search.binding import bind as bind_module
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-    from search.engine import bind as bind_module
 
     monkeypatch.setattr(bind_module, "get_index", lambda: _synthetic_flat_index())
 

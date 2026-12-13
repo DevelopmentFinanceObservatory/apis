@@ -7,6 +7,7 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
     apply_declaration_version,
@@ -59,7 +60,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.bind import SlotBindingDraft
 from search.engine.departures import measure_not_applied, price_basis_not_applied
 from search.engine.region.convertibility import served_units
 from search.engine.region.facets import national_currency_unservable

@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
+from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import declared_datasets
@@ -73,7 +74,6 @@ from search.engine.region.whole_totals import (
     side_classes,
 )
 from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.whole_reading import total_label
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.

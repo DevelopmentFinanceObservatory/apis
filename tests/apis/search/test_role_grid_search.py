@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
@@ -74,7 +75,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
 )
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _served_members
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft

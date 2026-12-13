@@ -13,6 +13,8 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -30,13 +32,11 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._conjoin_fixtures import member_departure_texts, member_departures
 from tests.apis.search.support._fake_coverage import (

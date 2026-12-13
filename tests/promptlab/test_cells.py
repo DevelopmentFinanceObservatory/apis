@@ -149,9 +149,9 @@ def _cell_manifest() -> CellManifest:
 
 def _fake_llm_for_bind_cell(capture: CaptureStore, rung: Rung) -> FakeLLM:
     """Build a FakeLLM fixture for each captured, truncated bind prompt."""
+    from dfo_apis.search.binding.bind import _UniversalBindOutput, bind_schema
     from promptlab.bindmenu import parse_menu, truncate_menu
     from promptlab.compose import compose
-    from search.engine.bind import _UniversalBindOutput, bind_schema
 
     bind_system = compose(rung.bind)
     canned = _UniversalBindOutput(chosen_shape_index=0, bindings=[], also_plausible=[], ask=None)
@@ -379,8 +379,8 @@ def test_aggregate_extract_scores_computes_rates():
 
 
 def _bind_call_record(variable: str) -> CallRecord:
+    from dfo_apis.search.binding.bind import _build_universal_bind_prompt
     from dfo_apis.search.families.shape import ShapeDraft
-    from search.engine.bind import _build_universal_bind_prompt
 
     shapes = [
         ShapeDraft(

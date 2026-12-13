@@ -12,6 +12,14 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.bind import (
+    ShapeRating,
+    SlotBindingDraft,
+    _UniversalBindOutput,
+    bind_schema,
+    bind_universal,
+    ground_bind_output,
+)
 from dfo_apis.search.binding.binders import (
     Binder,
     FallbackBinder,
@@ -21,6 +29,7 @@ from dfo_apis.search.binding.binders import (
     ShadowBinder,
 )
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.source_code import SeriesCodeMembers
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
@@ -35,14 +44,6 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.bind import (
-    ShapeRating,
-    SlotBindingDraft,
-    _UniversalBindOutput,
-    bind_schema,
-    bind_universal,
-    ground_bind_output,
-)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
@@ -64,7 +65,6 @@ from search.engine.region.state import (
     ValueRule,
 )
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.source_code import SeriesCodeMembers
 from tests.apis.search import test_candidates_measure_partition_absent as measure_partition_absent
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply

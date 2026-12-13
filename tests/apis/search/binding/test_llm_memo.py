@@ -16,6 +16,7 @@ from google.genai.types import GenerateContentConfig, ThinkingConfig, ThinkingLe
 from pydantic import BaseModel, create_model
 
 import dfo_apis.search.runtime.clients.llm as llm_module
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -28,7 +29,6 @@ from dfo_apis.search.runtime.clients.llm import (
     reseeded,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
-from search.engine.bind import _UniversalBindOutput
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
 
@@ -123,7 +123,7 @@ _HIT_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
 def _fixture(schema_name: str) -> dict:
     """Load a recorded response for the named schema."""
-    with open(Path(__file__).resolve().parents[2] / "fixtures" / "llm_responses.json") as f:
+    with open(Path(__file__).resolve().parents[3] / "fixtures" / "llm_responses.json") as f:
         responses = json.load(f)
     key = next(k for k in responses if k.startswith(f"{schema_name}@"))
     return responses[key]

@@ -416,7 +416,7 @@ class DatasetDeclaration:
     (`search.engine.region.phase_rank_bind._names_answering_dataset`), so a label
     word true of only some rows would drop that qualifier with no refusal.
     `description` says in one plain sentence what the table measures. The bind
-    menu's source slot shows it beside the label (`search.engine.bind`). `opt_in`
+    menu's source slot shows it beside the label (`dfo_apis.search.binding.bind`). `opt_in`
     marks a table a question answers from only when it names the table, or on a
     five-tuple no other table publishes (the imputed multilateral sectors table).
     Any other table (CRS) answers any question its five-tuples fit. Several

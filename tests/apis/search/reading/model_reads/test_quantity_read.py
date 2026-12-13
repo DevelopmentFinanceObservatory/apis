@@ -7,16 +7,16 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput, build_quantity_prompt
-from search.engine.bind import (
+from dfo_apis.search.binding.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     _build_universal_bind_prompt,
     _UniversalBindOutput,
 )
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput, build_quantity_prompt
+from tests.apis.search.binding.test_bind import shape_draft
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_bind import shape_draft
 from tests.fixtures import FakeLLM
 
 pytestmark = pytest.mark.usefixtures(

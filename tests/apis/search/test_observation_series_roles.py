@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pydantic
 import pytest
 
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
@@ -33,7 +34,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     UpstreamResponseError,
 )
-from search.engine.bind import _UniversalBindOutput
 from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
 from search.engine.region.pipeline import resolve_variable

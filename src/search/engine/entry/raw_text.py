@@ -19,6 +19,7 @@ from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 
+from dfo_apis.search.binding.source_code import PartCode, compile_part_code, scan_source_codes
 from dfo_apis.search.models.doors.request import (
     Operation,
     RawTextInput,
@@ -219,7 +220,6 @@ from search.engine.region.state import (
 )
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
-from search.engine.source_code import PartCode, compile_part_code, scan_source_codes
 from search.engine.sources.wire import listed_sources, with_entry
 
 logger = logging.getLogger(__name__)

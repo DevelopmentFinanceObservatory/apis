@@ -13,6 +13,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, identity_shape_for
 from dfo_apis.search.families.values.bound_values import OptionServedFact, SeriesRows
 from dfo_apis.search.models.doors.request import (
@@ -50,7 +51,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.bind import SlotBindingDraft
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,

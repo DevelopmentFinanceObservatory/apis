@@ -27,7 +27,10 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.binders import Binder, GeminiBinder, JevBinder, jev_assemble
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.binders import Binder, GeminiBinder, JevBinder
+from dfo_apis.search.binding.binders.jev import assemble as jev_assemble
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.bound_values import identity_dataset, identity_query
 from dfo_apis.search.models.doors.request import (
     Operation,
@@ -83,7 +86,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.entry import raw_text
 from search.engine.region import phase_rank_bind as rank_bind_module
 from search.engine.region import pipeline as pipeline_module
@@ -91,7 +93,6 @@ from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.observations.dispatch import PreviewReader
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.state import ResolveState
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinder, nominee_ratings

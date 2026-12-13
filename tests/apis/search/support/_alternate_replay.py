@@ -26,10 +26,10 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.spec import Spec
-from search.engine import bind as bind_module
 from search.engine.region import (
     candidate_admission,
     candidate_collapse,

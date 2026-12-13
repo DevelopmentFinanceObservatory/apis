@@ -39,12 +39,14 @@ from typing import Literal
 import httpx
 import pytest
 
-from dfo_apis.search.binding.binders import GeminiBinder, JevBinder, gemini_decision
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.binders import GeminiBinder, JevBinder
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
-from dfo_apis.search.binding.binders.gemini_decision import DecisionAnswers, DecisionFailure
-from dfo_apis.search.binding.binders.jev import JevCall, JevFailure
-from dfo_apis.search.binding.binders.jev_menu import jev_menu
-from dfo_apis.search.binding.binders.jev_request import bind_request
+from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
+from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, DecisionFailure
+from dfo_apis.search.binding.binders.jev.binder import JevCall, JevFailure
+from dfo_apis.search.binding.binders.jev.menu import jev_menu
+from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import sum_usage
@@ -57,7 +59,6 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, In
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState

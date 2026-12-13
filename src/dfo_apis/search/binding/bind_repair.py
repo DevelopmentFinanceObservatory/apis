@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.matches.qualifier_match import (
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     ShapeSlotDefault,
 )
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
-from search.engine.bind import SlotBindingDraft
 
 if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut

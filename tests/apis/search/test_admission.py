@@ -8,6 +8,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -18,7 +19,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet, PlaceSetKind
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

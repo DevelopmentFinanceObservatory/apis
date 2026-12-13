@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     RawTextInput,
@@ -25,7 +26,6 @@ from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMP
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

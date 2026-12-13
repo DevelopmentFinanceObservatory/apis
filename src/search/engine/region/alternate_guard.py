@@ -39,6 +39,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.bind import missing_value_reads_open
 from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
@@ -77,16 +78,15 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
-from search.engine.bind import missing_value_reads_open
 from search.engine.region.qualifier_readings import reading_for_shape
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
-    from search.engine.bind import SlotBindingDraft
 
 _QUALIFIER_AXIS = "measurementQualifier"
 

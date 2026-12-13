@@ -8,9 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.binding.binders.base import PolicyContractError
-from dfo_apis.search.families.values.bound_values import pair_datasets
-from search.engine.bind import (
+from dfo_apis.search.binding.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,
     covered_leaves,
@@ -18,7 +16,9 @@ from search.engine.bind import (
     reads_bound_values_alike,
     stated_reading,
 )
-from search.engine.bind_repair import _label_named_in_text
+from dfo_apis.search.binding.bind_repair import _label_named_in_text
+from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.families.values.bound_values import pair_datasets
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.house_policy import PolicyChoice

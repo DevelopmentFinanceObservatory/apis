@@ -45,7 +45,7 @@ from dfo_apis.search.binding.binders.base import (
     QuantityRequest,
     StatedWordsRequest,
 )
-from dfo_apis.search.binding.binders.jev import JevFailure
+from dfo_apis.search.binding.binders.jev.binder import JevFailure
 from dfo_apis.search.binding.binders.part_log import Call, elapsed_ms, log_binder_part
 from dfo_apis.search.runtime.clients.llm import detached, unrecorded_llm_usage
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
@@ -53,12 +53,12 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
     from dfo_apis.search.binding.binders.base import Binder
-    from dfo_apis.search.binding.binders.jev import JevBinder, JevCall
+    from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
-    from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 
 logger = logging.getLogger(__name__)
 

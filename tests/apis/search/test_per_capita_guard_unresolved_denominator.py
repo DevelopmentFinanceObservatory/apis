@@ -17,18 +17,18 @@ from collections.abc import Collection, Sequence
 
 import pytest
 
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
-from search.engine.bind import _UniversalBindOutput
 from search.engine.conjoin import assemble_region
 from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

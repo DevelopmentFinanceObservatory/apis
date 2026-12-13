@@ -13,6 +13,9 @@ from collections.abc import Sequence
 
 import pytest
 
+from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind_repair import apply_broad_readings
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import (
@@ -27,10 +30,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.bind_repair import apply_broad_readings
 from search.engine.core import resolve_async
-from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING

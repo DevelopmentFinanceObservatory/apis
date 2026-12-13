@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.shape import shape_draft_from
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
@@ -24,7 +25,6 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.engine.bind import _build_universal_bind_prompt
 from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )

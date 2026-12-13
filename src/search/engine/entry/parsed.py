@@ -18,6 +18,7 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
+from dfo_apis.search.binding.source_code import PartCode, compile_part_code, without_code_words
 from dfo_apis.search.models.doors.request import Operation, ParsedInput, ParsedPart
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.reading.matches.entity_checks import (
@@ -90,7 +91,6 @@ from search.engine.region.result import RegionResult, any_degraded, with_entity_
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
 from search.engine.retrieval.read_plan import current_year
-from search.engine.source_code import PartCode, compile_part_code, without_code_words
 from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)

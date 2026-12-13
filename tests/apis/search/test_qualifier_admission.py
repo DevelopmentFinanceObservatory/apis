@@ -18,6 +18,11 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.bind import (
+    CandidateMenu,
+    SlotBindingDraft,
+    _build_universal_bind_prompt,
+)
 from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -54,11 +59,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.bind import (
-    CandidateMenu,
-    SlotBindingDraft,
-    _build_universal_bind_prompt,
-)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key

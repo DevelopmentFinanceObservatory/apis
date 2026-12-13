@@ -87,11 +87,11 @@ from search.engine.region.state import MintedComposite
 from search.engine.retrieval.retrieve import NoDataDraft
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.bind import SlotBindingDraft
     from search.engine.region.place_context import PlaceContext
     from search.engine.retrieval.standard import FacetBatch
     from search.engine.spec_build import AnswerIdentity

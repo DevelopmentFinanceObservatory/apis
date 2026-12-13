@@ -6,6 +6,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.bind import (
+    _states_same_reading,
+    _UniversalBindOutput,
+    bind_universal,
+    stated_reading,
+    validate_requested_all_bindings,
+)
 from dfo_apis.search.binding.binders.assembly import elected_result
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
@@ -15,16 +22,9 @@ from dfo_apis.search.binding.binders.base import (
 )
 from dfo_apis.search.binding.binders.election import holds_mentioned_values, reelect
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.stated_words_read import read_stated_words
 from dfo_apis.search.reading.model_reads.quantity_read import read_stated_quantity
 from dfo_apis.search.runtime.config import settings
-from search.engine.bind import (
-    _states_same_reading,
-    _UniversalBindOutput,
-    bind_universal,
-    stated_reading,
-    validate_requested_all_bindings,
-)
-from search.engine.stated_words_read import read_stated_words
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft

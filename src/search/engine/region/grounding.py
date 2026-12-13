@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from dfo_apis.search.binding.bind import SlotBindingDraft, sole_option_properties
 from dfo_apis.search.families.series.facts import read_slot_taxonomy
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import (
@@ -102,7 +103,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
     role_key_axis,
 )
-from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.arcs import (
