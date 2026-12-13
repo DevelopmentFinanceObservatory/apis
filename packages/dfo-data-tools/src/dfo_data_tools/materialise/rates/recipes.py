@@ -46,7 +46,7 @@ from dfo_data_tools.platform.wire.problem import Cause
 
 logger = logging.getLogger(__name__)
 
-# Mirrors `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's
+# Mirrors `dfo_apis.search.models.terms.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's
 # unit-request role keys), duplicated here rather than imported: materialise
 # stays independent of `search.*` (`tests/data_tools/materialise/test_independence.py`).
 type SpecRole = Literal["observationAbout", "origin", "destination"]

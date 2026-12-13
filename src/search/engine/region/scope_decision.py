@@ -16,52 +16,68 @@ import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.degraded_reads import LOST_READ_ERRORS, note_degraded_read
-from search.engine.departures import datasets_served
-from search.engine.region.codes import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     BILATERAL_READING_UNAVAILABLE,
     STATED_CHOICE_NOT_APPLIED,
 )
-from search.engine.spec_id import identity_spec_id
-from search.models import (
-    BaseIdentity,
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.spec.scope import (
     DroppedEntry,
-    EntityGroup,
-    Operation,
     Option,
     PartScope,
-    ProvenanceRef,
     ProviderBinding,
-    ResolvedFacet,
     ScopeChoice,
-    Spec,
-    Warning,
 )
-from search.scope import build as scope_build
-from search.scope.basis import basis_dataset, unbound_basis_record
-from search.scope.edits import apply_binding
-from search.scope.provider import (
-    BILATERAL,
-    CONTRIBUTIONS,
-    NotOfferedWhy,
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.retrieval.units.departures import datasets_served
+from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_degraded_read
+from dfo_apis.search.scope import build as scope_build
+from dfo_apis.search.scope.axes.basis import basis_dataset, unbound_basis_record
+from dfo_apis.search.scope.axes.provider import (
     Unserved,
-    Withheld,
-    WithheldWhy,
     bilateral_default_reaches,
     bilateral_default_reading,
     bilateral_default_withheld,
     not_offered_why,
-    provider_scope_label,
     settle_provider,
     unserved_provider_cause,
     with_summed_provider,
     without_unoffered_multilateral,
 )
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.search.scope.axes.provider_options import (
+    BILATERAL,
+    CONTRIBUTIONS,
+    NotOfferedWhy,
+    Withheld,
+    WithheldWhy,
+    provider_scope_label,
+)
+from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -427,7 +443,7 @@ def build_part_scope(
     such as one naming no place, states the scope of its identity where the measure-basis
     axis applies to it, with the stated or included basis that identity applies
     (`basis.unbound_basis_record`). A fresh search does not refuse its scope
-    (`search.scope.build.build_part_scope` with `refuse` false).
+    (`dfo_apis.search.scope.build.build_part_scope` with `refuse` false).
 
     Where the bilateral default applies, the scope's base is its composite, with or without
     a provider axis, and a part with no axis states a scope with no choice, whose compiled
@@ -530,7 +546,7 @@ _WITHHELD_REASONS: Mapping[WithheldWhy, str] = {
         "the bilateral destinations cannot be read with what the part binds ({slot})"
     ),
 }
-"""The message's reason for each `why` (`provider.WithheldWhy`), `{slot}` the property of the
+"""The message's reason for each `why` (`provider_options.WithheldWhy`), `{slot}` the property of the
 slot a `slot_not_served` reason names."""
 
 
@@ -589,7 +605,7 @@ _NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
 """The message's reason for each `why` a `provider_not_offered` option carries
 (`OptionAvailability.detail`), `{slot}` the property a `slot_not_served` why names. The
 bilateral and inclusive options both carry `slot_not_served`, `destination_unclassified`
-and `composite_not_servable` (`provider._composite_fault`), so their reasons name no
+and `composite_not_servable` (`provider_options._composite_fault`), so their reasons name no
 composite. The others come from the inclusive option alone."""
 
 _CAUSES: Mapping[str, str] = {

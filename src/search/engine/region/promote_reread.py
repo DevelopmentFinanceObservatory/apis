@@ -5,40 +5,46 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
-from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.envelope import now_ms
-from search.engine.errors import (
+from dfo_apis.search.families.series.facts import read_five_tuple, value_for
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.values.bound_values import (
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.group_ids import group_shape_id
+from dfo_apis.search.families.values.measure_election import (
+    elect_measure_family,
+    identity_names_measure_family,
+    identity_query,
+    index_decides_membership,
+)
+from dfo_apis.search.families.values.measure_families import (
+    synthetic_shape_for_identity,
+)
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
+from dfo_apis.search.models.terms.identity import IdentityShapeSchema
+from dfo_apis.search.retrieval.graph_reads.derive import member_group_class
+from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
     FamilyNotResolvableError,
     MembershipTooBroadError,
     RoleSignatureError,
 )
-from search.engine.region.codes import MEMBERS_ABSENT_FROM_GRAPH
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from dfo_data_tools.platform.wire.named import named_capped
+from search.engine.envelope import now_ms
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.resubmit_request import _identity_slots_to_wire
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.bound_values import (
-    elect_measure_family,
-    identity_names_measure_family,
-    identity_query,
-    index_decides_membership,
-    shape_member_facts,
-    synthetic_shape_for_identity,
-)
-from search.engine.retrieval.derive import group_shape_id, member_group_class
-from search.engine.retrieval.facts import _value_for, read_five_tuple
-from search.engine.shape import identity_shape_for
-from search.models import IdentityShapeSchema, Warning
 
 
 def _family_measurement_qualifier(arcs: dict) -> str | None:
     """Return the qualifier value that the family arc reader will expose."""
-    value = _value_for(arcs, "measurementQualifier")
+    value = value_for(arcs, "measurementQualifier")
     if value is not None:
         return value
     nodes = arcs.get("measurementQualifier", {}).get("nodes", [])
@@ -194,7 +200,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
 
         # Rebuild the identity shape from its five-tuple. Structural equality verifies the
         # identity. The shape id is the one derive gives the members' group, read from the
-        # members alone (`derive.group_shape_id`), so a resubmit keeps its answer's id.
+        # members alone (`group_ids.group_shape_id`), so a resubmit keeps its answer's id.
         classes = [member_group_class(dcid, ft, arcs) for dcid, arcs in confirmed_arcs.items()]
         families = {family.properties if family else None for _role_bearing, family in classes}
         state.index_family = classes[0][1] if len(families) == 1 else None

@@ -6,7 +6,7 @@ only bilateral ones (`scope.provider.with_bilateral_default`), and that reading 
 rows of the table than the total does. `elect_reading` makes the part's provider choice
 from the part's pre-read state: its shape and bindings, the place the read is
 tried at, the scope entries and records its binders retain, the coverage snapshot, and the
-years the read reads (`extract.read_window`). The read can then read the composite's table
+years the read reads (`extracted.read_window`). The read can then read the composite's table
 within its population (`ReadingDecision.table`), and the answer's scope applies the same
 choice to the identity minted after the read (`scope_decision.build_part_scope`). What the
 composite's table read binds beyond the part's places, the population's total in place
@@ -15,7 +15,7 @@ part's place, bindings and minted identity stay as the request named them.
 
 The window belongs to the read. A trailing request settles on a narrower range after the read
 (`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
-the bilateral option is judged year by year (`provider._sibling_option`), so a composite
+the bilateral option is judged year by year (`provider_options.sibling_option`), so a composite
 elected over the read window covers every range the answer can settle on."""
 
 from __future__ import annotations
@@ -28,6 +28,38 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.families.identity_edit import TableRead, composite_table_identity, open_within
+from dfo_apis.search.families.shape import entities_by_role, identity_shape_for
+from dfo_apis.search.families.values.measure_election import bound_source
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id, requested_window_member
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.reading.model_reads.extracted import read_window
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import counted_source
+from dfo_apis.search.scope.axes.provider_options import Withheld
+from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -41,11 +73,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import EngineInputError
-from search.engine.extract import read_window
-from search.engine.identity_edit import TableRead, composite_table_identity, open_within
-from search.engine.region.codes import ROLE_SCOPE_DEFAULTED
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.scope_decision import (
     READ_WINDOW_NOT_COVERED,
@@ -59,31 +86,15 @@ from search.engine.region.scope_decision import (
     undecided_choice,
 )
 from search.engine.region.state import MintedComposite
-from search.engine.retrieval.bound_values import bound_source
-from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.shape import entities_by_role, identity_shape_for
-from search.engine.spec_id import _requested_window_member, identity_spec_id
-from search.models import (
-    BaseIdentity,
-    EntityRoleKey,
-    GraphRef,
-    IdentityWindow,
-    Operation,
-    Spec,
-    Warning,
-)
-from search.scope.provider import Withheld, counted_source
-from search.scope.state import ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
+    from dfo_apis.search.retrieval.materialise.standard import FacetBatch
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.bind import SlotBindingDraft
-    from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext
-    from search.engine.retrieval.standard import FacetBatch
-    from search.engine.shape import ShapeDraft
     from search.engine.spec_build import AnswerIdentity
 
 logger = logging.getLogger(__name__)
@@ -221,7 +232,7 @@ def elect_reading(
     """The provider reading of the part read for `shape` under `bindings` at `place`, one
     settled place the read tries, with the scope entries and records of `selection`, judged
     in `facts`' coverage over the years the read reads for `date_request`
-    (`extract.read_window`). None where the document the part's pre-read state names
+    (`extracted.read_window`). None where the document the part's pre-read state names
     (`_pre_read_identity`) counts no published total with a bilateral source, such as
     DAC2a's aid type 206, by the rule the answer's scope reads after the read
     (`provider.counted_source`).
@@ -682,7 +693,7 @@ def _checked(
     """`decision`, built from the choice `reading` elected before the read, checked against
     the scope decided over `identity`, the reading's identity, itself under `selection`
     (`scope_decision.decide_scope`). The check decides nothing the reading states but one
-    thing: the reading was elected over the years the read reads (`extract.read_window`), so
+    thing: the reading was elected over the years the read reads (`extracted.read_window`), so
     where the election kept the table and the range the answer settled on reads a composite,
     the read window explains it when `identity` over those years chooses as the election
     chose (`_window_explains`). The answer then reads the table it read. Where the election
@@ -862,12 +873,12 @@ def _pre_read_identity(
 
 def _read_window(date_request: DateRequest | None) -> dict:
     """The identity's `requested_window` member for the years the part's read reads
-    (`extract.read_window`): for a trailing span, every range it can settle on; otherwise
+    (`extracted.read_window`): for a trailing span, every range it can settle on; otherwise
     the window the answer's identity requests (`grounding.requested_window_from_date_request`,
     which refuses a reversed window), the latest year, or every year."""
     if date_request is not None and date_request.trailing is not None:
-        return _requested_window_member(read_window(date_request))
-    return _requested_window_member(requested_window_from_date_request(date_request))
+        return requested_window_member(read_window(date_request))
+    return requested_window_member(requested_window_from_date_request(date_request))
 
 
 def _elected_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:

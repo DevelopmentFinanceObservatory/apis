@@ -7,6 +7,75 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
+from dfo_apis.search.binding.whole_reading import (
+    plain_whole_set,
+    total_label,
+    whole_groups_over_identity,
+)
+from dfo_apis.search.families.axis import classify_axis
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.places.place import expand_places
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedSet,
+)
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Binding,
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    GraphRef,
+    RequestedWindow,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBinding,
+    IdentityBindingSet,
+    IdentityBindingUnbound,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueRequest,
+    IdentityShape,
+    IdentityShapeDenominatorRef,
+    IdentityShapeDenominatorUnresolved,
+    IdentityShapePin,
+    IdentitySlot,
+    IdentityWindow,
+    IdentityWindowAll,
+    IdentityWindowLatest,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+    FacetBasis,
+    ValueKind,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
+from dfo_apis.search.retrieval.units.unit_refs import expressible as _unit_request_expressible
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request_satisfies
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
+from dfo_apis.search.scope.axes.region import without_residuals
+from dfo_apis.search.scope.sources import read_provenances
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -32,14 +101,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.facets import facet_axis_value
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.axis import classify_axis
-from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads, note_lost_read
-from search.engine.errors import EngineInputError, GraphInfraError
-from search.engine.extract import DateRequest
-from search.engine.named_group import NamedGroup
-from search.engine.place import expand_places
 from search.engine.region.facets import (
     _facet_source_dcid,
     binding_admits_value,
@@ -53,55 +114,6 @@ from search.engine.region.grounding import (
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.whole_totals import containing_reading, with_containing_total
-from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.whole_reading import (
-    plain_whole_set,
-    total_label,
-    whole_groups_over_identity,
-)
-from search.engine.source_scope import read_provenances
-from search.engine.unit.refs import expressible as _unit_request_expressible
-from search.engine.unit.refs import satisfies as _unit_request_satisfies
-from search.models import (
-    AskedSet,
-    BaseIdentity,
-    Binding,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    EntityGroup,
-    EntityRoleKey,
-    Entry,
-    FacetBasis,
-    GraphRef,
-    IdentityBinding,
-    IdentityBindingSet,
-    IdentityBindingUnbound,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueRequest,
-    IdentityShape,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapePin,
-    IdentitySlot,
-    IdentityWindow,
-    IdentityWindowAll,
-    IdentityWindowLatest,
-    IdentityWindowRange,
-    RequestedWindow,
-    ResubmitIdentityPayload,
-    Slot,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
-    ValueKind,
-)
-from search.scope.provider import without_uncounted_inclusive
-from search.scope.region import without_residuals
-from search.scope.tables import PartFacts, ScopeFacts
 
 logger = logging.getLogger(__name__)
 

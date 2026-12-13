@@ -613,7 +613,7 @@ def served_codes(
     than `SOURCE_CODES_MAX`, so a list that is served is complete.
 
     A code is `exact`, as Search's is when its Spec is the observation group the provenance files
-    under it (`search.engine.source_code.stands_for_code`), when every observation group of `held` is
+    under it (`dfo_apis.search.binding.source_code.stands_for_code`), when every observation group of `held` is
     read from its provenance and named by it, and the code stands alone in `unit`, the one
     unit every observation group is served in unconverted (`_served_unit`), `None` otherwise
     (`CodeIndex.code_stands_alone`). A code that pins no unit and does not share any variable with

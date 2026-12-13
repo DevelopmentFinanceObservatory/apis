@@ -127,7 +127,7 @@ def _static_route_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv("DFO_GRAPH_SURFACE", raising=False)
     monkeypatch.delenv("DFO_PRESENTATION_SURFACE", raising=False)
     from dfo_apis.app import create_app as create_deployed_app
-    from tests.engine._search_app import with_fake_search_deps
+    from tests.apis.search.support._search_app import with_fake_search_deps
 
     return TestClient(with_fake_search_deps(create_deployed_app()), raise_server_exceptions=False)
 

@@ -1,12 +1,12 @@
 """Settle a span counted back from the newest year covered by an answer's admitted observations.
 
-A trailing request ("the last five years", `extract.DateRequest.trailing`) reads its
-`extract.read_window` through materialisation and the unit and facet admission. That window
+A trailing request ("the last five years", `extracted.DateRequest.trailing`) reads its
+`extracted.read_window` through materialisation and the unit and facet admission. That window
 has every N-year span ending in the judged years (`DateRequest.judged`), so the members,
 units and facets of whichever span the answer settles on were confirmed in that one read. Once
 admission has fixed what an answer serves, its newest year Y is the newest year any served
 observations cover (`read_plan.newest_served_year`), one year per Spec, and the answer reads the N
-years ending there, `[Y - N + 1, Y]` (`extract.TrailingSpan.settled`), over the plan it already
+years ending there, `[Y - N + 1, Y]` (`extracted.TrailingSpan.settled`), over the plan it already
 built (`ReadPlan.windowed`), so the request resolves once. A standard answer that elected one
 member starts after the newest year covered by a member ahead of it in election order
 (`Materialised.passed_over_newest_year`), so a resubmit of the range elects the same member,
@@ -23,27 +23,30 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from search.engine.departures import shortened_trailing_fact, stale_trailing_fact
-from search.engine.extract import DateRequest
-from search.engine.region.codes import DATE_COVERAGE_PARTIAL
-from search.engine.region.facets import FilteredAnswer, plan_answer
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.scope_window import scope_window_settings
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.plans.plan_series import (
+    has_points,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     current_year,
     data_years,
-    has_points,
     held_stat_vars,
     newest_served_year,
     served_dates,
-    year_of,
 )
-from search.models import TimeWindow, Warning
-from search.scope_window import scope_window_settings
+from dfo_apis.search.retrieval.units.departures import shortened_trailing_fact, stale_trailing_fact
+from search.engine.region.facets import FilteredAnswer, plan_answer
 
 if TYPE_CHECKING:
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
-    from search.heading.departure_fact import DepartureFact
 
 
 @dataclass(frozen=True)

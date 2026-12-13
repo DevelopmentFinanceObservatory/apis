@@ -12,13 +12,13 @@ import httpx
 import pytest
 
 from dfo_apis.graph.reader import GraphNodeReader
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph import client as graph_client
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.indexes.statvar_members.types import MemberArcReader
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.graph.conftest import FakeGraphNodeReader
 from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup

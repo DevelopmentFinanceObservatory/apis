@@ -234,7 +234,7 @@ class CodeIndex:
         names its slot (`code_index.declarations.SLOT_PLAIN_NAMES`)."""
         self.stat_type_words = tuple(stat_type_words)
         """The patterns naming a statType other than `measuredValue`, in declaration order;
-        the frame reads the first that matches (`search.engine.frame`)."""
+        the frame reads the first that matches (`dfo_apis.search.reading.frame`)."""
         self.codes = tuple(codes)
         self.statvars = tuple(statvars)
         self.listed_statvars = tuple(listed_statvars)

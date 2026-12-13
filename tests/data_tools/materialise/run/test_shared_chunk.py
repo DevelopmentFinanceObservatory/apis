@@ -25,9 +25,9 @@ from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._table_support import table_from_cells
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 _BOUND_FACETS = {
     "provenance": FacetBinding(state="bound", ref="OECD_DAC2A"),

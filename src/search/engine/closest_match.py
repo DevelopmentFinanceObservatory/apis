@@ -19,7 +19,7 @@ Its noun or every `StatVar` name show a measure only where its values relate to 
 measure, so "GDP" answered with GDP growth raises it.
 
 When the words name no declared measure, it raises it unless a content word
-(`search.heading.words`) of them appears in the heading's measure noun, among the words
+(`dfo_apis.search.render.facts.words`) of them appears in the heading's measure noun, among the words
 shared by all `StatVar` names, or in a name of a code the answer binds (its label, synonyms and
 `DeclaredDefault.when_named`), or the words have a bound code's `CodeRow.also_called` name
 whole ("aid" for ODA). A declared acronym whose expansion names no declared measure ("PPG")
@@ -46,18 +46,25 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.measure_verdict import (
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import (
+    Binding,
+    BindingSet,
+    BindingValue,
+    GraphRef,
+    SlotValue,
+)
+from dfo_apis.search.reading.matches.measure_verdict import (
     PropertyEvidence,
     ReadingEvidence,
     Verdict,
     measure_verdicts,
     reading_evidence,
 )
-from search.engine.qualifier_match import declared_measures_named, holds_words
-from search.heading.departure_fact import DepartureFact
-from search.heading.words import FUNCTION_WORDS, content_words
-from search.models import Binding, BindingSet, BindingValue, GraphRef, SlotValue, Spec
+from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named, holds_words
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
 def closest_match_fact(
@@ -168,13 +175,13 @@ _NEGATING_PREFIX = "non"
 
 
 def _asked_words(text: str) -> frozenset[str]:
-    """The content words of `text` (`search.heading.words.content_words`), each hyphenated
+    """The content words of `text` (`dfo_apis.search.render.facts.words.content_words`), each hyphenated
     word whole: "gender-related" is one word, so it matches no "climate-related"."""
     return frozenset(word for word in content_words(text) if word not in FUNCTION_WORDS)
 
 
 def _evidence_words(text: str) -> frozenset[str]:
-    """The content words of `text` (`search.heading.words.content_words`), each hyphenated
+    """The content words of `text` (`dfo_apis.search.render.facts.words.content_words`), each hyphenated
     word with its parts beside it, so "climate" in "climate finance" names "Total
     climate-specific financial support provided". A "non-" compound yields no parts:
     "non-concessional" names no "concessional"."""

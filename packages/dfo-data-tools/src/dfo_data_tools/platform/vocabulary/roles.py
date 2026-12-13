@@ -6,7 +6,7 @@ Graph-declared role names are open. `ROLE_AXES` maps the known ones to these axe
 `declared_role_for` resolves a role key against a member's declared roles. `role_wording`
 gives the nouns and prepositions prose uses for each axis. Graph role names never reach
 prose. This module needs only the standard library and `dfo_spec_kit`, which keeps
-`search.models` and `dfo_data_tools.indexes.statvar_members` free of materialisation dependencies.
+`dfo_apis.search.models` and `dfo_data_tools.indexes.statvar_members` free of materialisation dependencies.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ A dataset declares it (`code_index.types.DatasetDeclaration.account`).
 ROLE_AXES: Mapping[str, RoleAxis] = FLOW_ROLE_AXES
 
 # The flow-axis labels themselves, `ROLE_AXES`'s values. A caller's role
-# key can be spelled as one of these (`search.engine.spec_id.entity_role_key`
+# key can be spelled as one of these (`dfo_apis.search.models.spec.spec_id.entity_role_key`
 # mints `origin`/`destination`), which `axis_for_role` cannot read back, so
 # the resolver checks the labels against declared roles' axes directly.
 AXIS_LABELS: frozenset[RoleAxis] = frozenset(ROLE_AXES.values())

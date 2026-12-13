@@ -14,18 +14,72 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.representative import shape_agreement_representative
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    elected_role_class_shape,
+    shape_for_part,
+    shape_member_facts,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    PartNotServed,
+    RoleKeys,
+    entity_role_keys,
+    named_scope,
+    part_source,
+    shape_query,
+    without_values,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    canonical_pin_bindings,
+    sole_shared_value,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.vocab import (
+    CandidateBasis,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
+from dfo_apis.search.retrieval.materialise.results import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.materialise.standard import FacetBatch, facets_at_own_places
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatureError
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from search.engine.bind import SlotBindingDraft
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
-from search.engine.errors import FamilyNotResolvableError, RoleSignatureError
-from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
-from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source
@@ -44,46 +98,6 @@ from search.engine.region.state import (
     ResolveState,
     presence_stat_vars,
 )
-from search.engine.retrieval.bound_values import (
-    PartNotServed,
-    RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
-    canonical_pin_bindings,
-    elected_role_class_shape,
-    entity_role_keys,
-    named_scope,
-    part_source,
-    shape_for_part,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
-    sole_shared_value,
-    without_values,
-)
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.representative import shape_agreement_representative
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-    materialise,
-)
-from search.engine.retrieval.role_resolve import unrealisable_bound_values
-from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
-from search.engine.shape import ShapeDraft, is_role_bearing
-from search.engine.source_scope import SourceScope
-from search.models import (
-    CandidateBasis,
-    Operation,
-    ResolvedQualifier,
-    SpecObservations,
-    Warning,
-    omitted_observations,
-)
-from search.scope.state import ScopeState
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +254,7 @@ def walk_alternate(
 ) -> _Alternate | None:
     """Narrow an alternate bound as `bindings` to the role class its entities elect, or
     return `None` when the mint refuses its identity, when no table the part may answer the
-    alternate from has a row for those bindings (`bound_values.PartNotServed`), so an
+    alternate from has a row for those bindings (`measure_election.PartNotServed`), so an
     alternate is never served from a table outside the part's source scope or from a table
     of another family, or when no member of a role-bearing family it reads whole has the
     bindings together (`role_resolve.unrealisable_bound_values`). The alternate has no way
@@ -353,7 +367,7 @@ def _served_alternate(
 ) -> tuple[ShapeDraft, list[SlotBindingDraft]] | None:
     """`shape` naming the dataset the part is served from under `bindings`
     (`part_source`), with those bindings naming it, or `None` when no table serves them
-    (`bound_values.PartNotServed`)."""
+    (`measure_election.PartNotServed`)."""
     bindings = list(bindings)
     try:
         source = part_source(shape, bindings, lambda: role_keys, scope=scope)

@@ -34,13 +34,13 @@ URI. Gate codes appear only in the refusal registry.
 
 from __future__ import annotations
 
-from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
-from search.observations import (
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 
 SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
     {
@@ -79,7 +79,7 @@ SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
         # Flow axes lack a containment hierarchy for children scope.
         "directional_children_unsupported",
         # A posted scope entry names an option its part cannot serve, or two entries
-        # cannot apply together (`search.scope.compile`).
+        # cannot apply together (`dfo_apis.search.scope.compile`).
         "requested_option_unavailable",
         "conflicting_requested_options",
     }
@@ -244,7 +244,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         "skills_index_unavailable",
         "skills_not_matchable",
         "skills_index_incomplete",
-        # Region pipeline (region/codes.py).
+        # Region pipeline (models/parts/warning_codes.py).
         "retrieval_score_weak",
         # The bind schema refuses a binding that names no value, and the part refuses
         # with this warning (region/phase_rank_bind.py).
@@ -277,27 +277,27 @@ WARNING_CODES: frozenset[str] = frozenset(
         "availability_probe_failed",
         "place_scope_defaulted",
         QUERY_QUALIFIER_DROPPED,
-        # Role-bearing scope discovery (region/codes.py).
+        # Role-bearing scope discovery (models/parts/warning_codes.py).
         "role_scope_defaulted",
-        # A declared default fixed a slot the query names (region/codes.py).
+        # A declared default fixed a slot the query names (models/parts/warning_codes.py).
         "slot_defaulted",
         # A population type's slot default no member with data at the place reads was not
-        # applied (region/codes.py).
+        # applied (models/parts/warning_codes.py).
         "slot_default_not_applied",
         # The single member an answer names is not its family's total
-        # (region/codes.py).
+        # (models/parts/warning_codes.py).
         "family_total_absent",
         # A role-bearing answer reads recalled members the mint's walk did not settle
-        # (region/codes.py).
+        # (models/parts/warning_codes.py).
         "membership_unverified",
         # A resubmit's elected members missing from the graph, left out of the answer
-        # (region/codes.py).
+        # (models/parts/warning_codes.py).
         "members_absent_from_graph",
-        # Denominator, artefact-pair and catalogue-index checks (region/codes.py).
+        # Denominator, artefact-pair and catalogue-index checks (models/parts/warning_codes.py).
         "denominator_unverified",
         "artifact_pair_stale",
         "catalogue_index_drift",
-        # Place-as-constraint (PAC) disabled info code (region/codes.py).
+        # Place-as-constraint (PAC) disabled info code (models/parts/warning_codes.py).
         "place_constraint_seam_off",
         "entity_role_disabled",
         # Parsed-door role lexicon warning, minted by entry/parsed.py.
@@ -313,22 +313,22 @@ WARNING_CODES: frozenset[str] = frozenset(
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",
         # A conversion into each entity's currency omitted entities no currency names
-        # (region/codes.py).
+        # (models/parts/warning_codes.py).
         "currency_unmapped_omitted",
         # A constant-price conversion omitted the rows of entities in years the deflator
-        # table lacks (region/codes.py).
+        # table lacks (models/parts/warning_codes.py).
         "deflator_missing_omitted",
         # No conversion catalogue is loaded, so a currency answer states no offer
-        # (region/codes.py).
+        # (models/parts/warning_codes.py).
         "unit_conversion_unavailable",
         # An answer lists each member of a flow side whose dataset publishes the side's
-        # whole total (region/codes.py).
+        # whole total (models/parts/warning_codes.py).
         "whole_total_available",
         # A fresh DAC2a part with no provider axis reads total ODA where the bilateral
-        # default could not apply (region/codes.py).
+        # default could not apply (models/parts/warning_codes.py).
         "bilateral_reading_unavailable",
         # A fresh part leaves out a scope choice the request's words state, which the data
-        # cannot serve there (region/codes.py).
+        # cannot serve there (models/parts/warning_codes.py).
         "stated_choice_not_applied",
         # A replayed selection collapsed to one definite candidate.
         "candidates_collapsed_definite",
@@ -337,7 +337,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # The elected shape cannot include the named place's flow direction.
         "direction_discarded",
         # A contested organisation was read as the source of the data or as a party to the
-        # flow, the reading chosen before the part's pass from its recall (region/codes.py).
+        # flow, the reading chosen before the part's pass from its recall (models/parts/warning_codes.py).
         "organisation_read_as_source",
         "organisation_read_as_party",
         # Failed role-declaration reads leave candidates on the roles already read.

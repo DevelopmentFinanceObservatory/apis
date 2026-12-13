@@ -10,6 +10,155 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import slot_label
+from dfo_apis.search.binding.source_code import stands_for_code
+from dfo_apis.search.binding.whole_reading import (
+    total_label,
+    unread_whole_group,
+    whole_groups_over_identity,
+)
+from dfo_apis.search.families.places import multilaterals
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.series.member_facts import (
+    ArcsMemberFacts,
+    asserted_constraint_properties,
+)
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    SlotKeyDraft,
+    UpstreamSource,
+    identity_shape_for,
+    is_ratio_backed_sv,
+)
+from dfo_apis.search.families.values.measure_election import (
+    StatedMembers,
+    bound_source,
+    identity_dataset,
+    measure_without_price_basis,
+    mint_sibling_identity,
+    price_basis_sibling,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    label_for_partition,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    apply_slot_summability,
+    spans_ratio_twins,
+    stated_members,
+)
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+    Headline,
+    HeldBack,
+    YearsWithData,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.resolved_facts import (
+    DownloadFacts,
+    MeasureAxisValue,
+    OpenAxisValueCount,
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    RoleAxisFact,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedSpec,
+)
+from dfo_apis.search.models.spec.spec_id import (
+    build_identity_projection,
+    build_spec_identity,
+    entity_role_key,
+    slots_in_identity_order,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolutionTrace,
+    ResolvedFilter,
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+    EntityGroup,
+    EntityRole,
+    EntityRoleDirectional,
+    EntityRoleSubject,
+    ResolvedEntity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    DataCommonsRef,
+    GraphRef,
+    ProvenanceRef,
+    RequestedWindow,
+    SentenceToken,
+    Shape,
+    ShapeUpstream,
+    Slot,
+    SlotKey,
+    SlotValue,
+    SourceRef,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityWindowRange,
+)
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.search.models.terms.statvar import (
+    DateRange,
+    ResolvedStatVars,
+    SourceCode,
+    StatVar,
+    StatVarSlotValue,
+    served_date_range,
+)
+from dfo_apis.search.models.terms.vocab import (
+    SCHEMA_VERSION,
+    Confidence,
+    QuantityForm,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
+from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
+from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs
+from dfo_apis.search.retrieval.plans.read_plan import (
+    NoYearsToRead,
+    data_years,
+    plan_years,
+    read_in_years,
+    role_years,
+    served_dates,
+    served_provenances,
+    serves_continuation,
+    stat_vars_with_points,
+    unserved_entities,
+    unserved_members,
+)
+from dfo_apis.search.retrieval.units.conversion import counted_conversion
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import members_left_out
+from dfo_apis.search.retrieval.units.rate_years import request_rate_years
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.scope.axes.basis import identity_window
+from dfo_apis.search.scope.axes.provider import provider_total_code
+from dfo_apis.search.scope.axes.region import policy_members, without_residuals
+from dfo_apis.search.scope.axes.sector import sector_concept
+from dfo_apis.search.scope.sources import SourceScope, admitted_refs, source_label
 from dfo_data_tools.description.text.blocks import ranked_values
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -25,144 +174,28 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine import multilaterals
-from search.engine.bind import SlotBindingDraft, slot_label
-from search.engine.config import settings
-from search.engine.departures import members_left_out
-from search.engine.extract import DateRequest
-from search.engine.named_group import NamedGroup
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    StatedMembers,
-    WalkedMembers,
-    apply_slot_summability,
-    bound_source,
-    identity_dataset,
-    label_for_partition,
-    measure_without_price_basis,
-    mint_sibling_identity,
-    price_basis_sibling,
-    spans_ratio_twins,
-    stated_members,
-)
-from search.engine.retrieval.derive import upstream_source
-from search.engine.retrieval.download import answer_years, download_facts, window_free
-from search.engine.retrieval.held_back import held_back, plan_runs
-from search.engine.retrieval.member_facts import ArcsMemberFacts, asserted_constraint_properties
-from search.engine.retrieval.rate_years import request_rate_years
-from search.engine.retrieval.read_plan import (
-    NoYearsToRead,
-    data_years,
-    plan_years,
-    read_in_years,
-    role_years,
-    served_dates,
-    served_provenances,
-    serves_continuation,
-    stat_vars_with_points,
-    unserved_entities,
-    unserved_members,
-)
-from search.engine.retrieval.whole_reading import (
-    total_label,
-    unread_whole_group,
-    whole_groups_over_identity,
-)
-from search.engine.shape import (
-    ShapeDraft,
-    SlotKeyDraft,
-    UpstreamSource,
-    identity_shape_for,
-    is_ratio_backed_sv,
-)
-from search.engine.source_code import stands_for_code
-from search.engine.source_scope import SourceScope, admitted_refs, source_label
-from search.engine.spec_id import (
-    build_identity_projection,
-    build_spec_identity,
-    entity_role_key,
-    slots_in_identity_order,
-)
-from search.engine.unit.conversion import counted_conversion
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    SCHEMA_VERSION,
-    BaseIdentity,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    Confidence,
-    Coverage,
-    DataCommonsRef,
-    DateRange,
-    DownloadFacts,
-    Entity,
-    EntityGroup,
-    EntityOptions,
-    EntityRole,
-    EntityRoleDirectional,
-    EntityRoleSubject,
-    FacetOptions,
-    GraphRef,
-    Headline,
-    HeldBack,
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityWindowRange,
-    MeasureAxisValue,
-    OpenAxisValueCount,
-    OpenConstraintAxisFact,
-    ProvenanceRef,
-    QuantityForm,
-    RequestedWindow,
-    ResolutionTrace,
-    ResolvedEntity,
-    ResolvedFacet,
-    ResolvedFilter,
-    ResolvedQualifier,
-    ResolvedScope,
-    ResolvedSpec,
-    ResolvedStatVars,
-    RoleAxisFact,
-    SentenceToken,
-    Shape,
-    ShapeUpstream,
-    Slot,
-    SlotKey,
-    SlotOptions,
-    SlotValue,
-    SourceCode,
-    SourceRef,
-    SpecObservations,
-    StatVar,
-    StatVarSlotValue,
-    TimeWindow,
-    TraceDefaultReading,
-    YearsWithData,
-    served_date_range,
-)
-from search.scope.basis import identity_window
-from search.scope.provider import provider_total_code
-from search.scope.region import policy_members, without_residuals
-from search.scope.sector import sector_concept
-from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.families.values.measure_election import ServedRows
+    from dfo_apis.search.families.values.measure_families import OpenAxisFact
+    from dfo_apis.search.models.spec.resolved_facts import (  # circular at runtime, safe under TYPE_CHECKING
+        SpecAlternativeMeasure,
+    )
+    from dfo_apis.search.models.spec.spec import (  # circular at runtime, safe under TYPE_CHECKING
+        Spec,
+    )
+    from dfo_apis.search.models.terms.vocab import (  # circular at runtime, safe under TYPE_CHECKING
+        BindingKind,
+        BindingProvenance,
+    )
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+
+    # For its type alone: importing it at runtime closes the cycle download.py notes.
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
-    from search.engine.retrieval.member_facts import MemberFacts
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.models import (  # circular at runtime, safe under TYPE_CHECKING
-        BindingKind,
-        BindingProvenance,
-        Spec,
-        SpecAlternativeMeasure,
-    )
-
-    # For its type alone: importing it at runtime closes the cycle download.py notes.
-    from search.scope.composite import CompositeMint
 
 
 def pair_slot_drafts(
@@ -669,7 +702,7 @@ def build_shape_model(
 
     A shape for an answer (``members`` given) names one denominator: the role-class
     election resolves a shape spanning a ratio's denominator twins
-    (`bound_values.spans_ratio_twins`) to one before any identity is built from it.
+    (`walked_members.spans_ratio_twins`) to one before any identity is built from it.
     """
     assert members is None or not spans_ratio_twins(shape_draft), (
         f"shape {shape_draft.shape_id!r} spans ratio twins; no identity names one denominator"
@@ -868,8 +901,10 @@ def _measure_alternatives(
     names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
-    from search.models import (
+    from dfo_apis.search.models.spec.resolved_facts import (
         SpecAlternativeMeasure,
+    )
+    from dfo_apis.search.models.terms.definition import (
         SpecDefinition,
     )
 
@@ -1582,8 +1617,10 @@ def build_spec(
             identity.
 
     """
-    from search.models import (
+    from dfo_apis.search.models.spec.spec import (
         Spec,
+    )
+    from dfo_apis.search.models.terms.definition import (
         SpecDefinition,
     )
 

@@ -8,6 +8,7 @@ from typing import Literal
 
 import pytest
 
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
@@ -16,7 +17,6 @@ from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
-from search.models import TimeWindow
 from tests.conftest import base_response, minimal_spec
 from tests.eval.checks.conftest import (
     make_case,
@@ -1293,7 +1293,7 @@ def test_materialisation_exact_scores_the_members_door_failure(
 
 
 def test_materialisation_graph_infra_error_names_the_http_status():
-    from search.engine.errors import GraphInfraError
+    from dfo_apis.search.runtime.errors import GraphInfraError
 
     class _Raising(StubGraphClient):
         def observation_facets_batch(self, stat_vars, entities, needs_dates=False):

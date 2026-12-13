@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.reading.model_reads.studio_router import StudioRouting
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from search.engine.binders import Binder
-from search.engine.clients.llm import SupportsLLM
-from search.engine.studio_router import StudioRouting
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class EntryParams:
     # index and stamp from the same artefact generation. Required at construction.
     coverage: CoverageSnapshot
 
-    # The binder the request was routed to (`binders.configured_binder`), which every part
+    # The binder the request was routed to (`binder_choice.configured_binder`), which every part
     # of every door reads its quantity and binds through, and the cache keys name.
     binder: Binder
 

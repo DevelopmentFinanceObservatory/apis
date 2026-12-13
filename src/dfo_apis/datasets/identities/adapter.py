@@ -526,7 +526,7 @@ def provenance_pin(
 ) -> frozenset[str] | None:
     """The provenances `identity`'s `facets.provenance` binds, as a `ref` or a set of
     `refs` (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), or `None` when it binds none, whose facets the
-    catalogue admits, as Search scopes a ref (`search.engine.source_scope.read_provenances`).
+    catalogue admits, as Search scopes a ref (`dfo_apis.search.scope.sources.read_provenances`).
     A declared dataset's id binds every member provenance (`CodeIndex.provenances_of`), and a
     member provenance or a plain table's provenance binds itself alone."""
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))

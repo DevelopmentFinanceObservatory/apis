@@ -12,6 +12,73 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
+from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_election import (
+    entity_role_keys,
+    served_open_axes,
+    shape_query,
+    slot_expansions,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasureFamilyCacheKey,
+    MeasurePartition,
+    OpenAxisFact,
+    observed_measure_family,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.render.parts.role_scope_warning import (
+    NO_ROLE_NAMES,
+    AxisRoleNames,
+)
+from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes
+from dfo_apis.search.retrieval.units.conversion import bound_prices, with_unit_conversion
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
+from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -21,10 +88,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.bind import SlotBindingDraft
-from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInfraError
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
@@ -35,7 +99,6 @@ from search.engine.region.candidate_unit_election import (
     _CandidateUnitElectionMemo,
 )
 from search.engine.region.candidates import _Candidate
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.convertibility import (
     UnitCoverage,
     convertible_answer,
@@ -54,8 +117,6 @@ from search.engine.region.facets import (
     narrow_facets_by_sv_to_filter,
 )
 from search.engine.region.grounding import (
-    NO_ROLE_NAMES,
-    AxisRoleNames,
     _build_entity,
     _ground_answer,
     _place_confidence,
@@ -95,23 +156,6 @@ from search.engine.region.scope import (
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import MintedComposite, ResolveState
 from search.engine.region.trailing import settle_trailing
-from search.engine.retrieval.bound_values import (
-    MeasureFamilyCacheKey,
-    MeasurePartition,
-    OpenAxisFact,
-    apply_declaration_version,
-    apply_slot_expansions,
-    entity_role_keys,
-    observed_measure_family,
-    served_open_axes,
-    shape_query,
-    slot_expansions,
-)
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.member_facts import MemberFacts
-from search.engine.retrieval.read_plan import ReadPlan, plan_probes
-from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-from search.engine.shape import ShapeDraft
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,
@@ -120,25 +164,6 @@ from search.engine.spec_build import (
     build_shape_model,
     build_spec,
     build_stat_vars,
-)
-from search.engine.unit.conversion import bound_prices, with_unit_conversion
-from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    Coverage,
-    Entity,
-    EntityRoleKey,
-    Headline,
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    ProvenanceRef,
-    ResolvedFacet,
-    Shape,
-    Slot,
-    SlotOptions,
-    Spec,
-    StatVar,
-    Warning,
 )
 
 logger = logging.getLogger(__name__)

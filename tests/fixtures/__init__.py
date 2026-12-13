@@ -17,12 +17,25 @@ import pytest
 from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
+from dfo_apis.search.families.series.facts import dcids_for
+from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    Detection,
+    DetectLegs,
+    SubjectsCoverage,
+    SubjectsPage,
+    admit_legs,
+)
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
     parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import (
     DEFAULT_FACET_ARCS,
+    Facet,
     FacetDefaultPolicy,
     declared_facet_policies,
     declared_facet_policy,
@@ -45,21 +58,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import held_fac
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from search.engine.clients.graph import (
-    DetectedSV,
-    Detection,
-    DetectLegs,
-    Facet,
-    SubjectsCoverage,
-    SubjectsPage,
-    admit_legs,
-)
-from search.engine.config import settings
-from search.engine.errors import GraphInfraError, GraphReadFailure
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
-from search.engine.retrieval.facts import _dcids_for
+from tests.apis.search.support._fake_sdmx import scope_availability_of
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
-from tests.engine._fake_sdmx import scope_availability_of
 from tests.fixtures.keys import fixture_key
 from tests.fixtures.provenance import facet_provenance
 from tests.llm_miss_guard import HARVEST_MISS_PATH_ENV, note_miss
@@ -929,7 +929,7 @@ class FakeGraph:
             node = self._nodes.get(dcid)
             arcs = node.get("arcs") if node is not None else None
             result[dcid] = (
-                tuple(dict.fromkeys(_dcids_for(arcs, "observationProperties"))) if arcs else ()
+                tuple(dict.fromkeys(dcids_for(arcs, "observationProperties"))) if arcs else ()
             )
         return result
 

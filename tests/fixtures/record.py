@@ -18,6 +18,9 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from dfo_apis.search.families.series.facts import dcids_for
+from dfo_apis.search.retrieval.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
     display_name,
@@ -29,11 +32,8 @@ from dfo_data_tools.datacommons.graph.wire.records import (
     ArcTarget,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
-from search.engine.config import settings
-from search.engine.retrieval.facts import _dcids_for
+from tests.apis.search.support._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.engine._fake_sdmx import filter_text
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
 
@@ -594,7 +594,7 @@ class _RecordingGraph:
         for dcid in dcids:
             node = self._nodes.get(dcid)
             arcs = node.get("arcs") if node is not None else None
-            result[dcid] = tuple(_dcids_for(arcs, "observationProperties")) if arcs else ()
+            result[dcid] = tuple(dcids_for(arcs, "observationProperties")) if arcs else ()
         return result
 
     def exists(self, dcid: str) -> bool:
@@ -847,12 +847,12 @@ def failure_report(failures: Mapping[str, Exception]) -> str:
 def main() -> None:
     import argparse
 
-    from search.engine.clients.graph_client import LiveGraphClient
-    from search.engine.clients.llm import LLM
+    from dfo_apis.search.models.doors.request import ResolveRequest
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.runtime.clients.llm import LLM
     from search.eval.cases import load_case_files
     from search.eval.live_clients import bind_run_catalogue
     from search.eval.runner import build_request
-    from search.models import ResolveRequest
 
     parser = argparse.ArgumentParser(description="Search fixture recorder")
     parser.add_argument(
@@ -925,7 +925,7 @@ def main() -> None:
     )
     rec_llm = _RecordingLLM(live_llm, llm_store)
 
-    from search.engine.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 
     live_sdmx = LiveSdmxClient()
     rec_sdmx = _RecordingSdmx(live_sdmx, sdmx_obs_store, sdmx_availability_store)
@@ -939,7 +939,10 @@ def main() -> None:
     def resolve(case: Case) -> None:
         request = ResolveRequest.model_validate(build_request(case))
         # Pin the current year so recorded relative dates and forecast years match replay.
-        with bound_catalogue(catalogue), patch("search.engine.extract.date") as mock_date:
+        with (
+            bound_catalogue(catalogue),
+            patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        ):
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
             asyncio.run(resolve_async(request, graph=rec_graph, llm=rec_llm, sdmx=rec_sdmx))
@@ -961,7 +964,7 @@ def main() -> None:
     _write_json(_FIXTURES_DIR / "sdmx_obs.json", sdmx_obs_store)
     _write_json(_FIXTURES_DIR / "sdmx_availability.json", sdmx_availability_store)
 
-    print("\nDone. Run 'uv run pytest -q tests/fixtures tests/engine' to verify.")
+    print("\nDone. Run 'uv run pytest -q tests/fixtures tests/apis/search' to verify.")
 
 
 if __name__ == "__main__":

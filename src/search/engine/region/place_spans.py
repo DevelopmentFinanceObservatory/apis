@@ -19,14 +19,14 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_data_tools.indexes.code_index.tokens import tokenize
-from search.engine.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     TextReading,
     VocabularyReading,
     token_occurrences,
 )
+from dfo_data_tools.indexes.code_index.tokens import tokenize
 
 if TYPE_CHECKING:
     from search.engine.region.state import ResolveState

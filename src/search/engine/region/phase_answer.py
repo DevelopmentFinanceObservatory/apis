@@ -18,6 +18,73 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+    served_open_axes,
+    slot_expansions,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    OpenAxisFact,
+)
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    Confidence,
+)
+from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
+from dfo_apis.search.retrieval.materialise.results import (
+    Materialised,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes
+from dfo_apis.search.retrieval.units.conversion import (
+    ConversionPeriod,
+    bound_prices,
+    counted_conversion,
+    pins_facets,
+    served_prices,
+    with_unit_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
+from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -26,18 +93,12 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import EngineInfraError
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
 )
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.candidates import resolve_candidates
-from search.engine.region.codes import (
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    _ObsProbeResult,
-)
 from search.engine.region.composite_answer import ComponentReads, CompositeRelaunch
 from search.engine.region.convertibility import (
     conversion_period_departure,
@@ -113,6 +174,9 @@ from search.engine.region.phase_shared import (
     withdraw_typed_unit,
 )
 from search.engine.region.place_roles import request_named_groups
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
+)
 from search.engine.region.reading import (
     ReadingDecision,
     ReadScope,
@@ -149,18 +213,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-    apply_declaration_version,
-    apply_slot_expansions,
-    served_open_axes,
-    slot_expansions,
-)
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import ReadPlan, plan_probes
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,
@@ -169,33 +221,6 @@ from search.engine.spec_build import (
     build_shape_model,
     build_spec,
     build_stat_vars,
-)
-from search.engine.unit.bind import with_unit_lexicon_version
-from search.engine.unit.conversion import (
-    ConversionPeriod,
-    bound_prices,
-    counted_conversion,
-    pins_facets,
-    served_prices,
-    with_unit_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    Confidence,
-    Entity,
-    EntityOptions,
-    FacetOptions,
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    Slot,
-    SlotOptions,
-    Spec,
-    SpecObservations,
-    TimeWindow,
-    Warning,
 )
 
 if TYPE_CHECKING:

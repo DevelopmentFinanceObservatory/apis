@@ -11,6 +11,15 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Final
 
+from dfo_apis.search.reading.matches.qualifier_match import read_qualifiers
+from dfo_apis.search.reading.model_reads.extracted import span_occurrences
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.unit_lexicon import (
+    AMBIGUOUS_CURRENCY_NAMES,
+    CURRENCY_ALIASES,
+    MAX_PHRASE_WORDS,
+)
+from dfo_apis.search.reading.words.unit_lexicon import name_key as currency_name_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
 from dfo_data_tools.indexes.entity_resolution.pack.pack import (
@@ -21,15 +30,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     stored_name_forms,
 )
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
-from search.engine.extract import _span_occurrences
-from search.engine.function_words import FUNCTION_WORDS
-from search.engine.qualifier_match import read_qualifiers
-from search.engine.unit.lexicon import (
-    AMBIGUOUS_CURRENCY_NAMES,
-    CURRENCY_ALIASES,
-    MAX_PHRASE_WORDS,
-)
-from search.engine.unit.lexicon import _name_key as currency_name_key
 
 type CharSpan = tuple[int, int]
 
@@ -60,7 +60,7 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
     copy of the same words ("Africa" in "Africa Finance Corporation") stays the phrase's
     alone.
 
-    A stretch is a whole-word occurrence, casing aside (`extract._span_occurrences`), that
+    A stretch is a whole-word occurrence, casing aside (`extracted.span_occurrences`), that
     starts and ends where a token of `text` does (`dfo_data_tools.indexes.code_index.tokens.tokenize`), so "US" in
     "US-funded" is no stretch, and that may end before a possessive ending its token contains
     ("UK's"), which the range then takes. It writes as the name does each word the name
@@ -87,7 +87,7 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
     read_phrases: list[CharSpan] | None = None
     taken: list[CharSpan] = []
     for name in sorted(names, key=lambda name: (-len(name), name)):
-        for occurrence in _span_occurrences(text, name):
+        for occurrence in span_occurrences(text, name):
             if not _written_as(name, occurrence.group()):
                 continue
             span = _on_token_bounds(tokens, *occurrence.span())
@@ -127,7 +127,7 @@ def _read_phrases(text: str) -> list[CharSpan]:
     matches, ties = read_qualifiers(text, get_index(), get_measure_index())
     phrases = {match.matched_text for match in (*matches, *ties)}
     return [
-        occurrence.span() for phrase in phrases for occurrence in _span_occurrences(text, phrase)
+        occurrence.span() for phrase in phrases for occurrence in span_occurrences(text, phrase)
     ]
 
 

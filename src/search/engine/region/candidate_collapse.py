@@ -10,14 +10,53 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from dfo_apis.search.binding.binders.election import mentioned_drafts
+from dfo_apis.search.families.series.equivalent_series import shared_cluster
+from dfo_apis.search.families.series.reading_coverage import covers
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    ONLY_ALTERNATE_HAS_DATA,
+    elect_candidate_no_data_reason,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    CandidateBasis,
+)
+from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
+from dfo_apis.search.retrieval.materialise.standard_members import Narrow
+from dfo_apis.search.retrieval.plans.coverage import served_rows
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    plan_coverage,
+    serves_nothing,
+)
+from dfo_apis.search.retrieval.units.conversion import served_prices
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.bind import SlotBindingDraft
-from search.engine.binders.election import mentioned_drafts
-from search.engine.clients.graph import Facet
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.reading_coverage import covers
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.candidate_grounding import (
     _GroundedCandidates,
@@ -50,14 +89,7 @@ from search.engine.region.candidates import (
     _UNIT_CHECK_NOT_PROBED,
     _Candidate,
 )
-from search.engine.region.codes import (
-    NO_MEMBER_HAS_DATA_AT_PLACE,
-    ONLY_ALTERNATE_HAS_DATA,
-    _elect_no_data_reason,
-    _ObsProbeResult,
-)
 from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.equivalent_series import shared_cluster
 from search.engine.region.materialise_step import lone_breakdown_absent
 from search.engine.region.observations.dispatch import (
     PreviewRead,
@@ -80,6 +112,9 @@ from search.engine.region.phase_shared import (
 from search.engine.region.place_context import (
     install_place_warnings,
     stamp_offered_place_warnings,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.related_read import (
     related_read_for,
@@ -107,22 +142,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.value_labels import draft_value_labels, named_values
-from search.engine.retrieval.coverage import served_rows
-from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft
-from search.engine.retrieval.standard import Narrow
-from search.engine.shape import ShapeDraft
-from search.engine.unit.bind import with_unit_lexicon_version
-from search.engine.unit.conversion import served_prices
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    CandidateBasis,
-    GraphRef,
-    IdentityUnitRequest,
-    ResolvedQualifier,
-    Spec,
-    Warning,
-)
 
 
 def _offer_place_warnings(
@@ -221,7 +240,7 @@ def _handle_sparse_survivors(
     if len(unique_specs) == 0:
         # Prefer the elected shape's earlier-ranked failure, such as `no_matching_slice`, over the
         # `no_observations` fallback. No candidate survived to attach as a match.
-        _elected_reason = _elect_no_data_reason(
+        _elected_reason = elect_candidate_no_data_reason(
             state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else None,
             fallback="no_observations",
         )
@@ -273,7 +292,7 @@ def _handle_sparse_survivors(
     # Nothing answers for the elected shape: the part refuses with its failure, and the
     # first nominated reading with data rides on it. `grounded_near_match` keeps
     # unresolved-entity and unresolved-variable reasons from contradicting that match.
-    _elected_reason = _elect_no_data_reason(
+    _elected_reason = elect_candidate_no_data_reason(
         state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else None,
         fallback="no_observations",
         grounded_near_match=True,
@@ -360,7 +379,7 @@ def _serves_within(
 
 def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
     """Record that a family with no total answers by one breakdown, narrower than asked
-    (`standard.Narrow.lone_signature`), when `spec`, the lone survivor, is the elected
+    (`standard_members.Narrow.lone_signature`), when `spec`, the lone survivor, is the elected
     breakdown or one offered beside it (`ResolveState.breakdown_rivals`). The survivor then
     includes the `family_total_absent` fact naming that breakdown (`lone_breakdown_absent`)
     unless its fact names its single member."""

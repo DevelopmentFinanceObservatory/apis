@@ -6,12 +6,12 @@ import pytest
 
 from dfo_apis.datasets.runtime.config import DatasetsSettings
 from dfo_apis.graph.config import GraphSettings
+from dfo_apis.search.runtime.config import SearchSettings
 from dfo_data_tools.indexes.origin_catalogue.build.job import JobSettings
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     UN_BASE_URL,
     UN_BASE_URL_ENV,
 )
-from search.engine.config import SearchSettings
 
 _REQUIRED_ENV = {
     "ORIGIN_CATALOGUE_URI": "file:///tmp/catalogue",

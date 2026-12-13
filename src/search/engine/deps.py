@@ -11,6 +11,11 @@ from typing import Annotated, NamedTuple
 
 from fastapi import Depends
 
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -24,14 +29,9 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
 from search.catalogue.service import SearchCatalogueService
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.errors import EngineInfraError
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_memo import PartMemo
 
 

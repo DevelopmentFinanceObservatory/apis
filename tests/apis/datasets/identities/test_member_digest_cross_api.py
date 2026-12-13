@@ -3,7 +3,7 @@
 The mint's `trace.family_member_digest` hashes the family its member resolution admits,
 before antichain reduction, `trace.family_member_count` counts it, and
 `trace.resolved_stat_vars` lists the members it serves after it. Search states the same
-three facts (`bound_values.stated_members`) as `resolved.shape.member_digest`,
+three facts (`walked_members.stated_members`) as `resolved.shape.member_digest`,
 `resolved.shape.member_count` and `resolved.stat_vars.served_count`: from the same index rows
 for a family the code index decides, and from the same `MemberGroup` for a walked one
 (`MemberGroup.stated_family`). Both digests come from `dfo_data_tools.indexes.statvar_members.digest.member_digest`.
@@ -14,18 +14,25 @@ from __future__ import annotations
 import httpx
 import pytest
 
-import search.engine.retrieval.bound_values as bound_values_module
+import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
     to_materialisation_request,
 )
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
+    StatedMembers,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    stated_members,
+)
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
-from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
-from search.models import BaseIdentity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.doors.minting.test_definition_door import (
@@ -41,9 +48,9 @@ from tests.apis.datasets.identities.test_resolve_definition_members_index import
     _person_family_graph,
     _person_family_index,
 )
-from tests.engine.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
-from tests.engine.test_crs_family_member_digest import run as _search_resolve
-from tests.engine.test_resubmit_alternative_measure_axis_gap import (
+from tests.apis.search.retrieval.clients.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
+from tests.apis.search.retrieval.clients.test_crs_family_member_digest import run as _search_resolve
+from tests.apis.search.test_resubmit_alternative_measure_axis_gap import (
     five_slot_crs_resubmit,
     measure_axis_set_resubmit,
     resubmit_over_rows,
@@ -152,6 +159,9 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
     alone."""
     index = _person_family_index()
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
+    monkeypatch.setattr(measure_families, "get_index", lambda: index)
+    monkeypatch.setattr(walked_members, "get_index", lambda: index)
     identity = _gender_family_identity()
 
     stated = stated_members(BaseIdentity.model_validate(identity), None)

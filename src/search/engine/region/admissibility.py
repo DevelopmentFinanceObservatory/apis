@@ -54,24 +54,32 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
-from search.engine.interpretation import Interpretation
-from search.engine.measure_verdict import (
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.walked_members import (
+    shape_constraint_values,
+)
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.reading.matches.measure_verdict import (
     ReadingEvidence,
     Verdict,
     measure_verdicts,
     property_evidence,
     reading_evidence,
 )
-from search.engine.qualifier_match import NamedMeasure, QualifierMatch
-from search.engine.quantity import DenominatorRead, serves_every_form
+from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_every_form
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.region.alternate_guard import measure_class, shape_measure_class
 from search.engine.region.place_roles import lacks_query_axis, subject_shapes_refused
 from search.engine.region.state import ResolveState, for_shape, shape_vocabulary
-from search.engine.retrieval.bound_values import shape_constraint_values, shape_population_arcs
-from search.engine.retrieval.facts import read_constraints
-from search.engine.shape import ShapeDraft, is_role_bearing
-from search.models import GraphRef, NoDataReason, ResolvedQualifier
 
 
 def judge_measure_and_roles(
@@ -218,7 +226,7 @@ def _unheld_pinned_codes(
 
     A shape the index includes has the codes of the rows its part may answer from, and any
     other shape the codes of its recalled members, the members bind and materialise read.
-    A measure axis's value is the measure election's (`bound_values.elect_measure_family`)
+    A measure axis's value is the measure election's (`measure_election.elect_measure_family`)
     and no pinned code."""
     vocabulary = shape_vocabulary(shape) - measure_axes
     return tuple(

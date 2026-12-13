@@ -129,7 +129,7 @@ ARC_ANSWERS_HELD: Final[int] = 8_192
 about 10 KB with the facts its readers derive from it (10.2 KB on average over 3,000 CRS
 variables of the eval fixture catalogue), so the memo itself holds about 85 MB; the widest
 CRS total reads 6,310 members, which fit. An answer the memo drops lives on while a reader
-still holds it: a held family's decode (`search.engine.retrieval.bound_values._held_decodes`)
+still holds it: a held family's decode (`dfo_apis.search.families.values.walked_members.held_decodes`)
 keeps each of its members' answers for as long as a request holds the decode."""
 
 

@@ -62,6 +62,7 @@ from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
     election_window,
 )
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -79,7 +80,6 @@ from tests.data_tools.materialise._ledger import (
     bound_ledger_index,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 
 def _parse_index():

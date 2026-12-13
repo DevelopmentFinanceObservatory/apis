@@ -51,8 +51,8 @@ from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.runtime.config import SearchSettings
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
-    from search.engine.config import SearchSettings
 
 # Set defaults at import time because tests build surfaces during collection.
 # Every surface serves the release `pytest_configure` publishes here, through the process's
@@ -187,7 +187,7 @@ def _unimportable_guarded_modules() -> tuple[str, ...]:
     return tuple(absent)
 
 
-# `search.engine.config` builds its settings at import and requires SEARCH_GRAPH_BASE, so the
+# `dfo_apis.search.runtime.config` builds its settings at import and requires SEARCH_GRAPH_BASE, so the
 # guarded modules import against an unroutable placeholder when the caller sets none. The
 # placeholder is removed again so the live tests' SEARCH_GRAPH_BASE gate, read at their import,
 # sees only the caller's environment. `_offline_graph_base` sets it again for each offline test.
@@ -257,7 +257,7 @@ def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.
     if request.node.get_closest_marker("live"):
         return
     try:
-        from search.engine.binders.gemini_decision import DecisionAnswers
+        from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers
         from search.engine.region import phase_rank_bind
     except ImportError:
         return
@@ -320,12 +320,12 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_family_memo() -> Iterator[None]:
-    """Start each test with no index family memoised (`bound_values._resolved_family`), so a
+    """Start each test with no index family memoised (`measure_families.resolved_family`), so a
     test that replaces `index_family` reads its own families. A run that never imported the
     module holds no memo, and installs without the engine extras cannot import it."""
-    bound_values = sys.modules.get("search.engine.retrieval.bound_values")
-    if bound_values is not None:
-        bound_values.clear_family_memo()
+    measure_families = sys.modules.get("dfo_apis.search.families.values.measure_families")
+    if measure_families is not None:
+        measure_families.clear_family_memo()
     yield
 
 
@@ -343,8 +343,8 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
     if raw_text is None or request.node.get_closest_marker("reads_exclusions"):
         yield
         return
-    from search.engine.clients.llm import AnyAgreement, FixedAgreement
-    from search.engine.exclusion_read import ExclusionRead
+    from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+    from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
     from tests.fixtures import FakeLLM
 
     read_exclusions = raw_text.read_exclusions
@@ -494,29 +494,29 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
 
     Each call layers onto current settings. `model_validate` recomputes derived fields.
     Overrides of the observation preview caps (`ObservationSettings` fields) and the scope
-    window (`ScopeWindowSettings` fields) install a new `search.observations` or
-    `search.scope_window` settings object, ahead of the search settings so the capability
+    window (`ScopeWindowSettings` fields) install a new `dfo_apis.search.render.observations` or
+    `dfo_apis.search.models.terms.scope_window` settings object, ahead of the search settings so the capability
     version sees them. `monkeypatch` restores settings at teardown. Lazy import lets reduced
     installs collect this fixture without the engine extra.
     """
 
     def _install(**overrides: object) -> "SearchSettings":
-        from search import observations, scope_window
-        from search.engine import config
-        from search.engine.config import SearchSettings
-        from search.observations import ObservationSettings
-        from search.scope_window import ScopeWindowSettings
+        from dfo_apis.search.models.terms import scope_window
+        from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
+        from dfo_apis.search.runtime import config, observation_settings
+        from dfo_apis.search.runtime.config import SearchSettings
+        from dfo_apis.search.runtime.observation_settings import ObservationSettings
 
         shared_overrides: set[str] = set()
         for module, cls, current in (
-            (observations, ObservationSettings, observations.observation_settings),
+            (observation_settings, ObservationSettings, observation_settings.observation_settings),
             (scope_window, ScopeWindowSettings, scope_window.scope_window_settings),
         ):
             module_overrides = {k: v for k, v in overrides.items() if k in cls.model_fields}
             if module_overrides:
                 monkeypatch.setattr(
                     module,
-                    "_SETTINGS",
+                    "SETTINGS",
                     cls.model_validate({**current().model_dump(), **module_overrides}),
                 )
                 shared_overrides.update(module_overrides)
@@ -525,7 +525,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
             exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
         )
         updated = SearchSettings.model_validate({**base, **search_overrides})
-        monkeypatch.setattr(config, "_SETTINGS", updated)
+        monkeypatch.setattr(config, "SETTINGS", updated)
         return updated
 
     return _install

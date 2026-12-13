@@ -12,6 +12,9 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue, bound_catalogue
 from dfo_data_tools.indexes.binding.release import bind_release, bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
@@ -19,9 +22,6 @@ from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_co
 from dfo_data_tools.indexes.skills_index.build import build_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.release.serving.service import get_release_service
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.sdmx import LiveSdmxClient
-from search.engine.config import settings
 
 
 def bind_run_catalogue() -> None:

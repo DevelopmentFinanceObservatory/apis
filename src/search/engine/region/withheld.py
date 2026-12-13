@@ -24,17 +24,20 @@ import dataclasses
 from collections.abc import Sequence
 from typing import Final, Protocol, runtime_checkable
 
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+    WITHHELD_BY_REGISTRY,
+)
+from dfo_apis.search.retrieval.units.departures import unavailable_entity_facts, warning_key
+from dfo_apis.search.runtime.budgets.concurrency import current_scope
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.concurrency import current_scope
-from search.engine.config import settings
-from search.engine.deadline import _await_bounded
-from search.engine.degraded_reads import fail_open_reads
-from search.engine.departures import unavailable_entity_facts, warning_key
-from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE, WITHHELD_BY_REGISTRY
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import RegionResult, with_departure_facts
-from search.models import Warning
 
 _SUBJECT_ROLE: Final = "observationAbout"
 
@@ -68,7 +71,7 @@ async def _source_names(
     ) as bound:
         read_bound = _earlier(bound, deadline)
         read = asyncio.to_thread(provenance_labels, withheld, graph, deadline=read_bound)
-        labels = await _await_bounded(read, deadline=read_bound)
+        labels = await await_bounded(read, deadline=read_bound)
     return tuple(dict.fromkeys(labels[dcid] for dcid in withheld if dcid in labels))
 
 
@@ -119,7 +122,7 @@ async def with_withheld_warning(
     ) as scope_bound:
         read_bound = _earlier(scope_bound, bound)
         read = asyncio.to_thread(graph.withheld_provenances, variables, places, deadline=read_bound)
-        withheld = await _await_bounded(read, deadline=read_bound)
+        withheld = await await_bounded(read, deadline=read_bound)
     if not withheld:
         return result
     warning = Warning(

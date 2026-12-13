@@ -114,7 +114,7 @@ from tests.apis.datasets.doors.stored.test_pin_door import _ledger, _spent
 from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 # A flow dataset as DAC2a serves one: France and Germany give to Kenya.
 _MEMBER = "FlowMember"

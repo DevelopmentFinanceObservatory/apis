@@ -99,6 +99,61 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
+from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResubmitCandidatesEntry,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
+)
+from dfo_apis.search.models.doors.response import (
+    Unsupported,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedQuestion,
+    AskedSet,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+    PartScope,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
+    ScopeAxis,
+)
+from dfo_apis.search.reading.matches.entity_checks import check_entity_count
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.units.departures import warning_key
+from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.basis import identity_basis_record
+from dfo_apis.search.scope.axes.provider import elect_latest_window
+from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.build import build_part_scope, refusal_error
+from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -120,17 +175,9 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.codes import CODE_CATALOG
-from search.engine.concurrency import bounded_semaphore
-from search.engine.config import settings
 from search.engine.conjoin import assemble_region
-from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
-from search.engine.departures import warning_key
 from search.engine.enrichment import _launch_trailing_tasks, _stream_slot_options
-from search.engine.entity_checks import check_entity_count
 from search.engine.entry.dataset_entries import (
     check_candidates_ceiling,
     resolve_candidates_entry,
@@ -148,12 +195,8 @@ from search.engine.entry.placeholder_replay import (
     within_budget,
 )
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.errors import EngineInputError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
-from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region import RegionResult, resolve_spec_resubmit
-from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
@@ -161,8 +204,10 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.promote_relaunch import bind_relaunches
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
+    RegionResult,
     any_degraded,
     unserved_scope_refusal,
     with_runnable_operations,
@@ -177,37 +222,7 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
-from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
-from search.engine.spec_id import identity_spec_id
-from search.models import (
-    AskedQuestion,
-    AskedSet,
-    BaseIdentity,
-    DatasetResubmitInput,
-    EntityGroup,
-    Entry,
-    PartAsked,
-    PartOrigin,
-    PartScope,
-    QueryEcho,
-    ResubmitCandidatesEntry,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-    ScopeAxis,
-    Unsupported,
-    Warning,
-)
-from search.scope.basis import identity_basis_record
-from search.scope.build import build_part_scope, refusal_error
-from search.scope.compile import Refusal
-from search.scope.provider import elect_latest_window
-from search.scope.region import region_groups
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
 
 logger = logging.getLogger(__name__)
@@ -973,7 +988,7 @@ async def handle(
         )
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
-            await _cancel_trailing_tasks([answered])
+            await cancel_trailing_tasks([answered])
             return refused
         if composite:
             # Streamed, its closure launches with the other trailing tasks
@@ -1111,9 +1126,7 @@ async def handle(
         # Timeout fails the request instead of replacing a resolved part with no-data. A
         # promote that ran no full read ends by its reads' deadline, `params.deadline`.
         resolved = (
-            await _await_bounded(_gather_all(), deadline=full_read_deadline)
-            if promote_tasks
-            else []
+            await await_bounded(_gather_all(), deadline=full_read_deadline) if promote_tasks else []
         )
         if replay_task is not None:
             replayed = await replay_task

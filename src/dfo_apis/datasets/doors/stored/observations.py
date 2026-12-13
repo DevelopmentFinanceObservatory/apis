@@ -1,7 +1,7 @@
 """The observations door serves `GET /api/datasets/{spec_id}/{content_version}/observations`.
 
 It returns the stored version's observation preview as `SpecObservations`, bare, built from the
-version's stored frame by the assembly live resolve uses (`search.observations`):
+version's stored frame by the assembly live resolve uses (`dfo_apis.search.render.observations`):
 the same preview mode, labels, sources, conversion block, ranking and caps. The body is
 serialised as the live preview's observations event serialises it. A natively satisfied unit
 request (one naming each observation group's native currency, which converts no member) shows each observation group under
@@ -92,6 +92,22 @@ from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import stored_frame_rows
+from dfo_apis.search.models.spec.observations import SpecObservations
+from dfo_apis.search.render.observations import (
+    PreviewMode,
+    SeriesRead,
+    assemble_per_series,
+    assemble_role_bulk,
+    assemble_scope_bulk,
+    currency_unit_ref,
+    observations_converted_bulk,
+    observations_too_large,
+    observations_windowed_scope,
+    preview_mode,
+    role_bulk_order,
+    role_bulk_shown,
+    shared_reporter,
+)
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -114,29 +130,13 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
-from search.models import SpecObservations
-from search.observations import (
-    PreviewMode,
-    SeriesRead,
-    assemble_per_series,
-    assemble_role_bulk,
-    assemble_scope_bulk,
-    currency_unit_ref,
-    observations_converted_bulk,
-    observations_too_large,
-    observations_windowed_scope,
-    preview_mode,
-    role_bulk_order,
-    role_bulk_shown,
-    shared_reporter,
-)
 
 logger = logging.getLogger(__name__)
 
 _STAT_VAR_REF_PREFIX = "dcid:"
 _CONSTRAINT_PROPERTIES = "constraintProperties"
 _PLACE_ROLE = "observationAbout"
-# `search.observations.series_facet_map` keeps this order, the facet axis order live uses.
+# `dfo_apis.search.render.observations.series_facet_map` keeps this order, the facet axis order live uses.
 _FACET_AXES = ("provenance", "measurementMethod", "unit")
 
 
@@ -180,7 +180,7 @@ def classify_observations_exception(exc: BaseException) -> ProblemSpec | None:
 
 @dataclass(frozen=True)
 class _IndexLabels:
-    """A `search.observations.LabelSource` over the graph's labels, each passed through the
+    """A `dfo_apis.search.render.observations.LabelSource` over the graph's labels, each passed through the
     code index (`dfo_data_tools.indexes.code_index.views.labels.normalize_label`) as live labels are, and its node reads."""
 
     graph: GraphReader
@@ -276,7 +276,7 @@ def _series_reads(
 
     Each group's facet refs come from its rows' `provenance`, `measurementMethod` and `unit`
     cells, and its reporting organisation from its rows' `reporting_organisation` cells
-    (`search.observations.shared_reporter`), none for a frame without the column. A unit cell
+    (`dfo_apis.search.render.observations.shared_reporter`), none for a frame without the column. A unit cell
     with a unit request marks an observation group in its native unit when
     `native_unit_ref` is set, which takes that ref as its unit, and a converted observation group
     otherwise, which takes its record from `conversions`. Raises `StoredFrameCorrupt` for a
@@ -360,7 +360,7 @@ def member_constraints(
     stat_vars: Iterable[str], *, index: CodeIndex, graph: GraphReader
 ) -> dict[str, dict[str, str]]:
     """Each `StatVar`'s constraint values, which compose its row label
-    (`search.observations.member_row_label`): the code-index row's, else the graph's
+    (`dfo_apis.search.render.observations.member_row_label`): the code-index row's, else the graph's
     `constraintProperties` and their value arcs. Unresolved values are left out."""
     wanted = set(stat_vars)
     constraints = {

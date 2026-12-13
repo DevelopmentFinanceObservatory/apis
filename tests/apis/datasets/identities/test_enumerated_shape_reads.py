@@ -7,6 +7,8 @@ from __future__ import annotations
 from dfo_spec_kit.identity import spec_id_from_value
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.families.values.measure_election import bound_values_from_bindings
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -18,8 +20,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     slot_bindings_from_identity,
 )
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.bound_values import bound_values_from_bindings
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.support.fixtures import FakeDatasetStore

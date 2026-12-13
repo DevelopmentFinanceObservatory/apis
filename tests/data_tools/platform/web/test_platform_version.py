@@ -21,6 +21,7 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.platform.telemetry.trace import current as _trace_current
 from dfo_data_tools.platform.web import refusal, version
 from dfo_data_tools.platform.web.version import (
@@ -31,7 +32,6 @@ from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
 from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
 from dfo_data_tools.platform.wire.validation import validation_problem
-from search.engine.config import settings
 
 
 def test_platform_capability_version_is_pinned():

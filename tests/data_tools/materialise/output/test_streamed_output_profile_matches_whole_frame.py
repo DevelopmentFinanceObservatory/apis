@@ -14,6 +14,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationResult
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BARE_A,
     BARE_B,
@@ -31,7 +32,6 @@ from tests.data_tools.materialise._group_support import (
     sdmx_client_for,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 _STAT_VAR_D = "dcid:Stat_D"
 _BARE_D = "Stat_D"

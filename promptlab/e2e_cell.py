@@ -18,6 +18,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from unittest.mock import patch
 
+from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose
@@ -25,11 +32,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import seed_flip_rate
 from promptlab.store import CaptureStore, CellStore
-from search import RESOLVE_RESPONSE_ADAPTER, ResolveRequest, ResolveResponse
-from search.engine import config
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import LLM, SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.core import resolve_async
 from search.eval.cases import CHECK_NAMES, Case
 from search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
@@ -186,7 +188,7 @@ async def run_e2e_cell(
     )
     with patch.object(
         config,
-        "_SETTINGS",
+        "SETTINGS",
         config.settings().model_copy(update={"bind_top_k": rung.run.top_k}),
     ):
         await _run_concurrently(coros)

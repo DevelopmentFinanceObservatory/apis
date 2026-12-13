@@ -12,20 +12,20 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
-from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
-from search.engine.clients.graph import (
+from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     EngineGraphClient,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
     force_full_facets,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
 from search.engine.core import resolve_async
-from search.engine.errors import GraphInfraError
-from search.models import RawTextInput, ResolveRequest
-from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 # Engine methods plus the evaluation-only methods and the per-resolve recall read GraphCache
@@ -961,7 +961,7 @@ def test_context_manager_closes_the_store_on_exit(tmp_path):
 
 def _resolve(graph) -> dict:
     req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
-    with patch("search.engine.extract.date") as mock_date:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         response = asyncio.run(

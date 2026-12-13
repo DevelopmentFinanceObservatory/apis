@@ -40,7 +40,7 @@ class TestLifespanSkillsIndexOwnership:
     `acquire_shared_index`/`release_shared_index` are stubbed doubles here
     (real acquire/release, and the background refresh task they own, are
     already exercised by `tests/data_tools/indexes/skills_index/` and
-    `tests/engine/test_lifecycle.py::TestSkillsIndexLifespanOwnership`);
+    `tests/apis/search/test_lifecycle.py::TestSkillsIndexLifespanOwnership`);
     this class proves only that `skills_surface`'s own lifespan calls them
     the right number of times, with the right arguments, at the right
     lifecycle points.

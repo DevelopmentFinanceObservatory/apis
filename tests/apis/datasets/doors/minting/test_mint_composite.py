@@ -60,6 +60,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
@@ -74,7 +75,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.materialise.run import test_composite as composite_test
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STACKED = DECLARED_COMPOSITES[CRS_INCLUSIVE]
 _PROVIDER = "country/FRA"

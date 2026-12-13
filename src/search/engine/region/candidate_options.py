@@ -6,9 +6,15 @@ import asyncio
 import functools
 from collections.abc import Callable, Mapping
 
-from search.engine.concurrency import create_owned_task
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.plans.read_plan import preview_years
+from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from search.engine.region.candidate_grounding import _GroundedCandidates
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
 from search.engine.region.convertibility import option_pins
 from search.engine.region.facet_probe import FacetProbe, facet_probe
 from search.engine.region.option_coverage import (
@@ -18,13 +24,10 @@ from search.engine.region.option_coverage import (
     _maybe_enrich_slot_options,
     _SlotOptionsProbe,
 )
+from search.engine.region.probe_results import _OptionProbeResult
 from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import preview_years
-from search.engine.retrieval.retrieve import NoDataDraft
-from search.models import EntityOptions, SlotOptions, Spec, Warning
 
 
 def _candidate_facet_probe(

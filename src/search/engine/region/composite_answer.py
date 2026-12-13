@@ -45,32 +45,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from dfo_data_tools.datacommons.graph import errors
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
-from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import (
-    bounded_semaphore,
-    create_owned_task,
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
 )
-from search.engine.degraded_reads import (
-    LOST_READ_ERRORS,
-    note_degraded_read,
-    note_lost_read,
-    recording_degraded_reads,
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
-from search.engine.envelope import now_ms
-from search.engine.errors import EngineInputError
-from search.engine.events import ObservationsEvent
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
     OBSERVATIONS_NO_DISPATCHABLE_FACET,
@@ -82,13 +63,75 @@ from search.engine.region.codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
-    _ObsProbeResult,
 )
+from dfo_apis.search.models.spec.coverage import (
+    HeldBack,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedSpec,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.plans.held_back import window_held_back
+from dfo_apis.search.runtime.budgets.concurrency import (
+    bounded_semaphore,
+    create_owned_task,
+)
+from dfo_apis.search.runtime.degraded_reads import (
+    LOST_READ_ERRORS,
+    note_degraded_read,
+    note_lost_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.composite import (
+    ServedComponent,
+    component_preview,
+    component_spec_id,
+    compose_observations,
+    served_components,
+)
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from search.engine.envelope import now_ms
+from search.engine.events import ObservationsEvent
 from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _attach_observations,
     _deflator_projected_warning,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import (
@@ -97,33 +140,6 @@ from search.engine.region.result import (
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
-from search.engine.retrieval.held_back import window_held_back
-from search.models import (
-    BaseIdentity,
-    EntityGroup,
-    EntityRoleKey,
-    HeldBack,
-    ResolvedSpec,
-    ResubmitIdentityPayload,
-    Spec,
-    SpecObservations,
-    Warning,
-    omitted_observations,
-)
-from search.observations import (
-    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-)
-from search.scope.composite import (
-    ServedComponent,
-    component_preview,
-    component_spec_id,
-    compose_observations,
-    served_components,
-)
-from search.scope.region import region_groups
-from search.scope.tables import ScopeFacts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

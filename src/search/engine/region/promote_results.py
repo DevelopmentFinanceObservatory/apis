@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
-from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.region.result import RegionResult
-from search.heading.departure_fact import DepartureFact
-from search.models import (
-    SCHEMA_VERSION,
-    BaseIdentity,
-    GraphRef,
-    NoDataGate,
-    NoDataReason,
-    ResolvedQualifier,
-    Spec,
+from dfo_apis.search.models.doors.response import (
     Unsupported,
+)
+from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
+    SCHEMA_VERSION,
+    NoDataGate,
+    NoDataReason,
+)
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_data_tools.platform.wire.problem import Cause
+from search.engine.region.result import RegionResult
 
 
 def _no_data_region(

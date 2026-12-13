@@ -105,7 +105,7 @@ from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetSt
 from tests.apis.datasets.doors.computed import test_exports
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _post, _rig
 from tests.apis.datasets.test_render_ahead import _captured_deps
-from tests.engine._fake_coverage import build_coverage_index
+from tests.apis.search.support._fake_coverage import build_coverage_index
 
 
 def _deferred_rig(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.errors import GraphReadFailure
 
 
 class StubGraphClient:

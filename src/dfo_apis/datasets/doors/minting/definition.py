@@ -162,6 +162,9 @@ from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.schema import MembersEnvelope, OperationResource, ServedMember
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.role_kinds import RoleKindRefused
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,
@@ -233,9 +236,6 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from search.models import TimeWindow
-from search.role_kinds import RoleKindRefused
-from search.scope_window import WindowTooLong
 
 logger = logging.getLogger(__name__)
 

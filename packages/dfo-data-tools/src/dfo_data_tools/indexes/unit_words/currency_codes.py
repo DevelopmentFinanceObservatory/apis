@@ -1,7 +1,7 @@
 """The ISO 4217 alphabetic currency codes: the full standard set.
 
 The unit binder matches a bare code against this set directly ("usd", "eur"), with no curated
-alias needed (`search.engine.unit.lexicon`). A download names a bare `Currency` node by it
+alias needed (`dfo_apis.search.reading.words.unit_lexicon`). A download names a bare `Currency` node by it
 (`dfo_apis.datasets.render.unit_labels`). The module imports nothing, so a datasets-only install reads it
 without the engine's dependencies.
 """

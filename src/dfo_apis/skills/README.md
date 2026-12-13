@@ -34,7 +34,7 @@ This surface serves a skill's text to clients verbatim and presents it as platfo
 
 If that restriction ceases to apply, anything able to mint a node of either type can place its instructions into a surface every client treats as platform guidance, and nothing in the response distinguishes an approved publisher's content from anyone else's.
 
-A provenance allowlist cannot be added at the read layer as it stands. The reads the index build runs through, `node_arcs_many` and `node_subjects_many` (`dfo_data_tools.indexes.skills_index.graph.SkillsGraph`, satisfied structurally by `search.engine.clients.graph_client.LiveGraphClient`), collapse a value asserted by more than one provenance to a single entry and drop `provenanceId`, even though the wire response includes it and a sibling reader on the same client, `_dedup_wire_arcs`, keeps it. Narrowing trust by provenance means changing that read layer.
+A provenance allowlist cannot be added at the read layer as it stands. The reads the index build runs through, `node_arcs_many` and `node_subjects_many` (`dfo_data_tools.indexes.skills_index.graph.SkillsGraph`, satisfied structurally by `dfo_apis.search.retrieval.clients.graph_client.LiveGraphClient`), collapse a value asserted by more than one provenance to a single entry and drop `provenanceId`, even though the wire response includes it and a sibling reader on the same client, `_dedup_wire_arcs`, keeps it. Narrowing trust by provenance means changing that read layer.
 
 ---
 

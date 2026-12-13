@@ -174,7 +174,7 @@ SETTLE_THREADS: Final = 2 * AVAILABILITY_WORKERS
 Reads past `AVAILABILITY_WORKERS` start only for a call waiting on them. Search's GET slots
 (`SDMX_TOTAL_SEMAPHORE`, a `dfo_data_tools.datacommons.sdmx.slots.ClaimedSlots`) hold a reserve of their total back for such
 reads in the same way. `AWAITED_RESERVE` is the reserve's upper bound; `total_slots` in
-`search.engine.clients.sdmx` sizes it from the configured total and chunk width."""
+`dfo_apis.search.retrieval.clients.sdmx` sizes it from the configured total and chunk width."""
 
 MEMO_MAX_PLACES: Final = 2_000_000
 """The memo's bound in memoised places, a fallback marker counting one. Listed places are

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.grammar import in_window as search_in_window
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.models import TimeWindow
-from search.models import in_window as search_in_window
 from tests.data_tools.materialise._table_support import table_from_observations
 
 _ROLES = ("recipient",)
@@ -60,7 +60,7 @@ def test_range_filtering_matches_search_in_window(time_period, start_year, end_y
     search_kept = search_in_window(time_period, search_window)
 
     assert materialise_kept == search_kept, (
-        f"materialise.columnar and search.models.in_window disagree for "
+        f"materialise.columnar and dfo_apis.search.models.terms.grammar.in_window disagree for "
         f"time_period={time_period!r}, start_year={start_year!r}, end_year={end_year!r}"
     )
 

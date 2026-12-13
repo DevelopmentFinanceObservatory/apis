@@ -10,7 +10,7 @@ served from. Each component materialises through `pipeline.materialise_group` al
   (`stacked_years`), inside the requested window. Rows of other years are dropped, and each
   component's summary names the years it lost (`dropped_years`). Search states the same
   rule from the coverage snapshot alone (`read_component_years`,
-  `search.scope.composite.served_components`). Table years come from the snapshot on both
+  `dfo_apis.search.scope.composite.served_components`). Table years come from the snapshot on both
   sides, so a year no observation group of the table has in the snapshot (one a source published
   before the snapshot rebuilt) is dropped and named in `dropped_years`, while a year the
   table has for another key and the rows have for this one can appear in the mint before

@@ -9,6 +9,7 @@ import pickle
 
 import pytest
 
+from dfo_apis.search.families.series import facts
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.indexes.origin_catalogue.tables import frozen_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import (
@@ -18,7 +19,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import (
     serves_arcs,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, wire_arcs
-from search.engine.retrieval import facts
 
 _ROWS = (
     UnArc(property="constraintProperties", dcid="recipient"),
@@ -105,9 +105,9 @@ def test_facts_parse_an_answer_once_and_a_live_answer_on_every_read(monkeypatch)
     """Each phase of a resolve reads a member's constraints and five-tuple again. A table
     answer is parsed on the first read only, and gives what the live answer gives."""
     reads: list[str] = []
-    value_for = facts._value_for
+    value_for = facts.value_for
     monkeypatch.setattr(
-        facts, "_value_for", lambda arcs, prop: reads.append(prop) or value_for(arcs, prop)
+        facts, "value_for", lambda arcs, prop: reads.append(prop) or value_for(arcs, prop)
     )
     answer = served_arcs(_ROWS)
     live = wire_arcs(_ROWS)

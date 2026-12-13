@@ -27,22 +27,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
-from dfo_data_tools.indexes.code_index.model.scope_conventions import (
-    NETTING_BASIS_SLOT,
-    BasisMeasure,
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.families.values.measure_families import MEASURE_AXIS_SHAPE_FIELDS
+from dfo_apis.search.models.doors.request import (
+    PartOrigin,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from dfo_data_tools.platform.wire.validation import pointer_segment
-from search.engine.departures import direction_inferred, served_datasets
-from search.engine.errors import EngineInputError
-from search.engine.region.codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
-from search.engine.region.source_choice import asked_exclusion_warnings
-from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
-from search.engine.spec_id import identity_spec_id
-from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
+from dfo_apis.search.models.parts.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
@@ -67,27 +57,57 @@ from search.models import (
     AskedSet,
     AskedSide,
     AskedWarning,
-    BaseIdentity,
-    EntityGroup,
+    PartAsked,
+    ReadingWarningCode,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.scope import (
     Entry,
+    PartScope,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.trace import (
+    ResolvedFilter,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
+    RequestedWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
-    PartAsked,
-    PartOrigin,
-    PartScope,
-    ReadingWarningCode,
-    RequestedWindow,
-    ResolvedFilter,
-    RoleAxis,
-    Spec,
-    Warning,
+)
+from dfo_apis.search.models.terms.vocab import (
     WindowAskedKind,
 )
-from search.scope.basis import entry_measure
-from search.scope.state import ScopeState
-
-from .qualifier_match import QualifierMatch
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.retrieval.units.departures import direction_inferred, served_datasets
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.state import ScopeState
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    NETTING_BASIS_SLOT,
+    BasisMeasure,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
+from dfo_data_tools.platform.wire.validation import pointer_segment
+from search.engine.region.source_choice import asked_exclusion_warnings
+from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult
@@ -359,7 +379,7 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
       the side of each whole population it named.
     - each side `spec` reads whole that it named nothing on, with the totals bound there
       (`whole_sides_of`), and the dataset the code index elects for `spec`'s family
-      (`bound_values.identity_dataset`).
+      (`measure_election.identity_dataset`).
     - each set the question named whose every member a role binds beside other places
       (`ResolvedSpec.named_sets`), with the members it named individually;
     - each whole population a text named, the place it named without a direction that the

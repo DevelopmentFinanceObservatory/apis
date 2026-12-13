@@ -9,6 +9,29 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
+from dfo_apis.search.binding.whole_reading import total_label
+from dfo_apis.search.families.places.place import expand_places
+from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
+from dfo_apis.search.families.values.measure_election import declared_datasets
+from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
+from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    force_full_facets,
+    with_entry_basis_siblings,
+)
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_apis.search.retrieval.graph_reads.interpret import Recall, recall
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    carry,
+    note_degraded_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.axes.provider_options import CONTRIBUTIONS
+from dfo_apis.search.scope.axes.region import oecd_region_reading
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -24,13 +47,8 @@ from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
-from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
-from search.engine.config import settings
-from search.engine.degraded_reads import carry, note_degraded_read, recording_degraded_reads
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import EngineInfraError, RoleSignatureError
-from search.engine.interpret import Recall, recall
-from search.engine.place import expand_places
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.place_roles import (
     PlaceAssignment,
@@ -60,15 +78,6 @@ from search.engine.region.whole_totals import (
     population_totals,
     side_classes,
 )
-from search.engine.retrieval.bound_values import declared_datasets
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.whole_reading import total_label
-from search.engine.shape import ShapeDraft, role_names_by_axis
-from search.models import EntityRoleKey, NoDataReason, RoleAxis, elect_no_data_reason
-from search.render.no_data import UnlistedPopulation
-from search.scope.basis import entry_measure
-from search.scope.provider import CONTRIBUTIONS
-from search.scope.region import oecd_region_reading
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.

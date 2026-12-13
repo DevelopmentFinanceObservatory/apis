@@ -12,6 +12,56 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    FacetAxis,
+    FacetBasis,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.unit_lexicon import CURRENCY_DISPLAY_NAMES
+from dfo_apis.search.render.observations import (
+    CURRENCY_DCID_PREFIX,
+    currency_unit_ref,
+    series_facet_map,
+)
+from dfo_apis.search.retrieval.plans.coverage import (
+    answer_coverage,
+    answer_headline,
+    citable_source_ids,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.plans.held_back import contained_kinds, held_runs
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    PairPlan,
+    populated_members,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    facets_served,
+    opted_in,
+    series_facets,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -20,50 +70,14 @@ from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
-from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInfraError
-from search.engine.extract import DateRequest
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.coverage import (
-    answer_coverage,
-    answer_headline,
-    citable_source_ids,
-)
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.held_back import contained_kinds, held_runs
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    facets_served,
-    opted_in,
-    populated_members,
-    series_facets,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
-from search.models import (
-    Coverage,
-    FacetAxis,
-    FacetBasis,
-    Headline,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueNationalCurrency,
-    IdentityUnitRequest,
-    ResolvedFacet,
-    SeriesFacetRef,
-)
-from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.retrieval.units.unit_refs import UnitPrices
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.retrieval.member_facts import MemberFacts
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.unit.refs import UnitPrices
 
 
 _SUBJECT_ROLE: Final = "observationAbout"
@@ -134,7 +148,7 @@ def _bulk_candidate_facet_map(
 ) -> dict[str, SeriesFacetRef]:
     """Build the sparse facet map of `candidate`'s axis refs (`candidate_facet_refs`). The
     provenance axis takes its label, source and Data Commons from the origin catalogue, else
-    its label from `labels`. Other axes take `labels` (`search.observations.series_facet_map`).
+    its label from `labels`. Other axes take `labels` (`dfo_apis.search.render.observations.series_facet_map`).
     """
     return series_facet_map(candidate_facet_refs(candidate), labels)
 

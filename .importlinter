@@ -307,7 +307,7 @@ layers =
     maintenance
     presentation
     datasets
-    graph | skills
+    search | graph | skills
     stores
 
 [importlinter:contract:datasets-layers]
@@ -526,3 +526,405 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.presentation.shares.slots -> dfo_apis.presentation.shares.door
+
+[importlinter:contract:search-layers]
+name = Search: retrieval on top, models at the bottom
+type = layers
+containers = dfo_apis.search
+exhaustive = True
+layers =
+    retrieval
+    binding
+    reading
+    scope
+    render
+    families
+    runtime
+    models
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.families.places.place -> dfo_apis.search.retrieval.clients.graph
+    dfo_apis.search.families.places.place -> dfo_apis.search.retrieval.clients.sdmx
+    dfo_apis.search.families.values.bound_values -> dfo_apis.search.reading.matches.qualifier_match
+    dfo_apis.search.families.values.bound_values -> dfo_apis.search.retrieval.clients.graph
+    dfo_apis.search.families.values.measure_families -> dfo_apis.search.reading.matches.qualifier_match
+    dfo_apis.search.families.values.walked_members -> dfo_apis.search.reading.matches.qualifier_match
+    dfo_apis.search.reading.matches.quantity -> dfo_apis.search.retrieval.clients.graph
+    dfo_apis.search.render.parts.no_data -> dfo_apis.search.binding.source_code
+    dfo_apis.search.scope.axes.sector -> dfo_apis.search.reading.matches.qualifier_match
+
+[importlinter:contract:search-binding-layers]
+name = Search binding: binder_choice on top, bind, bind_repair, price_bases, source_code, whole_reading at the bottom
+type = layers
+containers = dfo_apis.search.binding
+exhaustive = True
+layers =
+    binder_choice
+    binders
+    stated_words_read
+    bind | bind_repair | price_bases | source_code | whole_reading
+
+[importlinter:contract:search-binding-binders-layers]
+name = Search binding.binders: fallback, shadow on top, base, house_policy at the bottom
+type = layers
+containers = dfo_apis.search.binding.binders
+exhaustive = True
+layers =
+    fallback | shadow
+    jev
+    code_pinned | gemini
+    assembly | election | part_log
+    base | house_policy
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.binding.binders.base -> dfo_apis.search.binding.binders.house_policy
+    dfo_apis.search.binding.binders.part_log -> dfo_apis.search.binding.binders.jev.binder
+
+[importlinter:contract:search-binding-binders-gemini-layers]
+name = Search binding.binders.gemini: binder, decision import none of each other
+type = layers
+containers = dfo_apis.search.binding.binders.gemini
+exhaustive = True
+layers =
+    binder | decision
+
+[importlinter:contract:search-binding-binders-jev-layers]
+name = Search binding.binders.jev: binder on top, menu at the bottom
+type = layers
+containers = dfo_apis.search.binding.binders.jev
+exhaustive = True
+layers =
+    binder
+    assemble
+    request
+    menu
+
+[importlinter:contract:search-families-layers]
+name = Search families: representative on top, axis, count_units, identity_edit, places, series at the bottom
+type = layers
+containers = dfo_apis.search.families
+exhaustive = True
+layers =
+    representative
+    series_declarations | values
+    shape
+    axis | count_units | identity_edit | places | series
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.families.places.place -> dfo_apis.search.retrieval.clients.graph
+    dfo_apis.search.families.series.facts -> dfo_apis.search.families.shape
+
+[importlinter:contract:search-families-places-layers]
+name = Search families.places: multilaterals, named_group, place import none of each other
+type = layers
+containers = dfo_apis.search.families.places
+exhaustive = True
+layers =
+    multilaterals | named_group | place
+
+[importlinter:contract:search-families-series-layers]
+name = Search families.series: member_facts on top, code_reads, equivalent_series, facts, licences, member_order, reading_coverage at the bottom
+type = layers
+containers = dfo_apis.search.families.series
+exhaustive = True
+layers =
+    member_facts
+    code_reads | equivalent_series | facts | licences | member_order | reading_coverage
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.families.series.facts -> dfo_apis.search.families.series.member_facts
+    dfo_apis.search.families.series.facts -> dfo_apis.search.families.shape
+    dfo_apis.search.families.series.member_order -> dfo_apis.search.families.series.member_facts
+
+[importlinter:contract:search-families-values-layers]
+name = Search families.values: bound_values on top, measure_families, slot_drafts at the bottom
+type = layers
+containers = dfo_apis.search.families.values
+exhaustive = True
+layers =
+    bound_values
+    group_ids
+    walked_members
+    measure_election
+    measure_families | slot_drafts
+
+[importlinter:contract:search-models-layers]
+name = Search models: doors on top, terms at the bottom
+type = layers
+containers = dfo_apis.search.models
+exhaustive = True
+layers =
+    doors
+    parts
+    spec
+    terms
+
+[importlinter:contract:search-models-doors-layers]
+name = Search models.doors: schema on top, openapi_examples, options_door, request, stated_scope_door at the bottom
+type = layers
+containers = dfo_apis.search.models.doors
+exhaustive = True
+layers =
+    schema
+    response
+    outcomes
+    openapi_examples | options_door | request | stated_scope_door
+
+[importlinter:contract:search-models-parts-layers]
+name = Search models.parts: asked, assumption, departure, envelope, refusing_departures, warning_codes import none of each other
+type = layers
+containers = dfo_apis.search.models.parts
+exhaustive = True
+layers =
+    asked | assumption | departure | envelope | refusing_departures | warning_codes
+
+[importlinter:contract:search-models-spec-layers]
+name = Search models.spec: spec on top, coverage, resolved_facts, scope, spec_id, trace at the bottom
+type = layers
+containers = dfo_apis.search.models.spec
+exhaustive = True
+layers =
+    spec
+    observations | options
+    coverage | resolved_facts | scope | spec_id | trace
+
+[importlinter:contract:search-models-terms-layers]
+name = Search models.terms: definition, entity on top, base, role_kinds, vocab at the bottom
+type = layers
+containers = dfo_apis.search.models.terms
+exhaustive = True
+layers =
+    definition | entity
+    identity | scope_window | statvar
+    grammar
+    base | role_kinds | vocab
+
+[importlinter:contract:search-reading-layers]
+name = Search reading: frame on top, interpretation, words at the bottom
+type = layers
+containers = dfo_apis.search.reading
+exhaustive = True
+layers =
+    frame
+    model_reads
+    matches
+    interpretation | words
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.reading.interpretation -> dfo_apis.search.reading.matches.qualifier_match
+    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
+
+[importlinter:contract:search-reading-matches-layers]
+name = Search reading.matches: quantity on top, qualifier_lookup, stated_scope at the bottom
+type = layers
+containers = dfo_apis.search.reading.matches
+exhaustive = True
+layers =
+    quantity
+    entity_checks | measure_verdict | source_scan | source_spans
+    qualifier_match | surface_resolution
+    qualifier_lookup | stated_scope
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
+
+[importlinter:contract:search-reading-model_reads-layers]
+name = Search reading.model_reads: exclusion_read, extract on top, extracted, quantity_read, studio_router at the bottom
+type = layers
+containers = dfo_apis.search.reading.model_reads
+exhaustive = True
+layers =
+    exclusion_read | extract
+    extracted | quantity_read | studio_router
+
+[importlinter:contract:search-reading-words-layers]
+name = Search reading.words: negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom
+type = layers
+containers = dfo_apis.search.reading.words
+exhaustive = True
+layers =
+    negation | time_bind | unit_text
+    entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | written_phrase
+
+[importlinter:contract:search-render-layers]
+name = Search render: parts on top, facts at the bottom
+type = layers
+containers = dfo_apis.search.render
+exhaustive = True
+layers =
+    parts
+    join | plan
+    tokens
+    heading | observations
+    phrases
+    facts
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.render.phrases.what -> dfo_apis.search.render.heading
+
+[importlinter:contract:search-render-facts-layers]
+name = Search render.facts: departure_fact, measure_noun, pins, words import none of each other
+type = layers
+containers = dfo_apis.search.render.facts
+exhaustive = True
+layers =
+    departure_fact | measure_noun | pins | words
+
+[importlinter:contract:search-render-parts-layers]
+name = Search render.parts: envelope on top, assumptions, departures, role_scope_warning at the bottom
+type = layers
+containers = dfo_apis.search.render.parts
+exhaustive = True
+layers =
+    envelope
+    candidates | no_data
+    assumptions | departures | role_scope_warning
+
+[importlinter:contract:search-render-phrases-layers]
+name = Search render.phrases: what on top, labels, window at the bottom
+type = layers
+containers = dfo_apis.search.render.phrases
+exhaustive = True
+layers =
+    what
+    how
+    labels | window
+
+[importlinter:contract:search-retrieval-layers]
+name = Search retrieval: materialise on top, clients at the bottom
+type = layers
+containers = dfo_apis.search.retrieval
+exhaustive = True
+layers =
+    materialise
+    download
+    units
+    graph_reads | plans
+    clients
+
+[importlinter:contract:search-retrieval-clients-layers]
+name = Search retrieval.clients: graph_client, materialise_bridge, sdmx_cache on top, graph, materialise_sdmx_cache, sdmx at the bottom
+type = layers
+containers = dfo_apis.search.retrieval.clients
+exhaustive = True
+layers =
+    graph_client | materialise_bridge | sdmx_cache
+    graph | materialise_sdmx_cache | sdmx
+
+[importlinter:contract:search-retrieval-graph_reads-layers]
+name = Search retrieval.graph_reads: derive, interpret on top, ground, related, skills, topics at the bottom
+type = layers
+containers = dfo_apis.search.retrieval.graph_reads
+exhaustive = True
+layers =
+    derive | interpret
+    ground | related | skills | topics
+
+[importlinter:contract:search-retrieval-materialise-layers]
+name = Search retrieval.materialise: dispatch on top, results at the bottom
+type = layers
+containers = dfo_apis.search.retrieval.materialise
+exhaustive = True
+layers =
+    dispatch
+    standard
+    standard_members
+    merged_plan | role_resolve
+    role_scope
+    results
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.retrieval.materialise.results -> dfo_apis.search.retrieval.materialise.role_scope
+
+[importlinter:contract:search-retrieval-plans-layers]
+name = Search retrieval.plans: coverage, held_back on top, elected_dataset, facet_policy at the bottom
+type = layers
+containers = dfo_apis.search.retrieval.plans
+exhaustive = True
+layers =
+    coverage | held_back
+    read_plan
+    plan_kinds
+    plan_series
+    facet_election
+    elected_dataset | facet_policy
+
+[importlinter:contract:search-retrieval-units-layers]
+name = Search retrieval.units: rate_years on top, base_year, departures, unit_refs at the bottom
+type = layers
+containers = dfo_apis.search.retrieval.units
+exhaustive = True
+layers =
+    rate_years
+    conversion
+    conversion_catalogue
+    base_year | departures | unit_refs
+
+[importlinter:contract:search-runtime-layers]
+name = Search runtime: clients on top, errors, extraction_store, observation_settings at the bottom
+type = layers
+containers = dfo_apis.search.runtime
+exhaustive = True
+layers =
+    clients
+    budgets | response_cache
+    config | degraded_reads
+    errors | extraction_store | observation_settings
+
+[importlinter:contract:search-runtime-budgets-layers]
+name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other
+type = layers
+containers = dfo_apis.search.runtime.budgets
+exhaustive = True
+layers =
+    concurrency | deadline | heap_weight | leg_phase
+
+[importlinter:contract:search-runtime-clients-layers]
+name = Search runtime.clients: llm on top, jev_split, loop_local at the bottom
+type = layers
+containers = dfo_apis.search.runtime.clients
+exhaustive = True
+layers =
+    llm
+    jev_client | llm_clients
+    jev_split | loop_local
+
+[importlinter:contract:search-scope-layers]
+name = Search scope: build on top, edits, sources, state, vocabulary at the bottom
+type = layers
+containers = dfo_apis.search.scope
+exhaustive = True
+layers =
+    build
+    rules
+    axes
+    compile | composite
+    tables
+    edits | sources | state | vocabulary
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.families.values.bound_values -> dfo_apis.search.retrieval.clients.graph
+
+[importlinter:contract:search-scope-axes-layers]
+name = Search scope.axes: provider on top, basis, region, sector at the bottom
+type = layers
+containers = dfo_apis.search.scope.axes
+exhaustive = True
+layers =
+    provider
+    provider_options
+    basis | region | sector
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.families.values.bound_values -> dfo_apis.search.retrieval.clients.graph
+
+[importlinter:contract:datasets-without-search-pipeline]
+name = Datasets reads Search's models, vocabulary, families and observation rendering, never its pipeline
+type = forbidden
+source_modules =
+    dfo_apis.datasets
+forbidden_modules =
+    dfo_apis.search.scope
+    dfo_apis.search.reading
+    dfo_apis.search.binding
+    dfo_apis.search.retrieval

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
+from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT
 from promptlab.compose import compose
 from promptlab.manifest import PROMPTLAB_ROOT, load_rung
-from search.engine.bind import _MEASURING_BIND_SYSTEM_PROMPT
 
 EXTRACT_MANIFEST = PROMPTLAB_ROOT / "rungs" / "production-extract.json"
 BIND_MANIFEST = PROMPTLAB_ROOT / "rungs" / "production-bind.json"

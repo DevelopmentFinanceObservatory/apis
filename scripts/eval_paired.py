@@ -178,8 +178,8 @@ from search.eval.runner import (
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-    from search.engine.clients.sdmx import EngineSdmxClient
     from search.eval.graph import GraphClient
 
 type Side = Literal["head", "base"]

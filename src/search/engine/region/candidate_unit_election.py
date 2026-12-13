@@ -13,6 +13,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.models.terms.identity import IdentityUnitRequest
+from dfo_apis.search.retrieval.plans.elected_dataset import NO_DATASETS, ElectedDatasets
+from dfo_apis.search.retrieval.plans.plan_series import PlanYears, plan_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -37,9 +40,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.convertibility import decide_spec_unit, unit_request_for_materialise
 from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
-from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets
-from search.engine.retrieval.read_plan import PlanYears, plan_window
-from search.models import IdentityUnitRequest
 
 # A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other

@@ -688,7 +688,7 @@ OBSERVATIONS_BASE_BYTES = 128 * 2**20
 OBSERVATIONS_BYTES_PER_ROW = 315
 OBSERVATIONS_BYTES_PER_SERIES = 1_305
 # Bytes the retained observation groups use after the preview frees the frame, per point and per observation group
-# (`search.observations.SeriesRead`): 89 and 705 measured with `tracemalloc` over the same
+# (`dfo_apis.search.render.observations.SeriesRead`): 89 and 705 measured with `tracemalloc` over the same
 # frames, times 1.25.
 OBSERVATIONS_RETAINED_BYTES_PER_POINT = 112
 OBSERVATIONS_RETAINED_BYTES_PER_SERIES = 882

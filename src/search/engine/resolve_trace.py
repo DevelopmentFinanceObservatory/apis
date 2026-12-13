@@ -73,14 +73,18 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from search.models import (
+from dfo_apis.search.models.doors.request import (
+    ResolveInput,
+)
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DeclinedAnswer,
     DefinitePart,
     Part,
     Resolution,
-    ResolveInput,
     ResolveResponse,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 
@@ -337,7 +341,7 @@ def _client() -> _Tracing:
     from langfuse import Langfuse
 
     # Private SDK helpers, the ones its default exporter calls; the parity test in
-    # tests/engine/test_resolve_trace.py fails if a Langfuse upgrade renames or moves them.
+    # tests/apis/search/test_resolve_trace.py fails if a Langfuse upgrade renames or moves them.
     from langfuse._client.span_processor import (
         _resolve_compression,
         _resolve_max_batch_size_bytes,

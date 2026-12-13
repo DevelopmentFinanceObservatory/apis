@@ -87,7 +87,7 @@ from tests.apis.datasets.test_download_links import (
     _RenewingArtifactStore,
     _surface_client,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _SITE = DatasetsBuildSettings().site
 _PARQUET = "format=parquet&bundle=false"

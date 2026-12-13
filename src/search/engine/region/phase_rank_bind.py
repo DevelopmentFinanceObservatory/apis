@@ -16,6 +16,209 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.binding.bind import (
+    CandidateMenu,
+    _UniversalBindOutput,
+    grounded_drafts,
+    rank_elected,
+    slot_name,
+    sole_option_properties,
+    split_stray_bindings,
+    stated_reading,
+)
+from dfo_apis.search.binding.bind_repair import (
+    label_has_negated_occurrence,
+    label_named_in_text,
+    label_negated_in_text,
+    names_trigger_word,
+)
+from dfo_apis.search.binding.binders.base import (
+    BindRequest,
+    BindResult,
+    PolicyContractError,
+    QuantityRequest,
+)
+from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
+from dfo_apis.search.binding.binders.election import (
+    held_on_move,
+    holds_mentioned_values,
+    holds_values_on_its_slots,
+    reelect,
+    same_reading,
+    still_unplaced,
+)
+from dfo_apis.search.binding.binders.fallback import FallbackBinder
+from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
+from dfo_apis.search.binding.binders.house_policy import (
+    POLICY_ORDER,
+    Context,
+    PolicyChoice,
+    PolicyName,
+    PolicyPool,
+    ShapeFacts,
+    apply_house_policies,
+    chooses_on,
+    context_of,
+    differ_on_basis,
+    shape_facts,
+)
+from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevFailure
+from dfo_apis.search.binding.binders.jev.menu import describe
+from dfo_apis.search.binding.binders.jev.request import move_questions
+from dfo_apis.search.binding.binders.part_log import elapsed_ms
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, names_only_code
+from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple, read_name
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    SlotKeyDraft,
+    counts_persons,
+    is_role_bearing,
+    measures_count,
+    role_names_by_axis,
+)
+from dfo_apis.search.families.values.bound_values import (
+    bound_realizable_members,
+    elect_five_tuple_family,
+    five_tuple_member_facts,
+    read_held_families,
+    shape_for_part,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    applies_one_of,
+    applies_value,
+    bound_values_from_bindings,
+    declared_datasets,
+    other_families_properties,
+    part_datasets,
+    shape_listed_rows,
+    shape_part_datasets,
+    vocabulary_datasets,
+)
+from dfo_apis.search.families.values.measure_families import (
+    DefaultReading,
+    collapse_measure_families,
+    index_carries_shape,
+    price_basis_order,
+    shape_datasets,
+    shape_family,
+    shape_five_tuple,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    five_tuple_families,
+    held_family_exact,
+    part_member_rows,
+    phrases_within,
+    query_phrases_read,
+    shape_constraint_values,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    AVAILABILITY_PROBE_FAILED,
+    DEGENERATE_BINDING_DETECTED,
+)
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.reading.frame import Frame, SlotDefault, with_recall
+from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
+from dfo_apis.search.reading.matches.measure_verdict import measure_verdicts
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    BREAKDOWN_CONNECTIVES,
+    BREAKDOWN_FILLER_NOUNS,
+    CONNECTIVES,
+    UNION_CONNECTIVES,
+    GoverningConnective,
+    NamedMeasure,
+    QualifierSpan,
+    all_normalized_text_ranges,
+    bindable_codes,
+    joins,
+    match_source,
+    names_plain_name,
+    normalize,
+    plural_forms,
+    ranges_overlap,
+    row_system,
+    slot_noun_named,
+    with_role_preposition,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    QualifierTie,
+    TextReading,
+    breakdown_spans,
+    declared_measures_named,
+    governing_connectives,
+    holds_words,
+    match_unsupported_qualifier_phrases,
+    measure_value_names,
+    measure_values_named,
+    read_by_vocabulary,
+    token_occurrences,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    PER_HEAD_RATE_BASE_RE,
+    SHARE_FORMS,
+    DenominatorKind,
+    DenominatorRead,
+    NamedDenominator,
+    names_only_form,
+    normalisation_class,
+    read_denominators,
+    statvar_denominators,
+    with_stated_form,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.function_words import (
+    AMOUNT_WORDS,
+    COUNT_WORDS,
+    DATA_WORDS,
+    FLOW_VERBS,
+    FUNCTION_WORDS,
+    PERSON_WORDS,
+    RATIO_WORDS,
+)
+from dfo_apis.search.reading.words.role_text import names_flow_parties
+from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.render.phrases.labels import humanize_ref
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    default_families_of,
+    family_reads,
+    family_ref,
+    house_family_rows,
+)
+from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
+from dfo_apis.search.retrieval.units.departures import qualifier_property
+from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, sum_usage
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    carry,
+    note_degraded_read,
+    note_words_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -41,136 +244,12 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
-from search.engine.bind import (
-    CandidateMenu,
-    SlotBindingDraft,
-    _slot_name,
-    _UniversalBindOutput,
-    grounded_drafts,
-    rank_elected,
-    sole_option_properties,
-    split_stray_bindings,
-    stated_reading,
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_axis_for_text,
 )
-from search.engine.bind_repair import (
-    _label_has_negated_occurrence,
-    _label_named_in_text,
-    _label_negated_in_text,
-    _names_trigger_word,
-)
-from search.engine.binders import (
-    BindRequest,
-    BindResult,
-    FallbackBinder,
-    JevBinder,
-    QuantityRequest,
-)
-from search.engine.binders.base import PolicyContractError
-from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
-from search.engine.binders.election import (
-    held_on_move,
-    holds_mentioned_values,
-    holds_values_on_its_slots,
-    reelect,
-    same_reading,
-    still_unplaced,
-)
-from search.engine.binders.gemini_decision import DecisionFailure, decide
-from search.engine.binders.house_policy import (
-    POLICY_ORDER,
-    Context,
-    PolicyChoice,
-    PolicyName,
-    PolicyPool,
-    ShapeFacts,
-    apply_house_policies,
-    chooses_on,
-    context_of,
-    differ_on_basis,
-    shape_facts,
-)
-from search.engine.binders.jev import JevFailure
-from search.engine.binders.jev_menu import describe
-from search.engine.binders.jev_request import move_questions
-from search.engine.binders.part_log import elapsed_ms
-from search.engine.clients.graph import (
-    DetectedSV,
-    default_families_of,
-    family_reads,
-    family_ref,
-    house_family_rows,
-)
-from search.engine.clients.llm import UNCOUNTED_CALLS, sum_usage
-from search.engine.config import settings
-from search.engine.degraded_reads import (
-    DegradedReads,
-    carry,
-    note_degraded_read,
-    note_words_read,
-    recording_degraded_reads,
-)
-from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
 from search.engine.events import Event, EventSink, FrameEvent
-from search.engine.frame import Frame, SlotDefault, with_recall
-from search.engine.function_words import (
-    AMOUNT_WORDS,
-    COUNT_WORDS,
-    DATA_WORDS,
-    FLOW_VERBS,
-    FUNCTION_WORDS,
-    PERSON_WORDS,
-    RATIO_WORDS,
-)
-from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import measure_verdicts
-from search.engine.qualifier_match import (
-    BREAKDOWN_CONNECTIVES,
-    BREAKDOWN_FILLER_NOUNS,
-    CONNECTIVES,
-    UNION_CONNECTIVES,
-    CodedQualifier,
-    GoverningConnective,
-    NamedMeasure,
-    QualifierMatch,
-    QualifierSpan,
-    QualifierTie,
-    TextReading,
-    _all_normalized_text_ranges,
-    _match_source,
-    _normalize,
-    _ranges_overlap,
-    _row_system,
-    bindable_codes,
-    breakdown_spans,
-    declared_measures_named,
-    governing_connectives,
-    holds_words,
-    joins,
-    match_unsupported_qualifier_phrases,
-    measure_value_names,
-    measure_values_named,
-    names_plain_name,
-    plural_forms,
-    read_by_vocabulary,
-    slot_noun_named,
-    token_occurrences,
-    with_role_preposition,
-)
-from search.engine.quantity import (
-    PER_HEAD_RATE_BASE_RE,
-    SHARE_FORMS,
-    DenominatorKind,
-    DenominatorRead,
-    NamedDenominator,
-    names_only_form,
-    normalisation_class,
-    read_denominators,
-    statvar_denominators,
-    with_stated_form,
-)
-from search.engine.quantity_read import QuantityOutput
 from search.engine.region.admissibility import (
     draft_evidence,
     judge_measure_and_roles,
@@ -192,7 +271,6 @@ from search.engine.region.availability import (
     role_classes_tie_at,
     series_at_places,
 )
-from search.engine.region.codes import AVAILABILITY_PROBE_FAILED, DEGENERATE_BINDING_DETECTED
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
@@ -240,61 +318,6 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
-from search.engine.retrieval.bound_values import (
-    DefaultReading,
-    applies_one_of,
-    applies_value,
-    bound_realizable_members,
-    bound_values_from_bindings,
-    collapse_measure_families,
-    declared_datasets,
-    elect_five_tuple_family,
-    five_tuple_families,
-    five_tuple_member_facts,
-    held_family_exact,
-    index_carries_shape,
-    other_families_properties,
-    part_datasets,
-    part_member_rows,
-    phrases_within,
-    price_basis_order,
-    query_phrases_read,
-    read_held_families,
-    shape_constraint_values,
-    shape_datasets,
-    shape_family,
-    shape_five_tuple,
-    shape_for_part,
-    shape_listed_rows,
-    shape_part_datasets,
-    shape_population_arcs,
-    vocabulary_datasets,
-)
-from search.engine.retrieval.facts import read_constraints, read_five_tuple, read_name
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft
-from search.engine.role_text import names_flow_parties, role_axis_for_text
-from search.engine.shape import (
-    ShapeDraft,
-    SlotKeyDraft,
-    counts_persons,
-    is_role_bearing,
-    measures_count,
-    role_names_by_axis,
-)
-from search.engine.source_code import SeriesCodeMembers, names_only_code
-from search.engine.source_scope import SourceScope
-from search.engine.time_bind import parse_time_text
-from search.models import (
-    Entry,
-    GraphRef,
-    Operation,
-    ResolvedQualifier,
-    RoleAxis,
-    TraceDefaultReading,
-    Warning,
-)
-from search.render.labels import _humanize_ref
-from search.scope.basis import entry_measure
 
 logger = logging.getLogger(__name__)
 
@@ -465,7 +488,7 @@ async def _read_stated_quantity(
     state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
 ) -> RegionResult | None:
     """Read the form and the base the variable phrase states, from its words, over the
-    denominators `shapes` divide by (`binders.Binder.read_quantity`), and record them
+    denominators `shapes` divide by (`binders.base.Binder.read_quantity`), and record them
     (`_read_quantity_answer`). Return a terminal result for a malformed reading.
 
     The read runs after the measure and role rules and before the form rule, so a form
@@ -572,7 +595,7 @@ def _named_measure_nouns(
         occurrences = tuple(
             occurrence
             for occurrence in name.occurrences
-            if not any(_ranges_overlap(occurrence, span) for span in owned)
+            if not any(ranges_overlap(occurrence, span) for span in owned)
         )
         if alternatives and occurrences:
             spans.append(NamedMeasure(alternatives, occurrences))
@@ -611,7 +634,7 @@ def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDr
                 if token.kind == "word"
                 and start <= token.start
                 and token.end <= end
-                and not any(_ranges_overlap((token.start, token.end), span) for span in owned)
+                and not any(ranges_overlap((token.start, token.end), span) for span in owned)
             )
         )
         for start, end in token_occurrences(tokens, words.replace("-", " "))
@@ -744,7 +767,7 @@ def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) ->
                 default.code
                 for default in declaration.defaults
                 if any(
-                    _names_trigger_word(default.when_named, text)
+                    names_trigger_word(default.when_named, text)
                     for text in texts
                     if text is not None
                 )
@@ -973,7 +996,7 @@ def _outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozen
     """
     if unit_text is None:
         return phrases
-    unit = f" {_normalize(unit_text)} "
+    unit = f" {normalize(unit_text)} "
     return frozenset(phrase for phrase in phrases if f" {phrase} " not in unit)
 
 
@@ -2382,7 +2405,7 @@ def _unread_qualifier_runs(
     found = [
         occurrence
         for qualifier in recorded
-        for occurrence in _all_normalized_text_ranges(qualifier.text, variable)
+        for occurrence in all_normalized_text_ranges(qualifier.text, variable)
     ]
     unread_runs: list[_UnreadRun] = []
     for span in state.variable_spans_in_every_system:
@@ -2405,7 +2428,7 @@ def _unread_qualifier_runs(
         unread_runs.extend(
             _UnreadRun(start, end, span)
             for start, end in runs
-            if not any(_ranges_overlap((start, end), occurrence) for occurrence in found)
+            if not any(ranges_overlap((start, end), occurrence) for occurrence in found)
         )
     return unread_runs
 
@@ -2602,7 +2625,7 @@ def _unbindable_qualifiers(
     denominators: Mapping[str, DenominatorRead],
 ) -> tuple[ResolvedQualifier, ...]:
     """The variable's code terms, `spans` read in every code system, that name only codes
-    `shape` cannot bind (`qualifier_match.bindable_codes` of its `shape_datasets`), one of
+    `shape` cannot bind (`qualifier_lookup.bindable_codes` of its `shape_datasets`), one of
     them of a system `shape` declares, and whose words `shape`'s reading (`own_spans`)
     leaves partly unread, each as an unbound record with evidence ``"unavailable"``.
 
@@ -2924,7 +2947,7 @@ def _default_reading(
     A price basis is named by a free-axis match, or by a two-reading span ("PPP") whose
     measure reading one of `eligible_shapes` includes alone (`reading_for_shape`).
     `price_basis_order` ignores values of other axes. A trailing span's years are those its
-    newest year may lie in (`extract.DateRequest.judged`), as every judgement checks whether data falls within it.
+    newest year may lie in (`extracted.DateRequest.judged`), as every judgement checks whether data falls within it.
     """
     named = [match.code_dcid for match in free_matches]
     named += [
@@ -2964,7 +2987,7 @@ def _measure_query_matches(
         if len({m.code_dcid for m in axis_matches}) == 1:
             named.append(axis_matches[0])
         else:
-            refused_phrases.update(_normalize(m.matched_text) for m in axis_matches)
+            refused_phrases.update(normalize(m.matched_text) for m in axis_matches)
     return tuple(named), frozenset(refused_phrases)
 
 
@@ -3066,16 +3089,16 @@ def _sidecar_ties(qualifiers: Sequence[CodedQualifier]) -> list[QualifierTie]:
         for span in coded.spans:
             if len(span.rows) < 2 or not all(isinstance(row, CodeRow) for row in span.rows):
                 continue
-            candidate_norm = _normalize(span.matched_text)
+            candidate_norm = normalize(span.matched_text)
             ties.append(
                 QualifierTie(
                     matched_text=span.matched_text,
                     rows=tuple(
                         QualifierMatch(
-                            code_system=_row_system(row),
+                            code_system=row_system(row),
                             code_dcid=row.dcid,
                             label=row.label,
-                            source=_match_source(row, candidate_norm),
+                            source=match_source(row, candidate_norm),
                             matched_text=span.matched_text,
                         )
                         for row in span.rows
@@ -3179,15 +3202,15 @@ def _match_query_qualifiers(
     """
     sidecar_matches = [match for coded in qualifiers or () for match in coded.matches]
     sidecar_ties = _sidecar_ties(qualifiers or ())
-    phrases = {_normalize(match.matched_text) for match in sidecar_matches}
-    phrases |= {_normalize(tie.matched_text) for tie in sidecar_ties}
+    phrases = {normalize(match.matched_text) for match in sidecar_matches}
+    phrases |= {normalize(tie.matched_text) for tie in sidecar_ties}
     matches: dict[frozenset[str], tuple[QualifierMatch, ...]] = {}
     ties: dict[frozenset[str], tuple[QualifierTie, ...]] = {}
     for vocabulary in dict.fromkeys(vocabularies):
         readings = [text.by_vocabulary[vocabulary] for text in sources.texts]
         for reading in readings[: sources.owned]:
-            phrases.update(_normalize(match.matched_text) for match in reading.matches)
-            phrases.update(_normalize(tie.matched_text) for tie in reading.ties)
+            phrases.update(normalize(match.matched_text) for match in reading.matches)
+            phrases.update(normalize(tie.matched_text) for tie in reading.ties)
 
         # Only the variable's matches keep their offsets (`QualifierMatch.start`).
         read_matches = readings[0].matches + tuple(
@@ -3394,7 +3417,7 @@ def _combine_matches(
     variable: str, matches: Sequence[QualifierMatch], index: CodeIndex
 ) -> _Combination:
     """Combine the admitted matches on each code system by the connective between each
-    pair, read from `variable` (`qualifier_match.joins`).
+    pair, read from `variable` (`qualifier_lookup.joins`).
 
     Matches a union connective joins form a union: each code that nests under another of
     the union drops, so "HIV/AIDS and population policy, programme, and reproductive
@@ -3542,7 +3565,7 @@ def _admitted_qualifier_phrases(matches: tuple[QualifierMatch, ...]) -> frozense
 
     Substring matching could hide a warning for a broader dropped phrase.
     """
-    return frozenset(_normalize(m.matched_text) for m in matches)
+    return frozenset(normalize(m.matched_text) for m in matches)
 
 
 def _qualifier_disposition(
@@ -3638,7 +3661,7 @@ def _dataset_stated_words(
     """The words of the part that every dataset `shape` answers from states of the rows the
     part reads on it (`DatasetDeclaration.stated_words`). The datasets are those the shape
     names or candidacy stamped on it, and before candidacy, as in the family election, those
-    publishing its family (`bound_values.declared_datasets`), none for a shape the index
+    publishing its family (`measure_election.declared_datasets`), none for a shape the index
     does not include.
 
     A dataset states a word of the rows with one measured property, and where it names a
@@ -3687,7 +3710,7 @@ def dataset_noted_words(
     shape: ShapeDraft, index: CodeIndex, state: ResolveState
 ) -> tuple[NotedWord, ...]:
     """The noted words of the part that every dataset `shape` answers from declares
-    (`DatasetDeclaration.noted_words`, `bound_values.declared_datasets`), each dataset's
+    (`DatasetDeclaration.noted_words`, `measure_election.declared_datasets`), each dataset's
     declaration in turn. The part states a word as it states a dataset's stated word
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
@@ -3728,7 +3751,7 @@ def question_noted_words(state: ResolveState) -> tuple[str, ...]:
 
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
     """The casefolded words of each entry some dataset `shape` answers from notes that the
-    part states (`bound_values.declared_datasets`, `place_roles.part_states`), such as
+    part states (`measure_election.declared_datasets`, `place_roles.part_states`), such as
     "aid", and "official", "development" and "assistance" where the part states "official
     development assistance".
 
@@ -4410,7 +4433,7 @@ def _coverage_records(
     (``requested_all``, the bind's claim or `_open_operation_slots` and
     `_open_breakdown_slots`), whose every value the answer serves: "quintile" in "by
     wealth quintile" on the "Wealth quantile" slot. A connective
-    (`qualifier_match.CONNECTIVES`) between two code spans is read. A run of unread words
+    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. A run of unread words
     is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie
     in a code span when the token beside it on either side does, or is a union connective
     (`UNION_CONNECTIVES`) with a code span beyond it ("health and girls"). A phrase a menu
@@ -5010,7 +5033,7 @@ def value_requirements(
     the code index knows (`CodeIndex.code_by_dcid`) is the code readers', so "health" is
     the reading of purpose 120 alone. A requirement keeps the code systems of the code
     terms its words overlap, read in every code system, for the judge. A value a negated or
-    excluded occurrence names (`_label_has_negated_occurrence`) is left to the exclusion
+    excluded occurrence names (`label_has_negated_occurrence`) is left to the exclusion
     readers. A value whose words lie strictly inside the words of another value of its
     property is no requirement (`_outside_wider_names`): "public or publicly guaranteed"
     names that value, and not also Publicly guaranteed.
@@ -5059,9 +5082,9 @@ def value_requirements(
         occurrences = [
             occurrence
             for occurrence in token_occurrences(tokens, label)
-            if not any(_ranges_overlap(occurrence, other) for other in read)
+            if not any(ranges_overlap(occurrence, other) for other in read)
         ]
-        if occurrences and not _label_has_negated_occurrence(label, variable):
+        if occurrences and not label_has_negated_occurrence(label, variable):
             for occurrence in occurrences:
                 named[occurrence] |= values
     named = _outside_wider_names(named)
@@ -5079,11 +5102,7 @@ def value_requirements(
             rule=ValueRule(
                 values=frozenset(values),
                 code_systems=frozenset().union(
-                    *(
-                        systems
-                        for span, systems in code_spans
-                        if _ranges_overlap((start, end), span)
-                    )
+                    *(systems for span, systems in code_spans if ranges_overlap((start, end), span))
                 ),
             ),
             departure=unapplied_departure(
@@ -5320,7 +5339,7 @@ def _unnamed_bound_code_words(
 
     unindexed = frozenset().union(
         *(
-            _label_words(_humanize_ref(dcid, value_labels.get(dcid)))
+            _label_words(humanize_ref(dcid, value_labels.get(dcid)))
             for dcid in unnamed
             if index.code_by_dcid(dcid) is None
         )
@@ -5360,15 +5379,15 @@ def _unsupported_records(
     every mode, since "compare aid to health and education" would otherwise bind the set
     {120, 110} as a union.
     """
-    already = {_normalize(record.text) for record in recorded}
+    already = {normalize(record.text) for record in recorded}
     records: list[ResolvedQualifier] = []
     for connective, compares_two in combination.unsupported:
         if compares_two == gated:
             continue
         text = state.variable[connective.start : connective.end]
-        if _normalize(text) in already:
+        if normalize(text) in already:
             continue
-        already.add(_normalize(text))
+        already.add(normalize(text))
         records.append(
             ResolvedQualifier(
                 text=text,
@@ -5482,11 +5501,11 @@ def _resolve_query_qualifiers(state: ResolveState) -> list[ResolvedQualifier]:
     resolved = _query_records(state)
     if settings().qualifier_coverage == "refuse":
         resolved.extend(_coverage_records(state, resolved))
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     resolved.extend(
         requirement.term
         for requirement in state.stray_requirements
-        if requirement.refuses and _normalize(requirement.term.text) not in already_recorded
+        if requirement.refuses and normalize(requirement.term.text) not in already_recorded
     )
     return resolved
 
@@ -5546,9 +5565,9 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         )
     resolved.extend(_model_records(chosen, combination, bound_values, index))
 
-    already_recorded = frozenset(_normalize(q.text) for q in resolved)
+    already_recorded = frozenset(normalize(q.text) for q in resolved)
     for tie in state.admitted_ties:
-        if _normalize(tie.matched_text) in already_recorded:
+        if normalize(tie.matched_text) in already_recorded:
             continue
         if not any(row.code_system in declared for row in tie.rows):
             continue
@@ -5563,10 +5582,10 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         )
 
     # Sidecar offsets index each coded phrase. ``variable`` ranges stay separate.
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     for coded in state.qualifiers or ():
         for span in coded.spans:
-            normalized_phrase = _normalize(span.matched_text)
+            normalized_phrase = normalize(span.matched_text)
             if normalized_phrase in already_recorded:
                 continue
             code_rows = [
@@ -5601,11 +5620,11 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
             continue
         if _names_answering_dataset(phrase, state, index):
             continue
-        phrase_ranges = _all_normalized_text_ranges(phrase, state.variable)
+        phrase_ranges = all_normalized_text_ranges(phrase, state.variable)
         if not phrase_ranges:
             continue
         if any(
-            _ranges_overlap(phrase_range, occ)
+            ranges_overlap(phrase_range, occ)
             for phrase_range in phrase_ranges
             for occ in occupied_ranges
         ):
@@ -5614,7 +5633,7 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
             ResolvedQualifier(text=phrase, named=[], slot=None, disposition="no_vocabulary")
         )
 
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     no_vocabulary_terms = frozenset(
         term
         for prop in declared
@@ -5631,14 +5650,14 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 *(
                     occurrence
                     for code_phrase in code_phrases
-                    for occurrence in _all_normalized_text_ranges(code_phrase, text)
+                    for occurrence in all_normalized_text_ranges(code_phrase, text)
                 ),
                 *((span.start, span.end) for span in place_spans(text, places)),
             ]
             for phrase in match_unsupported_qualifier_phrases(
                 text, terms=no_vocabulary_terms, read=read
             ):
-                normalized_phrase = _normalize(phrase)
+                normalized_phrase = normalize(phrase)
                 if normalized_phrase in already_recorded:
                     continue
                 resolved.append(
@@ -5784,7 +5803,7 @@ def _open_breakdown_slots(
     A breakdown span is the words after "by", "across" or "for each", up to the next such
     connective, a number or one of `entities`, less function words and filler nouns
     (`qualifier_match.breakdown_spans`). A span names a slot when one of its words is a
-    word of the slot's name (`bind._slot_name`) and each other word is a word of that
+    word of the slot's name (`bind.slot_name`) and each other word is a word of that
     name or of the label of a value in the slot's taxonomy (`_slot_vocabulary`). "By
     wealth quintile in Kenya" names the "Wealth quantile" slot through "wealth", with
     "quintile" from its value "Highest quintile". "Across Africa" names no slot, whatever
@@ -5934,7 +5953,7 @@ def _breakdown_words(
         frozenset(span.words)
         for text in dict.fromkeys(texts)
         for span in breakdown_spans(text, stops=entities, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
-        if not _label_negated_in_text(span.phrase, text)
+        if not label_negated_in_text(span.phrase, text)
         and (_names_each(span.phrase) or (ranks_only and "all" not in _folded_words(span.phrase)))
     ]
     return (*phrases, *spans)
@@ -5947,7 +5966,7 @@ def _property_name_words(prop: str) -> frozenset[str]:
     index = get_index()
     declaration = index.declarations.get(prop)
     plain = index.slot_plain_names.get(prop) or (declaration.plain_name if declaration else "")
-    return _content_words(plain) | _content_words(_humanize_ref(prop, None))
+    return _content_words(plain) | _content_words(humanize_ref(prop, None))
 
 
 def _slot_properties(shape: ShapeDraft) -> frozenset[str]:
@@ -5978,7 +5997,7 @@ def _folded_words(phrase: str) -> frozenset[str]:
 def _slot_vocabulary(
     slot: SlotKeyDraft, shape_draft: ShapeDraft
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """The casefolded words of `slot`'s name (`bind._slot_name`) and of its values' labels,
+    """The casefolded words of `slot`'s name (`bind.slot_name`) and of its values' labels,
     less function words and filler nouns. A value's label is its code row's on a shape
     whose taxonomy the index sources, else its graph label (`ShapeDraft.value_labels`)
     without its property's name (`dfo_data_tools.indexes.code_index.views.labels.without_property_suffix`)."""
@@ -6003,12 +6022,12 @@ def _slot_vocabulary(
             and folded not in BREAKDOWN_FILLER_NOUNS
         )
 
-    return content_words(_slot_name(slot)), frozenset().union(*map(content_words, labels))
+    return content_words(slot_name(slot)), frozenset().union(*map(content_words, labels))
 
 
 def _has_word(word: str, words: AbstractSet[str]) -> bool:
     """Whether `word` is one of `words`, singular or plural, in the forms
-    `qualifier_match.names_plain_name` reads a name in (`plural_forms`)."""
+    `qualifier_lookup.names_plain_name` reads a name in (`plural_forms`)."""
     return any(word in plural_forms(name) for name in words)
 
 
@@ -7532,7 +7551,7 @@ def _jev_of(state: ResolveState) -> JevBinder | None:
 def _house_move_slots(pick: ShapeDraft, added: ShapeDraft) -> tuple[tuple[str, str], ...]:
     """The slots `pick` keys by and `added`, a shape of another dataset, lacks, in
     `pick`'s slot order: each slot's property dcid and the noun a question names it by
-    (`bind._slot_name`). The house move asks whether the query splits or narrows the
+    (`bind.slot_name`). The house move asks whether the query splits or narrows the
     measure by each (`_judge_move`), so "ODA to Kenya by sector" on the CRS asks it of the
     CRS purpose, which DAC2a cannot state."""
     held = _slot_properties(added)
@@ -7540,7 +7559,7 @@ def _house_move_slots(pick: ShapeDraft, added: ShapeDraft) -> tuple[tuple[str, s
     for slot in pick.slot_keys:
         prop = slot.property_dcid
         if prop and slot.axis != "source" and prop not in held:
-            slots.setdefault(prop, _slot_name(slot))
+            slots.setdefault(prop, slot_name(slot))
     return tuple(slots.items())
 
 
@@ -7914,7 +7933,7 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     """A binding for each slot of `shape` one of whose members' values the variable phrase
     names by its label, as a whole word outside a negation or exclusion, when exactly one
     value of the slot is named. A value whose graph label is missing or its dcid is named
-    by its dcid in words (`_humanize_ref`): the graph labels GreenhouseGas "GreenhouseGas",
+    by its dcid in words (`humanize_ref`): the graph labels GreenhouseGas "GreenhouseGas",
     which "greenhouse gas" names. The members are the shape's population
     (`shape_population_arcs`), its family when represented. A label a member includes in
     its name (`_member_names`) without containing the value identifies the measure there, and no
@@ -7939,8 +7958,8 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
         named = [
             value
             for value in values
-            if _label_named_in_text(label := _humanize_ref(value, labels.get(value)), variable)
-            and not _label_negated_in_text(label, variable)
+            if label_named_in_text(label := humanize_ref(value, labels.get(value)), variable)
+            and not label_negated_in_text(label, variable)
             and all(
                 read_constraints(population[dcid]).get(prop) == value
                 for dcid, words in names.items()

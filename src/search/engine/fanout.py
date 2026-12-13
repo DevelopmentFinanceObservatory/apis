@@ -16,6 +16,42 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.source_code import (
+    PartCode,
+    SeriesCodeMembers,
+    SourceCodeRefusal,
+    without_code_words,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedEntity,
+    ParsedPart,
+    SourceMention,
+    asked_open_axes,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntryPath,
+    NoDataReason,
+)
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
+from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
+from dfo_apis.search.reading.matches.surface_resolution import resolve_names
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected
+from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.errors import RATE_TABLE_REFUSALS, EngineInfraError
+from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -24,22 +60,15 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.binders import Binder
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import bounded_semaphore
-from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
-from search.engine.errors import RATE_TABLE_REFUSALS, EngineInfraError
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.events import Event, HeldEvents
-from search.engine.extract import DateRequest
-from search.engine.interpret import Detected
-from search.engine.leg_phase import LegPhase, enter_phase, track_leg_phase
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.qualifier_match import CodedQualifier, recall_text
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
+    RegionResult,
     empty_scope_result,
     source_code_refusal_result,
     source_refusal_result,
@@ -53,28 +82,6 @@ from search.engine.region.source_choice import (
     read_organisations,
 )
 from search.engine.region.state import EngineOptions
-from search.engine.role_text import DoorRole, Party, asks_members, role_text_for
-from search.engine.source_code import (
-    PartCode,
-    SeriesCodeMembers,
-    SourceCodeRefusal,
-    without_code_words,
-)
-from search.engine.source_scope import SourceRefusal, SourceScope, without_source_words
-from search.engine.stated_scope import without_scope_phrases
-from search.engine.surface_resolution import resolve_names
-from search.models import (
-    EntryPath,
-    IdentityBindingValue,
-    NoDataReason,
-    Operation,
-    ParsedEntity,
-    ParsedPart,
-    RoleAxis,
-    SourceMention,
-    asked_open_axes,
-)
-from search.scope.state import ScopeIntake
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions
@@ -528,7 +535,7 @@ async def _stream_one_variable(
     (`with_dropped_open_roles`). `separate` marks a leg compared with the
     others (`RegionResult.separate`). The final region is appended to `landed` before
     its terminal marker is queued. `phase` records the step the leg is in
-    (`search.engine.leg_phase`). `door` is the door the leg was posted on
+    (`dfo_apis.search.runtime.budgets.leg_phase`). `door` is the door the leg was posted on
     (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
     intent (`resolve_variable`). `party_reading` is the leg's reading with contested
     organisations as parties where its reads them as its source: before any pass the leg
@@ -1275,7 +1282,7 @@ async def _run_variables_streaming(
 
     queue: asyncio.Queue = asyncio.Queue()
     landed: list[RegionResult] = []
-    # The request's single shared semaphore (search.engine.concurrency),
+    # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
     # not one built here: dataset_resubmit.handle's identity/candidate
     # promotes draw from the SAME instance, so a mixed request's two tracks
     # share one ceiling instead of each reaching SEARCH_MAX_VARIABLE_CONCURRENCY
@@ -1371,7 +1378,7 @@ async def _run_variables_streaming(
         # region 0's await, leaking every later region. `task.cancel()`
         # awaits nothing, so every task is cancelled whatever happens to the
         # awaits.
-        await _cancel_trailing_tasks(landed)
+        await cancel_trailing_tasks(landed)
         raise
 
     for i in range(len(unique)):
@@ -1433,12 +1440,12 @@ async def _resolve_entities_bounded(
     Caller-side limits cap the names at `SEARCH_MAX_ENTITIES` on every door
     (`extract._bound_entities`, `entity_checks.check_entity_count`). `surfaces` maps a
     name to the query words it resolves through (`surface_resolution.resolve_names`).
-    `_await_bounded` bounds the wait by the shared monotonic deadline.
+    `await_bounded` bounds the wait by the shared monotonic deadline.
     """
     if not unique_entities:
         return {}
 
-    resolutions = await _await_bounded(
+    resolutions = await await_bounded(
         resolve_names(unique_entities, resolver=resolver, surfaces=surfaces or {}),
         deadline=deadline,
     )

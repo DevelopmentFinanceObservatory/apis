@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -66,7 +67,7 @@ from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadEr
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting, record_elapsed
-from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -74,7 +75,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.data_tools.indexes.origin_catalogue.support import CRS, WDI, sample_tables
 from tests.data_tools.materialise._group_support import served_alone
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _POPULATION = "Count_Person"
 _PROFILE_READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="profile-test-reads")
