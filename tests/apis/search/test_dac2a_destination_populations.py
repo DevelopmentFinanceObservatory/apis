@@ -55,7 +55,7 @@ from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
-from dfo_apis.search.scope.axes import provider
+from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -810,7 +810,7 @@ def test_a_composite_answer_keeps_the_warnings_raised_before_its_read(
 def offer_the_bilateral_composite(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the coverage a scope reads offer the bilateral composite whatever years it
     serves, as a snapshot the read disagrees with would."""
-    bilateral_option = provider._bilateral_option
+    bilateral_option = provider_options._bilateral_option
 
     def available(*args: Any) -> Any:
         option = bilateral_option(*args)
@@ -1087,14 +1087,14 @@ def _composite_refuses(pointer: str) -> Callable[[pytest.MonkeyPatch], None]:
     `pointer`."""
 
     def drift(monkeypatch: pytest.MonkeyPatch) -> None:
-        served_components = provider.served_components
+        served_components = provider_options.served_components
 
         def refusing(document: dict[str, Any], *, facts: Any) -> Any:
             if document.get("facets", {}).get("provenance", {}).get("ref") == BILATERAL:
                 raise CompositeNotServable("refused", ref=BILATERAL, pointer=pointer)
             return served_components(document, facts=facts)
 
-        monkeypatch.setattr(provider, "served_components", refusing)
+        monkeypatch.setattr(provider_options, "served_components", refusing)
 
     return drift
 

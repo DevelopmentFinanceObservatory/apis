@@ -30,7 +30,7 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
 from dfo_apis.search.scope.axes.basis import entry_measure
-from dfo_apis.search.scope.axes.provider import CONTRIBUTIONS
+from dfo_apis.search.scope.axes.provider_options import CONTRIBUTIONS
 from dfo_apis.search.scope.axes.region import oecd_region_reading
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (

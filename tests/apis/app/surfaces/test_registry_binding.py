@@ -44,7 +44,12 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_apis.search.runtime.config import SEARCH_RESOLVE_DOORS
-from dfo_apis.search.scope.axes.provider import WITHHELD_WHYS, NotOfferedWhy, Withheld, WithheldWhy
+from dfo_apis.search.scope.axes.provider_options import (
+    WITHHELD_WHYS,
+    NotOfferedWhy,
+    Withheld,
+    WithheldWhy,
+)
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -382,7 +387,7 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
 
 
 def test_the_stated_choice_warning_states_the_registered_reasons_and_no_other():
-    """Every `why` a `provider_not_offered` option can carry (`provider.NotOfferedWhy`, which
+    """Every `why` a `provider_not_offered` option can carry (`provider_options.NotOfferedWhy`, which
     types every builder) has a message reason on `stated_choice_not_applied`
     (`scope_decision._NOT_OFFERED_WHYS`), and the registry lists exactly those reasons for
     the code."""

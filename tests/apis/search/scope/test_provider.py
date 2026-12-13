@@ -62,16 +62,18 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.retrieval.units import departures
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.search.scope.axes import provider
+from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.axes.basis import BASIS_RULE
 from dfo_apis.search.scope.axes.provider import (
-    _not_offered,
     _settled,
     elect_latest_window,
-    inclusive_reach,
     provider_rule,
     settle_provider,
     without_unoffered_multilateral,
+)
+from dfo_apis.search.scope.axes.provider_options import (
+    _not_offered,
+    inclusive_reach,
 )
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
@@ -2636,7 +2638,7 @@ def test_a_latest_dac1_sibling_option_no_donor_demands_is_unavailable(monkeypatc
     finds no donor holding its own total in it, no donor demands the year, and the other
     DAC1 aid type is unavailable with `option_not_covered`."""
     facts = _dac1_facts(row.code, sibling.code)
-    monkeypatch.setattr(provider, "donor_years", lambda table, *, facts: {})
+    monkeypatch.setattr(provider_options, "donor_years", lambda table, *, facts: {})
 
     table = provider_rule(_dac1_identity(row.code, (_USA,), window=None), None, facts)
 
@@ -4588,7 +4590,7 @@ def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_rea
     offered, naming the slot at fault, as the inclusive option names it; it does not read as
     a composite serving no year (`option_not_covered`). A stated bilateral scope warns with
     that reason, whose words name the slot and not the imputed multilateral line."""
-    served_components = provider.served_components
+    served_components = provider_options.served_components
 
     def refusing(document, *, facts):
         pin = document.get("facets", {}).get("provenance", {})
@@ -4596,7 +4598,7 @@ def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_rea
             raise CompositeNotServable("refused", ref=_DAC2A_BILATERAL, pointer="/slots/0")
         return served_components(document, facts=facts)
 
-    monkeypatch.setattr(provider, "served_components", refusing)
+    monkeypatch.setattr(provider_options, "served_components", refusing)
     identity = _dac2a_identity("Net", destination=None)
 
     table = provider_rule(identity, None, _dac2a_facts(_ALL_YEARS))
@@ -4637,7 +4639,10 @@ def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
     not offered (`composite_not_servable`, naming the pointer); the scope builds and the
     other option is read as before."""
     refused = _DAC2A_BILATERAL if failing == "bilateral" else _INCLUSIVE_SOURCE
-    served_components, component_identities_ = provider.served_components, component_identities
+    served_components, component_identities_ = (
+        provider_options.served_components,
+        component_identities,
+    )
 
     def refuses(document) -> bool:
         return document.get("facets", {}).get("provenance", {}).get("ref") == refused
@@ -4652,8 +4657,8 @@ def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
             raise CompositeNotServable("refused", ref=refused, pointer=pointer)
         return component_identities_(index, document)
 
-    monkeypatch.setattr(provider, "served_components", refusing_served)
-    monkeypatch.setattr(provider, "component_identities", refusing_components)
+    monkeypatch.setattr(provider_options, "served_components", refusing_served)
+    monkeypatch.setattr(provider_options, "component_identities", refusing_components)
     if failing == "bilateral":
         identity, facts = _dac2a_identity("Net", destination=None), _dac2a_facts(_ALL_YEARS)
     else:
@@ -4678,7 +4683,7 @@ def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
 def test_a_bilateral_option_with_no_registered_reason_is_withheld_as_scope_undecided(caplog):
     """`composite_not_servable` has no reason in the spec-kit registry: the warning states
     `scope_undecided` and logs the state instead of raising."""
-    availability = provider._unavailable(
+    availability = provider_options._unavailable(
         "provider_not_offered", {"why": "composite_not_servable", "pointer": "/shape"}
     )
 
@@ -4692,7 +4697,10 @@ def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest
     """The default and the provider table of one fresh part read the same bilateral option
     and destination rule, once per scope build."""
     reads: list[str] = []
-    read_option, read_rule = provider._read_bilateral_option, provider._destination_rule
+    read_option, read_rule = (
+        provider_options._read_bilateral_option,
+        provider_options._destination_rule,
+    )
 
     def counted_option(*args):
         reads.append("option")
@@ -4702,8 +4710,8 @@ def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest
         reads.append("rule")
         return read_rule(*args)
 
-    monkeypatch.setattr(provider, "_read_bilateral_option", counted_option)
-    monkeypatch.setattr(provider, "_destination_rule", counted_rule)
+    monkeypatch.setattr(provider_options, "_read_bilateral_option", counted_option)
+    monkeypatch.setattr(provider_options, "_destination_rule", counted_rule)
 
     scope = _fresh_scope(_dac2a_identity("Net", destination=None), _dac2a_facts(_ALL_YEARS))
 

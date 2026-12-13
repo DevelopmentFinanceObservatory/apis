@@ -15,7 +15,7 @@ part's place, bindings and minted identity stay as the request named them.
 
 The window belongs to the read. A trailing request settles on a narrower range after the read
 (`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
-the bilateral option is judged year by year (`provider._sibling_option`), so a composite
+the bilateral option is judged year by year (`provider_options._sibling_option`), so a composite
 elected over the read window covers every range the answer can settle on."""
 
 from __future__ import annotations
@@ -56,7 +56,8 @@ from dfo_apis.search.reading.model_reads.extracted import read_window
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.search.scope.axes.provider import Withheld, counted_source
+from dfo_apis.search.scope.axes.provider import counted_source
+from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue

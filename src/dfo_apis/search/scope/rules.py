@@ -17,7 +17,8 @@ from collections.abc import Callable, Mapping
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_apis.search.scope.axes.basis import HEADLINE_OPTION, basis_rule
-from dfo_apis.search.scope.axes.provider import INCLUSIVE, provider_rule
+from dfo_apis.search.scope.axes.provider import provider_rule
+from dfo_apis.search.scope.axes.provider_options import INCLUSIVE
 from dfo_apis.search.scope.axes.region import region_rule
 from dfo_apis.search.scope.axes.sector import sector_rule
 from dfo_apis.search.scope.state import AxisRecord

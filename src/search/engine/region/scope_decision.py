@@ -52,21 +52,23 @@ from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_degrad
 from dfo_apis.search.scope import build as scope_build
 from dfo_apis.search.scope.axes.basis import basis_dataset, unbound_basis_record
 from dfo_apis.search.scope.axes.provider import (
-    BILATERAL,
-    CONTRIBUTIONS,
-    NotOfferedWhy,
     Unserved,
-    Withheld,
-    WithheldWhy,
     bilateral_default_reaches,
     bilateral_default_reading,
     bilateral_default_withheld,
     not_offered_why,
-    provider_scope_label,
     settle_provider,
     unserved_provider_cause,
     with_summed_provider,
     without_unoffered_multilateral,
+)
+from dfo_apis.search.scope.axes.provider_options import (
+    BILATERAL,
+    CONTRIBUTIONS,
+    NotOfferedWhy,
+    Withheld,
+    WithheldWhy,
+    provider_scope_label,
 )
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
@@ -542,7 +544,7 @@ _WITHHELD_REASONS: Mapping[WithheldWhy, str] = {
         "the bilateral destinations cannot be read with what the part binds ({slot})"
     ),
 }
-"""The message's reason for each `why` (`provider.WithheldWhy`), `{slot}` the property of the
+"""The message's reason for each `why` (`provider_options.WithheldWhy`), `{slot}` the property of the
 slot a `slot_not_served` reason names."""
 
 
@@ -601,7 +603,7 @@ _NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
 """The message's reason for each `why` a `provider_not_offered` option carries
 (`OptionAvailability.detail`), `{slot}` the property a `slot_not_served` why names. The
 bilateral and inclusive options both carry `slot_not_served`, `destination_unclassified`
-and `composite_not_servable` (`provider._composite_fault`), so their reasons name no
+and `composite_not_servable` (`provider_options._composite_fault`), so their reasons name no
 composite. The others come from the inclusive option alone."""
 
 _CAUSES: Mapping[str, str] = {
