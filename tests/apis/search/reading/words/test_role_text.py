@@ -13,11 +13,10 @@ from dfo_apis.search.reading.words.role_text import (
     every_member_breakdown,
     every_member_breakdown_axis,
     parsed_directions_contradicted,
-    role_axis_for_text,
     span_starts,
 )
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role, role_axis_for_text
 from search.engine.entry.parsed import _role_query_for_part
 
 pytestmark = pytest.mark.usefixtures(

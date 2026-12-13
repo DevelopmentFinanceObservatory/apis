@@ -12,10 +12,9 @@ from typing import NoReturn
 from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_apis.search.reading.matches.qualifier_lookup import _normalize
 from dfo_apis.search.reading.matches.surface_resolution import is_surface
-from dfo_apis.search.reading.words.role_text import role_axis_for_text
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 
 def _member_entities_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[str]:

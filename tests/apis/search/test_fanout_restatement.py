@@ -20,7 +20,8 @@ from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,
 )
-from dfo_apis.search.reading.words.role_text import _ROLE_TEXT_TO_AXIS, DoorRole, role_axis_for_text
+from dfo_apis.search.reading.words.role_text import _ROLE_TEXT_TO_AXIS, DoorRole
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.core import _quick_no_data
 from search.engine.envelope import now_ms
 from search.engine.fanout import _leg_restatement, _placeholder_no_data

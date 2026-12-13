@@ -38,7 +38,6 @@ from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     parsed_role_query,
     party_for_text,
-    role_axis_for_text,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -65,7 +64,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions

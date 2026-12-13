@@ -114,7 +114,6 @@ from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     breakdown_axis,
     every_member_breakdown_axis,
-    role_axis_for_text,
 )
 from dfo_apis.search.reading.words.unit_text import names_price_basis, names_unit_request
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
@@ -168,6 +167,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
+    role_axis_for_text,
 )
 from search.engine.assemble import (
     _surviving_qualifier_warnings,

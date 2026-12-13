@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal, Protocol
 
-from dfo_apis.search.reading.words.role_text import ROLE_PREPOSITIONS
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS_WITHIN_VOCABULARY
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import per_index
@@ -27,6 +26,7 @@ from dfo_data_tools.indexes.code_index.tokens import (
     tokenize,
 )
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS
 
 MatchSource = Literal["code", "label", "synonym"]
 

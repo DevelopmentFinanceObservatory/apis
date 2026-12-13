@@ -45,7 +45,6 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.entity_checks import part_entities
 from dfo_apis.search.reading.words.role_text import (
     parsed_directions_contradicted,
-    role_axis_for_text,
     role_text_for_axis,
 )
 from dfo_apis.search.reading.words.unit_text import unit_text_naming
@@ -59,6 +58,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
+    role_axis_for_text,
 )
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (

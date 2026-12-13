@@ -30,7 +30,7 @@ from dfo_apis.search.reading.words.function_words import (
     JOINING_WORDS,
     RESTRICTING_PREPOSITIONS,
 )
-from dfo_apis.search.reading.words.role_text import Party, role_axis_for_text, span_starts
+from dfo_apis.search.reading.words.role_text import Party, span_starts
 from dfo_apis.search.reading.words.unit_lexicon import MAX_YEAR, MIN_YEAR
 from dfo_apis.search.reading.words.unit_text import names_price_basis, names_unit_request
 from dfo_apis.search.runtime.clients.llm_clients import schema_digest
@@ -39,6 +39,7 @@ from dfo_apis.search.runtime.extraction_store import AGREEMENT_SAMPLES
 from dfo_data_tools.indexes.entity_resolution.pack.pack import is_organisation_name, is_stored_name
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 
 logger = logging.getLogger(__name__)
 

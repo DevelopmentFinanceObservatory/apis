@@ -195,7 +195,7 @@ from dfo_apis.search.reading.words.function_words import (
     PERSON_WORDS,
     RATIO_WORDS,
 )
-from dfo_apis.search.reading.words.role_text import names_flow_parties, role_axis_for_text
+from dfo_apis.search.reading.words.role_text import names_flow_parties
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.retrieval.clients.graph import (
@@ -246,6 +246,7 @@ from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
+    role_axis_for_text,
 )
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.events import Event, EventSink, FrameEvent

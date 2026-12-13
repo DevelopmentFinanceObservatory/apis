@@ -43,11 +43,12 @@ from dfo_apis.search.reading.model_reads.extracted import (
     dates_to_request,
     slot_default_answers,
 )
-from dfo_apis.search.reading.words.role_text import Party, role_axis_for_text
+from dfo_apis.search.reading.words.role_text import Party
 from dfo_apis.search.runtime.clients import llm as clients_llm
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
 
