@@ -36,7 +36,7 @@ from dfo_apis.search.retrieval.plans.coverage import (
     citable_source_ids,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan, ReadPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan, PairPlan, ReadPlan
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest

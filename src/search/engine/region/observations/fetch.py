@@ -1,6 +1,6 @@
 """Fetch and shape observation previews for standard and role-bearing queries.
 
-A pair preview reads the groups served by `read_plan.PairPlan.served`, each keyed by
+A pair preview reads the groups served by `plan_kinds.PairPlan.served`, each keyed by
 variable and role tuple. Materialise can elect only from the plan's candidates for each
 group. Group reads by member and bound role tuple (`_Dispatch`). Read open roles unfiltered
 and split the rows by role dcid. Under `latest`, use SDMX `LATEST` and read the elected year
@@ -16,7 +16,7 @@ dispatched reads. When a role-bearing preview has more reads than workers, strea
 rows from one bulk request per time period (`bulk_pair_reads.BulkPairSdmx`). Each read takes
 the rows its request would return. Scope-defaulted queries read the scope plan's one facet
 (`PairPlan.scope_facet_id`). Role-bearing queries over the pair cap use the bulk plan's
-elected candidate and year list (`read_plan.BulkPlan`). A native unit request narrows the
+elected candidate and year list (`plan_kinds.BulkPlan`). A native unit request narrows the
 plan before either read. A converting request converts the returned points
 (`bulk_conversion`). Neither bulk branch elects a facet.
 
@@ -90,18 +90,22 @@ from dfo_apis.search.retrieval.plans.coverage import (
     latest_unread_at,
 )
 from dfo_apis.search.retrieval.plans.facet_election import ranked_facet
-from dfo_apis.search.retrieval.plans.read_plan import (
-    Admits,
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    Admits,
     PlanSeries,
     PlanYears,
-    ReadPlan,
-    current_year,
     plan_window,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    current_year,
     read_in_years,
     served_latest,
-    year_of,
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -508,7 +512,7 @@ def _role_bearing_bulk_dispatch(
 ) -> tuple[SpecObservations, Warning | None]:
     """Read a role-bearing answer in bulk (`PreviewMode.ROLE_BULK`).
 
-    Only a bulk plan (`read_plan.BulkPlan`) reads. Without one, as for an answer with no plan
+    Only a bulk plan (`plan_kinds.BulkPlan`) reads. Without one, as for an answer with no plan
     whose pair product passes `obs_preview_max_pairs`, it returns
     `OBSERVATIONS_PREVIEW_TOO_LARGE`. A bulk read needs `sdmx`, and a range plan needs its
     year list (`BulkPlan.read_years`). Otherwise it returns `OBSERVATIONS_PREVIEW_TOO_LARGE`
@@ -2181,7 +2185,7 @@ def _read_observations(
     `years`, where set, are the years the preview reads rows in, a composite component's
     served years (`scope.composite.component_preview`). The plan reads a range or every
     date, and `read_plan.read_in_years` narrows it to the span of those years while every
-    election keeps the window it elected under (`read_plan.ServedYears`). A pair read
+    election keeps the window it elected under (`plan_series.ServedYears`). A pair read
     elects and collapses each observation group under that window, keeps its rows in the span, and
     keeps its points in the years (`_fetch_pair_observations`). A bulk role read narrows
     its plan once `_bulk_unit` has elected under the plan's years, lists the years

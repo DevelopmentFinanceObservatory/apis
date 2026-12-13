@@ -152,7 +152,7 @@ from dfo_apis.search.retrieval.materialise.role_resolve import (
     _AdmittedPopulation,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.code_index.model import shared as shared_module

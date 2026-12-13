@@ -240,7 +240,7 @@ def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_op
 
 def _graph_through_2022(variable: str) -> FakeGraph:
     """The fixture graph with the flow's points running to 2022, so a query naming 2022
-    reads one there (`read_plan.has_points`)."""
+    reads one there (`plan_series.has_points`)."""
     return FakeGraph(
         nodes=E2E_NODES,
         detect={variable: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},

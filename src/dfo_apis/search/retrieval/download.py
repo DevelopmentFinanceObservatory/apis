@@ -10,7 +10,7 @@ reads `BulkPlan.served_years` under `latest`, one year, and the counts ignore it
   rows it counts (`coverage.counted_rows`) less the rows a conversion leaves out, the rows
   its headline counts in one year.
 - A standard plan, which binds no roles, counts from facet metadata: each served observation group's points
-  (`read_plan.series_points`) and dates (`read_plan.series_dates`), as coverage does.
+  (`read_plan.series_points`) and dates (`plan_series.series_dates`), as coverage does.
 
 Under a unit request each observation group counts only the years its conversion keeps
 (`unit.conversion.CountedConversion`): at constant prices, count only years with a deflator for
@@ -51,19 +51,23 @@ from dfo_apis.search.retrieval.plans.coverage import (
     held_rows,
     latest_election,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanSeries,
     PlanYears,
-    ReadPlan,
-    dated_without_complete_dates,
     facet_dates,
     kept_points,
     opt_in,
     series_dates,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    dated_without_complete_dates,
     series_point_dates,
     series_points,
-    year_of,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,

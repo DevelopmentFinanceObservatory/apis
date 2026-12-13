@@ -55,17 +55,21 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIn
 from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+    ReadPlan,
+    plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanRoles,
     PlanSeries,
     PlanYears,
-    ReadPlan,
-    minimal_constraint_svs,
-    plan_pairs,
-    plan_standard,
     role_election,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    minimal_constraint_svs,
+    plan_standard,
     role_years,
 )
 from dfo_apis.search.runtime import config

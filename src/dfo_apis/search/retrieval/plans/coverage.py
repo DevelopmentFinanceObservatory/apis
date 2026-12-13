@@ -48,18 +48,22 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     Election,
     PairPlan,
-    PlanYears,
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanYears,
+    opt_in,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     dated_without_complete_dates,
     facets_served,
-    opt_in,
     series_points,
     served_dates,
-    year_of,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split

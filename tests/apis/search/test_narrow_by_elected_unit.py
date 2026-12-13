@@ -10,7 +10,7 @@ import pytest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from search.engine.region.facets import (
     FacetAdmission,
     FacetsBySvRequiredError,

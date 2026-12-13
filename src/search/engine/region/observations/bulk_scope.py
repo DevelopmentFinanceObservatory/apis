@@ -1,6 +1,6 @@
 """Fetch one shared facet for a scope-defaulted standard query.
 
-The read plan (`read_plan.PairPlan` with `scope`) names the facet every place serves. One
+The read plan (`plan_kinds.PairPlan` with `scope`) names the facet every place serves. One
 `subject_observations` call reads it, or for UN System Data Commons variables one dated facet
 read through the origin graph client. The read fetches each place's latest point of the
 facet. Under `latest` the read serves one period, the newest across every variable
@@ -36,7 +36,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError

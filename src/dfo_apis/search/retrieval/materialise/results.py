@@ -30,7 +30,9 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
     from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
     from dfo_apis.search.retrieval.plans.coverage import CoverageForm
-    from dfo_apis.search.retrieval.plans.read_plan import PlanYears, ReadPlan, WindowGap
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_series import PlanYears
+    from dfo_apis.search.retrieval.plans.read_plan import WindowGap
     from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 

@@ -28,15 +28,19 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
 from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
-from dfo_apis.search.retrieval.plans import read_plan
+from dfo_apis.search.retrieval.plans import plan_series
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
-    PlanRoles,
-    PlanSeries,
     ReadPlan,
     plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanRoles,
+    PlanSeries,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_standard,
     role_years,
 )
@@ -347,7 +351,7 @@ def test_an_undated_span_whose_last_date_the_partial_mark_moved_states_no_years(
     """A partial mark on 2005 ends an undated 2000 to 2005 span at 2004, a year the facet
     may hold no point in, so the last year is unproven and no years are stated."""
     monkeypatch.setattr(
-        read_plan,
+        plan_series,
         "served_until",
         lambda *, source, method, newest, include=frozenset(): (
             "2004" if newest == "2005" else newest

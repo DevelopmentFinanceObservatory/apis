@@ -72,7 +72,8 @@ from dfo_apis.search.retrieval.materialise.results import (
     UnsupportedDraft,
 )
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
-from dfo_apis.search.retrieval.plans.read_plan import ReadPlan, plan_probes
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes
 from dfo_apis.search.retrieval.units.conversion import (
     ConversionPeriod,
     bound_prices,

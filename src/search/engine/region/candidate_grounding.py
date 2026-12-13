@@ -72,7 +72,8 @@ from dfo_apis.search.render.parts.role_scope_warning import (
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
-from dfo_apis.search.retrieval.plans.read_plan import ReadPlan, plan_probes
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes
 from dfo_apis.search.retrieval.units.conversion import bound_prices, with_unit_conversion
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import EngineInfraError

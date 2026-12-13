@@ -29,13 +29,17 @@ from dfo_apis.search.retrieval.plans.facet_policy import (
     NO_DECLARED_POLICIES,
     read_declared_policies,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
-    PlanSeries,
     ReadPlan,
-    in_elected_datasets,
     plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanSeries,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    in_elected_datasets,
     role_years,
     series_facets,
     serves_continuation,

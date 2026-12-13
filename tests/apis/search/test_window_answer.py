@@ -31,7 +31,9 @@ from dfo_apis.search.retrieval.materialise.role_resolve import _zero_observation
 from dfo_apis.search.retrieval.materialise.standard import _newest_year_ahead, _no_data_in_years
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries, plan_standard
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.retrieval.units.departures import DepartureFact
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

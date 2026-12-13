@@ -144,7 +144,8 @@ from dfo_apis.search.retrieval.materialise.standard_members import (
     Keep,
     default_scope_members,
 )
-from dfo_apis.search.retrieval.plans.read_plan import ReadPlan, minimal_constraint_svs
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import minimal_constraint_svs
 from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
     measure_not_applied,

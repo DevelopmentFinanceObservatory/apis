@@ -55,7 +55,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -329,7 +329,7 @@ def _deflator_projected_warning(spec_id: str, observations: SpecObservations) ->
 def _served_outside_planned_years(spec: Spec, observations: SpecObservations) -> int:
     """How many delivered points fall outside the years coverage states.
 
-    Coverage dates a `latest` answer from coverage-index dates (`read_plan.series_dates`),
+    Coverage dates a `latest` answer from coverage-index dates (`plan_series.series_dates`),
     and the per-observation-group preview serves each `StatVar`'s actual latest period from SDMX.
     The two agree while the index matches SDMX. A point earlier or later than the index
     states counts here."""

@@ -27,12 +27,14 @@ from dfo_apis.search.retrieval.plans import read_plan
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, answer_headline
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanSeries,
     PlanYears,
-    ReadPlan,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads

@@ -30,7 +30,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.graph_reads import derive
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.units import unit_refs as refs
 from dfo_apis.search.runtime import degraded_reads
 from dfo_apis.search.runtime.config import settings

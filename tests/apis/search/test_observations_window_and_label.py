@@ -17,10 +17,14 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
-    PlanSeries,
-    current_year,
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanSeries,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    current_year,
     read_in_years,
     serves_continuation,
 )

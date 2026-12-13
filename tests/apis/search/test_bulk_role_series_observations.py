@@ -40,7 +40,9 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     role_n_obs,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PlanRoles, read_in_years
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanRoles
+from dfo_apis.search.retrieval.plans.read_plan import read_in_years
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )

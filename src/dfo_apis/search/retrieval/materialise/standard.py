@@ -41,12 +41,16 @@ from dfo_apis.search.retrieval.plans.facet_policy import (
     DeclaredPolicies,
     read_declared_policies,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanYears,
+    has_points,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     asked_years,
     confirming_years,
-    has_points,
     in_elected_datasets,
     plan_standard,
     plan_years,
@@ -223,7 +227,7 @@ def _probe_and_scan(
     every member is read, and so is every member of a `facet_batch` read.
 
     Combine a member's facets across its places. Confirm the member where it has a point
-    in `years` (`read_plan.has_points`). Election happens after confirmation.
+    in `years` (`plan_series.has_points`). Election happens after confirmation.
 
     A member of an index-resolved family keeps only the facets its elected dataset
     publishes (`datasets`), the ones a mint serves it from. Each member a mint of the answer

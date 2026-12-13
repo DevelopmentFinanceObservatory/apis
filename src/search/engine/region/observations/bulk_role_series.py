@@ -1,6 +1,6 @@
 """Fetch role-bearing previews when the pair product exceeds the per-pair cap.
 
-The read plan (`read_plan.BulkPlan`) names the one facet the read serves, the facets
+The read plan (`plan_kinds.BulkPlan`) names the one facet the read serves, the facets
 continuing it past its last year, and its years. One `sdmx.role_series` call reads the
 points, and each pair serves a continuing facet's points only after its last elected one
 (`_served_pairs`), as a mint of the answer's Spec does. Coverage counts the rows the answer
@@ -72,13 +72,17 @@ from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.plans.facet_election import (
     RoleBulkCandidate,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     YearBounds,
     kept_points,
     opt_in,
-    served_latest,
     year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    served_latest,
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -179,7 +183,7 @@ def _pair_rows(
     facet in neither, such as another member's selection, serves nothing here.
 
     With `include` set, each facet's points exclude those a read opting in to it leaves out
-    (`read_plan.kept_points`), judged by the source and method its rows include, as a mint
+    (`plan_series.kept_points`), judged by the source and method its rows include, as a mint
     masks its rows before it continues or collapses them (`dfo_data_tools.materialise.frames.columnar.
     selected_mask`). None keeps every point, for a `latest` read, whose plan elects a year
     its exclusion filter already serves (`BulkPlan.member_year`)."""

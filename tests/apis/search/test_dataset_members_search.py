@@ -36,7 +36,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
-from dfo_apis.search.retrieval.plans import read_plan
+from dfo_apis.search.retrieval.plans import plan_kinds, read_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import SourceScope, admitted_refs, compile_sources
@@ -363,7 +363,7 @@ _PLAIN_DATASET = ElectedDataset(
 
 def _plan(
     search_settings, *, bulk: bool, north: str, south: str, dataset: ElectedDataset | None
-) -> read_plan.ReadPlan:
+) -> plan_kinds.ReadPlan:
     """The role plan of `_FLOW` at AAA and BBB, 2015 to 2020, electing `dataset`: facet
     `fN` of `north` holds AAA with more observations, `fS` of `south` holds BBB, both in
     one unit."""
@@ -395,8 +395,8 @@ def _plan(
     )
 
 
-def _served_ids(plan: read_plan.ReadPlan) -> set[str]:
-    if isinstance(plan, read_plan.BulkPlan):
+def _served_ids(plan: plan_kinds.ReadPlan) -> set[str]:
+    if isinstance(plan, plan_kinds.BulkPlan):
         return {facet_id for ids in plan.selected.values() for facet_id in ids}
     return {facet_id for s in plan.served for facet_id in s.group_ids}
 
@@ -411,7 +411,7 @@ def test_the_election_serves_both_members_facets_as_one(
     South, and the answer cites the dataset."""
     plan = _plan(search_settings, bulk=bulk, north=_NORTH, south=_SOUTH, dataset=dataset)
 
-    assert isinstance(plan, read_plan.BulkPlan) is bulk
+    assert isinstance(plan, plan_kinds.BulkPlan) is bulk
     assert _served_ids(plan) == {"fN", "fS"}
     assert read_plan.served_provenances(plan) == (_LEDGER,)
 

@@ -50,10 +50,14 @@ from dfo_apis.search.retrieval.plans.coverage import (
 )
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets, published
 from dfo_apis.search.retrieval.plans.facet_policy import DeclaredPolicies, read_declared_policies
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanRoles,
+)
 from dfo_apis.search.retrieval.plans.read_plan import (
     NoYearsToRead,
-    PlanRoles,
-    ReadPlan,
     RoleYears,
     asked_years,
     in_elected_datasets,

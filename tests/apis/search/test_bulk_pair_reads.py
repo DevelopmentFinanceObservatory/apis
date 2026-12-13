@@ -27,11 +27,15 @@ from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
+    plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanRoles,
     PlanSeries,
-    plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     read_in_years,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

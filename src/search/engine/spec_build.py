@@ -185,7 +185,7 @@ if TYPE_CHECKING:
         BindingKind,
         BindingProvenance,
     )
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
     from dfo_apis.search.scope.composite import CompositeMint

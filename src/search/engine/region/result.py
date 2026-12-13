@@ -100,7 +100,7 @@ from search.engine.spec_build import RoleAxisFactInput
 if TYPE_CHECKING:
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.plans.coverage import CoverageForm
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch

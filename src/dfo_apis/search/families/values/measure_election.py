@@ -459,7 +459,7 @@ def _expand_values(index: CodeIndex, values: list[str]) -> list[str]:
 
 type ServedSeries = tuple[str, str]
 """One series an answer serves: its StatVar and the dcids of the entities it is read at,
-joined by "|" (`read_plan.PlanSeries.key`). An answer's download counts these
+joined by "|" (`plan_series.PlanSeries.key`). An answer's download counts these
 (`DownloadFacts.series`)."""
 
 

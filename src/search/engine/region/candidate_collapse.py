@@ -43,9 +43,11 @@ from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.standard_members import Narrow
 from dfo_apis.search.retrieval.plans.coverage import served_rows
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_coverage,
     serves_nothing,
 )

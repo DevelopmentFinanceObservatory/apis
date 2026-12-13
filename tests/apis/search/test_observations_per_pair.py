@@ -16,7 +16,8 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries, plan_pairs, plan_window
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, plan_pairs
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries, plan_window
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet

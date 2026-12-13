@@ -103,7 +103,7 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
     A `StatVar` serves its one period on every read, place-keyed and role-bearing alike, and
     only from groups with a row in that period. A Datasets
     read reduces a `StatVar`'s rows by it (`columnar.latest_rows`, `columnar.elected_rows`), and
-    Search reduces its plan (`dfo_apis.search.retrieval.plans.read_plan.PairPlan.served`) and the
+    Search reduces its plan (`dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served`) and the
     preview it reads (`observations.fetch._at_latest_periods`) by it."""
     newest: tuple[int, str] | None = None
     for period in periods:

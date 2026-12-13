@@ -23,13 +23,17 @@ from dfo_apis.search.retrieval.plans.coverage import (
 )
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanSeries,
+    role_election,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_standard,
     plan_years,
-    role_election,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames

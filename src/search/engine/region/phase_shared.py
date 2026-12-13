@@ -106,7 +106,7 @@ from search.engine.spec_build import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
 

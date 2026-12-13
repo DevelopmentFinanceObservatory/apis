@@ -7,7 +7,8 @@ import pytest
 
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from search.engine.region.bound_unit_gate import (
     UnitEvidence,
     bound_unit_gate_reason,

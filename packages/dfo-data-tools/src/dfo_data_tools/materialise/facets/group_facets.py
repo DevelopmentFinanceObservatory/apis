@@ -122,7 +122,7 @@ class _Identified(Protocol):
 def is_populated(candidates: Iterable[_Identified]) -> bool:
     """Whether a member with `candidates` is populated: one includes a `facet_id`. An
     unpopulated member dispatches no rows and is not named unserved (`GroupElection`), and
-    Search names a member it leaves out by the same test (`read_plan.populated_members`)."""
+    Search names a member it leaves out by the same test (`plan_kinds.populated_members`)."""
     return any(c.facet_id is not None for c in candidates)
 
 

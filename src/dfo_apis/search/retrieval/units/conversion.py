@@ -75,8 +75,10 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_roles,
     served_facet_keys,
     served_role_entities,

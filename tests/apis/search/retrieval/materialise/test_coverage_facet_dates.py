@@ -14,7 +14,7 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import facet_from_coverage
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan, PairPlan
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.series_coverage.coverage_types import FacetCoverage
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

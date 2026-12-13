@@ -125,7 +125,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (

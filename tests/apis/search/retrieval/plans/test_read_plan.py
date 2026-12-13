@@ -21,23 +21,28 @@ from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import _elect_role_class, _role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope, pair_series
+from dfo_apis.search.retrieval.plans import plan_kinds, plan_series
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, answer_headline
 from dfo_apis.search.retrieval.plans.facet_policy import (
     NO_DECLARED_POLICIES,
     read_declared_policies,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
-    NoYearsToRead,
     PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanRoles,
     PlanSeries,
-    ReadPlan,
+    plan_window,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    NoYearsToRead,
     WindowGap,
     asked_years,
     plan_role_read,
     plan_standard,
-    plan_window,
     plan_years,
     read_range,
     served_dates,
@@ -1075,7 +1080,7 @@ def test_a_member_whose_candidates_carry_no_facet_id_is_not_populated() -> None:
         members=(_FLOW, _FLOW_B), years=None, series=series, declared=NO_DECLARED_POLICIES
     )
 
-    assert read_plan.populated_members(plan) == {_FLOW}
+    assert plan_kinds.populated_members(plan) == {_FLOW}
 
 
 _METHOD_ROWS = [
@@ -1499,7 +1504,7 @@ def test_a_pair_plan_read_in_years_states_a_continuation_only_past_the_selection
     estimate = replace(
         _facet_dated("fE", ["2020-06"], complete=True), measurement_method="Estimated"
     )
-    plan = read_plan.plan_pairs(
+    plan = plan_kinds.plan_pairs(
         [
             PlanSeries(
                 stat_var="sv",
@@ -2377,7 +2382,7 @@ def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_membe
     pairs gives."""
     from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
     from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
-    from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 
     sv, kenya = "TESTFIXTURE/OneRoleContinuation/Flow", "country/KEN"
     index = build_coverage_index(
@@ -2437,7 +2442,7 @@ def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypat
     from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
     from dfo_apis.search.retrieval.plans.coverage import scope_members
     from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
-    from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 
     sv, kenya = "TESTFIXTURE/BulkScopeOnce/Flow", "country/KEN"
     index = build_coverage_index(
@@ -2541,9 +2546,9 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
     marked = {"lastDataRefreshDate": ("2026-10-29",), "partialObservationDate": ("2025-06",)}
 
     with bound_catalogue(documenting({source: marked})):
-        assert read_plan.kept_dates(facet, (months[0], months[-1])) == ("2024-01", "2025-05")
+        assert plan_series.kept_dates(facet, (months[0], months[-1])) == ("2024-01", "2025-05")
         assert series.latest_period == "2025-05"
-        assert read_plan.kept_points(facet, months, include=frozenset())[-1] == "2025-05"
+        assert plan_series.kept_points(facet, months, include=frozenset())[-1] == "2025-05"
 
 
 def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_keeps(

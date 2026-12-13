@@ -48,7 +48,7 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation

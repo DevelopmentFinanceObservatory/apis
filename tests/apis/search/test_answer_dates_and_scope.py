@@ -52,10 +52,12 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, scope_members
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     role_years,
     served_dates,
 )

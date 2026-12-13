@@ -506,7 +506,7 @@ def select_role_candidate(
     """The facet a bulk role read serves from `candidates`: the top of
     `rank_role_candidates` over `time_period`'s window opting in to `include`, the lead of
     the members' one group.
-    `read_plan.BulkPlan` elects through here, at build and again after a filter narrows it.
+    `plan_kinds.BulkPlan` elects through here, at build and again after a filter narrows it.
     None when `candidates` is empty."""
     ranked = rank_role_candidates(
         candidates,

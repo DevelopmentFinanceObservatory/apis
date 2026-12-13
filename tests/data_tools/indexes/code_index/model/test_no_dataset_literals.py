@@ -136,6 +136,8 @@ _MOVED_ENGINE_FILES = tuple(
         "retrieval/plans/facet_election.py",
         "retrieval/plans/facet_policy.py",
         "retrieval/plans/held_back.py",
+        "retrieval/plans/plan_kinds.py",
+        "retrieval/plans/plan_series.py",
         "retrieval/plans/read_plan.py",
         "retrieval/units/base_year.py",
         "retrieval/units/conversion.py",

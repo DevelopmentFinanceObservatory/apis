@@ -18,12 +18,16 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_roles,
     served_role_entities,
-    year_of,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,

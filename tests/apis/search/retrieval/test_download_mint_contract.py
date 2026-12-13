@@ -30,7 +30,9 @@ from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import PlanSeries, plan_pairs, plan_years, role_years
+from dfo_apis.search.retrieval.plans.plan_kinds import plan_pairs
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_apis.search.retrieval.plans.read_plan import plan_years, role_years
 from dfo_apis.search.retrieval.units.conversion import CountedConversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import RecipeTables
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

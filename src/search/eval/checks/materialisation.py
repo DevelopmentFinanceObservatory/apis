@@ -261,7 +261,7 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 
     The read serves the newest period any group's facets reach, and one point from
     each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
-    `dfo_apis.search.retrieval.plans.read_plan.PairPlan.served` applies). An observation group whose selected facets end
+    `dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
     group reaches is a branch: every observation group takes a group ending no later than `p`, and at
     least one takes a group ending at it.
@@ -290,7 +290,7 @@ def _elected_totals(
     possible facet selections.
 
     An observation group serves one point when its selected facets include a point in `year` and nothing
-    otherwise (`dfo_apis.search.retrieval.plans.read_plan.PairPlan.served`), so an observation group left with
+    otherwise (`dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served`), so an observation group left with
     several groups branches on each. A year outside `window` gives nothing.
     """
     if not in_window(str(year), window):

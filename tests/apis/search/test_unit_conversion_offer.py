@@ -30,7 +30,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan, PairPlan, PlanSeries, ReadPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan, PairPlan, ReadPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,

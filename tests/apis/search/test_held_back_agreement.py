@@ -32,13 +32,15 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs, window_held_back
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
+    plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanSeries,
     PlanYears,
     kept_dates,
     kept_points,
-    plan_pairs,
 )
 from dfo_apis.search.scope.composite import CompositeMint, served_components
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -683,7 +685,7 @@ def test_search_cuts_a_facet_where_the_mint_cuts_its_rows_under_a_sub_annual_mar
     """The source marks June 2025 partial. A range mint keeps a monthly series' months to
     May 2025 and none of an annual series' 2025, and Search's cut of the facet's newest
     period (`served_until`) ends where the frame does. Search's dates of the facet listing
-    every period (`read_plan.kept_dates`, `read_plan.kept_points`) are the frame's."""
+    every period (`plan_series.kept_dates`, `plan_series.kept_points`) are the frame's."""
     periods = (
         sources.months(first, last) if len(first) == 7 else [str(y) for y in range(2023, 2026)]
     )

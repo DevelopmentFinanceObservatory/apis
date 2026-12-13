@@ -52,7 +52,7 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
-from dfo_apis.search.retrieval.plans.read_plan import PairPlan, ReadPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, ReadPlan
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_apis.search.runtime.response_cache import ResponseCache

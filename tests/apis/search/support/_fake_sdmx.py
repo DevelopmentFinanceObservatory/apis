@@ -23,7 +23,7 @@ from dfo_apis.search.retrieval.clients.sdmx import (
     _validate_role_series_params,
     assert_no_un_variables,
 )
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from dfo_data_tools.datacommons.sdmx.query import ContainedIn, EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from tests.data_tools.materialise._scope_availability import ScopeAvailability

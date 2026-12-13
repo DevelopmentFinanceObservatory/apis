@@ -28,7 +28,7 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
-from dfo_apis.search.retrieval.plans.read_plan import PlanYears
+from dfo_apis.search.retrieval.plans.plan_series import PlanYears
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import absent_readings
 from dfo_data_tools.indexes.statvar_members.role_elections import (

@@ -20,10 +20,14 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
-    PlanSeries,
     plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanSeries,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     plan_standard,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

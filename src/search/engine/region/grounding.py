@@ -150,7 +150,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
     from dfo_apis.search.retrieval.materialise.results import Materialised
     from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.sources import SourceScope
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

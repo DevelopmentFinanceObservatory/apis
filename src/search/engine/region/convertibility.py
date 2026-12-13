@@ -44,20 +44,24 @@ from dfo_apis.search.retrieval.plans.elected_dataset import (
     ElectedDatasets,
     provenance_axis,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
-    Omissions,
     PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    Omissions,
     PlanSeries,
     PlanYears,
-    ReadPlan,
     YearBounds,
-    dated_without_complete_dates,
     facet_dates,
     plan_window,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    dated_without_complete_dates,
     served_dates,
     serves_nothing,
-    year_of,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
@@ -551,7 +555,7 @@ type _ServedRows = set[ServedBlock]
 
 def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
     """The years `facet` serves under `years`: its dated points when it includes them all,
-    else every year of its span there (`read_plan.facet_dates`)."""
+    else every year of its span there (`plan_series.facet_dates`)."""
     if facet.dates and facet.dates_complete:
         window = years if isinstance(years, TimeWindow) else None
         return {
@@ -678,7 +682,7 @@ class UnitCoverage:
     `StatVar` whose rows it cannot convert, with its refusal, or None when every row
     converts. `omitted` are the rows a conversion into each entity's currency leaves
     out because no single currency names their entity, by `StatVar`, graph role and entity
-    (`read_plan.Omission`)."""
+    (`plan_series.Omission`)."""
 
     refusal: tuple[str, UnitCoverageRefusal] | None = None
     omitted: Omissions = frozenset()

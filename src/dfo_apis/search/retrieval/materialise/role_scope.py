@@ -44,11 +44,15 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     with_declared_lifetime,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import DeclaredPolicies
-from dfo_apis.search.retrieval.plans.read_plan import (
-    NoYearsToRead,
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanRoles,
     PlanSeries,
-    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    NoYearsToRead,
     RoleYears,
     asked_years,
     in_elected_datasets,

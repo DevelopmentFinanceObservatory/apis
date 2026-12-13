@@ -19,7 +19,7 @@ from dfo_data_tools.materialise.reads.place_scope import scope_places
 if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import Materialised
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:

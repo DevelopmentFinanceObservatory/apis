@@ -19,7 +19,7 @@ from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
 from dfo_apis.search.retrieval.plans.facet_election import rank_role_candidates, window_of
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.read_plan import BulkPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

@@ -2910,7 +2910,8 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     detail is the one place the conditions are stated. `held` are the members holding a
     facet in the read."""
     from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-    from dfo_apis.search.retrieval.plans.read_plan import PairPlan, PlanSeries
+    from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+    from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
     from search.engine.region.facets import national_currency_unservable
 
     plan = PairPlan(

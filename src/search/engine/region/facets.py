@@ -50,12 +50,14 @@ from dfo_apis.search.retrieval.plans.coverage import (
 )
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.plans.held_back import contained_kinds, held_runs
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+    populated_members,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     facets_served,
     opted_in,
-    populated_members,
     series_facets,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
@@ -73,7 +75,7 @@ from search.engine.region.result import FacetAxisFilter
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.retrieval.materialise.results import Materialised
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.retrieval.units.unit_refs import UnitPrices
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 

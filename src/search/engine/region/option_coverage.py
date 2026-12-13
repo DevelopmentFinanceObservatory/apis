@@ -88,13 +88,17 @@ from dfo_apis.search.retrieval.plans.elected_dataset import (
     published,
     publishes,
 )
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
-    PlanYears,
     ReadPlan,
-    minimal_constraint_svs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanYears,
     opt_in,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    minimal_constraint_svs,
     points_in_years,
     served_role_entities,
 )
@@ -322,7 +326,7 @@ class RoleServedFilter:
     (`dfo_data_tools.indexes.series_coverage.reads.series_years.KeptFacets.groups`). A pair read elects one facet group per
     member across role tuples, and may serve fewer observations when several groups exist.
     `bulk_read`, for an
-    answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a
+    answer read in bulk (`plan_kinds.BulkPlan`), includes each member's facet ids, so a
     pick whose members sit in more than one facet counts an upper bound
     (`measure_election.served_rows`). `facets_pinned` marks every count an upper bound, for
     an answer whose identity binds a facet value (a unit, a provenance or a method), which
@@ -1373,7 +1377,7 @@ def _observed_facets(
     Role-bearing statistical variables read `dfo_data_tools.materialise.facets.candidates.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
     rows the role paths' refusals judge, each containing the points served under `years`
-    (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a
+    (`plan_series.opt_in`): with no opt-in, none of a source's partial period and none of a
     projection pair, so a facet a read serves nothing of is left out, as
     `points_in_years` counts a subject facet. Materialisation selects from the same
     candidates. No graph or SDMX request is made on that path, and a `StatVar` the index does

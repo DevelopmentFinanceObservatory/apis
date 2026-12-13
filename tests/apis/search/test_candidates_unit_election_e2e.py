@@ -354,7 +354,7 @@ def test_a_literal_only_election_would_have_dropped_the_converting_candidate(mon
 
 
 # A search-side Facet (clients.graph.Facet) for each stat_var's candidate,
-# the shape a read plan's probe carries (`read_plan.series_probes`), handed to
+# the shape a read plan's probe carries (`plan_series.series_probes`), handed to
 # _candidate_unit_elections as `probes`. facet_id is set, since
 # dfo_data_tools.materialise.facets.selection.select_facet's dispatchable filter excludes any
 # candidate whose facet_id is None (this file's `_graph()` obs dicts carry

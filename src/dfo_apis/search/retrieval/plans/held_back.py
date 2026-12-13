@@ -29,12 +29,16 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.coverage import HeldBack
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindow, IdentityWindowRange
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
-    PlanYears,
     ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanYears,
     opt_in,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
     read_range,
 )
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
@@ -131,7 +135,7 @@ def contained_kinds(window: TimeWindow, runs: Iterable[HeldRun]) -> frozenset[He
 
 def held_back(plan: ReadPlan, runs: Iterable[HeldRun]) -> list[HeldBack]:
     """Every run of `runs`, whatever the read's window, as Search states them, each served
-    when the window's `include` names its kind (`read_plan.opt_in`) and the window has a
+    when the window's `include` names its kind (`plan_series.opt_in`) and the window has a
     year of it, and named by the origin catalogue's provenance table."""
     return _stated(runs, years=plan.years, include=opt_in(plan.years), names=_catalogue_names())
 

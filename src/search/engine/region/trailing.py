@@ -28,14 +28,16 @@ from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.plans.plan_series import (
+    has_points,
+    year_of,
+)
 from dfo_apis.search.retrieval.plans.read_plan import (
     current_year,
     data_years,
-    has_points,
     held_stat_vars,
     newest_served_year,
     served_dates,
-    year_of,
 )
 from dfo_apis.search.retrieval.units.departures import shortened_trailing_fact, stale_trailing_fact
 from search.engine.region.facets import FilteredAnswer, plan_answer
@@ -43,7 +45,7 @@ from search.engine.region.facets import FilteredAnswer, plan_answer
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_apis.search.retrieval.materialise.results import Materialised
-    from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 

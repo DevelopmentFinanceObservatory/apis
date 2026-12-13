@@ -1,7 +1,7 @@
 """Rebuild a same-shape merged answer's read plan in memory from its members' plans.
 
 A merged answer elects as one answer does: one facet group across every `StatVar` it reads
-(`read_plan.PairPlan`, a bulk plan's lead facet), and under `latest` one year for every
+(`plan_kinds.PairPlan`, a bulk plan's lead facet), and under `latest` one year for every
 `StatVar` across every entity it names (`PairPlan.elected_years`). Its members' counts
 therefore do not add up to the merged answer's counts. `merged_read_plan` builds the plan a
 resolve of the merged identity builds and runs those elections over it, using the members'
@@ -16,10 +16,10 @@ come from the same functions used for a single answer. It does not make any grap
   request's units, which an answer elects over its group, are not such a filter, and the
   caller rebuilds no plan for members narrowed by them (`same_shape._merged_counts`).
 - A standard per-observation-group plan unions the members' groups, already filtered, over the union of
-  their places, and elects over probes built from them (`read_plan.series_probes`), as
+  their places, and elects over probes built from them (`plan_series.series_probes`), as
   `read_plan.plan_standard` does.
 - A bulk plan unions the members' candidates, keeps each `StatVar`'s pairs separate, and elects again
-  (`read_plan.role_election`).
+  (`plan_series.role_election`).
 
 The rows a conversion leaves out and the members a unit decision leaves out retain
 (`ReadPlan.omitting`, `ReadPlan.leaving_out`).
@@ -52,17 +52,21 @@ from typing import TYPE_CHECKING, NoReturn
 
 from dfo_apis.search.retrieval.materialise.role_scope import member_probes, pair_series
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
-from dfo_apis.search.retrieval.plans.read_plan import (
+from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
     PairPlan,
+    ReadPlan,
+    plan_pairs,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
     PlanRoles,
     PlanSeries,
-    ReadPlan,
-    RoleYears,
     opt_in,
-    plan_pairs,
     role_election,
     series_probes,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    RoleYears,
 )
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
