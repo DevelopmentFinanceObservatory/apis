@@ -2,7 +2,7 @@
 
 ## Verdict
 
-The plan in `07-migration.md` is about eight to twelve weeks of full-time work for the team that built today's service, roughly three times the first build. On the calendar that is about four months with the team full-time and six to nine months at the first build's rhythm. The conventional figure for the same plan is 59 to 86 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
+The plan in `07-migration.md` is about eight to twelve weeks of full-time work for the team that built today's service, roughly three times the first build. On the calendar that is about four months with the team full-time and six to nine months at the first build's rhythm. The conventional figure for the same plan is 63 to 91 engineer-weeks. Typing accounts for almost all of the difference. Waiting accounts for none of it.
 
 ## The question
 
@@ -57,7 +57,7 @@ A full run of the test suite with four workers reached 36% in 20 minutes and was
 
 ## How the estimate is built
 
-Every part of the plan is counted in pieces the size of the three past changes, from what the part ships, at 10 to 40 active hours a piece. The table is in `07-migration.md` section 15. The plan is 35 to 44 pieces and the deletions. At 120 active hours a week the rows sum to 4 to 16 weeks. Eight to twelve is a judgment around the middle of the piece range, which gives about ten weeks. Every step's claims about the code were checked by reading `apis` and the four consumers, and the piece counts include the dependants that check found.
+Every part of the plan is counted in pieces the size of the three past changes, from what the part ships, at 10 to 40 active hours a piece. The table is in `07-migration.md` section 15. The plan is 37 to 46 pieces and the deletions. At 120 active hours a week the rows sum to 4 to 17 weeks. Eight to twelve is a judgment around the middle of the piece range, which gives a little over ten weeks. Every step's claims about the code were checked by reading `apis` and the four consumers, and the piece counts include the dependants that check found.
 
 Calendar time adds the waits the plan asks for. Step 0 sets the eval thresholds from a month of nightly trend data. Steps 4, 5 and 6 wait for a week of zero first-party calls before a v1 route group is deleted. Step 7 is decided once steps 4 to 6 are in use. Owner decisions gate four steps. The next step can be built on a branch during a wait, and that is the only overlap assumed.
 

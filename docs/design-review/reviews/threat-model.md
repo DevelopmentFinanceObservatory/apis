@@ -1,30 +1,17 @@
 # Threat model of the public surface
 
-The design is sound where the contract is exact. Every `Location` and `href` is relative, signed links are `no-store`, schemas are closed, problems are never cached and takedown works as a closure. The design is not ready for a public host as written, which is step 7 of the migration plan. Four things need settling first: the global spend breaker, the treatment of guest tokens, trust in the client address, and the fencing of text that one caller writes and another caller's agent reads. The plan writes its threat model in step 6, after the breaker ships in step 5. Every change below is a proposal that the owner has yet to accept.
+The design is sound where the contract is exact. Every `Location` and `href` is relative, signed links are `no-store`, schemas are closed, problems are never cached and takedown works as a closure. Fifteen threats needed a change before a public host opens, which is step 7 of the migration plan. The design adopts every hardening item below, and the owner settled three of the four policy choices. `05-target-contract.md` and `06-target-architecture.md` state the rules, and `07-migration.md` names the step that ships every one. Step 7's go or no-go checks the built service against this list.
 
-## Decisions for the owner
+## Decisions
 
-Four proposals are policy choices with a product cost. The rest can be accepted without a trade-off and follow in the next section.
+- **(a) The model-spend ceiling is split by tier.** Anonymous callers share about 40% of the daily ceiling and first-party and signed-in callers have the rest. One global ceiling would let cold answers with fresh wording refuse every caller new questions until 00:00 UTC (threat 2).
+- **(b) A guest token is on the anonymous tier.** A guest is counted by address as well as by subject and has no `builds` scope. Guest issuance is capped per address and sits behind a bot check. Guests lose large builds until they sign in (threat 1).
+- **(c) Cards made through MCP without a token keep free text and 50 a day per address.** `admin withdraw card_…` withdraws one card with a Cache-Tag purge, and takedown authority, an open decision, is settled before step 7. The caps and fence escaping under tool text and cards apply to these cards. Free hosting of a caller's wording under the DFO name is the accepted cost (threat 6).
+- **(d) The anonymous daily answer limit is open.** It stays at 1,000 a day per address and is set from production traffic, at 1,000 or about 200, before step 7 (threat 2).
 
-- **(a) One global model-spend ceiling, or a ceiling per tier with a reserved first-party share.**
-  - Proposal: split the spend ceiling by tier, with anonymous callers capped at about 40% and first-party callers reserved the rest.
-  - Cost: one extra row per tier. Without the split, cold answers with fresh wording can reach the one ceiling and every caller is then refused new questions until 00:00 UTC (threat 2).
-- **(b) Which tier and scopes a guest token gets.**
-  - Proposal: the anonymous tier, counted by address as well as by subject. The `builds` scope is withheld from every guest token. Guest issuance is capped per address and sits behind a bot check.
-  - Cost: one claim and one issuer rule. Guests lose large builds (threat 1).
-- **(c) Cards made through MCP without a token.**
-  - Today: free text, 50 a day per address, and no way to withdraw a single card.
-  - Proposal: titles taken from the dataset sentence and no free text (free text with no URLs is the weaker variant), the image marked "made by an unsigned caller", and 10 a day.
-  - Either way: add `admin withdraw card_…` with a Cache-Tag purge, and settle takedown authority (open decision 5) before step 7.
-  - Cost: tokenless authors lose their wording and 40 of the 50 daily cards (threat 6).
-- **(d) The anonymous daily answer limit.**
-  - Today: 1,000 a day per address as designed.
-  - Proposal: about 200 a day.
-  - Cost: some legitimate heavy anonymous use is refused (threat 2).
+## Hardening
 
-## Hardening with no product cost
-
-Every line names the step of the migration plan it must land before.
+Every item is adopted. Every line names the step of the migration plan it must land before.
 
 - **Edge and ingress**
   - Read the client address only from `CF-Connecting-IP`. Before step 7.
@@ -35,8 +22,8 @@ Every line names the step of the migration plan it must land before.
   - Purge by tag on unpublish, and give browsers `max-age=60, s-maxage=86400`. Before step 6.
   - Keep the edge's `Authorization` bypass for `/v2/cards*`. Before step 6.
 - **Request checks**
-  - Refuse model-calling and build requests whose `Sec-Fetch-Dest` is not `empty`. Before step 7.
-  - On routes 3, 4 and 8, require a JSON `Content-Type` or a custom header, and give routes 3 and 4 the first-party CORS allow-list. Before step 7.
+  - Refuse model-calling and build requests whose `Sec-Fetch-Dest` is not `empty`, or whose `Sec-Fetch-Site` is `cross-site` from an origin outside the first-party allow-list. Before step 7.
+  - On a `POST` to routes 4 and 8, require a JSON `Content-Type` or the `DFO-Client` header, and give routes 3 and 4 the first-party CORS allow-list. Before step 7.
   - On `/v2/mcp`, require `Content-Type: application/json` and validate `Origin`, as the MCP specification requires. Before step 7.
   - Add a metered `write` class for route 5. Before step 7.
   - Count anonymous file redirects per day, both by number and by bytes. Before step 7.
@@ -61,7 +48,7 @@ Every line names the step of the migration plan it must land before.
   - Check `iss` per environment, with separate dev and prod keys. Before step 6.
   - Allow at most 60 s of clock skew. Before step 6.
   - Refuse `listed` in a `PATCH` from a token that is not first-party. Before step 6.
-  - Choose OAuth or per-client tokens (open decision 2), and until then give known hosted-client ranges a higher pooled limit. Before step 7.
+  - Choose OAuth or per-client tokens, an open decision, and until then give known hosted-client ranges a higher pooled limit. Before step 7.
 - **Logs**
   - Never log `Authorization`. Before step 6.
   - Add exclusion filters on the URL query string in Cloud Run, ALB and Cloudflare Logpush logs. Before step 7.
@@ -122,7 +109,7 @@ Threats appear in the reviewer's order. Every heading shows the severity and the
 - Scenario: 50 published cards a day per address (05, Card), every card a PNG under the DFO logo with phishing or defamatory text, with no owner who can withdraw it.
 - Today: takedown covers versions and the fixed cards that contain them (06, Operations).
 - Gap: no operator command withdraws a single card.
-- Change: decision (c).
+- Change: decision (c), which keeps free text and adds the operator withdraw.
 - Gate: before step 7.
 
 ### 7. Expensive work that is never metered (changes size or order, high confidence)
@@ -179,7 +166,7 @@ Threats appear in the reviewer's order. Every heading shows the severity and the
 - Today: limits count per address.
 - Gap: the design has no identity for hosted-client users.
 - Change: choose OAuth or per-client tokens, and meanwhile give known hosted-client ranges a higher pooled limit.
-- Gate: before step 7 (open decision 2).
+- Gate: before step 7, with the open decision on MCP authentication.
 
 ### 14. Privacy in logs (changes size or order, high confidence)
 

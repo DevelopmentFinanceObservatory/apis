@@ -33,7 +33,7 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 
 The added ten to twelve engineer-weeks are work that would otherwise have appeared during steps 0 to 5.
 
-These are conventional engineer-weeks. A check of every step's claims against the code added the dependants that the steps had not named, and the plan stands at 59 to 86. At the team's measured pace that is about eight to twelve weeks of full-time work, and about four months on the calendar with the team full-time. `calibration/report.md` has the method and `07-migration.md` section 15 the sizes by step.
+These are conventional engineer-weeks. A check of every step's claims against the code added the dependants that the steps had not named. The threat model added hardening to steps 4 to 7, and the plan stands at 63 to 91. At the team's measured pace that is about eight to twelve weeks of full-time work, and about four months on the calendar with the team full-time. `calibration/report.md` has the method and `07-migration.md` section 15 the sizes by step.
 
 ## What could not be tested here
 

@@ -46,3 +46,14 @@ Fifteen threats. None was applied to 05 or 06. All are written up in `docs/desig
 
 - Production logs, the Cloudflare zone, the registry export and release manifests could not be read from here.
 - A second model family and a human developer on the quickstart need people or keys outside this session.
+
+## The owner's security decisions (13 December 2026)
+
+The owner adopted every hardening item, split the spend ceiling by tier, put guests on the anonymous tier and kept tokenless MCP cards at 50 a day with free text and an operator withdraw. The anonymous daily answer limit is open. `rulings-security.md` has the rulings. They are applied to 05, 06, appendix C, the OpenAPI document, 07 and the threat model.
+
+Coordinator's judgment, to report to the owner:
+
+- A cross-site script can fetch `GET /v2/answers` with no body, so the `Content-Type` rule does not reach it. The contract refuses a request whose `Sec-Fetch-Site` is `cross-site` from an origin outside the allow-list. The alternative is the `DFO-Client` header on the GET, which costs every curl caller a header on the first call.
+- Values the contract editor chose, all marked [A]: the header name `DFO-Client`, the `write` and `read-heavy` limits, file redirects at 1,000 a day and 10 GiB, the hourly cap at a sixth of the anonymous share, and the hosted-client pooled limit at ten times the anonymous one.
+- The reserved inline slot and the background queue go to signed-in and first-party callers, because a guest is on the anonymous tier.
+- Hardening adds 4 to 5 engineer-weeks across steps 4 to 7, so the plan reads 63 to 91.

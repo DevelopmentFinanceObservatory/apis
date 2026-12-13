@@ -13,6 +13,55 @@ info:
     Every problem response is `no-store` whatever the route.
 servers:
   - url: https://api.developmentfinance.org
+x-request-checks:
+  description: 05 section 7, Request checks. They run before any other work.
+  sec-fetch-dest: Routes 3, 4 and 8 and /v2/mcp refuse a request whose Sec-Fetch-Dest is present and other than empty, with 400 request_invalid.
+  sec-fetch-site: Routes 3, 4 and 8 and /v2/mcp refuse a request whose Sec-Fetch-Site is cross-site and whose Origin is absent or outside the first-party allow-list, with 403 forbidden.
+  post-header: A POST to routes 4 and 8 sends Content-Type application/json or a DFO-Client header with any value, or answers 400 request_invalid.
+  body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
+  cors: Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on routes 3 and 4 and on writes.
+  mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
+x-input-bounds:
+  description: 05 section 7, Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
+  question_characters: 2000
+  parts: 6
+  page_items: 24
+  card_title_characters: 120
+  card_text_characters: 1000
+  derive_inputs: 8
+  derive_steps: 20
+  derive_depth: 3
+  json_depth: 32
+  body_kib: 64
+x-limits:
+  description: 05 section 7, Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.
+  anonymous:
+    answer: { minute: 20, day: 1000 }
+    build: { minute: 10, day: 200 }
+    write: { minute: 20, day: 500 }
+    read-heavy: { minute: 60, day: 3000 }
+    file_redirects: { day: 1000, bytes_day: 10 GiB }
+    card_writes: { day: 500, mcp_without_token_day: 50 }
+    largest_build: 100,000 rows or 40 source requests
+    spend_share: about 40% of the daily ceiling, at most a sixth of that in any clock hour
+  signed-in:
+    answer: { minute: 60, day: 5000 }
+    build: { minute: 30, day: 1000 }
+    write: { minute: 60, day: 5000 }
+    read-heavy: { minute: 120, day: 10000 }
+    card_writes: { day: 500 }
+    largest_build: 2,000,000 rows or 800 source requests
+    spend_share: the rest, with first-party
+  first-party:
+    answer: { minute: 600 }
+    build: { minute: 300 }
+    write: { minute: 600 }
+    read-heavy: { minute: 1200 }
+    card_writes: { day: 500 }
+    largest_build: 2,000,000 rows or 800 source requests
+    spend_share: the rest, with signed-in
+  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, until MCP authentication is decided.
+  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller.
 x-common-problem-codes:
   description: Codes any route can raise. 05 rule 1 and section 7. upstream_unavailable is a Postgres fault on any route that needs a stored row (05 section 6, journey (i)).
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable]
@@ -184,7 +233,8 @@ paths:
       x-cache-class: no-store
       x-caller: any
       x-metered: answer
-      x-reads-headers: [Accept, Authorization]
+      x-cors: first-party allow-list
+      x-reads-headers: [Accept, Authorization, Sec-Fetch-Dest]
       x-problem-codes:
         [
           request_invalid,
@@ -222,6 +272,7 @@ paths:
           required: true
           schema: { type: string, maxLength: 2000 }
         - $ref: "#/components/parameters/AcceptAnswer"
+        - $ref: "#/components/parameters/SecFetchDest"
       responses:
         "200":
           description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
@@ -244,7 +295,9 @@ paths:
       x-cache-class: no-store
       x-caller: any
       x-metered: answer
-      x-reads-headers: [Accept, Authorization]
+      x-cors: first-party allow-list
+      x-reads-headers:
+        [Accept, Authorization, Content-Type, DFO-Client, Sec-Fetch-Dest]
       x-problem-codes:
         [
           request_invalid,
@@ -272,6 +325,8 @@ paths:
       x-sse-events: *sseEvents
       parameters:
         - $ref: "#/components/parameters/AcceptAnswer"
+        - $ref: "#/components/parameters/DfoClient"
+        - $ref: "#/components/parameters/SecFetchDest"
       requestBody:
         required: true
         content:
@@ -302,11 +357,15 @@ paths:
       x-route: 5
       x-cache-class: no-store
       x-caller: any
-      x-reads-headers: []
+      x-metered: write
+      x-reads-headers: [Authorization]
+      x-derive-bounds: At most 8 inputs, 20 steps and a depth of 3, or 400 request_invalid. The build ceilings apply to the summed estimate of the whole tree.
       x-problem-codes:
         [
           request_invalid,
           payload_too_large,
+          rate_limited,
+          allowance_exhausted,
           dataset_unknown,
           identity_quarantined,
           edit_changes_shape,
@@ -382,6 +441,7 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
   /v2/datasets/{id}:
@@ -427,12 +487,15 @@ paths:
       x-cache-class: short
       x-cache-class-exception: no-store when built from a cut read
       x-caller: any
+      x-metered: read-heavy, for reads that reach the origin
       x-reads-headers: [If-None-Match]
       x-problem-codes:
         [
           request_invalid,
           not_found,
           dataset_unknown,
+          rate_limited,
+          allowance_exhausted,
           internal_error,
           service_unavailable,
         ]
@@ -463,6 +526,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
   /v2/datasets/{id}/versions:
@@ -472,14 +536,19 @@ paths:
       summary: Route 8. Get the newest version, building if needed
       x-route: 8
       x-cache-class: no-store
-      x-caller: any; token with scope builds over 100,000 rows or 40 source requests
-      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller gets 401 unauthenticated with a next for a narrower request. The token check comes before the request joins a build in flight.
+      x-caller: any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests
+      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
+      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.
+      x-cors: first-party allow-list
       x-join: The join key is the dataset and the build fingerprint. An inline build claims it when it starts, so a second request waits on the same build and gets the same 200, 201 or 202. A finished or failed job is not joined, except that after two out-of-memory failures the same request gets the same 422 for 24 hours.
       x-metered: build
-      x-reads-headers: [Prefer, Authorization]
+      x-reads-headers:
+        [Prefer, Authorization, Content-Type, DFO-Client, Sec-Fetch-Dest]
       x-problem-codes:
         [
           request_invalid,
+          payload_too_large,
+          capacity_exhausted,
           not_found,
           dataset_unknown,
           unauthenticated,
@@ -528,6 +597,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SpecId"
         - $ref: "#/components/parameters/PreferWait"
+        - $ref: "#/components/parameters/DfoClient"
+        - $ref: "#/components/parameters/SecFetchDest"
         - name: format
           in: query
           required: false
@@ -539,6 +610,7 @@ paths:
           in: query
           required: false
           x-ruling: C1 ruling 12. A query parameter of the version request.
+          description: Needs a signed-in or first-party caller. An anonymous caller gets 401 unauthenticated.
           schema: { type: string, enum: [background] }
         - name: rebuild
           in: query
@@ -547,7 +619,7 @@ paths:
           schema: { $ref: "#/components/schemas/VersionId" }
       requestBody:
         required: false
-        description: Empty or {}. Ignored whatever its Content-Type, so curl -d '{}' works.
+        description: Empty or {}. The request sends Content-Type application/json or a DFO-Client header, so curl with a DFO-Client header and -d '{}' works, and a form on another site is refused with 400 request_invalid.
         x-ruling: C1 ruling 5
         content:
           application/json:
@@ -591,6 +663,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -694,10 +767,12 @@ paths:
         - { class: no-store, when: a file (the 302) }
         - { class: short, when: format=json }
       x-caller: any
+      x-metered: An anonymous caller's file redirects are counted per day, by number and by bytes.
       x-reads-headers: [If-None-Match]
       x-problem-codes:
         [
           request_invalid,
+          allowance_exhausted,
           not_found,
           version_expired,
           version_replaced,
@@ -741,6 +816,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -939,6 +1015,7 @@ paths:
       x-route: 16
       x-cache-class: no-store
       x-caller: token with scope cards, or MCP within its limit
+      x-card-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Card ids are ULIDs whose random part is drawn fresh from a CSPRNG.
       x-reads-headers: [Authorization]
       x-problem-codes:
         [
@@ -1003,6 +1080,7 @@ paths:
         - { class: no-store, when: owner=me }
         - { class: short, when: listed=true }
       x-caller: owner for owner=me, any for listed=true
+      x-param-rule: owner and listed together answer 400 request_invalid.
       x-reads-headers: [Authorization, If-None-Match]
       x-problem-codes:
         [request_invalid, unauthenticated, internal_error, service_unavailable]
@@ -1045,7 +1123,8 @@ paths:
         - { class: no-store, when: unpublished, whatever its parameters }
         - { class: stored, when: published and revision= given }
         - { class: short, when: published and no revision= }
-      x-caller: any with the id; owner when unpublished
+      x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
+      x-edge: A request to /v2/cards* with Authorization bypasses the edge cache. Unpublishing purges the card by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
       x-reads-headers: [Authorization, If-None-Match]
       x-problem-codes:
         [
@@ -1057,9 +1136,9 @@ paths:
           service_unavailable,
         ]
       x-problem-codes-guessed:
-        codes: [version_expired, forbidden]
+        codes: [version_expired]
         x-undefined-in-05: true
-        x-note: A fixed card on a withdrawn version answers 410 (05 section 5 Version). An ownerless MCP card answers version_expired when its version expires. 05 does not say whether an unpublished card read by another caller is 404 or 403.
+        x-note: A fixed card on a withdrawn version answers 410 (05 section 5 Version). An ownerless MCP card answers version_expired when its version expires.
       security:
         - {}
         - bearerAuth: []
@@ -1080,7 +1159,10 @@ paths:
           description: The card, or with format=png its image.
           headers:
             Cache-Control:
-              { description: by x-cache-class, schema: { type: string } }
+              {
+                description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a card",
+                schema: { type: string },
+              }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -1099,6 +1181,7 @@ paths:
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
+      x-card-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.
       x-reads-headers: [Authorization, If-Match]
       x-problem-codes:
         [
@@ -1196,9 +1279,18 @@ paths:
       description: JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405, so the server opens no standing stream.
       x-cache-class: no-store
       x-caller: any
-      x-reads-headers: [Accept, Authorization]
+      x-mcp-rules: One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch or another Content-Type answers 400 request_invalid, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.
+      x-reads-headers:
+        [Accept, Authorization, Content-Type, Origin, Sec-Fetch-Dest]
       x-problem-codes:
-        [request_invalid, rate_limited, internal_error, service_unavailable]
+        [
+          request_invalid,
+          payload_too_large,
+          forbidden,
+          rate_limited,
+          internal_error,
+          service_unavailable,
+        ]
       x-mcp-tools:
         - name: search
           routes: ["3", "4 for parts"]
@@ -1232,8 +1324,10 @@ paths:
         - name: get_skill
           routes: [none, reads a guide file in the image]
           hints: { readOnlyHint: true }
+          x-path-rule: path is looked up in the list of files built into the image. Any other path prints request_invalid.
+      x-mcp-text-rules: Inside a fence the adapter removes the fence characters, their lookalikes and newlines.
       x-mcp-structured-content:
-        description: For get_data, the facts, the answer or the job. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card.
+        description: For get_data, the facts, the answer or the job. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card, with its caller-written title and text each given as an object holding the text and origin caller.
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
         chart: { $ref: "#/components/schemas/Card" }
       requestBody:
@@ -1251,6 +1345,10 @@ paths:
               schema: { type: object }
             text/event-stream:
               schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     get:
       operationId: mcpGet
@@ -1268,7 +1366,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Website-issued ES256 JWT, 10 minutes, audience api.developmentfinance.org. The scope claim holds cards and/or builds. Scope names in security requirements use OpenAPI 3.1 roles.
+      description: Website-issued JWT, ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds cards and/or builds. A guest token has the tier claim guest and the scope cards alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. Scope names in security requirements use OpenAPI 3.1 roles.
 
   parameters:
     SpecId:
@@ -1300,6 +1398,18 @@ components:
     IfNoneMatch:
       name: If-None-Match
       in: header
+      schema: { type: string }
+    DfoClient:
+      name: DFO-Client
+      in: header
+      required: false
+      description: Any value. A POST to routes 4 and 8 sends it or Content-Type application/json, or answers 400 request_invalid.
+      schema: { type: string, minLength: 1 }
+    SecFetchDest:
+      name: Sec-Fetch-Dest
+      in: header
+      required: false
+      description: Sent by browsers. A value other than empty answers 400 request_invalid on routes 3, 4 and 8 and /v2/mcp.
       schema: { type: string }
     AcceptAnswer:
       name: Accept
@@ -1874,9 +1984,11 @@ components:
       required: [inputs, steps]
       x-undefined-in-05: true
       x-note: 05 shows the derive request {"derive":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.
+      x-bounds: Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.
       properties:
         inputs:
           type: object
+          maxProperties: 8
           additionalProperties:
             oneOf:
               - $ref: "#/components/schemas/SpecId"
@@ -1889,6 +2001,7 @@ components:
         steps:
           type: array
           minItems: 1
+          maxItems: 20
           items: { $ref: "#/components/schemas/DeriveStep" }
 
     DeriveStep:
@@ -2314,12 +2427,13 @@ components:
         id: { $ref: "#/components/schemas/CardId" }
         kind: { $ref: "#/components/schemas/CardKind" }
         revision: { type: integer, minimum: 1 }
-        title: { type: string }
-        text: { type: string }
+        title: { type: string, maxLength: 120 }
+        text: { type: string, maxLength: 1000 }
         source: { $ref: "#/components/schemas/CardSource" }
         select: { $ref: "#/components/schemas/CardSelect" }
         items:
           type: array
+          maxItems: 24
           x-undefined-in-05: true
           x-note: Card ids on a page. With expand=items, 05 says every item is drawn "in the same response" but not where.
           items:
@@ -2372,12 +2486,13 @@ components:
       x-note: 05 shows four request bodies but never lists the writable members. published and listed are guessed writable.
       properties:
         kind: { $ref: "#/components/schemas/CardKind" }
-        title: { type: string }
-        text: { type: string }
+        title: { type: string, maxLength: 120 }
+        text: { type: string, maxLength: 1000 }
         source: { $ref: "#/components/schemas/CardSource" }
         select: { $ref: "#/components/schemas/CardSelect" }
         items:
           type: array
+          maxItems: 24
           items: { $ref: "#/components/schemas/CardId" }
         published:
           type: boolean
@@ -2406,12 +2521,13 @@ components:
       x-undefined-in-05: true
       x-note: Which members a merge patch may change is not stated.
       properties:
-        title: { type: string }
-        text: { type: ["string", "null"] }
+        title: { type: string, maxLength: 120 }
+        text: { type: ["string", "null"], maxLength: 1000 }
         source: { $ref: "#/components/schemas/CardSource" }
         select: { $ref: "#/components/schemas/CardSelect" }
         items:
           type: array
+          maxItems: 24
           items: { $ref: "#/components/schemas/CardId" }
         published: { type: boolean }
         listed: { type: boolean }
@@ -2487,7 +2603,9 @@ components:
         examples: { type: array, items: { type: string } }
         formats: { type: array, items: { type: string } }
         caps: { type: object }
-        limits: { type: object }
+        limits:
+          type: object
+          x-note: The limits per tier of x-limits, with the input bounds of x-input-bounds.
 
     # ---------- MCP ----------
     McpRequest:

@@ -42,56 +42,56 @@ ITEMS = "__ELIDED_ITEMS__"
 # not a contract body (skipped, with the reason).
 # --------------------------------------------------------------------------
 MAPPING: dict[str, tuple[str | None, str, str]] = {
-    "77": ("Answer", "3 GET /v2/answers 200", "quickstart answer"),
-    "97": ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
-    "108": ("Job", "8 POST versions 202", "quickstart 202"),
-    "118": ("Job", "12 GET job 200", "quickstart job poll"),
-    "124": ("VersionRequestBody", "8 POST versions request body", "curl -d '{}'"),
-    "137": ("McpToolCallParams", "MCP tools/call", "get_skill"),
-    "138": ("McpToolCallParams", "MCP tools/call", "get_data"),
-    "140": ("VersionFacts", "MCP get_data structuredContent", "facts with kept and expires_at"),
-    "inline:314": ("AnswerRequest", "4", "q"),
-    "inline:315": ("AnswerRequest", "4", "parts"),
-    "inline:316": ("AnswerRequest", "4", "text edit"),
-    "325": ("Dataset", "6", "dataset"),
-    "340": ("DefinitionBase", "5", "grammar"),
-    "inline:361": ("Period", "derive", "period"),
-    "inline:361b": ("Period", "derive", "period"),
-    "364": ("DatasetCreateRequest", "5", "derive"),
-    "inline:373": ("DatasetCreateRequest", "5", "definition"),
-    "inline:374": ("DatasetCreateRequest", "5", "set"),
-    "inline:375": ("DatasetCreateRequest", "5", "derive"),
-    "388": ("StoredVersionFacts", "10", "facts"),
-    "435": ("Job", "12", "job"),
-    "inline:439": ("JobResultInline", "12", "result"),
-    "inline:445": ("Node", "13", "node"),
-    "460": ("Card", "18", "card"),
-    "inline:470": ("CardCreateRequest", "16", "page"),
-    "497": ("SseAccepted", "3", "accepted"),
-    "500": ("Part", "3", "part"),
-    "503": (None, "3", "result elided"),
-    "523": ("OptionPage", "7", "b"),
-    "527": ("DatasetCreateRequest", "5", "b"),
-    "531": ("Dataset", "5 201", "b"),
-    "inline:534": ("AnswerRequest", "4", "b"),
-    "564": ("Job", "8 202", "d"),
-    "569": ("Job", "12 200", "d"),
-    "591": ("DatasetCreateRequest", "5", "f"),
-    "596": ("Dataset", "5 201", "f"),
-    "612": ("CardCreateRequest", "16", "g"),
-    "618": ("Card", "16 201", "g"),
-    "625": ("CardPatch", "19", "g"),
-    "629": ("Problem", "19 412", "g"),
-    "649": ("CardCreateRequest", "16", "h"),
-    "662": ("Problem", "10 410", "h"),
-    "673": ("Answer", "3 200", "i"),
-    "684": ("Problem", "3 503", "i"),
-    "689": ("Problem", "3 429", "i"),
-    "inline:745": ("Page", "page lists", "pagination"),
+    "78": ("Answer", "3 GET /v2/answers 200", "quickstart answer"),
+    "99": ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
+    "110": ("Job", "8 POST versions 202", "quickstart 202"),
+    "120": ("Job", "12 GET job 200", "quickstart job poll"),
+    "126": ("VersionRequestBody", "8 POST versions request body", "curl -d '{}'"),
+    "139": ("McpToolCallParams", "MCP tools/call", "get_skill"),
+    "140": ("McpToolCallParams", "MCP tools/call", "get_data"),
+    "142": ("VersionFacts", "MCP get_data structuredContent", "facts with kept and expires_at"),
+    "inline:318": ("AnswerRequest", "4", "q"),
+    "inline:319": ("AnswerRequest", "4", "parts"),
+    "inline:320": ("AnswerRequest", "4", "text edit"),
+    "329": ("Dataset", "6", "dataset"),
+    "344": ("DefinitionBase", "5", "grammar"),
+    "inline:365": ("Period", "derive", "period"),
+    "inline:365b": ("Period", "derive", "period"),
+    "368": ("DatasetCreateRequest", "5", "derive"),
+    "inline:377": ("DatasetCreateRequest", "5", "definition"),
+    "inline:378": ("DatasetCreateRequest", "5", "set"),
+    "inline:379": ("DatasetCreateRequest", "5", "derive"),
+    "392": ("StoredVersionFacts", "10", "facts"),
+    "439": ("Job", "12", "job"),
+    "inline:443": ("JobResultInline", "12", "result"),
+    "inline:449": ("Node", "13", "node"),
+    "464": ("Card", "18", "card"),
+    "inline:474": ("CardCreateRequest", "16", "page"),
+    "501": ("SseAccepted", "3", "accepted"),
+    "504": ("Part", "3", "part"),
+    "507": (None, "3", "result elided"),
+    "527": ("OptionPage", "7", "b"),
+    "531": ("DatasetCreateRequest", "5", "b"),
+    "535": ("Dataset", "5 201", "b"),
+    "inline:538": ("AnswerRequest", "4", "b"),
+    "569": ("Job", "8 202", "d"),
+    "574": ("Job", "12 200", "d"),
+    "596": ("DatasetCreateRequest", "5", "f"),
+    "601": ("Dataset", "5 201", "f"),
+    "618": ("CardCreateRequest", "16", "g"),
+    "624": ("Card", "16 201", "g"),
+    "631": ("CardPatch", "19", "g"),
+    "635": ("Problem", "19 412", "g"),
+    "655": ("CardCreateRequest", "16", "h"),
+    "668": ("Problem", "10 410", "h"),
+    "679": ("Answer", "3 200", "i"),
+    "690": ("Problem", "3 503", "i"),
+    "695": ("Problem", "3 429", "i"),
+    "inline:765": ("Page", "page lists", "pagination"),
 }
 
 EXTRA: dict[str, list[tuple[str, str]]] = {
-    "140": [("McpGetDataResult", "MCP get_data structuredContent, as exampled")]
+    "142": [("McpGetDataResult", "MCP get_data structuredContent, as exampled")]
 }
 
 
@@ -601,9 +601,9 @@ def main():
                 results.append(entry)
                 continue
             obj = ex["obj"]
-            if key == "140":  # the MCP result: check structuredContent
+            if key == "142":  # the MCP result: check structuredContent
                 obj = obj["result"]["structuredContent"]
-            if key in ("137", "138"):
+            if key in ("139", "140"):
                 obj = obj["params"]
             padded: list[str] = []
             obj = pad_ids(copy.deepcopy(obj), padded)
