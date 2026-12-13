@@ -11,9 +11,8 @@ infra fault, which the results page leaves out of its scores.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from datetime import datetime
-from enum import StrEnum
 from typing import Any
 
 from dfo_evals.records import FaultClass, Run, RunManifest, SafeName
@@ -23,27 +22,11 @@ from pydantic_evals.reporting import EvaluationReport
 
 from search.eval.checks import ANSWER
 from search.eval.corpus_dataset import SUITE, CorpusCase
+from search.eval.degradation import ModalAnswer
 from search.eval.evaluator import ScoredAnswer
 
 # A run id identifies the run record's directory, so it follows dfo-evals' safe-name rule.
 _RUN_ID: TypeAdapter[str] = TypeAdapter(SafeName)
-
-
-class ModalAnswer(StrEnum):
-    """One grouping tag per nightly case, independent of check verdicts."""
-
-    HEALTHY = "modal/healthy"
-    DEGRADED = "modal/degraded"
-    UNANSWERED = "modal/unanswered"
-
-
-def degradation_summary(tags: Iterable[str]) -> str:
-    """Count each modal 2xx once, even when a check failed or a retry succeeded."""
-    values = list(tags)
-    degraded = values.count(ModalAnswer.DEGRADED)
-    answered = degraded + values.count(ModalAnswer.HEALTHY)
-    share = f"{degraded / answered:.2%}" if answered else "unavailable"
-    return f"Degraded answers {degraded}/{answered} ({share}) among modal 2xx responses."
 
 
 def parse_run_id(value: str) -> str:

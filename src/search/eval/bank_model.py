@@ -120,7 +120,7 @@ def decision_reads(bank: Bank) -> Generator[None]:
 
 
 @contextmanager
-def finish_samples() -> Generator[None]:
+def finish_samples(bank: Bank | None = None) -> Generator[None]:
     """Join model work in the isolated bank process before request cleanup."""
     from search.engine.entry.raw_text import _discarded_usage
 
@@ -131,9 +131,19 @@ def finish_samples() -> Generator[None]:
         # pairs whose first succeeded, leaving abandoned pairs to cleanup.
         try:
             # Inspect the isolated holder here to keep the live engine API unchanged.
-            tasks = [pair.task for pair in holder._started if pair._judge.done()]  # noqa: SLF001
-            if tasks:
-                await asyncio.wait(tasks)
+            pairs = [
+                pair
+                for pair in holder._started  # noqa: SLF001
+                if pair._judge.done() and not pair._judge.cancelled()  # noqa: SLF001
+            ]
+            if pairs:
+                await asyncio.wait([pair.task for pair in pairs])
+            for pair in pairs:
+                if pair.ending().outcome in {"cut", "failed"}:
+                    reason = f"incomplete second sample for {pair.stage}"
+                    if bank is not None:
+                        bank.fail(reason)
+                    raise BankError(reason)
         finally:
             await close(holder)
 

@@ -298,7 +298,7 @@ def run(
             patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
         )
         stack.enter_context(decision_reads(bank))
-        stack.enter_context(finish_samples())
+        stack.enter_context(finish_samples(bank))
 
         versions = stage_versions()
         if not recording and metadata["stages"] != versions:

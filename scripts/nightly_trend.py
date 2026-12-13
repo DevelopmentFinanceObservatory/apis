@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from search.eval.cases import CHECK_NAMES, load_case_files
 from search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
-from search.eval.run_record import ModalAnswer, degradation_summary
+from search.eval.degradation import ModalAnswer, degradation_summary
 
 ANSWER = "answer"
 WINDOW = 14

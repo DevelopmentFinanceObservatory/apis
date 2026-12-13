@@ -119,12 +119,11 @@ from search.eval.corpus_dataset import (
     corpus_digest,
 )
 from search.eval.dataset import item_id_for_case
+from search.eval.degradation import ModalAnswer, degradation_summary
 from search.eval.evaluate import evaluate_or_raise
 from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
 from search.eval.run_record import (
-    ModalAnswer,
-    degradation_summary,
     parse_run_id,
     record_manifest,
     run_record,
