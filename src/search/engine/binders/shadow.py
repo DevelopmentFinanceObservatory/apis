@@ -39,6 +39,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from search.durable_memo import active_request
 from search.engine.binders.base import (
     BindRequest,
     BindResult,
@@ -237,8 +238,13 @@ async def _isolated[T](call: Awaitable[T]) -> T:
     """`call` with its model usage and its swallowed reads kept out of the request's
     records, which the task's copy of the request context still points at: a comparison
     call's tokens are not the answer's, and its failed read leaves the served part whole."""
-    with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
-        return await call
+    # A comparison model's revision is not an input to the served answer.
+    token = active_request.set(None)
+    try:
+        with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
+            return await call
+    finally:
+        active_request.reset(token)
 
 
 def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
