@@ -222,6 +222,8 @@ Publishing is idempotent on the `cv_`, so a recovered build and a slow original 
 
 **Dev** stays IAM-only (`allow_unauthenticated = false`). Tests, the eval and the benchmark call it with ID tokens. The dev Gemini key and mixer are not reachable from the internet.
 
+**The v2 environment** is a third environment beside dev and prod, used while `/v2` is built on the `v2` branch (`08-implementation.md` section 5). `deploy-v2.yml` deploys the `v2` branch after CI to a separate `api` service, worker, Postgres databases and buckets, defined as an additive stack on `infra`'s `dev`. Its stores are apart from dev and prod: a writable clone of production stores, made fresh before every rehearsal. It is IAM-only like dev, and the consumers' `v2` branches call it with ID tokens. Gates that compare speed or cost run v1 and v2 side by side on it, sized like prod.
+
 ## 9. Edge and public host
 
 **Before the public host.** Browsers reach `/v2` through the website's server-side gateway, which forwards to the `api` run.app URL with an ID token and the `x-dfo-caller` digest, as it forwards `/api/v1` today. For a call with an API key the gateway verifies the key as it does today and relays the account's short-lived user token, so `api` counts the call as that account. ai calls the run.app URL with its ID token. ai's MCP server keeps `/mcp` and calls the one-call data path, and loses its frame store, definition store and mint ledger. The PNG renderer stays in ai's presentation-mcp. `/v2` responses have their cache headers, but nothing at the edge stores them.
