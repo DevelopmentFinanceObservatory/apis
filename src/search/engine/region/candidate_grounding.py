@@ -61,6 +61,10 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.render.parts.role_scope_warning import (
+    NO_ROLE_NAMES,
+    AxisRoleNames,
+)
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
@@ -106,8 +110,6 @@ from search.engine.region.facets import (
     narrow_facets_by_sv_to_filter,
 )
 from search.engine.region.grounding import (
-    NO_ROLE_NAMES,
-    AxisRoleNames,
     _build_entity,
     _ground_answer,
     _place_confidence,

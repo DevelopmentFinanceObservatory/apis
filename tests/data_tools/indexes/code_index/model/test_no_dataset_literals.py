@@ -100,6 +100,7 @@ _MOVED_ENGINE_FILES = tuple(
         "reading/words/unit_lexicon.py",
         "reading/words/unit_text.py",
         "reading/words/written_phrase.py",
+        "render/parts/role_scope_warning.py",
         "retrieval/__init__.py",
         "retrieval/clients/__init__.py",
         "retrieval/clients/graph.py",

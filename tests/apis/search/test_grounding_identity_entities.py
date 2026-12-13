@@ -23,6 +23,9 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.render.parts.role_scope_warning import (
+    role_scope_defaulted_message,
+)
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -35,7 +38,6 @@ from search.engine.region.grounding import (
     reject_reversed_window,
     requested_window_from_date_request,
     restate_role_scope_warnings,
-    role_scope_defaulted_message,
     role_scope_defaulted_warnings,
 )
 

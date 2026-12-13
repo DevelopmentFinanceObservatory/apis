@@ -795,7 +795,7 @@ class CompositeMint:
     def role_scope_warnings(self, warnings: Sequence[Warning], spec: Spec) -> tuple[Warning, ...]:
         """`warnings`, with each `role_scope_defaulted` warning about `spec`, the Spec minted
         from this composite, worded to count the `parties` of its `params["axis"]`, as a
-        fresh answer's warning states its count (`grounding.role_scope_defaulted_message`).
+        fresh answer's warning states its count (`role_scope_warning.role_scope_defaulted_message`).
         The count is the one `spec`'s role axis fact states (`open_axes`), so the warning
         and the Spec agree where the snapshot cannot list the parties and the fact keeps the
         table's count. A warning is about `spec` where it is keyed to `spec` or to no Spec.
@@ -805,7 +805,7 @@ class CompositeMint:
         has no counted role axis fact keeps its warning, as does every other warning."""
         # Deferred: grounding imports this module while it loads.
         from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
-        from search.engine.region.grounding import role_scope_defaulted_message
+        from dfo_apis.search.render.parts.role_scope_warning import role_scope_defaulted_message
 
         counted = {
             fact.role: (fact.member_count, fact.residual_count or 0)
