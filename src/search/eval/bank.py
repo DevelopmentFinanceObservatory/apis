@@ -246,6 +246,7 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     from dfo_data_tools.datacommons.graph.client import GraphClient
     from dfo_data_tools.datacommons.graph.reads import node_arcs
+    from dfo_data_tools.materialise.reads import place_scope
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
     from search.engine.clients.graph_client import LiveGraphClient
 
@@ -272,6 +273,9 @@ def data_reads(bank: Bank) -> Generator[None]:
         options["maxsize"] = 0
         return SingleFlightCache(**options)
 
+    # Place checks share both completed and in-flight results across batches.
+    # Give each claim its own batch even when two probes overlap.
+    place_checks = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _checks, now: now)
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -282,5 +286,6 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(GraphClient, "__init__", uncached),
         patch.object(LiveGraphClient, "__init__", uncached_subjects),
         patch.object(node_arcs, "SingleFlightCache", direct_properties),
+        patch.object(place_scope, "_checks", place_checks),
     ):
         yield
