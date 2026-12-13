@@ -296,7 +296,7 @@ def data_reads(bank: Bank) -> Generator[None]:
         return SingleFlightCache(**options)
 
     # Place checks share both completed and in-flight results across batches.
-    # Give each claim its own batch even when two probes overlap.
+    # Keep overlapping probes in separate batches.
     place_checks = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _checks, now: now)
     live = httpx.HTTPTransport.handle_request
 
