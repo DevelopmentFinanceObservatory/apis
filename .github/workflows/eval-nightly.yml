@@ -177,3 +177,45 @@ jobs:
             run_id="$(basename "$(dirname "$manifest")")"
             echo "Uploaded the run record to gs://$BUCKET/apis-search/$run_id/" >> "$GITHUB_STEP_SUMMARY"
           done
+
+      # The eval writer cannot read the bucket. Keep only the corpus digest,
+      # schedule, nightly ids and per-case outcomes between scheduled runs.
+      # Eviction restarts the baseline. A manual run never contributes to it.
+      - name: Restore recent nightly verdicts
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/dev' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-trend.json
+          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-trend-v1-
+
+      - name: Compare nightly pass rates
+        id: trend
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/dev' }}
+        env:
+          ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/eval-records"
+          if ! compgen -G "$root/apis-search/nightly-*/manifest.json" > /dev/null; then
+            echo "::warning::No complete run to include in the nightly trend."
+            exit 0
+          fi
+          rc=0
+          uv run python -m scripts.nightly_trend "$root" --schedule "$SCHEDULE" --alert \
+            --history "$RUNNER_TEMP/nightly-trend.json" >> "$GITHUB_STEP_SUMMARY" || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi
+          echo "written=true" >> "$GITHUB_OUTPUT"
+          if [ "$rc" -eq 3 ] && [ "$ALERT" != "true" ]; then
+            echo "::warning::Nightly trend threshold exceeded. See the summary."
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: Save recent nightly verdicts
+        if: ${{ !cancelled() && steps.trend.outputs.written == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-trend.json
+          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
