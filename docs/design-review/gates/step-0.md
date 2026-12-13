@@ -1,12 +1,12 @@
 # Step 0 · Measure v1 and stabilise the eval gate
 
 Claimed by Jorge Rivera with Codex on 13 December 2026. Work starts from
-`apis` dev `426aaf5a` against design `cb46eafd`. Status **offline replay passed, v2 gate pending**.
+`apis` dev `426aaf5a` against design `cb46eafd`. Status **stopped after two replay failures, v2 gate pending**.
 
 ## Brief
 
 Ship request timings and a weekly query first. Use endpoint p90s to set
-one hedge per graph read within a 2.5 s budget. Warm new instances before
+at most one hedge per Graph read within its deadline. Warm new instances before
 readiness and send `accepted` before upstream work. Keep each change off
 by default. Record eligible eval cases through the app and replay offline
 on every pull request. Read the nightly trend separately. Measure journeys,
@@ -31,13 +31,13 @@ consumer revisions and timings here. Persist no new id.
   probe. Keep the prior bank. Stop on a second gate failure or an unplanned
   caller and review scope with the owner.
 
-## Local implementation based on dev
+## Implementation against dev
 
-Codex reviewed these results on 13 December 2026. The implementation is
-in [apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
-at `491005891` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
-at `6c02ebf`. It has no database migration.
-Nothing has been deployed. Follow `docs/step-zero.md` and
+The infrastructure change merged into dev. The API change is paused.
+[apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
+is at `2f52beee0` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
+merged as `97fac867e`. Neither requires a database migration.
+The [dev Terraform apply](https://github.com/DevelopmentFinanceObservatory/infra/actions/runs/49164205697) passed. Follow `docs/step-zero.md` and
 `docs/eval-bank.md` in the API checkout.
 
 1. `DFO_REQUEST_METRICS` records a completion line after the last ASGI
@@ -46,8 +46,9 @@ Nothing has been deployed. Follow `docs/step-zero.md` and
    `scripts/step_zero_weekly.sql` before setting p90s. It counts omissions
    past 1,000 reads and estimates memo savings from repeated wording.
    A six-day follow-up of file redirects measures early demand.
-2. `DFO_GRAPH_BOUND_READS` caps each foreground Search read at 2.5 seconds
-   after admission or the earlier caller deadline.
+2. `DFO_GRAPH_BOUND_READS` gives interactive Search reads 2.5 seconds after
+   admission when the caller provides no deadline. Explicit deadlines
+   stand. The request deadline limits both cases, including queue time.
    `DFO_GRAPH_HEDGE_P90_MS` supplies measured delays per endpoint and
    origin. The losing request can finish in flight. Optional
    cuts prevent caching without warning. Required cuts can return 503 or a
@@ -252,7 +253,7 @@ cancels it. All 86 focused eval tests passed.
 ## Third review
 
 These changes supersede the second review's behaviour for deployment
-checks, corrupt documents and the skills index. Both PRs are open for
+checks, corrupt documents and the skills index. At this point both PRs were open for
 review. This review covers the switches enabled as well as their defaults.
 
 | Finding | Outcome |
@@ -321,16 +322,52 @@ other recorded reads, request digest, staged files and all 645 expected
 answers stayed unchanged. The repair made no model calls. The new private
 archive has SHA-256
 `d0d5bf428cbeca2d2dbbf08ae2100190eb751bb9152561dd5f79ba9d94b5091f`.
-Use this copy for subsequent checks. Distribution still needs approval.
+The final check below supersedes this copy. Distribution still needs approval.
 
 Both network-blocked, credential-free replays passed. Seed 0 used the
 repaired copy. Seed 987654 used a fresh extraction of the archive. Each
 matched 645 of 645 answers with no missing inputs or degraded responses.
 
-The independent reviewer inspected both final diffs against dev and
-reported no further material findings. Both pull requests are ready
-for review. All eight active infra checks passed, including the API stack
-plan. No apply or deployment ran.
+All eight active infra checks passed, including the API stack plan.
+
+### Review and gate stop on 13 December 2026
+
+The 2.5 s default had cut healthy member and observation reads. Tests
+now exercise slow successes, shorter parent deadlines and a hedge sharing
+the same budget. Catalogue publication checks the service name and release
+location before the build. A warm bundle must match the packaged source
+registry as well as the release pair. A mismatch takes the configured cold
+fallback. The Graph and Search run passed 1,547 tests with two skips.
+All 220 catalogue and publication tests passed.
+
+An additional replay with seed 987654 missed a place probe after 361
+answers. Overlapping probes had shared individual results and changed
+the batch. The isolated recorder and replayer now bypass the cache
+that shares per-place results between probes.
+The first capture stopped at an observation request outside its filter.
+The next capture allowed only missing Graph reads and let independent
+requests proceed concurrently. A local capture limit interrupted the run
+after 315 saved reads.
+The resumed capture added 437 Graph `typeOf` responses in total.
+No model calls ran during this repair. Every pre-existing input and all
+645 expected answers stayed unchanged.
+
+The candidate archive has SHA-256
+`1c888d33b97fc34b8a42ded65a648524683e89243ff63578a224e2d1069bbeaf`.
+Seed 0 replayed the directory and seed 987654 replayed a fresh extraction.
+Both stopped after 364 completed cases on the same three missing Graph
+place batches. Their request hashes start with `2abc1aa5`, `6b04e0bb`
+and `b625694b`. The two failures stop the step under the implementation
+rules. Keep this archive out of CI. The earlier passes above describe
+older commits. The API merge waits for the owner and a passing gate.
+
+The independent reviewer reproduced a recoverable UN Graph refusal.
+The recorder now lets Graph split recognised batches and still stops on
+authentication failures and rate limits. All 50 focused tests passed.
+The reviewer verified the original six-label example offline and found
+no further material issues.
+
+### Remaining gate
 
 No v2 environment gate or tag. After the Search move and environment setup,
 rehearse one question through a version to a chart on isolated fixtures.
