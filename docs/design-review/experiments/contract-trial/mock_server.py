@@ -1542,9 +1542,7 @@ def post_components(ctx: Ctx) -> Response:
         "id": cid,
         "kind": data["kind"],
         "revision": 1,
-        **{
-            k: data[k] for k in ("title", "text", "source", "select", "items", "cite") if k in data
-        },
+        **{k: data[k] for k in ("title", "text", "source", "select", "items", "cite") if k in data},
         **drawn,
         "published": data.get("published", True),
         "listed": False,

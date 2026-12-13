@@ -140,7 +140,10 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
         }
         for n in range(3)
     ]
-    for axis, labels in (("unit", ("Current USD", "Constant USD", "Euros")), ("source", ("A", "B"))):
+    for axis, labels in (
+        ("unit", ("Current USD", "Constant USD", "Euros")),
+        ("source", ("A", "B")),
+    ):
         out += [
             {
                 "relation": "scope",
@@ -153,7 +156,10 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
                     if n == 0
                     else {
                         "about": "The measure this source would serve.",
-                        "edit": {"base": ident("spec_", name), "set": {"unit": {"currency": "EUR"}}},
+                        "edit": {
+                            "base": ident("spec_", name),
+                            "set": {"unit": {"currency": "EUR"}},
+                        },
                     }
                 ),
             }

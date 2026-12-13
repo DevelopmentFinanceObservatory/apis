@@ -463,6 +463,65 @@ def test_the_generator_check_fails_on_a_changed_file():
         assert done.returncode == 1, done.stdout
 
 
+# ------------------------------------------------------------------ the answer page
+
+
+def test_a_six_part_answer_page_keeps_one_alternative_per_relation():
+    r = run("search", {"question": "six parts"}, world("R01"))
+    assert len(r.structured["parts"]) == 6
+    assert compact_size(r.structured) <= STRUCTURED_CHARS, compact_size(r.structured)
+    assert len(r.text) <= 2000
+    assert "open_axes" not in r.structured
+    assert "alternatives: " in r.text and "shown in structuredContent" in r.text, r.text
+    kept = 0
+    for part in r.structured["parts"]:
+        relations = [a["relation"] for a in part.get("alternatives", [])]
+        singles = [x for x in relations if x != "scope"]
+        assert len(singles) == len(set(singles)), relations
+        for alt in part.get("alternatives", []):
+            assert "about" not in alt and "rows" not in alt, alt
+            if alt["relation"] == "scope":
+                assert alt["active"] is True, alt
+        kept += len(relations)
+    assert kept, "no part kept an alternative"
+    definite = next(p for p in r.structured["parts"] if p["status"] == "definite")
+    relations = {a["relation"] for a in definite["alternatives"]}
+    assert {"measure", "related", "scope"} <= relations, relations
+
+
+def test_a_part_with_every_relation_keeps_the_active_scope_option_of_each_axis():
+    r = run("search", {"question": "one part with alternatives"}, world("R01"))
+    part = r.structured["parts"][0]
+    scopes = [a for a in part["alternatives"] if a["relation"] == "scope"]
+    assert scopes and all(a["active"] for a in scopes), scopes
+    assert len({a["axis"] for a in scopes}) == len(scopes)
+
+
+def test_a_no_data_part_keeps_its_nearest_and_alternate():
+    r = run("search", {"question": "no data part"}, world("R01"))
+    part = r.structured["parts"][0]
+    assert part["status"] == "no_data"
+    relations = {a["relation"] for a in part["alternatives"]}
+    assert {"nearest", "alternate"} <= relations, relations
+
+
+# ------------------------------------------------------------------ permanent versions
+
+
+def test_permanent_reaches_the_tool_output():
+    r = run("get_data", {"dataset": R01["cited"]}, world("R01"))
+    assert r.structured["permanent"] is True and r.structured["kept"] is True
+    assert "expires_at" not in r.structured
+    assert "Permanent: " in r.text, r.text
+
+
+def test_a_version_read_goes_to_route_9_then_route_10():
+    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, world("R01"))
+    paths = [(c["method"], c["path"]) for c in r.api.calls]
+    assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
+    assert r.structured["permanent"] is True
+
+
 if __name__ == "__main__":
     failed = 0
     for fn_name, fn in list(globals().items()):

@@ -2198,9 +2198,7 @@ task(
             ),
             None,
         ),
-        TUV_2016: dataset(
-            TUV_2016, TUV_S.replace("2023", "2016"), CRS_DEF, None
-        ),
+        TUV_2016: dataset(TUV_2016, TUV_S.replace("2023", "2016"), CRS_DEF, None),
         TUV_ALL_AGES: dataset(
             TUV_ALL_AGES, TUV_S.replace("15 to 24", "15 and over"), CRS_DEF, None
         ),

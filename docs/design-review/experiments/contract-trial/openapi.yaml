@@ -2929,7 +2929,18 @@ components:
               type: string
               format: date-time
               description: When the component started drawing that version.
-            fallback: { type: [string, "null"] }
+            fallback:
+              description: Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check [A]. Null or absent when the component drew its latest version.
+              oneOf:
+                - type: "null"
+                - type: object
+                  additionalProperties: false
+                  required: [wanted, reason]
+                  properties:
+                    wanted: { $ref: "#/components/schemas/VersionId" }
+                    reason:
+                      type: string
+                      enum: [value_unmatched, limit_exceeded, version_incompatible]
         history:
           type: array
           maxItems: 50

@@ -145,7 +145,8 @@ def journey_a(r: Replay) -> str | None:
     r.check(events[-1][1] == buffered.json(), "result event equals the buffered body")
     offer = {"mode": "offer", "probability": 0.41}
     r.check(
-        dict(events)["interpretation"].get("route") == offer and buffered.json().get("route") == offer,
+        dict(events)["interpretation"].get("route") == offer
+        and buffered.json().get("route") == offer,
         "route true -> the interpretation event and the answer have route",
     )
     part = buffered.json()["parts"][0]
@@ -346,7 +347,9 @@ def journey_h(r: Replay) -> str | None:
         "the versions list shows the version kept, not permanent, with its expires_at",
     )
     source = {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}
-    guest = r.call("POST", "/v2/components", json={"kind": "source", "source": source, "cite": True})
+    guest = r.call(
+        "POST", "/v2/components", json={"kind": "source", "source": source, "cite": True}
+    )
     live = r.call(
         "POST",
         "/v2/components",
@@ -360,9 +363,14 @@ def journey_h(r: Replay) -> str | None:
         "cite true from a guest, and on a live source -> 400 request_invalid",
     )
     cite = r.call(
-        "POST", "/v2/components", headers=TOKEN, json={"kind": "source", "source": source, "cite": True}
+        "POST",
+        "/v2/components",
+        headers=TOKEN,
+        json={"kind": "source", "source": source, "cite": True},
     )
-    one = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"version": IDS["ke_ug_cv"]})
+    one = r.call(
+        "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"version": IDS["ke_ug_cv"]}
+    )
     item = one.json()["items"][0]
     r.check(
         cite.status_code == 201
@@ -398,7 +406,9 @@ def journey_i(r: Replay) -> str | None:
         a.status_code == 200 and all(isinstance(c["dataset"], dict) for c in cands),
         "ambiguous name -> 200 candidates, each naming its dataset as a reference (ruling 7)",
     )
-    nd = r.call("POST", "/v2/search/resolve", json={"question": "unemployment of young women in Tuvalu"})
+    nd = r.call(
+        "POST", "/v2/search/resolve", json={"question": "unemployment of young women in Tuvalu"}
+    )
     part = nd.json()["parts"][0]
     r.check(
         nd.status_code == 200

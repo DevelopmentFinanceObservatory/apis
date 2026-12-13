@@ -216,7 +216,11 @@ NEGATIVE: list[tuple[str, str, object]] = [
         "Alternative",
         {"relation": "alternate", "label": "x", "dataset": ALT_DATASET, "axis": "window"},
     ),
-    ("edit alternative with neither edit nor ask", "Alternative", {"relation": "edit", "label": "x"}),
+    (
+        "edit alternative with neither edit nor ask",
+        "Alternative",
+        {"relation": "edit", "label": "x"},
+    ),
     (
         "two alternate alternatives in a list",
         "AlternativeList",
@@ -226,7 +230,11 @@ NEGATIVE: list[tuple[str, str, object]] = [
     (
         "no_data part without sentence and tokens",
         "Part",
-        {"index": 0, "status": "no_data", "refusal": {"code": "population_empty", "action": "stop"}},
+        {
+            "index": 0,
+            "status": "no_data",
+            "refusal": {"code": "population_empty", "action": "stop"},
+        },
     ),
     (
         "open axes on a candidates part",
@@ -619,6 +627,9 @@ def audit_codes(spec, md):
     # codes 05 names: backticked snake_case tokens that look like codes, plus "NNN code"
     mentioned = set(re.findall(r"`(?:\d{3} )?([a-z]+_[a-z_]+)`", md))
     known_non_codes = {
+        "value_unmatched",
+        "limit_exceeded",
+        "version_incompatible",
         "change_value",
         "built_at",
         "expires_at",
