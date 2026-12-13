@@ -168,10 +168,12 @@ class Bank:
                 return saved
             try:
                 value = await fetch()
-            except Exception:
+            except Exception as exc:
                 # A fallback must not turn a missing sample into a recording.
                 with self._lock:
-                    self._faults.add(f"model failure on {key}")
+                    self._faults.add(
+                        f"model failure on {key} ({type(exc.__cause__ or exc).__name__})"
+                    )
                 raise
             return self.remember(key, value)
 

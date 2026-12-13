@@ -98,5 +98,5 @@ schema checks run even without a distributed bank.
 A read that times out or returns a server error gets two further attempts
 after one and three seconds. Only the successful response enters the bank.
 Authentication failures and rate limits stop recording immediately. To
-allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=90` for the
+allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
 recording process. Replay reads the recorded responses locally.
