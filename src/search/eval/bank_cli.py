@@ -129,7 +129,9 @@ async def post_cases(
             async with asyncio.timeout(600):
                 response = await client.post(RESOLVE_PATH, json=request)
             bank.check()
-            if response.status_code not in {200, 400, 422}:
+            # As in the eval runner, 501 is a deterministic capability refusal.
+            # Keep its problem body so a changed refusal fails comparison.
+            if response.status_code not in {200, 400, 409, 422, 501}:
                 raise BankError(f"{case_id}: HTTP {response.status_code}")
             answers[case_id] = {
                 "status": response.status_code,

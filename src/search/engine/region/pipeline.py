@@ -1179,7 +1179,10 @@ async def _default_after_others(
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
-            note_lost_read("default-after-others pass", exc, cut=graph_read_cut(exc))
+            if graph_read_cut(exc):
+                note_lost_read("default-after-others pass", exc, cut=True)
+            else:
+                note_degraded_read("default-after-others pass")
         elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
