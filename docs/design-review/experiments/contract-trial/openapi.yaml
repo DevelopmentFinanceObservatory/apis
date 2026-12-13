@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: DFO API v2 (contract trial, written from 05-target-contract.md alone)
   version: 2.0.0-preview
-  summary: The 20 core routes and the MCP endpoint of 05 section 4.
+  summary: The 19 core routes and the MCP endpoint of 05 section 4. Route 3 is retired and its number is not reused.
   description: |
     Written from `docs/design-review/05-target-contract.md` only, to test whether that
     contract is complete and consistent. Every schema or member that 05 does not define
@@ -15,11 +15,10 @@ servers:
   - url: https://api.developmentfinance.org
 x-request-checks:
   description: 05 section 7, Request checks. They run before any other work.
-  sec-fetch-dest: Routes 3, 4 and 8 and /v2/mcp refuse a request whose Sec-Fetch-Dest is present and other than empty, with 400 request_invalid.
-  sec-fetch-site: Routes 3, 4 and 8 and /v2/mcp refuse a request whose Sec-Fetch-Site is cross-site and whose Origin is absent or outside the first-party allow-list, with 403 forbidden.
-  post-header: A POST to routes 4 and 8 sends Content-Type application/json or a DFO-Client header with any value, or answers 400 request_invalid.
+  content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
+  origin: A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
-  cors: Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on routes 3 and 4 and on writes.
+  cors: Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on route 4 and on writes.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
   description: 05 section 7, Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
@@ -60,7 +59,7 @@ x-limits:
     card_writes: { day: 500 }
     largest_build: 2,000,000 rows or 800 source requests
     spend_share: the rest, with signed-in
-  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, until MCP authentication is decided.
+  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 cards a day of one address, until MCP sign-in is decided.
   spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller.
 x-common-problem-codes:
   description: Codes any route can raise. 05 rule 1 and section 7. upstream_unavailable is a Postgres fault on any route that needs a stored row (05 section 6, journey (i)).
@@ -224,29 +223,36 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /v2/answers:
-    get:
-      operationId: getAnswer
+    post:
+      operationId: postAnswer
       tags: [answers]
-      summary: Route 3. Interpret a question
-      description: One of the two named GET writes. It fills the answer memo and counts the caller's daily answers.
-      x-route: 3
+      summary: Route 4. Interpret a question, parts, or a text edit of a dataset
+      description: The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base and text. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.
+      x-route: 4
       x-cache-class: no-store
       x-caller: any
       x-metered: answer
       x-cors: first-party allow-list
-      x-reads-headers: [Accept, Authorization, Sec-Fetch-Dest]
+      x-definition-rows: An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.
+      x-reads-headers: [Accept, Authorization, Content-Type, Origin]
       x-problem-codes:
         [
           request_invalid,
+          payload_too_large,
+          forbidden,
+          dataset_unknown,
           rate_limited,
           allowance_exhausted,
           capacity_exhausted,
           model_unavailable,
+          upstream_unavailable,
           internal_error,
           service_unavailable,
         ]
+      x-problem-codes-guessed:
+        [invalid_role_ref, role_incompatible, role_signature_incompatible]
       x-refusal-codes:
-        &answerRefusals [
+        [
           out_of_scope,
           requires_analysis,
           catalogue_question,
@@ -260,59 +266,6 @@ paths:
           recipe_not_declared,
           rate_coverage_gap,
         ]
-      x-sse-events: &sseEvents
-        accepted: { $ref: "#/components/schemas/SseAccepted" }
-        interpretation: { $ref: "#/components/schemas/SseInterpretation" }
-        part: { $ref: "#/components/schemas/Part" }
-        result: { $ref: "#/components/schemas/Answer" }
-        error: { $ref: "#/components/schemas/Problem" }
-      parameters:
-        - name: q
-          in: query
-          required: true
-          schema: { type: string, maxLength: 2000 }
-        - $ref: "#/components/parameters/AcceptAnswer"
-        - $ref: "#/components/parameters/SecFetchDest"
-      responses:
-        "200":
-          description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
-          headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Answer" }
-            text/event-stream:
-              schema: { type: string }
-        "400": { $ref: "#/components/responses/Problem" }
-        "429": { $ref: "#/components/responses/ProblemRetry" }
-        "503": { $ref: "#/components/responses/ProblemRetry" }
-        default: { $ref: "#/components/responses/Problem" }
-    post:
-      operationId: postAnswer
-      tags: [answers]
-      summary: Route 4. Interpret parts, a long question or a text edit
-      x-route: 4
-      x-cache-class: no-store
-      x-caller: any
-      x-metered: answer
-      x-cors: first-party allow-list
-      x-reads-headers:
-        [Accept, Authorization, Content-Type, DFO-Client, Sec-Fetch-Dest]
-      x-problem-codes:
-        [
-          request_invalid,
-          payload_too_large,
-          dataset_unknown,
-          rate_limited,
-          allowance_exhausted,
-          capacity_exhausted,
-          model_unavailable,
-          internal_error,
-          service_unavailable,
-        ]
-      x-problem-codes-guessed:
-        [invalid_role_ref, role_incompatible, role_signature_incompatible]
-      x-refusal-codes: *answerRefusals
       x-refusal-codes-edit:
         codes:
           [
@@ -322,11 +275,15 @@ paths:
             edit_changes_shape,
           ]
         x-ruling: C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.
-      x-sse-events: *sseEvents
+      x-sse-events:
+        description: After accepted has been sent, every refusal is the error event, which has the problem and its retry_after. A buffered response answers with the status and the Retry-After header.
+        accepted: { $ref: "#/components/schemas/SseAccepted" }
+        interpretation: { $ref: "#/components/schemas/SseInterpretation" }
+        part: { $ref: "#/components/schemas/Part" }
+        result: { $ref: "#/components/schemas/Answer" }
+        error: { $ref: "#/components/schemas/Problem" }
       parameters:
         - $ref: "#/components/parameters/AcceptAnswer"
-        - $ref: "#/components/parameters/DfoClient"
-        - $ref: "#/components/parameters/SecFetchDest"
       requestBody:
         required: true
         content:
@@ -334,7 +291,7 @@ paths:
             schema: { $ref: "#/components/schemas/AnswerRequest" }
       responses:
         "200":
-          description: The answer. For a text edit, one part that echoes the set.
+          description: The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
           content:
@@ -343,6 +300,7 @@ paths:
             text/event-stream:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -540,10 +498,10 @@ paths:
       x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
       x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.
       x-cors: first-party allow-list
-      x-join: The join key is the dataset and the build fingerprint. An inline build claims it when it starts, so a second request waits on the same build and gets the same 200, 201 or 202. A finished or failed job is not joined, except that after two out-of-memory failures the same request gets the same 422 for 24 hours.
+      x-join: The join key is the resolved build request, the dataset, the mode (newest, or rebuild of a named version with its recorded window end and resolved periods), the input versions it resolved and the build-rule revision. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.
+      x-freshness: A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.
       x-metered: build
-      x-reads-headers:
-        [Prefer, Authorization, Content-Type, DFO-Client, Sec-Fetch-Dest]
+      x-reads-headers: [Prefer, Authorization, Content-Type, Origin]
       x-problem-codes:
         [
           request_invalid,
@@ -597,8 +555,6 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SpecId"
         - $ref: "#/components/parameters/PreferWait"
-        - $ref: "#/components/parameters/DfoClient"
-        - $ref: "#/components/parameters/SecFetchDest"
         - name: format
           in: query
           required: false
@@ -615,15 +571,14 @@ paths:
         - name: rebuild
           in: query
           required: false
-          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request.
+          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.
           schema: { $ref: "#/components/schemas/VersionId" }
       requestBody:
-        required: false
-        description: Empty or {}. The request sends Content-Type application/json or a DFO-Client header, so curl with a DFO-Client header and -d '{}' works, and a form on another site is refused with 400 request_invalid.
-        x-ruling: C1 ruling 5
+        required: true
+        description: A plain version request sends the body {} with Content-Type application/json, so curl -H 'Content-Type application/json' -d '{}' works, and a form on another site is refused with 400 request_invalid.
         content:
           application/json:
-            schema: { type: object }
+            schema: { $ref: "#/components/schemas/VersionRequest" }
       responses:
         "200":
           description: A version is stored. Its facts with kept, expires_at, and each file's state and ready_in.
@@ -847,7 +802,7 @@ paths:
       operationId: getJob
       tags: [jobs]
       summary: Route 12. Job state, progress, result or problem
-      description: One of the two named GET writes. A job read re-dispatches a job whose dispatch was lost.
+      description: The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again.
       x-route: 12
       x-cache-class: no-store
       x-caller: any
@@ -1049,7 +1004,7 @@ paths:
           description: The same owner and canonical body made a card in the last 24 hours, or for a card without an owner the same address and body. That card.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-            ETag: { $ref: "#/components/headers/ETag" }
+            ETag: { $ref: "#/components/headers/CardETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
@@ -1058,7 +1013,7 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
-            ETag: { $ref: "#/components/headers/ETag" }
+            ETag: { $ref: "#/components/headers/CardETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
@@ -1163,7 +1118,7 @@ paths:
                 description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a card",
                 schema: { type: string },
               }
-            ETag: { $ref: "#/components/headers/ETag" }
+            ETag: { $ref: "#/components/headers/CardETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
@@ -1220,7 +1175,7 @@ paths:
           x-ruling: C1 ruling 9
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-            ETag: { $ref: "#/components/headers/ETag" }
+            ETag: { $ref: "#/components/headers/CardETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
@@ -1280,8 +1235,7 @@ paths:
       x-cache-class: no-store
       x-caller: any
       x-mcp-rules: One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch or another Content-Type answers 400 request_invalid, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.
-      x-reads-headers:
-        [Accept, Authorization, Content-Type, Origin, Sec-Fetch-Dest]
+      x-reads-headers: [Accept, Authorization, Content-Type, Origin]
       x-problem-codes:
         [
           request_invalid,
@@ -1293,7 +1247,7 @@ paths:
         ]
       x-mcp-tools:
         - name: search
-          routes: ["3", "4 for parts"]
+          routes: ["4"]
           hints: { readOnlyHint: true }
         - name: refine
           routes: ["7 when asked for choices", "5 for set", "4 for text"]
@@ -1302,11 +1256,11 @@ paths:
         - name: get_data
           routes:
             [
-              "a question: 3, then 8 when one definite part",
+              "a question: 4, then 8 when one definite part",
               "a dataset: 8",
               "a dataset and a version: 9 with version=, then 10, and 8 with rebuild= when the version has expired",
-              "a job: 12, then 8 once it has succeeded",
-              "after a 202 from 8: 12 for the rest of 45 s, then 8 once the job has succeeded",
+              "a job: 12, then once it has succeeded 9 with version= set to the job's result, then 10",
+              "after a 202 from 8: 12 for the rest of 45 s, then once the job has succeeded 9 with version= set to the job's result, then 10. Never 8 again",
             ]
           hints: { idempotentHint: true }
           x-ruling: C1 ruling 13. get_data stores a definition and builds a version, so it is not read-only.
@@ -1314,9 +1268,9 @@ paths:
           routes: ["5 (derive)", "8"]
           hints: { idempotentHint: true }
         - name: chart
-          routes: ["16 or 19", "18 with format=png"]
+          routes: ["16, then 18 for a new card", "18, 19, then 18 for a revision"]
           hints: { idempotentHint: false, destructiveHint: false }
-          x-ruling: C3 ruling 5. A revise passes card and revision and sends If-Match. A 412's next is a re-read of the card.
+          x-ruling: C3 ruling 5. A revise passes card and revision. The adapter reads the card (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the card.
         - name: describe
           routes: ["14 or 13", "6", "10 or 12", "18 for a card", code registry in process]
           hints: { readOnlyHint: true }
@@ -1327,7 +1281,7 @@ paths:
           x-path-rule: path is looked up in the list of files built into the image. Any other path prints request_invalid.
       x-mcp-text-rules: Inside a fence the adapter removes the fence characters, their lookalikes and newlines.
       x-mcp-structured-content:
-        description: For get_data, the facts, the answer or the job. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card, with its caller-written title and text each given as an object holding the text and origin caller.
+        description: For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card, with its caller-written title and text each given as an object holding the text and origin caller.
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
         chart: { $ref: "#/components/schemas/Card" }
       requestBody:
@@ -1393,23 +1347,11 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
+      description: Required in effect. It takes the card's ETag unchanged. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
       in: header
-      schema: { type: string }
-    DfoClient:
-      name: DFO-Client
-      in: header
-      required: false
-      description: Any value. A POST to routes 4 and 8 sends it or Content-Type application/json, or answers 400 request_invalid.
-      schema: { type: string, minLength: 1 }
-    SecFetchDest:
-      name: Sec-Fetch-Dest
-      in: header
-      required: false
-      description: Sent by browsers. A value other than empty answers 400 request_invalid on routes 3, 4 and 8 and /v2/mcp.
       schema: { type: string }
     AcceptAnswer:
       name: Accept
@@ -1440,6 +1382,11 @@ components:
     ETagStrong:
       description: Strong ETag.
       schema: { type: string, pattern: '^"' }
+    CardETag:
+      description: A strong validator of the card's representation, the revision plus the version drawn for a live card. Every card read returns it, an owner's read of an unpublished card included, so no-store card responses have it too. If-Match takes it unchanged.
+      x-undefined-in-05: true
+      x-note: 05 gives the form only by example, "r1.cv_51ab". The pattern is read from that example.
+      schema: { type: string, pattern: '^"r[1-9][0-9]*(\.cv_[0-9a-f]+)?"$' }
     Location:
       schema: { type: string }
     RetryAfter:
@@ -1508,7 +1455,9 @@ components:
         code: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
         action: { $ref: "#/components/schemas/Action" }
         retry_after: { type: integer, minimum: 0 }
-        cause: { type: string }
+        cause:
+          type: string
+          description: A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable.
         pointer: { type: string }
         alternatives:
           type: array
@@ -1619,13 +1568,22 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           x-ruling: C1 ruling 4. The set a text edit applied, with its base.
-      allOf:
-        - if:
-            properties: { status: { const: definite } }
-            required: [status]
-          then:
-            required: [sentence, dataset]
-            x-note: I-23, "A definite part always has a sentence". The dataset requirement follows the glossary, "every part naming a dataset, candidates or a refusal".
+      description: Split by status, each with the members it requires (05 section 5, Answer).
+      oneOf:
+        - properties: { status: { const: definite } }
+          required: [sentence, dataset]
+          x-note: I-23, "A definite part always has a sentence". The dataset requirement follows the glossary, "every part naming a dataset, candidates or a refusal".
+        - properties:
+            status: { const: candidates }
+            candidates: { minItems: 1 }
+          required: [candidates]
+          x-note: Ambiguity is candidates, and every candidate names its dataset.
+        - properties: { status: { const: no_data } }
+          required: [refusal]
+          x-note: Rule 1, "A part DFO cannot serve has a refusal in the same 200". Section 7 gives the no_data reasons as refusal codes.
+        - properties: { status: { const: unsupported } }
+          required: [refusal]
+          x-note: As no_data.
 
     DatasetRef:
       type: object
@@ -1791,18 +1749,35 @@ components:
     Edit:
       type: object
       additionalProperties: false
-      required: [base, set]
+      required: [base]
+      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns roles or facet axes to unstated.
       properties:
         base: { $ref: "#/components/schemas/SpecId" }
         set: { $ref: "#/components/schemas/DefinitionSet" }
+        clear: { $ref: "#/components/schemas/EditClear" }
+      anyOf:
+        - required: [set]
+        - required: [clear]
+      x-undefined-in-05: true
+      x-note: 05 says either member may be absent. An edit with neither is taken to be refused.
+
+    EditClear:
+      type: array
+      minItems: 1
+      description: Paths to return to unstated, such as roles.sector and facets.provenance.
+      items:
+        type: string
+        pattern: "^(roles|facets)\\.[A-Za-z0-9_]+$"
+      x-undefined-in-05: true
+      x-note: 05 gives the path grammar by example only. Its example roles.sector names a role the definition grammar does not have (roles are provider, recipient and place, and sector is a slot or an open role).
 
     AnswerRequest:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [q]
+          required: [question]
           properties:
-            q: { type: string, maxLength: 2000 }
+            question: { type: string, maxLength: 2000 }
         - type: object
           additionalProperties: false
           required: [parts]
@@ -1879,6 +1854,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/VersionRef"
             - type: "null"
+        checked_at:
+          type: string
+          format: date-time
+          description: When a build last confirmed the newest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
         expires_at:
           type: string
           format: date-time
@@ -1909,74 +1888,89 @@ components:
       required: [identity_version, shape]
       properties:
         identity_version: { type: integer, enum: [1, 2] }
-        shape:
-          oneOf:
-            - type: object
-              additionalProperties: false
-              required: [measure]
-              properties:
-                measure: { $ref: "#/components/schemas/NodeId" }
-                slots:
-                  type: object
-                  additionalProperties: { type: ["string", "null"] }
-            - type: object
-              additionalProperties: false
-              required: [variable]
-              properties:
-                variable: { $ref: "#/components/schemas/NodeId" }
-        roles:
-          type: object
-          additionalProperties: false
-          properties:
-            provider:
-              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
-            recipient:
-              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
-            place:
-              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
-        open_roles:
-          type: array
-          items: { type: string }
-        window:
-          type: object
-          additionalProperties: false
-          required: [kind]
-          properties:
-            kind: { type: string, enum: [all, latest, range] }
-            from: { type: [integer, "null"] }
-            to: { type: [integer, "null"] }
-            include:
-              type: array
-              x-undefined-in-05: true
-              x-note: Items not defined. Presumably partial and projected markers (I-37).
-        unit:
-          type: object
-          additionalProperties: false
-          properties:
-            currency: { type: string }
-            prices: { type: string, enum: [current, constant] }
-            base_year: { type: integer }
-        facets:
-          type: object
-          x-undefined-in-05: true
-          x-note: 05 shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.
-          additionalProperties: { type: [string, "null"] }
+        shape: { $ref: "#/components/schemas/DefinitionShape" }
+        roles: { $ref: "#/components/schemas/DefinitionRoles" }
+        open_roles: { $ref: "#/components/schemas/DefinitionOpenRoles" }
+        window: { $ref: "#/components/schemas/DefinitionWindow" }
+        unit: { $ref: "#/components/schemas/DefinitionUnit" }
+        facets: { $ref: "#/components/schemas/DefinitionFacets" }
         family:
           type: string
           x-undefined-in-05: true
-          x-note: 05 says the id "also hashes family" in some cases. Whether family is a member of the definition is not stated.
+          x-note: 05 says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3.
+
+    DefinitionShape:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [measure]
+          properties:
+            measure: { $ref: "#/components/schemas/NodeId" }
+            slots:
+              type: object
+              additionalProperties: { type: ["string", "null"] }
+              x-undefined-in-05: true
+              x-note: 05 says exclusion is always an explicit absent slot but does not say how absent is written. The canonical grammar is frozen in step 3. A string is assumed.
+        - type: object
+          additionalProperties: false
+          required: [variable]
+          properties:
+            variable: { $ref: "#/components/schemas/NodeId" }
+
+    DefinitionRoles:
+      type: object
+      additionalProperties: false
+      description: OR within a role, AND across roles (I-09).
+      properties:
+        provider: { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+        recipient: { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+        place: { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+
+    DefinitionOpenRoles:
+      type: array
+      description: One series per member with data.
+      items: { type: string }
+
+    DefinitionWindow:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [all, latest, range] }
+        from: { type: [integer, "null"] }
+        to: { type: [integer, "null"] }
+        include:
+          type: array
+          x-undefined-in-05: true
+          x-note: Items not defined. Presumably partial and projected markers (I-37).
+
+    DefinitionUnit:
+      type: object
+      additionalProperties: false
+      description: base_year exactly when prices are constant (I-45).
+      properties:
+        currency: { type: string }
+        prices: { type: string, enum: [current, constant] }
+        base_year: { type: integer }
+
+    DefinitionFacets:
+      type: object
+      description: null is a binding (I-10).
+      x-undefined-in-05: true
+      x-note: 05 shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.
+      additionalProperties: { type: [string, "null"] }
 
     DefinitionSet:
       type: object
-      description: A set edit. Every named member of the base definition replaced whole, null clears.
+      description: The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A shape change refuses 422 edit_changes_shape.
       additionalProperties: false
       properties:
-        shape: {}
-        roles: {}
-        open_roles: {}
-        window: {}
-        unit: {}
-        facets: {}
+        shape: { $ref: "#/components/schemas/DefinitionShape" }
+        roles: { $ref: "#/components/schemas/DefinitionRoles" }
+        open_roles: { $ref: "#/components/schemas/DefinitionOpenRoles" }
+        window: { $ref: "#/components/schemas/DefinitionWindow" }
+        unit: { $ref: "#/components/schemas/DefinitionUnit" }
+        facets: { $ref: "#/components/schemas/DefinitionFacets" }
 
     DefinitionDerived:
       type: object
@@ -2005,46 +1999,131 @@ components:
           items: { $ref: "#/components/schemas/DeriveStep" }
 
     DeriveStep:
+      description: One step of a derive, split by op. Each op takes the arguments of the table in 05 section 5, Dataset, and no others.
+      x-undefined-in-05: true
+      x-note: 05 lists each op's arguments but not which are required, and says they are to be confirmed against today's engine in step 2. Here every op requires input, and rank, aggregate, share, compare, join and filter also require the operands they work on (by, of, where). order, limit, period and operation are optional, as the trial's agents sent rank without period, growth without operation and share without by.
+      oneOf:
+        - $ref: "#/components/schemas/RankStep"
+        - $ref: "#/components/schemas/AggregateStep"
+        - $ref: "#/components/schemas/ShareStep"
+        - $ref: "#/components/schemas/GrowthStep"
+        - $ref: "#/components/schemas/CompareStep"
+        - $ref: "#/components/schemas/JoinStep"
+        - $ref: "#/components/schemas/FilterStep"
+
+    RankStep:
       type: object
       additionalProperties: false
-      required: [as, op]
-      x-undefined-in-05: true
-      x-note: The arguments of every op are in 05 section 5, Dataset (C3 ruling 12), to be confirmed against today's engine in step 2 of the plan. Members below are their union.
+      required: [as, op, input, by]
+      description: The first limit members of input by by at period.
       properties:
         as: { type: string }
-        op:
-          {
-            type: string,
-            enum: [rank, aggregate, share, growth, compare, join, filter],
-          }
+        op: { const: rank }
         input: { type: string }
-        of: { type: string }
         by: { type: string }
         order: { type: string, enum: [asc, desc] }
         limit: { type: integer, minimum: 1 }
-        period:
-          oneOf:
-            - { type: string, const: latest }
-            - { type: integer }
-            - type: object
-              additionalProperties: false
-              properties:
-                latest: { type: integer, maximum: 0 }
-                last: { type: integer, minimum: 1 }
-            - type: object
-              additionalProperties: false
-              x-ruling: C3 ruling 12. growth takes period {from, to}, first to latest by default.
-              properties:
-                from: { $ref: "#/components/schemas/PeriodBound" }
-                to: { $ref: "#/components/schemas/PeriodBound" }
+        period: { $ref: "#/components/schemas/DerivePeriod" }
+
+    AggregateStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input, by]
+      description: One line per member of by, totalled over the other roles.
+      properties:
+        as: { type: string }
+        op: { const: aggregate }
+        input: { type: string }
+        by: { type: string }
         operation:
           type: string
-          enum: [difference, sum, share, quotient, relative]
-          x-ruling: C3 ruling 12. compare takes difference or sum, share takes share or quotient, growth takes difference or relative.
+          x-undefined-in-05: true
+          x-note: 05 names operation for aggregate but gives none of its values.
+
+    ShareStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input, of]
+      description: input as a percentage of of, matched on by. Keys that match nothing refuse share_of_key_unmatched unless operation is quotient.
+      properties:
+        as: { type: string }
+        op: { const: share }
+        input: { type: string }
+        of: { type: string }
+        by: { type: string }
+        operation: { type: string, enum: [share, quotient], default: share }
+
+    GrowthStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input]
+      description: One value per line of input, the change from from to to.
+      properties:
+        as: { type: string }
+        op: { const: growth }
+        input: { type: string }
+        period:
+          type: object
+          additionalProperties: false
+          description: First to latest by default.
+          properties:
+            from: { $ref: "#/components/schemas/PeriodBound" }
+            to: { $ref: "#/components/schemas/PeriodBound" }
+        operation: { type: string, enum: [difference, relative] }
+
+    CompareStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input, of]
+      description: input less of, or the two added, period by period.
+      properties:
+        as: { type: string }
+        op: { const: compare }
+        input: { type: string }
+        of: { type: string }
+        operation: { type: string, enum: [difference, sum], default: difference }
+
+    JoinStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input, of, by]
+      description: The rows of both, matched on the roles in by and the period.
+      properties:
+        as: { type: string }
+        op: { const: join }
+        input: { type: string }
+        of: { type: string }
+        by: { type: string }
+
+    FilterStep:
+      type: object
+      additionalProperties: false
+      required: [as, op, input, where]
+      description: The rows of input that meet where.
+      properties:
+        as: { type: string }
+        op: { const: filter }
+        input: { type: string }
         where:
           type: object
           x-undefined-in-05: true
           x-note: filter's predicate, a column, a comparison and a value. Member names are to be settled from today's engine in step 2.
+
+    DerivePeriod:
+      description: A period of a step. Relative periods resolve at build time and are recorded in resolved_periods.
+      oneOf:
+        - { type: string, const: latest }
+        - { type: integer }
+        - type: object
+          additionalProperties: false
+          required: [latest]
+          properties:
+            latest: { type: integer, maximum: 0 }
+        - type: object
+          additionalProperties: false
+          required: [last]
+          properties:
+            last: { type: integer, minimum: 1 }
 
     PeriodBound:
       oneOf:
@@ -2063,12 +2142,7 @@ components:
           required: [definition]
           properties:
             definition: { $ref: "#/components/schemas/DefinitionBase" }
-        - type: object
-          additionalProperties: false
-          required: [base, set]
-          properties:
-            base: { $ref: "#/components/schemas/SpecId" }
-            set: { $ref: "#/components/schemas/DefinitionSet" }
+        - $ref: "#/components/schemas/Edit"
         - type: object
           additionalProperties: false
           required: [derive]
@@ -2094,13 +2168,19 @@ components:
 
     # ---------- version ----------
     VersionFacts:
-      description: The response of the version request (route 8). The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in.
+      description: The response of the version request (route 8). The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in. A rebuild that returns another cv_ adds requested and rows_changed beside changed.
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:
         files: { $ref: "#/components/schemas/Files" }
         kept: { type: boolean }
         expires_at: { type: string, format: date-time }
+        requested:
+          $ref: "#/components/schemas/VersionId"
+          description: On a rebuild that returns another cv_, the id the request named.
+        rows_changed:
+          type: boolean
+          description: On a rebuild that returns another cv_. true when the canonical rows differ, false when they match, and absent when the old digest is unknown. It does not say which figure moved, and an upstream identifier rename alone can make it true.
       unevaluatedProperties: false
 
     StoredVersionFacts:
@@ -2121,6 +2201,9 @@ components:
         built_at: { type: string, format: date-time }
         release: { $ref: "#/components/schemas/ReleaseId" }
         sentence: { type: string }
+        rows_sha256:
+          type: string
+          description: The SHA-256 of the canonical row bytes alone. It says whether the rows changed across versions and across a rebuild. Two derived versions with identical rows and different inputs have different ids and the same rows_sha256.
         coverage: { $ref: "#/components/schemas/Coverage" }
         series:
           type: array
@@ -2175,7 +2258,7 @@ components:
           items:
             { type: string, enum: [source_revision, build_rule, code_index] }
           x-undefined-in-05: true
-          x-note: On a rebuild response only. 05 does not say whether it is part of the stored facts that route 10 serves.
+          x-note: On a rebuild that returns another cv_, with requested and rows_changed (VersionFacts). 05 does not say whether changed is part of the stored facts that route 10 serves, so it stays in the common members.
 
     Series:
       type: object
@@ -2281,6 +2364,7 @@ components:
       type: object
       additionalProperties: false
       required: [id, status]
+      description: Split by status. A succeeded job has result, a failed one has problem, and a queued or running job has neither.
       properties:
         id: { $ref: "#/components/schemas/JobId" }
         kind:
@@ -2297,19 +2381,42 @@ components:
             rows_written: { type: integer, minimum: 0 }
             rows_estimated: { type: [integer, "null"], minimum: 0 }
         created_at: { type: string, format: date-time }
-        result:
-          oneOf:
-            - type: "null"
-            - type: object
-              additionalProperties: false
-              required: [version, href]
-              properties:
-                version: { $ref: "#/components/schemas/VersionId" }
-                href: { type: string }
-        problem:
-          oneOf:
-            - type: "null"
-            - $ref: "#/components/schemas/Problem"
+        result: { $ref: "#/components/schemas/JobResult" }
+        problem: { $ref: "#/components/schemas/Problem" }
+      oneOf:
+        - properties:
+            status: { enum: [queued, running] }
+            result: false
+            problem: false
+        - properties:
+            status: { const: succeeded }
+            problem: false
+          required: [result]
+        - properties:
+            status: { const: failed }
+            result: false
+          required: [problem]
+
+    JobResult:
+      type: object
+      additionalProperties: false
+      required: [version, href]
+      description: The exact version the job built. Every continuation reads it (follow href), and nothing calls route 8 again. A job that ends a rebuild returning another cv_ has requested, rows_changed and changed as the version request does.
+      properties:
+        version: { $ref: "#/components/schemas/VersionId" }
+        href: { type: string }
+        requested: { $ref: "#/components/schemas/VersionId" }
+        rows_changed: { type: boolean }
+        changed:
+          type: array
+          items:
+            { type: string, enum: [source_revision, build_rule, code_index] }
+
+    VersionRequest:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+      description: The body of the version request. A plain version request sends {}. The parameters are in the query.
 
     # ---------- node ----------
     NodeKind:
@@ -2647,8 +2754,19 @@ components:
         arguments: { type: object }
 
     McpGetDataResult:
-      description: structuredContent of get_data. The facts from route 8, the answer from route 3 or the job from route 12. For a dataset and a version, the facts from route 10 with kept and expires_at from route 9's item.
+      description: structuredContent of get_data. The facts page from route 8, the answer from route 4 or the job from route 12. For a dataset and a version, and after a job, the facts from route 10 with kept and expires_at from route 9's item.
       oneOf:
-        - $ref: "#/components/schemas/VersionFacts"
+        - $ref: "#/components/schemas/McpFacts"
         - $ref: "#/components/schemas/Answer"
         - $ref: "#/components/schemas/Job"
+
+    McpFacts:
+      description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. A CI test checks a cap of 6,000 characters [A].
+      allOf:
+        - $ref: "#/components/schemas/VersionFacts"
+      properties:
+        series: { maxItems: 5 }
+        preview: false
+        trace: false
+      x-undefined-in-05: true
+      x-note: 05 lists unit and the page token among the members but names no member for either. They are left to VersionFacts, which has no top-level unit.

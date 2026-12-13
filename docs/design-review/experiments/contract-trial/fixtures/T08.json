@@ -56,7 +56,7 @@
         {
          "label": "Gross national income of Germany, 2022",
          "ask": {
-          "q": "Gross national income of Germany in 2022"
+          "question": "Gross national income of Germany in 2022"
          }
         }
        ],
@@ -198,7 +198,7 @@
         {
          "label": "Gross national income of Germany, 2022",
          "ask": {
-          "q": "Gross national income of Germany in 2022"
+          "question": "Gross national income of Germany in 2022"
          }
         }
        ],
@@ -231,7 +231,7 @@
      {
       "label": "Gross national income of Germany, 2022",
       "ask": {
-       "q": "Gross national income of Germany in 2022"
+       "question": "Gross national income of Germany in 2022"
       }
      }
     ],

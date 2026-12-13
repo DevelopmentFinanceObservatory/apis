@@ -549,18 +549,6 @@ def answer_response(ctx: Ctx, body: dict) -> Response:
     return Response(text.encode(), media_type="text/event-stream", headers=ctx.headers("no-store"))
 
 
-def get_answers(ctx: Ctx) -> Response:
-    q = ctx.query.get("q")
-    if not q:
-        return ctx.problem("request_invalid", "q is required.", pointer="/q")
-    if len(q) > 2000:
-        return ctx.problem("request_invalid", "q is over 2,000 characters.", pointer="/q")
-    if limited := rate_limit(ctx):
-        return limited
-    body = answer_for(ctx, q)
-    return answer_response(ctx, body) if body else ctx.miss(f"no answer matches q={q!r}")
-
-
 def post_answers(ctx: Ctx) -> Response:
     data, bad = ctx.body_json()
     if bad:
@@ -587,10 +575,12 @@ def post_answers(ctx: Ctx) -> Response:
         return ctx.miss(f"no text edit of {data['base']} matches {data['text']!r}")
     if limited := rate_limit(ctx):
         return limited
-    if "q" in data:
-        body = answer_for(ctx, data["q"])
+    if "question" in data:
+        body = answer_for(ctx, data["question"])
         return (
-            answer_response(ctx, body) if body else ctx.miss(f"no answer matches q={data['q']!r}")
+            answer_response(ctx, body)
+            if body
+            else ctx.miss(f"no answer matches question={data['question']!r}")
         )
     parts = []
     for i, asked in enumerate(data["parts"]):
@@ -974,8 +964,6 @@ def job_body(job: dict) -> dict:
             "rows_estimated": job["rows_estimated"],
         },
         "created_at": job["created_at"],
-        "result": None,
-        "problem": None,
     }
     if done:
         body["result"] = {
@@ -1094,6 +1082,8 @@ def list_versions(ctx: Ctx, id: str) -> Response:
             or ds.get("newest") == v
         )
     ]
+    if version := ctx.query.get("version"):
+        entries = [(v, e) for v, e in entries if v == version]
     since = ctx.query.get("since")
     if since:
         base = ctx.world.version(since)
@@ -1518,7 +1508,6 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
-        ("GET", r"/answers", get_answers),
         ("POST", r"/answers", post_answers),
         ("POST", r"/datasets", post_datasets),
         ("GET", rf"/datasets/{ID}", get_dataset),

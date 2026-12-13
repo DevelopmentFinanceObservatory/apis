@@ -160,7 +160,7 @@ def next_call(api: Api, item: dict) -> str:
         api.local(item.get("href", "")),
         item.get("body"),
     )
-    path, _, query = href.partition("?")
+    path = href.partition("?")[0]
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions", path):
         return f"get_data {compact({'dataset': m.group(1)})}"
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)", path):
@@ -186,10 +186,8 @@ def next_call(api: Api, item: dict) -> str:
     if path == "/v2/answers":
         if isinstance(body, dict) and "base" in body:
             return f"refine {compact({'dataset': body['base'], 'text': body['text']})}"
-        if isinstance(body, dict) and "q" in body:
-            return f"search {compact({'question': body['q']})}"
-        if query.startswith("q="):
-            return f"search {compact({'question': query[2:]})}"
+        if isinstance(body, dict) and "question" in body:
+            return f"search {compact({'question': body['question']})}"
     return f"{method} {api.absolute(href)} (no tool makes this request)"
 
 
@@ -199,8 +197,8 @@ def alternative_line(api: Api, alt: dict) -> str:
         return f"- {label}: refine {compact({'dataset': alt['edit']['base'], 'set': alt['edit']['set']})}"
     if "ask" in alt:
         ask = alt["ask"]
-        if "q" in ask:
-            return f"- {label}: search {compact({'question': ask['q']})}"
+        if "question" in ask:
+            return f"- {label}: search {compact({'question': ask['question']})}"
         if "parts" in ask:
             return f"- {label}: search {compact({'parts': ask['parts']})}"
         return f"- {label}: refine {compact({'dataset': ask['base'], 'text': ask['text']})}"
@@ -542,7 +540,7 @@ def facts_result(
     header: list[str] | None = None,
     assumptions: list[dict] | None = None,
 ) -> tuple[str, dict]:
-    listing = api.request("GET", f"/v2/datasets/{facts['dataset']}/versions")
+    listing = api.request("GET", f"/v2/datasets/{facts['dataset']}/versions?version={facts['id']}")
     kept = None
     if listing.status_code == 200:
         kept = next((i for i in listing.json()["items"] if i["version"] == facts["id"]), None)
@@ -594,7 +592,7 @@ def building_text(job: dict, header: list[str] | None = None) -> str:
 
 def tool_search(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     if "question" in args:
-        r = api.request("GET", f"/v2/answers?q={quote(args['question'])}")
+        r = api.request("POST", "/v2/answers", json_body={"question": args["question"]})
     else:
         r = api.request("POST", "/v2/answers", json_body={"parts": args["parts"]})
     if is_problem(r):
@@ -614,7 +612,7 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
         return (*facts_result(api, r.json(), page=page), None)
     if "dataset" in args:
         return (*version_request(api, args["dataset"], page=page), None)
-    r = api.request("GET", f"/v2/answers?q={quote(args['question'])}")
+    r = api.request("POST", "/v2/answers", json_body={"question": args["question"]})
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     ans = r.json()

@@ -1027,7 +1027,7 @@ GNI_S = "Gross national income of Germany, 2022, in current US dollars, from Wor
 GNI_ALTS = [
     {
         "label": "Gross national income of Germany, 2022",
-        "ask": {"q": "Gross national income of Germany in 2022"},
+        "ask": {"question": "Gross national income of Germany in 2022"},
     }
 ]
 GNI_DETAIL = (

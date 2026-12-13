@@ -2,10 +2,12 @@
 
 Run from the repository root:
 
-    /home/user/apis/.venv/bin/python docs/design-review/experiments/contract-trial/check_examples.py
-    /home/user/apis/.venv/bin/python docs/design-review/experiments/contract-trial/check_examples.py --list
+    uv run python docs/design-review/experiments/contract-trial/check_examples.py
+    uv run python docs/design-review/experiments/contract-trial/check_examples.py --list
 
-Writes example-results.json next to this script. Elisions are handled so:
+Writes example-results.json next to this script. Every mapped example must be valid
+against its schema, and every NEGATIVE instance must be refused by its schema. The
+script exits 1 on an invalid, unparseable or unmapped example or an accepted negative. Elisions are handled so:
 `{...}` and `{ ...words... }` become an empty object, `[...]` and `[...words...]`
 an empty array, and `, ...` or `, ...words...` before a closing bracket is dropped.
 Errors that fall on an elided object or array are reported as elision, not failure.
@@ -42,57 +44,86 @@ ITEMS = "__ELIDED_ITEMS__"
 # not a contract body (skipped, with the reason).
 # --------------------------------------------------------------------------
 MAPPING: dict[str, tuple[str | None, str, str]] = {
-    "78": ("Answer", "3 GET /v2/answers 200", "quickstart answer"),
-    "99": ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
-    "110": ("Job", "8 POST versions 202", "quickstart 202"),
-    "120": ("Job", "12 GET job 200", "quickstart job poll"),
-    "126": ("VersionRequestBody", "8 POST versions request body", "curl -d '{}'"),
-    "139": ("McpToolCallParams", "MCP tools/call", "get_skill"),
-    "140": ("McpToolCallParams", "MCP tools/call", "get_data"),
-    "142": ("VersionFacts", "MCP get_data structuredContent", "facts with kept and expires_at"),
-    "inline:318": ("AnswerRequest", "4", "q"),
-    "inline:319": ("AnswerRequest", "4", "parts"),
-    "inline:320": ("AnswerRequest", "4", "text edit"),
-    "329": ("Dataset", "6", "dataset"),
-    "344": ("DefinitionBase", "5", "grammar"),
-    "inline:365": ("Period", "derive", "period"),
-    "inline:365b": ("Period", "derive", "period"),
-    "368": ("DatasetCreateRequest", "5", "derive"),
-    "inline:377": ("DatasetCreateRequest", "5", "definition"),
-    "inline:378": ("DatasetCreateRequest", "5", "set"),
-    "inline:379": ("DatasetCreateRequest", "5", "derive"),
-    "392": ("StoredVersionFacts", "10", "facts"),
-    "439": ("Job", "12", "job"),
-    "inline:443": ("JobResultInline", "12", "result"),
-    "inline:449": ("Node", "13", "node"),
-    "464": ("Card", "18", "card"),
-    "inline:474": ("CardCreateRequest", "16", "page"),
-    "501": ("SseAccepted", "3", "accepted"),
-    "504": ("Part", "3", "part"),
-    "507": (None, "3", "result elided"),
-    "527": ("OptionPage", "7", "b"),
-    "531": ("DatasetCreateRequest", "5", "b"),
-    "535": ("Dataset", "5 201", "b"),
-    "inline:538": ("AnswerRequest", "4", "b"),
-    "569": ("Job", "8 202", "d"),
-    "574": ("Job", "12 200", "d"),
-    "596": ("DatasetCreateRequest", "5", "f"),
-    "601": ("Dataset", "5 201", "f"),
-    "618": ("CardCreateRequest", "16", "g"),
-    "624": ("Card", "16 201", "g"),
-    "631": ("CardPatch", "19", "g"),
-    "635": ("Problem", "19 412", "g"),
-    "655": ("CardCreateRequest", "16", "h"),
-    "668": ("Problem", "10 410", "h"),
-    "679": ("Answer", "3 200", "i"),
-    "690": ("Problem", "3 503", "i"),
-    "695": ("Problem", "3 429", "i"),
-    "inline:765": ("Page", "page lists", "pagination"),
+    "33": ("AnswerRequest", "4 POST /v2/answers request body", "one-page summary"),
+    "34": ("VersionRequest", "8 POST versions request body", "one-page summary"),
+    "75": ("AnswerRequest", "4 POST /v2/answers request body", "quickstart question"),
+    "80": ("Answer", "4 POST /v2/answers 200", "quickstart answer"),
+    "98": ("VersionRequest", "8 POST versions request body", "quickstart"),
+    "102": ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
+    "113": ("Job", "8 POST versions 202", "quickstart 202"),
+    "123": ("Job", "12 GET job 200", "quickstart job poll"),
+    "129": ("VersionRequest", "8 POST versions request body", "curl -d '{}'"),
+    "142": ("McpToolCallParams", "MCP tools/call", "get_skill"),
+    "143": ("McpToolCallParams", "MCP tools/call", "get_data"),
+    "145": ("VersionFacts", "MCP get_data structuredContent", "facts with kept and expires_at"),
+    "inline:324": ("AnswerRequest", "4", "question"),
+    "inline:325": ("AnswerRequest", "4", "parts"),
+    "inline:326": ("AnswerRequest", "4", "text edit"),
+    "335": ("Dataset", "6", "dataset"),
+    "350": ("DefinitionBase", "5", "grammar"),
+    "inline:371": ("DerivePeriod", "derive", "period"),
+    "inline:371b": ("DerivePeriod", "derive", "period"),
+    "374": ("DatasetCreateRequest", "5", "derive"),
+    "inline:383": ("DatasetCreateRequest", "5", "definition"),
+    "inline:384": ("DatasetCreateRequest", "5", "set and clear"),
+    "inline:385": ("DatasetCreateRequest", "5", "derive"),
+    "400": ("StoredVersionFacts", "10", "facts"),
+    "458": ("Job", "12", "job"),
+    "inline:462": ("JobResult", "12", "result"),
+    "inline:468": ("Node", "13", "node"),
+    "483": ("Card", "18", "card"),
+    "inline:493": ("CardCreateRequest", "16", "page"),
+    "515": ("AnswerRequest", "4", "a"),
+    "522": ("SseAccepted", "4", "accepted"),
+    "525": ("Part", "4", "part"),
+    "528": (None, "4", "result elided"),
+    "548": ("OptionPage", "7", "b"),
+    "552": ("DatasetCreateRequest", "5", "b"),
+    "556": ("Dataset", "5 201", "b"),
+    "inline:559": ("DatasetCreateRequest", "5", "b, clear"),
+    "inline:561": ("AnswerRequest", "4", "b"),
+    "588": ("VersionRequest", "8 POST versions request body", "d"),
+    "593": ("Job", "8 202", "d"),
+    "598": ("Job", "12 200", "d"),
+    "620": ("DatasetCreateRequest", "5", "f"),
+    "625": ("Dataset", "5 201", "f"),
+    "632": ("VersionRequest", "8 POST versions request body", "f"),
+    "643": ("CardCreateRequest", "16", "g"),
+    "649": ("Card", "16 201", "g"),
+    "656": ("CardPatch", "19", "g"),
+    "660": ("Problem", "19 412", "g"),
+    "680": ("CardCreateRequest", "16", "h"),
+    "693": ("Problem", "10 410", "h"),
+    "704": ("Answer", "4 200", "i"),
+    "715": ("Problem", "4 503", "i"),
+    "720": ("Problem", "4 429", "i"),
+    "inline:791": ("Page", "page lists", "pagination"),
 }
 
 EXTRA: dict[str, list[tuple[str, str]]] = {
-    "142": [("McpGetDataResult", "MCP get_data structuredContent, as exampled")]
+    "145": [("McpGetDataResult", "MCP get_data structuredContent, as exampled")]
 }
+
+# The MCP examples: which part of the JSON-RPC message the schema applies to.
+MCP_PARAMS = ("142", "143")
+MCP_RESULT = "145"
+
+# Instances that each schema must refuse (ruling 8.2 of the external review, plus
+# the retired `q` member). Each entry: (name, schema, instance).
+VALID_JOB_ID = "job_01JF4ZK8Q2M7N3P5R6S8T9V0W1"
+NEGATIVE: list[tuple[str, str, object]] = [
+    ("set with roles not an object", "DefinitionSet", {"roles": 42}),
+    ("rank without its arguments", "DeriveStep", {"as": "x", "op": "rank"}),
+    (
+        "rank with an argument of another op",
+        "DeriveStep",
+        {"as": "x", "op": "rank", "input": "a", "operation": "quotient"},
+    ),
+    ("candidates part without candidates", "Part", {"index": 0, "status": "candidates"}),
+    ("succeeded job without result", "Job", {"id": VALID_JOB_ID, "status": "succeeded"}),
+    ("version request body with a member", "VersionRequest", {"typo": 1}),
+    ("answer request with the retired q", "AnswerRequest", {"q": "ODA to Kenya"}),
+]
 
 
 # --------------------------------------------------------------------------
@@ -352,13 +383,6 @@ def load_spec():
     schemas = spec["components"]["schemas"]
     # extra helper schemas used only by the checker
     schemas = dict(schemas)
-    schemas["JobResultInline"] = schemas["Job"]["properties"]["result"]["oneOf"][1]
-    schemas["Period"] = schemas["DeriveStep"]["properties"]["period"]
-    schemas["VersionRequestBody"] = {
-        "type": "object",
-        "additionalProperties": False,
-        "maxProperties": 0,
-    }
     schemas["Page"] = {
         "type": "object",
         "additionalProperties": False,
@@ -492,6 +516,10 @@ def audit_codes(spec, md):
         "run_steps",
         "export_data",
         "file_pending",
+        "build_interrupted",
+        "checked_at",
+        "drawn_on",
+        "rows_changed",
         "not_held",
         "no_data",
         "source_revision",
@@ -563,6 +591,24 @@ def count_undefined(spec):
     return hits
 
 
+def check_negatives(registry) -> list[dict]:
+    """Validate each NEGATIVE instance. Refused is the expected outcome."""
+    out = []
+    for name, schema_name, instance in NEGATIVE:
+        errors, elision = validate(instance, schema_name, registry, [])
+        found = errors + elision
+        out.append(
+            {
+                "name": name,
+                "schema": schema_name,
+                "instance": instance,
+                "outcome": "refused" if found else "accepted",
+                "errors": found[:3],
+            }
+        )
+    return out
+
+
 def main():
     md = DOC.read_text()
     examples, unparsed = extract(md)
@@ -571,7 +617,7 @@ def main():
             print(ex["key"], json.dumps(ex["obj"])[:110])
         for u in unparsed:
             print("UNPARSED", u["key"], u["error"], u["raw"][:80].replace("\n", " "))
-        return
+        return 0
     spec, _schemas, registry = load_spec()
     results = []
     for ex in examples:
@@ -601,9 +647,9 @@ def main():
                 results.append(entry)
                 continue
             obj = ex["obj"]
-            if key == "142":  # the MCP result: check structuredContent
+            if key == MCP_RESULT:  # the MCP result: check structuredContent
                 obj = obj["result"]["structuredContent"]
-            if key in ("139", "140"):
+            if key in MCP_PARAMS:
                 obj = obj["params"]
             padded: list[str] = []
             obj = pad_ids(copy.deepcopy(obj), padded)
@@ -630,6 +676,7 @@ def main():
             }
         )
     results.sort(key=lambda r: r["line"])
+    negatives = check_negatives(registry)
     audit = audit_codes(spec, md)
     undefined = count_undefined(spec)
     summary = {
@@ -639,6 +686,9 @@ def main():
         "skipped": sum(r["outcome"] == "skipped" for r in results),
         "unparseable": sum(r["outcome"] == "unparseable" for r in results),
         "unmapped": sum(r["outcome"] == "unmapped" for r in results),
+        "negative": len(negatives),
+        "refused": sum(n["outcome"] == "refused" for n in negatives),
+        "accepted": sum(n["outcome"] == "accepted" for n in negatives),
         "undefined_in_05_marks": len(undefined),
     }
     OUT.write_text(
@@ -646,6 +696,7 @@ def main():
             {
                 "summary": summary,
                 "examples": results,
+                "negative": negatives,
                 "code_audit": audit,
                 "undefined_in_05": undefined,
             },
@@ -660,13 +711,23 @@ def main():
                 print("  ", e["path"], e["validator"], e["message"][:160])
             if "error" in r:
                 print("  ", r["error"])
+    print()
+    for n in negatives:
+        verdict = "refused as expected" if n["outcome"] == "refused" else "ACCEPTED, a failure"
+        print(f"negative [{n['schema']}] {n['name']}: {verdict}")
     print("\nregistry vs appendix:", json.dumps(audit["registry_vs_appendix"], indent=1))
     print("named in 05 not in registry:", audit["named_in_05_not_in_registry"])
     print("named in 05 not in appendix:", audit["named_in_05_not_in_appendix"])
     for rc in audit["routes"]:
         if rc["missing_extensions"] or rc["uncovered"]:
             print("route", rc)
+    failures = sum(summary[k] for k in ("invalid", "unparseable", "unmapped", "accepted"))
+    print(
+        f"\n{summary['valid']} valid as expected, {summary['refused']} refused as expected, "
+        f"{failures} failures"
+    )
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

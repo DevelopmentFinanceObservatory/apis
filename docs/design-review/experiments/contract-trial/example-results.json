@@ -1,18 +1,60 @@
 {
  "summary": {
-  "examples": 47,
-  "valid": 46,
+  "examples": 55,
+  "valid": 54,
   "invalid": 0,
   "skipped": 1,
   "unparseable": 0,
   "unmapped": 0,
-  "undefined_in_05_marks": 56
+  "negative": 7,
+  "refused": 7,
+  "accepted": 0,
+  "undefined_in_05_marks": 62
  },
  "examples": [
   {
-   "key": "78",
-   "line": 78,
-   "route": "3 GET /v2/answers 200",
+   "key": "33",
+   "line": 33,
+   "route": "4 POST /v2/answers request body",
+   "schema": "AnswerRequest",
+   "note": "one-page summary",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "34",
+   "line": 34,
+   "route": "8 POST versions request body",
+   "schema": "VersionRequest",
+   "note": "one-page summary",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "75",
+   "line": 75,
+   "route": "4 POST /v2/answers request body",
+   "schema": "AnswerRequest",
+   "note": "quickstart question",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "80",
+   "line": 80,
+   "route": "4 POST /v2/answers 200",
    "schema": "Answer",
    "note": "quickstart answer",
    "elided": [],
@@ -23,8 +65,21 @@
    "padded_ids": 0
   },
   {
-   "key": "99",
-   "line": 99,
+   "key": "98",
+   "line": 98,
+   "route": "8 POST versions request body",
+   "schema": "VersionRequest",
+   "note": "quickstart",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "102",
+   "line": 102,
    "route": "8 POST versions 200",
    "schema": "VersionFacts",
    "note": "quickstart, stored version",
@@ -39,8 +94,8 @@
    "padded_ids": 2
   },
   {
-   "key": "110",
-   "line": 110,
+   "key": "113",
+   "line": 113,
    "route": "8 POST versions 202",
    "schema": "Job",
    "note": "quickstart 202",
@@ -52,8 +107,8 @@
    "padded_ids": 1
   },
   {
-   "key": "120",
-   "line": 120,
+   "key": "123",
+   "line": 123,
    "route": "12 GET job 200",
    "schema": "Job",
    "note": "quickstart job poll",
@@ -65,10 +120,10 @@
    "padded_ids": 2
   },
   {
-   "key": "126",
-   "line": 126,
+   "key": "129",
+   "line": 129,
    "route": "8 POST versions request body",
-   "schema": "VersionRequestBody",
+   "schema": "VersionRequest",
    "note": "curl -d '{}'",
    "elided": [],
    "parse_notes": [],
@@ -78,8 +133,8 @@
    "padded_ids": 0
   },
   {
-   "key": "139",
-   "line": 139,
+   "key": "142",
+   "line": 142,
    "route": "MCP tools/call",
    "schema": "McpToolCallParams",
    "note": "get_skill",
@@ -91,8 +146,8 @@
    "padded_ids": 0
   },
   {
-   "key": "140",
-   "line": 140,
+   "key": "143",
+   "line": 143,
    "route": "MCP tools/call",
    "schema": "McpToolCallParams",
    "note": "get_data",
@@ -104,8 +159,8 @@
    "padded_ids": 0
   },
   {
-   "key": "142",
-   "line": 142,
+   "key": "145",
+   "line": 145,
    "route": "MCP get_data structuredContent",
    "schema": "VersionFacts",
    "note": "facts with kept and expires_at",
@@ -117,8 +172,8 @@
    "padded_ids": 2
   },
   {
-   "key": "142",
-   "line": 142,
+   "key": "145",
+   "line": 145,
    "route": "MCP get_data structuredContent",
    "schema": "McpGetDataResult",
    "note": "MCP get_data structuredContent, as exampled",
@@ -130,11 +185,11 @@
    "padded_ids": 2
   },
   {
-   "key": "inline:318",
-   "line": 318,
+   "key": "inline:324",
+   "line": 324,
    "route": "4",
    "schema": "AnswerRequest",
-   "note": "q",
+   "note": "question",
    "elided": [],
    "parse_notes": [],
    "outcome": "valid",
@@ -143,8 +198,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:319",
-   "line": 319,
+   "key": "inline:325",
+   "line": 325,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "parts",
@@ -156,8 +211,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:320",
-   "line": 320,
+   "key": "inline:326",
+   "line": 326,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "text edit",
@@ -169,8 +224,8 @@
    "padded_ids": 1
   },
   {
-   "key": "329",
-   "line": 329,
+   "key": "335",
+   "line": 335,
    "route": "6",
    "schema": "Dataset",
    "note": "dataset",
@@ -195,8 +250,8 @@
    "padded_ids": 3
   },
   {
-   "key": "344",
-   "line": 344,
+   "key": "350",
+   "line": 350,
    "route": "5",
    "schema": "DefinitionBase",
    "note": "grammar",
@@ -210,10 +265,10 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:365",
-   "line": 365,
+   "key": "inline:371",
+   "line": 371,
    "route": "derive",
-   "schema": "Period",
+   "schema": "DerivePeriod",
    "note": "period",
    "elided": [],
    "parse_notes": [],
@@ -223,10 +278,10 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:365b",
-   "line": 365,
+   "key": "inline:371b",
+   "line": 371,
    "route": "derive",
-   "schema": "Period",
+   "schema": "DerivePeriod",
    "note": "period",
    "elided": [],
    "parse_notes": [],
@@ -236,8 +291,8 @@
    "padded_ids": 0
   },
   {
-   "key": "368",
-   "line": 368,
+   "key": "374",
+   "line": 374,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive",
@@ -249,8 +304,8 @@
    "padded_ids": 3
   },
   {
-   "key": "inline:377",
-   "line": 377,
+   "key": "inline:383",
+   "line": 383,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "definition",
@@ -275,23 +330,30 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:378",
-   "line": 378,
+   "key": "inline:384",
+   "line": 384,
    "route": "5",
    "schema": "DatasetCreateRequest",
-   "note": "set",
+   "note": "set and clear",
    "elided": [
-    "/set"
+    "/set",
+    "/clear"
    ],
    "parse_notes": [],
    "outcome": "valid",
    "errors": [],
-   "elision_only": [],
+   "elision_only": [
+    {
+     "path": "/clear",
+     "validator": "minItems",
+     "message": "[] should be non-empty"
+    }
+   ],
    "padded_ids": 1
   },
   {
-   "key": "inline:379",
-   "line": 379,
+   "key": "inline:385",
+   "line": 385,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive",
@@ -316,8 +378,8 @@
    "padded_ids": 0
   },
   {
-   "key": "392",
-   "line": 392,
+   "key": "400",
+   "line": 400,
    "route": "10",
    "schema": "StoredVersionFacts",
    "note": "facts",
@@ -340,8 +402,8 @@
    "padded_ids": 2
   },
   {
-   "key": "439",
-   "line": 439,
+   "key": "458",
+   "line": 458,
    "route": "12",
    "schema": "Job",
    "note": "job",
@@ -353,10 +415,10 @@
    "padded_ids": 2
   },
   {
-   "key": "inline:443",
-   "line": 443,
+   "key": "inline:462",
+   "line": 462,
    "route": "12",
-   "schema": "JobResultInline",
+   "schema": "JobResult",
    "note": "result",
    "elided": [],
    "parse_notes": [],
@@ -366,8 +428,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:449",
-   "line": 449,
+   "key": "inline:468",
+   "line": 468,
    "route": "13",
    "schema": "Node",
    "note": "node",
@@ -379,8 +441,8 @@
    "padded_ids": 0
   },
   {
-   "key": "464",
-   "line": 464,
+   "key": "483",
+   "line": 483,
    "route": "18",
    "schema": "Card",
    "note": "card",
@@ -394,8 +456,8 @@
    "padded_ids": 5
   },
   {
-   "key": "inline:474",
-   "line": 474,
+   "key": "inline:493",
+   "line": 493,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "page",
@@ -407,9 +469,22 @@
    "padded_ids": 2
   },
   {
-   "key": "501",
-   "line": 501,
-   "route": "3",
+   "key": "515",
+   "line": 515,
+   "route": "4",
+   "schema": "AnswerRequest",
+   "note": "a",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "522",
+   "line": 522,
+   "route": "4",
    "schema": "SseAccepted",
    "note": "accepted",
    "elided": [],
@@ -420,9 +495,9 @@
    "padded_ids": 0
   },
   {
-   "key": "504",
-   "line": 504,
-   "route": "3",
+   "key": "525",
+   "line": 525,
+   "route": "4",
    "schema": "Part",
    "note": "part",
    "elided": [],
@@ -433,9 +508,9 @@
    "padded_ids": 1
   },
   {
-   "key": "507",
-   "line": 507,
-   "route": "3",
+   "key": "528",
+   "line": 528,
+   "route": "4",
    "schema": null,
    "note": "result elided",
    "elided": [],
@@ -443,8 +518,8 @@
    "outcome": "skipped"
   },
   {
-   "key": "527",
-   "line": 527,
+   "key": "548",
+   "line": 548,
    "route": "7",
    "schema": "OptionPage",
    "note": "b",
@@ -458,8 +533,8 @@
    "padded_ids": 0
   },
   {
-   "key": "531",
-   "line": 531,
+   "key": "552",
+   "line": 552,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "b",
@@ -471,8 +546,8 @@
    "padded_ids": 1
   },
   {
-   "key": "535",
-   "line": 535,
+   "key": "556",
+   "line": 556,
    "route": "5 201",
    "schema": "Dataset",
    "note": "b",
@@ -486,8 +561,21 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:538",
-   "line": 538,
+   "key": "inline:559",
+   "line": 559,
+   "route": "5",
+   "schema": "DatasetCreateRequest",
+   "note": "b, clear",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "inline:561",
+   "line": 561,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "b",
@@ -499,8 +587,21 @@
    "padded_ids": 1
   },
   {
-   "key": "569",
-   "line": 569,
+   "key": "588",
+   "line": 588,
+   "route": "8 POST versions request body",
+   "schema": "VersionRequest",
+   "note": "d",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "593",
+   "line": 593,
    "route": "8 202",
    "schema": "Job",
    "note": "d",
@@ -512,8 +613,8 @@
    "padded_ids": 1
   },
   {
-   "key": "574",
-   "line": 574,
+   "key": "598",
+   "line": 598,
    "route": "12 200",
    "schema": "Job",
    "note": "d",
@@ -525,8 +626,8 @@
    "padded_ids": 2
   },
   {
-   "key": "596",
-   "line": 596,
+   "key": "620",
+   "line": 620,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "f",
@@ -538,8 +639,8 @@
    "padded_ids": 1
   },
   {
-   "key": "601",
-   "line": 601,
+   "key": "625",
+   "line": 625,
    "route": "5 201",
    "schema": "Dataset",
    "note": "f",
@@ -553,8 +654,21 @@
    "padded_ids": 1
   },
   {
-   "key": "618",
-   "line": 618,
+   "key": "632",
+   "line": 632,
+   "route": "8 POST versions request body",
+   "schema": "VersionRequest",
+   "note": "f",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "643",
+   "line": 643,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "g",
@@ -566,8 +680,8 @@
    "padded_ids": 1
   },
   {
-   "key": "624",
-   "line": 624,
+   "key": "649",
+   "line": 649,
    "route": "16 201",
    "schema": "Card",
    "note": "g",
@@ -581,8 +695,8 @@
    "padded_ids": 2
   },
   {
-   "key": "631",
-   "line": 631,
+   "key": "656",
+   "line": 656,
    "route": "19",
    "schema": "CardPatch",
    "note": "g",
@@ -594,8 +708,8 @@
    "padded_ids": 0
   },
   {
-   "key": "635",
-   "line": 635,
+   "key": "660",
+   "line": 660,
    "route": "19 412",
    "schema": "Problem",
    "note": "g",
@@ -607,8 +721,8 @@
    "padded_ids": 0
   },
   {
-   "key": "655",
-   "line": 655,
+   "key": "680",
+   "line": 680,
    "route": "16",
    "schema": "CardCreateRequest",
    "note": "h",
@@ -620,8 +734,8 @@
    "padded_ids": 2
   },
   {
-   "key": "668",
-   "line": 668,
+   "key": "693",
+   "line": 693,
    "route": "10 410",
    "schema": "Problem",
    "note": "h",
@@ -633,9 +747,9 @@
    "padded_ids": 0
   },
   {
-   "key": "679",
-   "line": 679,
-   "route": "3 200",
+   "key": "704",
+   "line": 704,
+   "route": "4 200",
    "schema": "Answer",
    "note": "i",
    "elided": [],
@@ -646,9 +760,9 @@
    "padded_ids": 2
   },
   {
-   "key": "690",
-   "line": 690,
-   "route": "3 503",
+   "key": "715",
+   "line": 715,
+   "route": "4 503",
    "schema": "Problem",
    "note": "i",
    "elided": [],
@@ -659,9 +773,9 @@
    "padded_ids": 0
   },
   {
-   "key": "695",
-   "line": 695,
-   "route": "3 429",
+   "key": "720",
+   "line": 720,
+   "route": "4 429",
    "schema": "Problem",
    "note": "i",
    "elided": [],
@@ -672,8 +786,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:765",
-   "line": 765,
+   "key": "inline:791",
+   "line": 791,
    "route": "page lists",
    "schema": "Page",
    "note": "pagination",
@@ -685,6 +799,139 @@
    "errors": [],
    "elision_only": [],
    "padded_ids": 0
+  }
+ ],
+ "negative": [
+  {
+   "name": "set with roles not an object",
+   "schema": "DefinitionSet",
+   "instance": {
+    "roles": 42
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/roles",
+     "validator": "type",
+     "message": "42 is not of type 'object'"
+    }
+   ]
+  },
+  {
+   "name": "rank without its arguments",
+   "schema": "DeriveStep",
+   "instance": {
+    "as": "x",
+    "op": "rank"
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "required",
+     "message": "'input' is a required property"
+    },
+    {
+     "path": "/",
+     "validator": "required",
+     "message": "'by' is a required property"
+    }
+   ]
+  },
+  {
+   "name": "rank with an argument of another op",
+   "schema": "DeriveStep",
+   "instance": {
+    "as": "x",
+    "op": "rank",
+    "input": "a",
+    "operation": "quotient"
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('operation' was unexpected)"
+    },
+    {
+     "path": "/",
+     "validator": "required",
+     "message": "'by' is a required property"
+    }
+   ]
+  },
+  {
+   "name": "candidates part without candidates",
+   "schema": "Part",
+   "instance": {
+    "index": 0,
+    "status": "candidates"
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "required",
+     "message": "'candidates' is a required property"
+    }
+   ]
+  },
+  {
+   "name": "succeeded job without result",
+   "schema": "Job",
+   "instance": {
+    "id": "job_01JF4ZK8Q2M7N3P5R6S8T9V0W1",
+    "status": "succeeded"
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/status",
+     "validator": "enum",
+     "message": "'succeeded' is not one of ['queued', 'running']"
+    }
+   ]
+  },
+  {
+   "name": "version request body with a member",
+   "schema": "VersionRequest",
+   "instance": {
+    "typo": 1
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('typo' was unexpected)"
+    },
+    {
+     "path": "/",
+     "validator": "maxProperties",
+     "message": "{'typo': 1} is expected to be empty"
+    }
+   ]
+  },
+  {
+   "name": "answer request with the retired q",
+   "schema": "AnswerRequest",
+   "instance": {
+    "q": "ODA to Kenya"
+   },
+   "outcome": "refused",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('q' was unexpected)"
+    },
+    {
+     "path": "/",
+     "validator": "required",
+     "message": "'question' is a required property"
+    }
+   ]
   }
  ],
  "code_audit": {
@@ -777,17 +1024,10 @@
     "uncovered": []
    },
    {
-    "route": "GET /v2/answers",
-    "x-route": 3,
-    "missing_extensions": [],
-    "codes": 7,
-    "uncovered": []
-   },
-   {
     "route": "POST /v2/answers",
     "x-route": 4,
     "missing_extensions": [],
-    "codes": 9,
+    "codes": 11,
     "uncovered": []
    },
    {
@@ -932,10 +1172,11 @@
   "#/paths//v2/datasets/{id}/get/responses/308",
   "#/paths//v2/datasets/{id}/options/get/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/versions/post/x-problem-codes-guessed",
-  "#/paths//v2/datasets/{id}/versions/post/parameters/4",
+  "#/paths//v2/datasets/{id}/versions/post/parameters/2",
   "#/paths//v2/cards/post/x-problem-codes-guessed",
   "#/paths//v2/cards/{id}/get/x-problem-codes-guessed",
   "#/paths//v2/cards/{id}/patch/x-problem-codes-guessed",
+  "#/components/headers/CardETag",
   "#/components/schemas/Token",
   "#/components/schemas/Token/properties/segment",
   "#/components/schemas/Assumption/properties/value",
@@ -943,16 +1184,20 @@
   "#/components/schemas/Departure/properties/served",
   "#/components/schemas/AnswerStep",
   "#/components/schemas/Coverage/properties/held_back",
+  "#/components/schemas/Edit",
+  "#/components/schemas/EditClear",
   "#/components/schemas/AnswerRequest/oneOf/1/properties/parts/items/properties/entities",
   "#/components/schemas/SseAccepted",
   "#/components/schemas/SseInterpretation",
   "#/components/schemas/Dataset/properties/based_on",
-  "#/components/schemas/DefinitionBase/properties/window/properties/include",
-  "#/components/schemas/DefinitionBase/properties/facets",
   "#/components/schemas/DefinitionBase/properties/family",
+  "#/components/schemas/DefinitionShape/oneOf/0/properties/slots",
+  "#/components/schemas/DefinitionWindow/properties/include",
+  "#/components/schemas/DefinitionFacets",
   "#/components/schemas/DefinitionDerived",
   "#/components/schemas/DeriveStep",
-  "#/components/schemas/DeriveStep/properties/where",
+  "#/components/schemas/AggregateStep/properties/operation",
+  "#/components/schemas/FilterStep/properties/where",
   "#/components/schemas/OptionItem/properties/coverage",
   "#/components/schemas/VersionFactsBase/properties/next_page_token",
   "#/components/schemas/VersionFactsBase/properties/preview/items",
@@ -981,6 +1226,7 @@
   "#/components/schemas/MemberPage",
   "#/components/schemas/CardPage/properties/items/items",
   "#/components/schemas/ServiceDocument",
-  "#/components/schemas/McpToolCallParams"
+  "#/components/schemas/McpToolCallParams",
+  "#/components/schemas/McpFacts"
  ]
 }
