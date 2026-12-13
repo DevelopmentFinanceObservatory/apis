@@ -160,7 +160,7 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
     `LiveGraphClient` cache key matches and no duplicate POST is issued. Recording
     starts at `materialise()` to exclude the earlier existence-only probe.
     """
-    from dfo_apis.search.retrieval.clients.graph import _force_full_facets
+    from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
     from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
     from search.engine.region import related_read
 
@@ -174,7 +174,7 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
             self.effective_needs_dates_seen: list[bool] = []
 
         def observation_facets_batch(self, stat_vars, entities, needs_dates=False, **kwargs):
-            self.effective_needs_dates_seen.append(needs_dates or _force_full_facets.get())
+            self.effective_needs_dates_seen.append(needs_dates or force_full_facets_var.get())
             return super().observation_facets_batch(
                 stat_vars, entities, needs_dates=needs_dates, **kwargs
             )

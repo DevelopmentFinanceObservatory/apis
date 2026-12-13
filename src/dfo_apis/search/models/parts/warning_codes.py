@@ -196,7 +196,7 @@ DATE_COVERAGE_PARTIAL = "date_coverage_partial"
 _INCOHERENT_WITH_GROUNDED_NEAR_MATCH = frozenset({"entity_not_resolved", "variable_not_resolved"})
 
 
-def _elect_no_data_reason(
+def elect_candidate_no_data_reason(
     *candidates: NoDataReason | None,
     fallback: NoDataReason,
     grounded_near_match: bool = False,

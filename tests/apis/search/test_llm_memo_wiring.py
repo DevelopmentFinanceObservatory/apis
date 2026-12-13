@@ -168,7 +168,7 @@ def wired(monkeypatch):
         search_logger.setLevel(logging.INFO)
         search_logger.addHandler(capture)
     app, replay_client, graph, materialise_graph, sdmx = _build()
-    monkeypatch.setattr(llm_module, "_get_client", lambda: replay_client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: replay_client)
     monkeypatch.setattr(llm_module, "warm", AsyncMock())
     # The app's own LLM symbol, restored to the real class.
     monkeypatch.setattr(app_module, "LLM", llm_module.LLM)
@@ -325,7 +325,7 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             # call that resolves _get_client at startup; every later call
             # resolves it through the patched module attribute.
             monkeypatch.setattr(
-                "dfo_apis.search.runtime.clients.llm._get_client", lambda: replay_client
+                "dfo_apis.search.runtime.clients.llm.get_client", lambda: replay_client
             )
             _body(_resolve(plain_client, sse=False))
             _body(_resolve(plain_client, sse=False))

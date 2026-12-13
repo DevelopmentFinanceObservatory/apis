@@ -1210,7 +1210,7 @@ def _offline(pac: bool | None) -> Iterator[None]:
             exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
         )
         overridden = config.SearchSettings.model_validate({**base, "seam_default": pac})
-        with patch.object(config, "_SETTINGS", overridden):
+        with patch.object(config, "SETTINGS", overridden):
             yield
 
 

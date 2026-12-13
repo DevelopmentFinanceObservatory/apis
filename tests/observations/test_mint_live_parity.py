@@ -772,7 +772,7 @@ def test_the_frozen_observations_equal_the_live_preview(
     """`check_live` first asserts the live preview shows what the case covers, so an upstream
     that stops exercising it fails rather than passing trivially."""
     if caps is not None:
-        monkeypatch.setattr(dfo_apis.search.runtime.observation_settings, "_SETTINGS", caps)
+        monkeypatch.setattr(dfo_apis.search.runtime.observation_settings, "SETTINGS", caps)
     bind_catalogue(_catalogue(upstream))
     spec = _resolve_live(upstream)
     check_live(spec)

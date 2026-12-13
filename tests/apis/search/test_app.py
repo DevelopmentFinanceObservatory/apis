@@ -942,7 +942,7 @@ class TestFacetAxisVersioning:
     def test_higher_schema_version_facet_axis_is_unsupported_schema_version_422(self, monkeypatch):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab.FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(
@@ -967,7 +967,7 @@ class TestFacetAxisVersioning:
     def test_bad_schema_version_and_higher_facet_axis_both_present_lands_one_422(self, monkeypatch):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab.FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(
@@ -1017,7 +1017,7 @@ class TestFacetAxisVersioning:
     ):
 
         monkeypatch.setitem(
-            dfo_apis.search.models.terms.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
+            dfo_apis.search.models.terms.vocab.FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99
         )
         client = make_client()
         resp = client.post(

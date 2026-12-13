@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import (
-    _expand_values,
+    expand_values,
     identity_query,
     members_by_value,
     source_binding,
@@ -39,7 +39,7 @@ def _covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
     equality because their expansion is empty."""
     if not posted:
         return False
-    return set(vals) <= set(_expand_values(get_index(), posted))
+    return set(vals) <= set(expand_values(get_index(), posted))
 
 
 def _phase_build_bindings(state: _PromoteState) -> None:
@@ -94,7 +94,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
                     )
                     posted = multi_value_edits[b.property_dcid]
                     filtered_vals = [
-                        v for v in posted if not asserted.isdisjoint(_expand_values(index, [v]))
+                        v for v in posted if not asserted.isdisjoint(expand_values(index, [v]))
                     ]
                     if uncarried := [v for v in posted if v not in filtered_vals]:
                         drop_posted_values(state, b.property_dcid, uncarried)
@@ -113,7 +113,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
         for prop, vals in state.edits.items():
             if len(vals) != 1:
                 continue
-            posted_or_below = {*vals, *_expand_values(index, vals)}
+            posted_or_below = {*vals, *expand_values(index, vals)}
             drafts = [b for b in bindings if b.property_dcid == prop]
             if all(b.value_dcids and set(b.value_dcids) <= posted_or_below for b in drafts):
                 continue

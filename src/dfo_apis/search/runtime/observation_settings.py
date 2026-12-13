@@ -58,13 +58,13 @@ class ObservationSettings(BaseSettings):
 
 # Built on first read, after `dfo_apis.search.runtime.config` has loaded `.env` into the environment. A
 # test fixture installs a different instance with
-# `monkeypatch.setattr(dfo_apis.search.runtime.observation_settings, "_SETTINGS", ObservationSettings(...))`.
-_SETTINGS: ObservationSettings | None = None
+# `monkeypatch.setattr(dfo_apis.search.runtime.observation_settings, "SETTINGS", ObservationSettings(...))`.
+SETTINGS: ObservationSettings | None = None
 
 
 def observation_settings() -> ObservationSettings:
     """Return the process-wide `ObservationSettings` object, building it on first use."""
-    global _SETTINGS
-    if _SETTINGS is None:
-        _SETTINGS = ObservationSettings()
-    return _SETTINGS
+    global SETTINGS
+    if SETTINGS is None:
+        SETTINGS = ObservationSettings()
+    return SETTINGS

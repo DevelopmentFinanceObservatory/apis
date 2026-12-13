@@ -90,7 +90,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
@@ -676,7 +676,7 @@ async def list_options(
     catalogue = current_catalogue()
     # Separate worker hops provide a cancellation boundary. An elapsed deadline maps to 504.
     deadline = time.monotonic() + settings().request_timeout_s
-    target = await _await_bounded(
+    target = await await_bounded(
         asyncio.to_thread(
             resolve_options_target,
             body,
@@ -715,7 +715,7 @@ async def list_options(
         # cuts a result others reuse. get_or_compute bounds this request's wait.
         computed = await options_response_cache.get_or_compute(key, _compute, deadline=deadline)
     else:
-        computed = await _await_bounded(asyncio.to_thread(_compute, deadline), deadline=deadline)
+        computed = await await_bounded(asyncio.to_thread(_compute, deadline), deadline=deadline)
 
     # Rebuild diagnostics per request so trace ID and timing describe this call.
     diagnostics = make_diagnostics(engine_build, list(computed.warnings), {}, now_ms() - start_ms)

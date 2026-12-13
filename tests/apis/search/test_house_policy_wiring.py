@@ -2033,9 +2033,9 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
         return httpx2.Response(503)
 
     transport = httpx2.MockTransport(stall)
-    monkeypatch.setattr(jev_client, "_CLIENT", build_client(settings, transport=transport))
-    monkeypatch.setattr(jev_client, "_BREAKER", CircuitBreaker())
-    monkeypatch.setattr(jev_client, "_SEMAPHORES", LoopLocal())
+    monkeypatch.setattr(jev_client, "CLIENT", build_client(settings, transport=transport))
+    monkeypatch.setattr(jev_client, "BREAKER", CircuitBreaker())
+    monkeypatch.setattr(jev_client, "SEMAPHORES", LoopLocal())
     monkeypatch.setattr(jev_module, "call_ceiling", lambda ceiling, deadline: min(ceiling, 0.3))
     monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder())
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")

@@ -63,7 +63,7 @@ from dfo_apis.search.models.terms.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ScopeAxis,
 )
-from dfo_apis.search.scope.axes.provider import _window_days
+from dfo_apis.search.scope.axes.provider import window_days
 from dfo_apis.search.scope.axes.region import policy_members_between, policy_members_throughout
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
@@ -302,7 +302,7 @@ def _outside(
     (`region.policy_members_throughout`), as Korea is not of the DAC's before 2010. A window
     open at either end reads the part's data `years` there, where the snapshot records
     them."""
-    first, last = _window_days(window)
+    first, last = window_days(window)
     if years is not None and first == date.min:
         first = date(years[0], 1, 1)
     if years is not None and last == date.max:

@@ -87,9 +87,9 @@ def build_materialise_sdmx_client(
 # at most 40 statistical variables on recall and 200 on resubmit.
 # The latter fits 200 statistical variables by 200-250 places in one request.
 # Measurements cover dev only.
-_FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
+FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
 
-_FACET_PROBE_SEMAPHORE = threading.BoundedSemaphore(config.settings().facet_probe_total_concurrency)
+FACET_PROBE_SEMAPHORE = threading.BoundedSemaphore(config.settings().facet_probe_total_concurrency)
 """Process-wide limit for concurrent ``/v2/observation`` facet probes.
 
 Each chunk holds a permit only during its POST. Acquisition waits up to
@@ -112,7 +112,7 @@ def observation_facets_via_materialise(
     and values under ``needs_dates``.
 
     Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
-    chunked by ``max(1, _FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
+    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
     Chunks submit concurrently. Results are consumed in submission order, and
     the first failure in that order wins. Each POST has the shared semaphore
     for its duration.
@@ -129,7 +129,7 @@ def observation_facets_via_materialise(
         return {}
 
     deadline = bounded_deadline(deadline)
-    chunk_size = max(1, _FACET_PROBE_MAX_PAIRS_PER_POST // len(entities_list))
+    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities_list))
     chunks = [stat_vars_list[i : i + chunk_size] for i in range(0, len(stat_vars_list), chunk_size)]
 
     def _fetch_chunk(chunk: list[str]) -> dict[str, dict[str, list[Facet]]]:
@@ -142,7 +142,7 @@ def observation_facets_via_materialise(
                     "facet-probe deadline already passed before acquiring a permit"
                 )
             wait = min(config.settings().graph_timeout_s, remaining)
-        if not _FACET_PROBE_SEMAPHORE.acquire(timeout=wait):
+        if not FACET_PROBE_SEMAPHORE.acquire(timeout=wait):
             if deadline is not None and deadline - time.monotonic() <= 0:
                 raise GraphDeadlineExceededError(
                     f"facet-probe permit not acquired within {wait}s "
@@ -158,7 +158,7 @@ def observation_facets_via_materialise(
                 stat_vars=chunk, entities=entities_list, needs_dates=needs_dates, deadline=deadline
             )
         finally:
-            _FACET_PROBE_SEMAPHORE.release()
+            FACET_PROBE_SEMAPHORE.release()
 
     try:
         if len(chunks) == 1:

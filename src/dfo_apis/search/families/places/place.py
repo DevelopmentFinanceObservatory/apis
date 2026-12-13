@@ -188,7 +188,7 @@ class ConsultedPresence:
         self, members: Iterable[str], *, own: Collection[str]
     ) -> dict[str, tuple[str, ...]]:
         """The places a cache warm reads each of `members` at: each of them in `own`, the
-        statistical variables the resolve reads at their scope (`standard_members._member_places`), at that
+        statistical variables the resolve reads at their scope (`standard_members.member_places`), at that
         scope. A warm decides nothing, so it notes nothing."""
         return {sv: self._presence.scope(sv).places for sv in members if sv in own}
 

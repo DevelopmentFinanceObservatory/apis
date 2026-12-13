@@ -18,19 +18,19 @@ from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
     CandidateMenu,
-    _slot_name,
     _UniversalBindOutput,
     grounded_drafts,
     rank_elected,
+    slot_name,
     sole_option_properties,
     split_stray_bindings,
     stated_reading,
 )
 from dfo_apis.search.binding.bind_repair import (
-    _label_has_negated_occurrence,
-    _label_named_in_text,
-    _label_negated_in_text,
-    _names_trigger_word,
+    label_has_negated_occurrence,
+    label_named_in_text,
+    label_negated_in_text,
+    names_trigger_word,
 )
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
@@ -146,15 +146,15 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
     GoverningConnective,
     NamedMeasure,
     QualifierSpan,
-    _all_normalized_text_ranges,
-    _match_source,
-    _normalize,
-    _ranges_overlap,
-    _row_system,
+    all_normalized_text_ranges,
     bindable_codes,
     joins,
+    match_source,
     names_plain_name,
+    normalize,
     plural_forms,
+    ranges_overlap,
+    row_system,
     slot_noun_named,
     with_role_preposition,
 )
@@ -197,7 +197,7 @@ from dfo_apis.search.reading.words.function_words import (
 )
 from dfo_apis.search.reading.words.role_text import names_flow_parties
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     default_families_of,
@@ -595,7 +595,7 @@ def _named_measure_nouns(
         occurrences = tuple(
             occurrence
             for occurrence in name.occurrences
-            if not any(_ranges_overlap(occurrence, span) for span in owned)
+            if not any(ranges_overlap(occurrence, span) for span in owned)
         )
         if alternatives and occurrences:
             spans.append(NamedMeasure(alternatives, occurrences))
@@ -634,7 +634,7 @@ def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDr
                 if token.kind == "word"
                 and start <= token.start
                 and token.end <= end
-                and not any(_ranges_overlap((token.start, token.end), span) for span in owned)
+                and not any(ranges_overlap((token.start, token.end), span) for span in owned)
             )
         )
         for start, end in token_occurrences(tokens, words.replace("-", " "))
@@ -767,7 +767,7 @@ def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) ->
                 default.code
                 for default in declaration.defaults
                 if any(
-                    _names_trigger_word(default.when_named, text)
+                    names_trigger_word(default.when_named, text)
                     for text in texts
                     if text is not None
                 )
@@ -996,7 +996,7 @@ def _outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozen
     """
     if unit_text is None:
         return phrases
-    unit = f" {_normalize(unit_text)} "
+    unit = f" {normalize(unit_text)} "
     return frozenset(phrase for phrase in phrases if f" {phrase} " not in unit)
 
 
@@ -2405,7 +2405,7 @@ def _unread_qualifier_runs(
     found = [
         occurrence
         for qualifier in recorded
-        for occurrence in _all_normalized_text_ranges(qualifier.text, variable)
+        for occurrence in all_normalized_text_ranges(qualifier.text, variable)
     ]
     unread_runs: list[_UnreadRun] = []
     for span in state.variable_spans_in_every_system:
@@ -2428,7 +2428,7 @@ def _unread_qualifier_runs(
         unread_runs.extend(
             _UnreadRun(start, end, span)
             for start, end in runs
-            if not any(_ranges_overlap((start, end), occurrence) for occurrence in found)
+            if not any(ranges_overlap((start, end), occurrence) for occurrence in found)
         )
     return unread_runs
 
@@ -2987,7 +2987,7 @@ def _measure_query_matches(
         if len({m.code_dcid for m in axis_matches}) == 1:
             named.append(axis_matches[0])
         else:
-            refused_phrases.update(_normalize(m.matched_text) for m in axis_matches)
+            refused_phrases.update(normalize(m.matched_text) for m in axis_matches)
     return tuple(named), frozenset(refused_phrases)
 
 
@@ -3089,16 +3089,16 @@ def _sidecar_ties(qualifiers: Sequence[CodedQualifier]) -> list[QualifierTie]:
         for span in coded.spans:
             if len(span.rows) < 2 or not all(isinstance(row, CodeRow) for row in span.rows):
                 continue
-            candidate_norm = _normalize(span.matched_text)
+            candidate_norm = normalize(span.matched_text)
             ties.append(
                 QualifierTie(
                     matched_text=span.matched_text,
                     rows=tuple(
                         QualifierMatch(
-                            code_system=_row_system(row),
+                            code_system=row_system(row),
                             code_dcid=row.dcid,
                             label=row.label,
-                            source=_match_source(row, candidate_norm),
+                            source=match_source(row, candidate_norm),
                             matched_text=span.matched_text,
                         )
                         for row in span.rows
@@ -3202,15 +3202,15 @@ def _match_query_qualifiers(
     """
     sidecar_matches = [match for coded in qualifiers or () for match in coded.matches]
     sidecar_ties = _sidecar_ties(qualifiers or ())
-    phrases = {_normalize(match.matched_text) for match in sidecar_matches}
-    phrases |= {_normalize(tie.matched_text) for tie in sidecar_ties}
+    phrases = {normalize(match.matched_text) for match in sidecar_matches}
+    phrases |= {normalize(tie.matched_text) for tie in sidecar_ties}
     matches: dict[frozenset[str], tuple[QualifierMatch, ...]] = {}
     ties: dict[frozenset[str], tuple[QualifierTie, ...]] = {}
     for vocabulary in dict.fromkeys(vocabularies):
         readings = [text.by_vocabulary[vocabulary] for text in sources.texts]
         for reading in readings[: sources.owned]:
-            phrases.update(_normalize(match.matched_text) for match in reading.matches)
-            phrases.update(_normalize(tie.matched_text) for tie in reading.ties)
+            phrases.update(normalize(match.matched_text) for match in reading.matches)
+            phrases.update(normalize(tie.matched_text) for tie in reading.ties)
 
         # Only the variable's matches keep their offsets (`QualifierMatch.start`).
         read_matches = readings[0].matches + tuple(
@@ -3565,7 +3565,7 @@ def _admitted_qualifier_phrases(matches: tuple[QualifierMatch, ...]) -> frozense
 
     Substring matching could hide a warning for a broader dropped phrase.
     """
-    return frozenset(_normalize(m.matched_text) for m in matches)
+    return frozenset(normalize(m.matched_text) for m in matches)
 
 
 def _qualifier_disposition(
@@ -5033,7 +5033,7 @@ def value_requirements(
     the code index knows (`CodeIndex.code_by_dcid`) is the code readers', so "health" is
     the reading of purpose 120 alone. A requirement keeps the code systems of the code
     terms its words overlap, read in every code system, for the judge. A value a negated or
-    excluded occurrence names (`_label_has_negated_occurrence`) is left to the exclusion
+    excluded occurrence names (`label_has_negated_occurrence`) is left to the exclusion
     readers. A value whose words lie strictly inside the words of another value of its
     property is no requirement (`_outside_wider_names`): "public or publicly guaranteed"
     names that value, and not also Publicly guaranteed.
@@ -5082,9 +5082,9 @@ def value_requirements(
         occurrences = [
             occurrence
             for occurrence in token_occurrences(tokens, label)
-            if not any(_ranges_overlap(occurrence, other) for other in read)
+            if not any(ranges_overlap(occurrence, other) for other in read)
         ]
-        if occurrences and not _label_has_negated_occurrence(label, variable):
+        if occurrences and not label_has_negated_occurrence(label, variable):
             for occurrence in occurrences:
                 named[occurrence] |= values
     named = _outside_wider_names(named)
@@ -5102,11 +5102,7 @@ def value_requirements(
             rule=ValueRule(
                 values=frozenset(values),
                 code_systems=frozenset().union(
-                    *(
-                        systems
-                        for span, systems in code_spans
-                        if _ranges_overlap((start, end), span)
-                    )
+                    *(systems for span, systems in code_spans if ranges_overlap((start, end), span))
                 ),
             ),
             departure=unapplied_departure(
@@ -5343,7 +5339,7 @@ def _unnamed_bound_code_words(
 
     unindexed = frozenset().union(
         *(
-            _label_words(_humanize_ref(dcid, value_labels.get(dcid)))
+            _label_words(humanize_ref(dcid, value_labels.get(dcid)))
             for dcid in unnamed
             if index.code_by_dcid(dcid) is None
         )
@@ -5383,15 +5379,15 @@ def _unsupported_records(
     every mode, since "compare aid to health and education" would otherwise bind the set
     {120, 110} as a union.
     """
-    already = {_normalize(record.text) for record in recorded}
+    already = {normalize(record.text) for record in recorded}
     records: list[ResolvedQualifier] = []
     for connective, compares_two in combination.unsupported:
         if compares_two == gated:
             continue
         text = state.variable[connective.start : connective.end]
-        if _normalize(text) in already:
+        if normalize(text) in already:
             continue
-        already.add(_normalize(text))
+        already.add(normalize(text))
         records.append(
             ResolvedQualifier(
                 text=text,
@@ -5505,11 +5501,11 @@ def _resolve_query_qualifiers(state: ResolveState) -> list[ResolvedQualifier]:
     resolved = _query_records(state)
     if settings().qualifier_coverage == "refuse":
         resolved.extend(_coverage_records(state, resolved))
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     resolved.extend(
         requirement.term
         for requirement in state.stray_requirements
-        if requirement.refuses and _normalize(requirement.term.text) not in already_recorded
+        if requirement.refuses and normalize(requirement.term.text) not in already_recorded
     )
     return resolved
 
@@ -5569,9 +5565,9 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         )
     resolved.extend(_model_records(chosen, combination, bound_values, index))
 
-    already_recorded = frozenset(_normalize(q.text) for q in resolved)
+    already_recorded = frozenset(normalize(q.text) for q in resolved)
     for tie in state.admitted_ties:
-        if _normalize(tie.matched_text) in already_recorded:
+        if normalize(tie.matched_text) in already_recorded:
             continue
         if not any(row.code_system in declared for row in tie.rows):
             continue
@@ -5586,10 +5582,10 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         )
 
     # Sidecar offsets index each coded phrase. ``variable`` ranges stay separate.
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     for coded in state.qualifiers or ():
         for span in coded.spans:
-            normalized_phrase = _normalize(span.matched_text)
+            normalized_phrase = normalize(span.matched_text)
             if normalized_phrase in already_recorded:
                 continue
             code_rows = [
@@ -5624,11 +5620,11 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
             continue
         if _names_answering_dataset(phrase, state, index):
             continue
-        phrase_ranges = _all_normalized_text_ranges(phrase, state.variable)
+        phrase_ranges = all_normalized_text_ranges(phrase, state.variable)
         if not phrase_ranges:
             continue
         if any(
-            _ranges_overlap(phrase_range, occ)
+            ranges_overlap(phrase_range, occ)
             for phrase_range in phrase_ranges
             for occ in occupied_ranges
         ):
@@ -5637,7 +5633,7 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
             ResolvedQualifier(text=phrase, named=[], slot=None, disposition="no_vocabulary")
         )
 
-    already_recorded = {_normalize(q.text) for q in resolved}
+    already_recorded = {normalize(q.text) for q in resolved}
     no_vocabulary_terms = frozenset(
         term
         for prop in declared
@@ -5654,14 +5650,14 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 *(
                     occurrence
                     for code_phrase in code_phrases
-                    for occurrence in _all_normalized_text_ranges(code_phrase, text)
+                    for occurrence in all_normalized_text_ranges(code_phrase, text)
                 ),
                 *((span.start, span.end) for span in place_spans(text, places)),
             ]
             for phrase in match_unsupported_qualifier_phrases(
                 text, terms=no_vocabulary_terms, read=read
             ):
-                normalized_phrase = _normalize(phrase)
+                normalized_phrase = normalize(phrase)
                 if normalized_phrase in already_recorded:
                     continue
                 resolved.append(
@@ -5807,7 +5803,7 @@ def _open_breakdown_slots(
     A breakdown span is the words after "by", "across" or "for each", up to the next such
     connective, a number or one of `entities`, less function words and filler nouns
     (`qualifier_match.breakdown_spans`). A span names a slot when one of its words is a
-    word of the slot's name (`bind._slot_name`) and each other word is a word of that
+    word of the slot's name (`bind.slot_name`) and each other word is a word of that
     name or of the label of a value in the slot's taxonomy (`_slot_vocabulary`). "By
     wealth quintile in Kenya" names the "Wealth quantile" slot through "wealth", with
     "quintile" from its value "Highest quintile". "Across Africa" names no slot, whatever
@@ -5957,7 +5953,7 @@ def _breakdown_words(
         frozenset(span.words)
         for text in dict.fromkeys(texts)
         for span in breakdown_spans(text, stops=entities, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
-        if not _label_negated_in_text(span.phrase, text)
+        if not label_negated_in_text(span.phrase, text)
         and (_names_each(span.phrase) or (ranks_only and "all" not in _folded_words(span.phrase)))
     ]
     return (*phrases, *spans)
@@ -5970,7 +5966,7 @@ def _property_name_words(prop: str) -> frozenset[str]:
     index = get_index()
     declaration = index.declarations.get(prop)
     plain = index.slot_plain_names.get(prop) or (declaration.plain_name if declaration else "")
-    return _content_words(plain) | _content_words(_humanize_ref(prop, None))
+    return _content_words(plain) | _content_words(humanize_ref(prop, None))
 
 
 def _slot_properties(shape: ShapeDraft) -> frozenset[str]:
@@ -6001,7 +5997,7 @@ def _folded_words(phrase: str) -> frozenset[str]:
 def _slot_vocabulary(
     slot: SlotKeyDraft, shape_draft: ShapeDraft
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """The casefolded words of `slot`'s name (`bind._slot_name`) and of its values' labels,
+    """The casefolded words of `slot`'s name (`bind.slot_name`) and of its values' labels,
     less function words and filler nouns. A value's label is its code row's on a shape
     whose taxonomy the index sources, else its graph label (`ShapeDraft.value_labels`)
     without its property's name (`dfo_data_tools.indexes.code_index.views.labels.without_property_suffix`)."""
@@ -6026,7 +6022,7 @@ def _slot_vocabulary(
             and folded not in BREAKDOWN_FILLER_NOUNS
         )
 
-    return content_words(_slot_name(slot)), frozenset().union(*map(content_words, labels))
+    return content_words(slot_name(slot)), frozenset().union(*map(content_words, labels))
 
 
 def _has_word(word: str, words: AbstractSet[str]) -> bool:
@@ -7555,7 +7551,7 @@ def _jev_of(state: ResolveState) -> JevBinder | None:
 def _house_move_slots(pick: ShapeDraft, added: ShapeDraft) -> tuple[tuple[str, str], ...]:
     """The slots `pick` keys by and `added`, a shape of another dataset, lacks, in
     `pick`'s slot order: each slot's property dcid and the noun a question names it by
-    (`bind._slot_name`). The house move asks whether the query splits or narrows the
+    (`bind.slot_name`). The house move asks whether the query splits or narrows the
     measure by each (`_judge_move`), so "ODA to Kenya by sector" on the CRS asks it of the
     CRS purpose, which DAC2a cannot state."""
     held = _slot_properties(added)
@@ -7563,7 +7559,7 @@ def _house_move_slots(pick: ShapeDraft, added: ShapeDraft) -> tuple[tuple[str, s
     for slot in pick.slot_keys:
         prop = slot.property_dcid
         if prop and slot.axis != "source" and prop not in held:
-            slots.setdefault(prop, _slot_name(slot))
+            slots.setdefault(prop, slot_name(slot))
     return tuple(slots.items())
 
 
@@ -7937,7 +7933,7 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     """A binding for each slot of `shape` one of whose members' values the variable phrase
     names by its label, as a whole word outside a negation or exclusion, when exactly one
     value of the slot is named. A value whose graph label is missing or its dcid is named
-    by its dcid in words (`_humanize_ref`): the graph labels GreenhouseGas "GreenhouseGas",
+    by its dcid in words (`humanize_ref`): the graph labels GreenhouseGas "GreenhouseGas",
     which "greenhouse gas" names. The members are the shape's population
     (`shape_population_arcs`), its family when represented. A label a member includes in
     its name (`_member_names`) without containing the value identifies the measure there, and no
@@ -7962,8 +7958,8 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
         named = [
             value
             for value in values
-            if _label_named_in_text(label := _humanize_ref(value, labels.get(value)), variable)
-            and not _label_negated_in_text(label, variable)
+            if label_named_in_text(label := humanize_ref(value, labels.get(value)), variable)
+            and not label_negated_in_text(label, variable)
             and all(
                 read_constraints(population[dcid]).get(prop) == value
                 for dcid, words in names.items()

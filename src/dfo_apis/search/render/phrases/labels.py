@@ -48,7 +48,7 @@ _BARE_ALNUM_IDENTIFIER = re.compile(r"^[A-Za-z0-9]+$")
 _LOWER_UPPER_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})")
 
 
-def _binding_values(binding: Binding) -> list[SlotValue]:
+def binding_values(binding: Binding) -> list[SlotValue]:
     """Return bound SlotValues, or [] when unbound.
 
     Callers inspect refs and literals before reducing values to labels.
@@ -60,17 +60,17 @@ def _binding_values(binding: Binding) -> list[SlotValue]:
     return []
 
 
-def _binding_labels(binding: Binding) -> list[str]:
+def binding_labels(binding: Binding) -> list[str]:
     """Return bound value labels, or [] when unbound."""
-    return _value_labels(_binding_values(binding))
+    return _value_labels(binding_values(binding))
 
 
-def _entity_labels(binding: Binding) -> list[str]:
-    """Return bound entity names in their graph label's case (`_entity_name`), or []."""
+def entity_labels(binding: Binding) -> list[str]:
+    """Return bound entity names in their graph label's case (`entity_name`), or []."""
     labels: list[str] = []
-    for value in _binding_values(binding):
+    for value in binding_values(binding):
         if value.ref is not None:
-            labels.append(_entity_name(value.ref.ref, value.ref.label))
+            labels.append(entity_name(value.ref.ref, value.ref.label))
         elif value.literal:
             labels.append(value.literal)
     return labels
@@ -80,13 +80,13 @@ def _value_labels(values: list[SlotValue]) -> list[str]:
     labels: list[str] = []
     for v in values:
         if v.ref is not None:
-            labels.append(_humanize(v.ref))
+            labels.append(humanize(v.ref))
         elif v.literal:
             labels.append(v.literal)
     return labels
 
 
-def _already_named_in(label_text: str, what_text: str) -> bool:
+def already_named_in(label_text: str, what_text: str) -> bool:
     """Return whether a label occurs in ``what_text`` as a case-insensitive phrase.
 
     Word boundaries prevent matches inside words, and matching spans the full
@@ -114,7 +114,7 @@ def _camel_to_words(text: str) -> str:
     return _LOWER_UPPER_BOUNDARY.sub(" ", text)
 
 
-def _humanize_source_label(text: str) -> str:
+def humanize_source_label(text: str) -> str:
     """Humanise bare-looking source labels and preserve already-spaced text.
 
     Split underscore-separated labels into segments, then split camel case
@@ -126,7 +126,7 @@ def _humanize_source_label(text: str) -> str:
     return _camel_to_words(text)
 
 
-def _humanize_ref(dcid: str, label: str | None) -> str:
+def humanize_ref(dcid: str, label: str | None) -> str:
     """Return a distinct display label, or humanise the dcid tail as fallback.
 
     Missing, empty, or dcid-equal labels fall back to splitting underscores,
@@ -140,7 +140,7 @@ def _humanize_ref(dcid: str, label: str | None) -> str:
     return words.lower()
 
 
-def _entity_name(dcid: str, label: str | None) -> str:
+def entity_name(dcid: str, label: str | None) -> str:
     """Return an entity's name in its graph label's case ("Gavi", "Gates Foundation").
 
     A missing or dcid-equal label falls back to the dcid tail split at underscores and
@@ -152,17 +152,17 @@ def _entity_name(dcid: str, label: str | None) -> str:
     return " ".join(_CAMEL_BOUNDARY.sub(" ", segment) for segment in tail.split("_"))
 
 
-def _humanize(ref: GraphRef) -> str:
+def humanize(ref: GraphRef) -> str:
     """Return a GraphRef's display label or humanised dcid fallback."""
-    return _humanize_ref(ref.ref, ref.label)
+    return humanize_ref(ref.ref, ref.label)
 
 
 # Match any trailing parenthetical. Used for label sentence-casing and to
 # decide whether the basis phrase joins an existing parenthetical.
-_TRAILING_PARENTHETICAL = re.compile(r"\s*\([^()]*\)\s*$")
+TRAILING_PARENTHETICAL = re.compile(r"\s*\([^()]*\)\s*$")
 
 
-def _text_token(text: str) -> SentenceToken:
+def text_token(text: str) -> SentenceToken:
     return SentenceToken(kind="text", text=text)
 
 
@@ -188,7 +188,7 @@ def token_states(text: str, binding_ref: str | None, also: Sequence[str] = ()) -
     return list(dict.fromkeys([*refs, *also]))
 
 
-def _slot_token(
+def slot_token(
     text: str,
     *,
     axis: SentenceAxis,
@@ -219,7 +219,7 @@ def _slot_token(
     )
 
 
-def _entity_token(
+def entity_token(
     text: str,
     *,
     role: RoleAxis,
@@ -238,7 +238,7 @@ def _entity_token(
     recipients", "all creditors") and no entity refs.
     """
     if role == "destination" and where_slot is not None:
-        token = _slot_token(text, axis="where", slot=where_slot, role=role)
+        token = slot_token(text, axis="where", slot=where_slot, role=role)
         return token.model_copy(update={"entity_refs": list(entity_dcids)})
     return SentenceToken(
         kind="slot",

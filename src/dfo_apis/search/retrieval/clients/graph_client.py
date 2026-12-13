@@ -34,8 +34,8 @@ from dfo_apis.search.retrieval.clients.graph import (
     Facet,
     SubjectsCoverage,
     SubjectsPage,
-    _force_full_facets,
     admit_un_candidates,
+    force_full_facets_var,
     recall_hits,
     settled_un,
     stand_candidates,
@@ -88,14 +88,14 @@ _SUBJECTS_CACHE_MAXSIZE: Final[int] = ARCS_CACHE_SIZE
 """Complete subject pages kept, by lead, property and cap, the size of the default arcs cache.
 A resubmit checks each posted group's members against one, so a warm resubmit reads none."""
 
-_UN_RESOLVE_WORKERS: Final[int] = 16
+UN_RESOLVE_WORKERS: Final[int] = 16
 """Threads that run UN System Data Commons resolves, process-wide. A resolve holds one for at
 most `SEARCH_UN_RESOLVE_TIMEOUT_S` (3 s by default), so 16 sustain about five resolves a
 second when every one runs to its deadline. Past that, new ones queue. A queued resolve spends
 its deadline in the queue and fails without a request once it has run out."""
 
 _UN_RESOLVE_POOL: Final = ThreadPoolExecutor(
-    max_workers=_UN_RESOLVE_WORKERS, thread_name_prefix="detect-un"
+    max_workers=UN_RESOLVE_WORKERS, thread_name_prefix="detect-un"
 )
 
 
@@ -109,7 +109,7 @@ def _log_un_leg(done: Future[tuple[DetectedSV, ...] | None], started: float) -> 
     )
 
 
-def _parse_detect_candidates(body: dict) -> list[DetectedSV]:
+def parse_detect_candidates(body: dict) -> list[DetectedSV]:
     """`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates` as `DetectedSV`s, a malformed body
     raised as `GraphInfraError`."""
     try:
@@ -558,7 +558,7 @@ class LiveGraphClient:
 
     def _resolve_ours(self, query: str) -> tuple[DetectedSV, ...]:
         body = self._client.resolve_indicators(query, target=self._resolve_target)
-        return tuple(_parse_detect_candidates(body))
+        return tuple(parse_detect_candidates(body))
 
     def _resolve_un(self, query: str, *, deadline: float) -> tuple[DetectedSV, ...] | None:
         """The UN resolve's candidates, or `None` when it fails. The resolve may outlive the
@@ -567,7 +567,7 @@ class LiveGraphClient:
             body = self._client.resolve_indicators(
                 query, target="custom_only", un=True, deadline=deadline
             )
-            return tuple(_parse_detect_candidates(body))
+            return tuple(parse_detect_candidates(body))
         except GraphInfraError as exc:
             logger.warning("UN System Data Commons resolve failed for %r: %s", query, exc)
             return None
@@ -596,7 +596,7 @@ class LiveGraphClient:
         return self._client.observation_facets_batch(
             stat_vars,
             entities,
-            needs_dates or _force_full_facets.get(),
+            needs_dates or force_full_facets_var.get(),
             max_bytes=max_bytes,
             deadline=deadline,
         )
@@ -605,7 +605,7 @@ class LiveGraphClient:
         self, stat_vars: list[str], entities: list[str], needs_dates: bool = False
     ) -> list[list[str]]:
         return self._client.observation_read_groups(
-            stat_vars, entities, needs_dates or _force_full_facets.get()
+            stat_vars, entities, needs_dates or force_full_facets_var.get()
         )
 
     def node_subjects_many(

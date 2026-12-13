@@ -116,7 +116,7 @@ def _raise_graph_failure(*_args, **_kwargs):
 
 
 def _availability_probe(error: Exception) -> None:
-    probe = derive._probe_place_availability(
+    probe = derive.probe_place_availability(
         {"Count_Person": {}},
         place_dcids=["country/KEN"],
         full_facets_max_candidates=None,
@@ -139,7 +139,7 @@ def _menu_availability(error: Exception) -> None:
 
 
 def _currency_units() -> None:
-    refs._graph_currency(
+    refs.graph_currency(
         SimpleNamespace(currency_units=_raise_graph_failure), "Kenya_Shilling", deadline=None
     )
 
@@ -337,7 +337,7 @@ def test_the_place_availability_probe_reads_under_the_fail_open_budget(request_i
     requested = _fail_open_deadline.request_deadline(request_in_s)
     started = time.monotonic()
 
-    derive._probe_place_availability(
+    derive.probe_place_availability(
         {"Count_Person": {}},
         place_dcids=["country/KEN"],
         full_facets_max_candidates=None,
@@ -359,7 +359,7 @@ def test_a_probe_read_past_its_deadline_is_a_lost_read_and_no_request_timeout() 
         raise GraphDeadlineFailure("the read ran past its deadline")
 
     with recording_degraded_reads() as lost:
-        read = derive._graph_facets_at(
+        read = derive.graph_facets_at(
             ["Count_Person"],
             ["country/KEN"],
             full_facets_max_candidates=None,
@@ -515,7 +515,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
         FamilyKey("Person", "count", "measuredValue", None, None, False, False),
     )
     decode: Future[object] = Future()
-    monkeypatch.setitem(walked_members._held_flights, key, decode)
+    monkeypatch.setitem(walked_members.held_flights, key, decode)
     # The decode ends after 2 s, so a wait the scope does not bound still returns.
     ends = threading.Timer(2.0, decode.set_result, args=(None,))
     ends.start()
@@ -527,7 +527,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
             recording_degraded_reads() as lost,
             fail_open_reads("held family", budget_s=0.05),
         ):
-            walked_members._shared_held_members(key, cast(Catalogue, None))
+            walked_members.shared_held_members(key, cast(Catalogue, None))
         waited = time.monotonic() - started
     finally:
         ends.cancel()
@@ -538,7 +538,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
 
 def _availability_probe_past_its_deadline() -> None:
     covered = SimpleNamespace(role_names={"X": SimpleNamespace(donor="d", recipient="r")})
-    probe = derive._probe_place_availability(
+    probe = derive.probe_place_availability(
         {"X": {}},
         place_dcids=["country/KEN"],
         full_facets_max_candidates=None,

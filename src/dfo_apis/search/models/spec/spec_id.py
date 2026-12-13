@@ -83,11 +83,11 @@ from dfo_data_tools.platform.vocabulary.roles import (
 # Axes excluded from slot hashing are `when` (time rides on requested_window
 # only), `where` (the property-less subject slot, since the entity itself is
 # what identity hashes, via Spec.resolved.entities), and `source` (a facet,
-# see _facets_member).
+# see facets_member).
 _EXCLUDED_SLOT_AXES = frozenset({"when", "where", "source"})
 
 
-def _slot_binding_member(binding: object) -> dict:
+def slot_binding_member(binding: object) -> dict:
     """Map a slot binding to the identity core's binding shape."""
     if isinstance(binding, BindingValue):
         ref = binding.value.ref
@@ -133,7 +133,7 @@ def _slots_member(slots: list[Slot]) -> list[dict]:
         result.append(
             {
                 "property": prop.ref,
-                "binding": _slot_binding_member(slot.binding),
+                "binding": slot_binding_member(slot.binding),
             }
         )
     result.sort(key=lambda entry: entry["property"])
@@ -171,7 +171,7 @@ def _identity_facet_binding_member(binding: IdentityFacetBinding) -> dict:
     raise ValueError(f"Unknown IdentityFacetBinding type: {type(binding)!r}")
 
 
-def _facets_member(
+def facets_member(
     slots: list[Slot],
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> dict[str, dict]:
@@ -187,7 +187,7 @@ def _facets_member(
 
     result: dict[str, dict] = {}
     if source_slot is not None and not isinstance(source_slot.binding, BindingUnbound):
-        result["provenance"] = _slot_binding_member(source_slot.binding)
+        result["provenance"] = slot_binding_member(source_slot.binding)
     for axis, binding in (explicit_facets or {}).items():
         if axis == "provenance":
             continue
@@ -203,10 +203,10 @@ def bound_facet_axes(
 
     Shared with ``engine.identity_edit`` so edit accounting matches the hash.
     """
-    return frozenset(_facets_member(slots, explicit_facets))
+    return frozenset(facets_member(slots, explicit_facets))
 
 
-def _requested_window_member(requested_window: RequestedWindow | None) -> dict:
+def requested_window_member(requested_window: RequestedWindow | None) -> dict:
     """The identity core's `requested_window` tagged union. A range includes its opt-in
     (`TimeWindow.include`) in normal form, and no `include` key when it has none."""
     if requested_window is None:
@@ -255,11 +255,11 @@ def build_identity_projection(
         "shape": dict(shape),
         "slots": _slots_member(slots),
         "entities": _entities_member(entities),
-        "requested_window": _requested_window_member(requested_window),
+        "requested_window": requested_window_member(requested_window),
     }
     if open_roles:
         projection["open_roles"] = sorted(set(open_roles))
-    facets = _facets_member(slots, explicit_facets)
+    facets = facets_member(slots, explicit_facets)
     if facets:
         projection["facets"] = facets
     return dict(canonical_identity(get_index(), projection))

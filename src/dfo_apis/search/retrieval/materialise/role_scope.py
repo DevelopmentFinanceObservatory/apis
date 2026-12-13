@@ -99,7 +99,7 @@ DEFAULT_FACET_LABEL = "sources"
 
 
 # Coverage indexes call the destination recipient and the origin provider.
-_COVERAGE_ROLE_FOR_AXIS: dict[RoleAxis, CoverageRole] = {
+COVERAGE_ROLE_FOR_AXIS: dict[RoleAxis, CoverageRole] = {
     "destination": "recipient",
     "origin": "donor",
 }
@@ -411,7 +411,7 @@ def role_index_for_named_entities(
     opposite_axis = _opposite_flow_axis(member_axis)
     member_role = role_by_axis[member_axis]
     opposite_role = role_by_axis.get(opposite_axis)
-    member_coverage_role = _COVERAGE_ROLE_FOR_AXIS[member_axis]
+    member_coverage_role = COVERAGE_ROLE_FOR_AXIS[member_axis]
 
     first_year = int(time_period[0]) if time_period is not None else None
     last_year = int(time_period[-1]) if time_period is not None else None
@@ -424,7 +424,7 @@ def role_index_for_named_entities(
     if opposite_role is not None:
         opposite_set = frozenset(obs_entities.get(opposite_role) or ())
         if opposite_set:
-            bound[_COVERAGE_ROLE_FOR_AXIS[opposite_axis]] = opposite_set
+            bound[COVERAGE_ROLE_FOR_AXIS[opposite_axis]] = opposite_set
     rows = coverage_index.pair_rows(
         variables=list(sv_dcids), bound=bound, first_year=first_year, last_year=last_year
     )
@@ -739,7 +739,7 @@ def _no_point_in_years(
     role_declaration_unverified: bool,
 ) -> Materialised | None:
     """The carrier for an open axis with members only outside the years a range asks for, as
-    a named destination's (`role_resolve._zero_observation_carrier`): the first variable
+    a named destination's (`role_resolve.zero_observation_carrier`): the first variable
     with data, its lifetime facets across those members and the gap `date_request` leaves
     in the plan the same scope builds with the window removed (`read_plan.window_gap` over
     `_read_scope` on every year). None for a latest or dateless request, or when no member
@@ -869,8 +869,8 @@ def discover_role_scope(
     }
 
     coverage_index = coverage_snapshot.index
-    discover_coverage_role = _COVERAGE_ROLE_FOR_AXIS[open_flow_axis]
-    opposite_coverage_role = _COVERAGE_ROLE_FOR_AXIS[_opposite_flow_axis(open_flow_axis)]
+    discover_coverage_role = COVERAGE_ROLE_FOR_AXIS[open_flow_axis]
+    opposite_coverage_role = COVERAGE_ROLE_FOR_AXIS[_opposite_flow_axis(open_flow_axis)]
     bound: BoundRoles = {
         **({opposite_coverage_role: frozenset(opposite_dcids)} if opposite_dcids else {}),
         **({discover_coverage_role: within} if within is not None else {}),

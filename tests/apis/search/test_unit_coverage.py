@@ -22,7 +22,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import read_plan
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, answer_headline
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
@@ -509,7 +509,7 @@ def _recipient_plan(
             )
         },
     )
-    plan = _role_plan(
+    plan = role_plan(
         [SV],
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},
@@ -623,7 +623,7 @@ def two_flow_bulk_plan(
         },
     )
     recipients = sorted({r for by_recipient in years.values() for r in by_recipient})
-    plan = _role_plan(
+    plan = role_plan(
         list(years),
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},

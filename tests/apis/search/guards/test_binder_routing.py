@@ -109,6 +109,6 @@ def test_the_app_refuses_to_start_a_jev_binder_without_a_key(search_settings, bi
 @pytest.mark.parametrize(("binder", "key"), [("gemini", ""), ("jev", "key"), ("shadow", "key")])
 def test_the_key_check_passes_a_binder_that_has_what_it_needs(monkeypatch, binder, key):
     update = {"binder": binder, "jev_api_key": SecretStr(key)}
-    monkeypatch.setattr(config, "_SETTINGS", config.settings().model_copy(update=update))
+    monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
     app._require_jev_key()

@@ -1669,7 +1669,7 @@ def test_a_repeat_whose_first_the_memo_serves_gives_its_second_the_live_calls_ti
     search_settings(llm_second_sample_settle_s=0.05)
     models = _TimedModels({1: [0.2, 0.2], 2: [0.4, 0.15, None, None]})
     monkeypatch.setattr(
-        llm_module, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
+        llm_module, "get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
     )
     base = _base_response()
     query = "total population india"
@@ -1730,12 +1730,12 @@ def test_only_the_first_samples_own_answer_widens_its_seconds_cut(search_setting
 
     async def run() -> str:
         config_obj = llm._resolve_config(system="s", schema=_Value)
-        key = llm_clients._memo_key(
+        key = llm_clients.memo_key(
             model=llm._model, prompt="other", schema=_Value, config=config_obj
         )
         _stored, lease = await memo.acquire(key)
         assert lease is not None
-        payload = llm_clients._memo_value('{"value": 1}', live_s=5.0)
+        payload = llm_clients.memo_value('{"value": 1}', live_s=5.0)
         await memo.publish(lease, payload, size=len(payload))
         memo.leave(lease)
         _served, _usage, agreement = await asyncio.wait_for(

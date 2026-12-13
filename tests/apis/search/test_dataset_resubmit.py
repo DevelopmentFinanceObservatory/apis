@@ -1284,7 +1284,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
     streaming launch) -- `handle`'s own cleanup on a failing exit must
     cancel and await both rather than leaving them to outlive the request.
 
-    The deadline is driven through `dfo_apis.search.runtime.budgets.deadline._await_bounded`,
+    The deadline is driven through `dfo_apis.search.runtime.budgets.deadline.await_bounded`,
     the one seam that bounds the promote gather: the door's own imported
     name for it raises `asyncio.TimeoutError` without the promote ever
     running out a real budget. That name is called exactly once per request
@@ -1304,7 +1304,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
         coro.close()
         raise TimeoutError("promote gather exceeded the pipeline deadline")
 
-    monkeypatch.setattr(_dataset_resubmit_mod, "_await_bounded", _timeout_the_promote_gather)
+    monkeypatch.setattr(_dataset_resubmit_mod, "await_bounded", _timeout_the_promote_gather)
 
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []

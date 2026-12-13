@@ -20,7 +20,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.models.doors.request import (
-    _MAX_EXCLUDED_SOURCES,
+    MAX_EXCLUDED_SOURCES,
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -65,15 +65,15 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.axes.basis import BASIS_RULE
 from dfo_apis.search.scope.axes.provider import (
-    _settled,
     elect_latest_window,
     provider_rule,
     settle_provider,
+    settled,
     without_unoffered_multilateral,
 )
 from dfo_apis.search.scope.axes.provider_options import (
-    _not_offered,
     inclusive_reach,
+    not_offered,
 )
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
@@ -2691,7 +2691,7 @@ def test_a_convention_the_pass_cannot_serve_leaves_the_part_on_the_option_it_hol
     assert table is not None
     bilateral = table.option("provider:bilateral")
     assert bilateral is not None and bilateral.availability.status == "available"
-    record = _settled(table, ScopeState(), convention)
+    record = settled(table, ScopeState(), convention)
 
     assert (record.active, record.rule) == ("provider:contributions", "contribution_total")
 
@@ -3371,7 +3371,7 @@ def test_a_dac2a_part_pinned_to_its_own_table_still_offers_the_inclusive_scope()
 def test_a_provenance_pin_refuses_the_inclusive_scope_only_when_it_admits_another_table(pin, why):
     (source,) = (row for row in INCLUSIVE_SOURCES if row.composite == _DAC2A_INCLUSIVE)
 
-    assert _not_offered(_pinned(_dac2a_identity("Gross"), pin), source) == why
+    assert not_offered(_pinned(_dac2a_identity("Gross"), pin), source) == why
 
 
 @pytest.mark.parametrize(
@@ -4683,11 +4683,11 @@ def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
 def test_a_bilateral_option_with_no_registered_reason_is_withheld_as_scope_undecided(caplog):
     """`composite_not_servable` has no reason in the spec-kit registry: the warning states
     `scope_undecided` and logs the state instead of raising."""
-    availability = provider_options._unavailable(
+    availability = provider_options.unavailable(
         "provider_not_offered", {"why": "composite_not_servable", "pointer": "/shape"}
     )
 
-    withheld = provider._withheld(availability)
+    withheld = provider.withheld(availability)
 
     assert withheld.params == {"why": "scope_undecided"}
     assert "/shape" in caplog.text
@@ -4698,8 +4698,8 @@ def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest
     and destination rule, once per scope build."""
     reads: list[str] = []
     read_option, read_rule = (
-        provider_options._read_bilateral_option,
-        provider_options._destination_rule,
+        provider_options.read_bilateral_option,
+        provider_options.read_destination_rule,
     )
 
     def counted_option(*args):
@@ -4710,8 +4710,8 @@ def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest
         reads.append("rule")
         return read_rule(*args)
 
-    monkeypatch.setattr(provider_options, "_read_bilateral_option", counted_option)
-    monkeypatch.setattr(provider_options, "_destination_rule", counted_rule)
+    monkeypatch.setattr(provider_options, "read_bilateral_option", counted_option)
+    monkeypatch.setattr(provider_options, "read_destination_rule", counted_rule)
 
     scope = _fresh_scope(_dac2a_identity("Net", destination=None), _dac2a_facts(_ALL_YEARS))
 
@@ -4739,7 +4739,7 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
         update={"definition": spec.definition.model_copy(update={"identity": pinned})}
     )
 
-    assert departures._core_contribution_facts(spec) == []
+    assert departures.core_contribution_facts(spec) == []
 
 
 def test_every_composite_table_member_fits_an_echoed_exclusion_list():
@@ -4758,7 +4758,7 @@ def test_every_composite_table_member_fits_an_echoed_exclusion_list():
     echoed = composite_exclusions(every, index)
 
     assert _IMPUTED in echoed
-    assert len(echoed) <= _MAX_EXCLUDED_SOURCES
+    assert len(echoed) <= MAX_EXCLUDED_SOURCES
 
 
 def test_every_declared_dataset_fits_an_asked_exclusion_list():

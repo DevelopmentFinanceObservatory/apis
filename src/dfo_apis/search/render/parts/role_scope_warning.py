@@ -41,7 +41,7 @@ def _role_scope_axis_clause(axis: EntityRoleKey, role_names: AxisRoleNames) -> s
     return f"No {_role_noun(axis, role_names)} was named"
 
 
-def _role_scope_defaulted_base(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
+def role_scope_defaulted_base(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
     clause = _role_scope_axis_clause(axis, role_names)
     return f"{clause}, so the answer covers every {_role_noun(axis, role_names)} with data"
 
@@ -92,7 +92,7 @@ def role_scope_defaulted_message(
     labels in the input order.
     """
     if member_count is None:
-        base = _role_scope_defaulted_base(axis, role_names)
+        base = role_scope_defaulted_base(axis, role_names)
     else:
         base = _role_scope_counted_base(axis, member_count, residual_count, role_names)
     if not bound_dcids:

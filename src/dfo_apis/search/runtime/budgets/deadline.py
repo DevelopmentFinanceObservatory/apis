@@ -25,7 +25,7 @@ def call_ceiling(ceiling: float, deadline: float | None) -> float | None:
     return min(ceiling, left)
 
 
-async def _await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) -> T:
+async def await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) -> T:
     """Await `coro` until the shared monotonic deadline.
 
     If the deadline has passed, close the coroutine and raise `asyncio.TimeoutError`
@@ -40,14 +40,14 @@ async def _await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) ->
     return await asyncio.wait_for(coro, timeout=remaining)
 
 
-async def _cancel_and_await(task: asyncio.Task | None) -> None:
+async def cancel_and_await(task: asyncio.Task | None) -> None:
     """Cancel and await a live task. Do nothing for `None` or a finished task."""
     if task is not None and not task.done():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def _gather_cancelling_siblings[T](coros: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
+async def gather_cancelling_siblings[T](coros: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     """Run `coros` as tasks and return their results in order.
 
     When one raises, or the caller is cancelled, cancel every unfinished sibling and await
@@ -77,7 +77,7 @@ class _CarriesTrailingTasks(Protocol):
     def place_options_task(self) -> asyncio.Task | None: ...
 
 
-async def _cancel_trailing_tasks(regions: Iterable[_CarriesTrailingTasks]) -> None:
+async def cancel_trailing_tasks(regions: Iterable[_CarriesTrailingTasks]) -> None:
     """Cancel all trailing tasks before awaiting any, so caller cancellation
     cannot leave later tasks running during unwind.
     """
@@ -87,6 +87,6 @@ async def _cancel_trailing_tasks(regions: Iterable[_CarriesTrailingTasks]) -> No
             if task is not None and not task.done():
                 task.cancel()
     for region in owned:
-        await _cancel_and_await(region.slot_options_task)
-        await _cancel_and_await(region.observations_task)
-        await _cancel_and_await(region.place_options_task)
+        await cancel_and_await(region.slot_options_task)
+        await cancel_and_await(region.observations_task)
+        await cancel_and_await(region.place_options_task)

@@ -28,7 +28,7 @@ from dfo_apis.search.retrieval.clients.sdmx import (
     EngineSdmxClient,
     RoleTimePeriod,
     RoleTuple,
-    _validate_role_series_params,
+    validate_role_series_params,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
@@ -141,7 +141,7 @@ class CachingSdmxClient:
         bounds this caller's wait on the shared reads, which continue under their
         deadline; disabled, it bounds the read.
         """
-        _validate_role_series_params(
+        validate_role_series_params(
             variables=variables,
             entities=entities,
             facet_ids=facet_ids,

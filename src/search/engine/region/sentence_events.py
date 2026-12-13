@@ -46,7 +46,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
 )
 from dfo_apis.search.render.heading import heading_from_parts
-from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.render.tokens import plan_tokens
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -121,7 +121,7 @@ async def _build_shape_event(
     for skd in shape_draft.slot_keys:
         prop_ref = GraphRef(ref=skd.property_dcid, label=skd.label) if skd.property_dcid else None
         slot_label = (
-            _humanize_ref(skd.property_dcid, skd.label)
+            humanize_ref(skd.property_dcid, skd.label)
             if skd.property_dcid is not None
             else skd.label
         )

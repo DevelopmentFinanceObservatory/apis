@@ -37,7 +37,7 @@ from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
 from dfo_apis.search.families.values.walked_members import (
-    _HeldMembers,
+    HeldMembers,
     index_member_rows,
 )
 from dfo_apis.search.models.doors.request import Operation
@@ -2905,8 +2905,8 @@ def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_ano
     one silent on the expenditure type, or one of another population type stands. So does
     one whose held family has a member silent on it (`shape_population_arcs`)."""
     monkeypatch.setattr(
-        "dfo_apis.search.families.values.bound_values._held_members",
-        lambda key: _HeldMembers(
+        "dfo_apis.search.families.values.bound_values.held_members",
+        lambda key: HeldMembers(
             arcs={"sv_education_total": _arcs({"expensor": "Government"})},
             roles={"sv_education_total": None},
         ),

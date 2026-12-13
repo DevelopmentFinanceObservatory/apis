@@ -7,18 +7,18 @@ from typing import TYPE_CHECKING, NamedTuple
 from dfo_apis.search.binding.bind import normalised_key
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.member_facts import asserted_constraint_properties, member_name
-from dfo_apis.search.families.series.member_order import _bind_aware_order
+from dfo_apis.search.families.series.member_order import bind_aware_order
 from dfo_apis.search.families.shape import is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
-    _bound_value_conflicts,
-    _bound_value_filter_facts,
-    _fully_bound_members_facts,
+    bound_value_conflicts,
+    bound_value_filter_facts,
+    fully_bound_members_facts,
     shape_member_facts,
 )
 from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
-    _collapse_bindings,
     bound_values_from_bindings,
+    collapse_bindings,
     shape_query,
 )
 from dfo_apis.search.families.values.measure_families import (
@@ -30,7 +30,7 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
+from dfo_apis.search.retrieval.clients.materialise_bridge import FACET_PROBE_MAX_PAIRS_PER_POST
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     FamilyTotalAbsent,
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
 
 # SV, its facets, and positive probe entities (None for single-entity probes).
-type _ConfirmedMember = tuple[str, list[Facet], set[str] | None]
+type ConfirmedMember = tuple[str, list[Facet], set[str] | None]
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ def family_totals(
     member_facts: Mapping[str, MemberFacts], stated_values: Mapping[str, list[str]]
 ) -> frozenset[str]:
     """The members of `member_facts` that are the family's total under the bindings'
-    `stated_values`, by the rule `_elect_family` elects by."""
+    `stated_values`, by the rule `elect_family` elects by."""
     return _totals(
         {sv: _read_assertions(facts, stated_values) for sv, facts in member_facts.items()}
     )
@@ -178,7 +178,7 @@ def _totals(read: Mapping[str, _Assertions]) -> frozenset[str]:
     )
 
 
-def _elect_family(
+def elect_family(
     svs: Sequence[str],
     member_facts: Mapping[str, MemberFacts],
     stated_values: Mapping[str, list[str]],
@@ -257,7 +257,7 @@ def _is_degenerate_binding(b: SlotBindingDraft) -> bool:
     return b.kind in ("value", "set") and not b.value_dcids
 
 
-def _standard_probe_key(
+def standard_probe_key(
     members: Sequence[str],
     place_dcid: str | None,
     date_request: DateRequest | None,
@@ -292,9 +292,11 @@ class _Answering(NamedTuple):
     answering: list[str]
 
 
-def _answering(admitted: _AdmittedStandardMembers, bindings: list[SlotBindingDraft]) -> _Answering:
+def answering_members(
+    admitted: AdmittedStandardMembers, bindings: list[SlotBindingDraft]
+) -> _Answering:
     """The members `standard_resolve` reads over `admitted` under `bindings`. The family is
-    the members the datasets mint keeps (`_elect_family`): the admitted family, or for a set
+    the members the datasets mint keeps (`elect_family`): the admitted family, or for a set
     binding the kept members matching a set value. The answering members are the kept ones
     the probe can confirm, else every probe member."""
     member_facts = admitted.member_facts
@@ -302,7 +304,7 @@ def _answering(admitted: _AdmittedStandardMembers, bindings: list[SlotBindingDra
         list(member_facts), bindings, member_facts, admitted.bound_values
     )
     family = (
-        _elect_family(probe_members, member_facts, _collapse_bindings(bindings))
+        elect_family(probe_members, member_facts, collapse_bindings(bindings))
         if multi_collect
         else admitted.family
     )
@@ -311,7 +313,7 @@ def _answering(admitted: _AdmittedStandardMembers, bindings: list[SlotBindingDra
     return _Answering(probe_members, multi_collect, family, answering)
 
 
-def _serving(family: _Family, member_facts: Mapping[str, MemberFacts]) -> tuple[list[str], bool]:
+def serving(family: _Family, member_facts: Mapping[str, MemberFacts]) -> tuple[list[str], bool]:
     """The kept members of `family` an answer can serve, in election order, and whether it
     serves every member with a point. A family with no total is served as a mint of
     its definition serves it: every kept member whose constraints are known, since the mint
@@ -330,14 +332,14 @@ def default_scope_members(
 ) -> list[str]:
     """The statistical variables `standard_resolve` reads at their default place scope for `shape`
     under `bindings` with its places bound under `role_keys`: the family a result can name,
-    as admitted (`_admit_standard_members`) and as elected for a set binding, then the
-    members whose scopes its facet reads union (`_answering`), then the representative a
+    as admitted (`admit_standard_members`) and as elected for a set binding, then the
+    members whose scopes its facet reads union (`answering_members`), then the representative a
     result names when no member confirms. A default-scope presence read over these covers
     every scope the resolve reads. Empty when the resolve refuses before it reads."""
-    admitted = _admit_standard_members(shape, bindings, role_keys)
-    if not isinstance(admitted, _AdmittedStandardMembers):
+    admitted = admit_standard_members(shape, bindings, role_keys)
+    if not isinstance(admitted, AdmittedStandardMembers):
         return []
-    answer = _answering(admitted, bindings)
+    answer = answering_members(admitted, bindings)
     return list(
         dict.fromkeys(
             [
@@ -351,7 +353,7 @@ def default_scope_members(
 
 
 @dataclass(frozen=True)
-class _AdmittedStandardMembers:
+class AdmittedStandardMembers:
     """The bound-value-filtered member population a standard-path resolve
     probes, ready for the default-scope short-circuit and the ordinary
     member-probe alike.
@@ -365,9 +367,9 @@ class _AdmittedStandardMembers:
     representative_sv: str
 
 
-def _admit_standard_members(
+def admit_standard_members(
     shape: ShapeDraft, bindings: list[SlotBindingDraft], role_keys: Collection[str]
-) -> NoDataDraft | _AdmittedStandardMembers:
+) -> NoDataDraft | AdmittedStandardMembers:
     """Source members, elected under the bindings and `role_keys`, and apply the bound-value
     filter.
 
@@ -384,7 +386,7 @@ def _admit_standard_members(
     recall order, then index order for members recall did not return. The
     representative, which a result names when no member confirms, is the first
     member in election order among those asserting every bound property
-    (``_elect_family``), or the bind-aware first member when none does.
+    (``elect_family``), or the bind-aware first member when none does.
     """
 
     if not shape.sv_arc_facts:
@@ -414,14 +416,14 @@ def _admit_standard_members(
     # conflicts keep the same order.
     recalled = [sv for sv in shape.sv_arc_facts if sv in member_facts]
     member_facts = {sv: member_facts[sv] for sv in [*recalled, *member_facts]}
-    filtered = _bound_value_filter_facts(member_facts, bound_values)
+    filtered = bound_value_filter_facts(member_facts, bound_values)
     if not filtered:
-        asserting = set(_fully_bound_members_facts(list(member_facts), member_facts, bound_values))
+        asserting = set(fully_bound_members_facts(list(member_facts), member_facts, bound_values))
         return BoundValuesUnrealisable(
             conflicts=tuple(
                 dict.fromkeys(
                     MemberConflict(
-                        properties=_bound_value_conflicts(member, bound_values),
+                        properties=bound_value_conflicts(member, bound_values),
                         fully_bound=sv in asserting,
                     )
                     for sv, member in member_facts.items()
@@ -431,15 +433,15 @@ def _admit_standard_members(
     member_facts = filtered
     exact = index_sourced or shape.sv_arc_facts_complete or held_family_exact(shape)
 
-    fully_bound = _fully_bound_members_facts(list(member_facts), member_facts, bound_values)
-    family = _elect_family(fully_bound, member_facts, _collapse_bindings(bindings))
+    fully_bound = fully_bound_members_facts(list(member_facts), member_facts, bound_values)
+    family = elect_family(fully_bound, member_facts, collapse_bindings(bindings))
     representative_sv = (
         family.order[0]
         if family.order
-        else _bind_aware_order(list(member_facts), member_facts, bound_values)[0]
+        else bind_aware_order(list(member_facts), member_facts, bound_values)[0]
     )
 
-    return _AdmittedStandardMembers(
+    return AdmittedStandardMembers(
         bound_values=bound_values,
         member_facts=member_facts,
         exact=exact,
@@ -449,7 +451,7 @@ def _admit_standard_members(
 
 
 def _recalled_partition_values(
-    shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], admitted: _AdmittedStandardMembers
+    shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], admitted: AdmittedStandardMembers
 ) -> dict[str, str]:
     """Each what or how slot property of `shape` that partitions the admitted family, in
     slot-key order, with the one value recall evidences on it. A slot partitions the family
@@ -500,20 +502,20 @@ def _partition_properties(
     ]
 
 
-def _served_under(
+def served_under(
     shape: ShapeDraft, bindings: list[SlotBindingDraft], role_keys: RoleKeys
 ) -> dict[str, MemberFacts]:
     """The members a part over `shape` would serve under `bindings` and `role_keys`, read
     from the population available before a graph walk. A role-bearing shape serves
     the members a role-bearing answer lists (`role_resolve.role_members_served`) of the
     population `shape_member_facts` gives, the read `_admit_population` makes. Any other
-    serves from the family `_admit_standard_members` admits. Empty for a role-bearing
+    serves from the family `admit_standard_members` admits. Empty for a role-bearing
     population the code index decides, whose rows have no name, and for bindings that
     admit no family."""
 
     if not is_role_bearing(shape):
-        admitted = _admit_standard_members(shape, bindings, role_keys.bound)
-        if not isinstance(admitted, _AdmittedStandardMembers):
+        admitted = admit_standard_members(shape, bindings, role_keys.bound)
+        if not isinstance(admitted, AdmittedStandardMembers):
             return {}
         return {sv: admitted.member_facts[sv] for sv in admitted.family.members}
     query = shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open)
@@ -534,7 +536,7 @@ def _without_spanning_sets(
     operation_slots: Collection[str],
 ) -> list[SlotBindingDraft]:
     """`bindings` without each `set` binding that narrows nothing: one whose values every
-    member the part would serve without it (`_served_under`) states on its property. Such
+    member the part would serve without it (`served_under`) states on its property. Such
     a slot reads as an open one. A set that leaves out a served member's value, or whose
     property some served member does not state, narrows the part and stays. So does a set
     on one of `operation_slots`, a slot an operation reads: its values are the breakdown
@@ -545,7 +547,7 @@ def _without_spanning_sets(
         if binding.kind != "set" or prop is None or prop in operation_slots:
             continue
         without = [b for b in kept if b is not binding]
-        served = _served_under(shape, without, role_keys)
+        served = served_under(shape, without, role_keys)
         values = bound_values_from_bindings([binding]).get(prop, ())
         if served and all(
             member.read_constraints().get(prop) in values for member in served.values()
@@ -590,7 +592,7 @@ def bind_named_member_values(
     two, bind nothing. A population with an unnamed served member also binds nothing,
     since the name could match that member. Recalled and catalogue members include names in their arcs
     (`ArcsMemberFacts`). A code index row includes none. The members are the ones
-    `_served_under` reads, and binding a slot can leave a further slot partitioning the
+    `served_under` reads, and binding a slot can leave a further slot partitioning the
     members still served, so slots bind until none does.
 
     Returns the bindings with each such slot bound as a `mentioned` value, since the
@@ -606,7 +608,7 @@ def bind_named_member_values(
         unnarrowed = _without_spanning_sets(
             shape, bound, role_keys, operation_slots=operation_slots
         )
-        served = _served_under(shape, unnarrowed, role_keys)
+        served = served_under(shape, unnarrowed, role_keys)
         constraints = {sv: member.read_constraints() for sv, member in served.items()}
         partitions = _partition_properties(
             shape, unnarrowed, list(constraints.values()), operation_slots=operation_slots
@@ -644,7 +646,7 @@ def bind_partition_values(
     """Bind each open slot that partitions a standard shape's family to the value recall
     evidences on it.
 
-    A stand-in (`_elect_family`) may narrow the measure asked, but may not cross a slot
+    A stand-in (`elect_family`) may narrow the measure asked, but may not cross a slot
     that partitions the family: one the bindings leave open on which every admitted
     member states a value, with two or more values among them. Such a family has no
     total, and any stand-in answers with one of the slot's values, changing the measure.
@@ -659,12 +661,12 @@ def bind_partition_values(
     slots bind one at a time, in slot-key order, until no open slot has unanimous
     evidence. A slot `bindings` bind, by the model's `mentioned` value among others, or
     leave open as `requested_all` is not open. The family is the one
-    `_admit_standard_members` admits under `bindings` and `role_keys`, for a shape whose
+    `admit_standard_members` admits under `bindings` and `role_keys`, for a shape whose
     family the graph walk decides and the catalogue lists (`ShapeDraft.held_family`), so
     its members are the family read whole. A recall sample is left alone, since the
     family's total may be a member recall did not return. So are a family the index
     decides, whose declarations read a row's missing property as its aggregate and bind
-    its defaults, and a role-bearing shape, which `_elect_family` never reads.
+    its defaults, and a role-bearing shape, which `elect_family` never reads.
 
     Returns the bindings with each such slot bound as a `sole_option` value, and the
     bindings added, in the order they bound."""
@@ -675,8 +677,8 @@ def bind_partition_values(
         return bound, added
     axis_of = {slot.property_dcid: slot.axis for slot in shape.slot_keys}
     while True:
-        admitted = _admit_standard_members(shape, bound, role_keys)
-        if not isinstance(admitted, _AdmittedStandardMembers):
+        admitted = admit_standard_members(shape, bound, role_keys)
+        if not isinstance(admitted, AdmittedStandardMembers):
             return bound, added
         values = _recalled_partition_values(shape, bound, admitted)
         if not values:
@@ -740,10 +742,10 @@ def breakdown_decision(
     """Which what and how slots the identity of a part over `shape` includes under its settled
     `bindings`, with its places bound under `role_keys`.
 
-    The decision reads the family `_admit_standard_members` admits, before any narrowing. A
+    The decision reads the family `admit_standard_members` admits, before any narrowing. A
     member's signature is the set of its asserted constraint properties no binding binds to
     a value. A family with a total (`family_totals`) keeps every slot, and so do a
-    role-bearing shape, which `_elect_family` never reads, a recall sample with no catalogue
+    role-bearing shape, which `elect_family` never reads, a recall sample with no catalogue
     family (`ShapeDraft.held_family`), whose total may be a member recall did not return,
     and bindings that admit no family. The population read is the one
     `bind_partition_values` reads, with the families the code index decides and exact
@@ -759,8 +761,8 @@ def breakdown_decision(
     constraints are unknown has no signature, since the mint drops it."""
     if is_role_bearing(shape):
         return Keep()
-    admitted = _admit_standard_members(shape, list(bindings), role_keys)
-    if not isinstance(admitted, _AdmittedStandardMembers) or not (
+    admitted = admit_standard_members(shape, list(bindings), role_keys)
+    if not isinstance(admitted, AdmittedStandardMembers) or not (
         admitted.exact or shape.held_family is not None
     ):
         return Keep()
@@ -818,7 +820,7 @@ class _DefaultScopeCheck:
     terminal: Materialised | None
 
 
-def _default_scope_short_circuit(
+def default_scope_short_circuit(
     *,
     place_dcid: str | None,
     place_dcids: list[str] | None,
@@ -882,7 +884,7 @@ def _default_scope_short_circuit(
     return _DefaultScopeCheck(active=True, terminal=None)
 
 
-def _no_entity_disambiguation(
+def no_entity_disambiguation(
     *,
     member_facts: dict[str, MemberFacts],
     family: _Family,
@@ -895,7 +897,7 @@ def _no_entity_disambiguation(
 
     No observation probe runs. A member must explicitly assert every bound
     property; the `served` members of those the datasets mint keeps answer, in election
-    order (``_elect_family``), with ``family_total_absent`` when they are one member that
+    order (``elect_family``), with ``family_total_absent`` when they are one member that
     is not the family's total. Otherwise the result has ``has_data=False`` and
     ``available_at_place=None``.
     Explicit windows are echoed, while latest requests leave the window unset.
@@ -963,15 +965,15 @@ def _select_probe_members(
     if multi_collect:
         probe_members = set_members
     elif bound_values:
-        probe_members = _bind_aware_order(list(members), member_facts, bound_values)
+        probe_members = bind_aware_order(list(members), member_facts, bound_values)
     else:
         probe_members = list(members)
 
-    probe_members = _fully_bound_members_facts(probe_members, member_facts, bound_values)
+    probe_members = fully_bound_members_facts(probe_members, member_facts, bound_values)
     return probe_members, multi_collect
 
 
-def _member_places(
+def member_places(
     members: Sequence[str],
     probe_entities: Sequence[str],
     *,
@@ -987,9 +989,9 @@ def _member_places(
     return places
 
 
-def _facet_reads(svs: Sequence[str], places: Sequence[str]) -> list[list[str]]:
+def facet_reads(svs: Sequence[str], places: Sequence[str]) -> list[list[str]]:
     """The `StatVar` chunks one facet read of `svs` at `places` issues, one POST each: at most
-    `_FACET_PROBE_MAX_PAIRS_PER_POST` pairs, or one `StatVar` when its places alone exceed
+    `FACET_PROBE_MAX_PAIRS_PER_POST` pairs, or one `StatVar` when its places alone exceed
     that."""
-    step = max(1, _FACET_PROBE_MAX_PAIRS_PER_POST // len(places))
+    step = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(places))
     return [list(svs[i : i + step]) for i in range(0, len(svs), step)]

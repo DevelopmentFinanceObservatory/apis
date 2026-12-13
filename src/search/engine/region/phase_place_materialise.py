@@ -73,7 +73,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     OBSERVATIONS_TIMED_OUT,
     SEAM_OFF_INFO_CODE,
-    _elect_no_data_reason,
+    elect_candidate_no_data_reason,
 )
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
@@ -110,8 +110,8 @@ from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import (
     EngineGraphClient,
     Facet,
-    _force_full_facets,
     force_full_facets,
+    force_full_facets_var,
 )
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved, Recall
@@ -448,7 +448,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     # (`unbind_unrealisable`) and the family is settled again under what remains, so the
     # members every later step reads are the family of the bindings the answer states. The
     # conflicts are the mint's (`role_resolve._mint_conflicts`), which the role path reads
-    # by. A standard part relaxes at its read (`standard_members._admit_standard_members`).
+    # by. A standard part relaxes at its read (`standard_members.admit_standard_members`).
     relaxed = False
     while (
         resolution.no_member
@@ -2566,7 +2566,7 @@ def _narrowed_on_walked(
     narrowed to values present in the family settled by the walk
     (`walked_shape.sv_arc_facts`, `measure_election.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
-    values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
+    values removed by property. This is grounding's narrowing (`bind.narrowed_to_held`),
     which on a shape whose sets narrow on the walk (`bind.narrows_at`) leaves a set
     as written, since a member the taxonomy lacks may have the value. The walk read the set
     as bound, so every member it settled has a value left. The removed values ride on the
@@ -3085,7 +3085,7 @@ class _FacetReads:
         Cache keys include whether the graph read needs dates, including when a block forces
         full facets (`force_full_facets`), as in the live client's cache."""
         needs_dates = bool(args[0] if args else kwargs.get("needs_dates", False))
-        needs_dates = needs_dates or _force_full_facets.get()
+        needs_dates = needs_dates or force_full_facets_var.get()
         pairs = [(needs_dates, sv, entity) for sv in stat_vars for entity in entities]
         with self._lock:
             if self._serves and pairs and all(pair in self._held for pair in pairs):
@@ -3334,7 +3334,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
             and not mat_result.has_data
             and mat_result.available_at_place is None
         )
-        _elected = _elect_no_data_reason(
+        _elected = elect_candidate_no_data_reason(
             mat_result.reason if isinstance(mat_result, NoDataDraft) else None,
             "no_matching_slice" if _slice_mint_pending else None,
             fallback="denominator_not_available",

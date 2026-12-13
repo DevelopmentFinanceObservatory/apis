@@ -10,7 +10,7 @@ from contextlib import aclosing
 
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_and_await
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_and_await
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
@@ -93,7 +93,7 @@ async def _stream_combined_regions(
         if timed_out:
             response, effective = await combine_call
         else:
-            response, effective = await _await_bounded(combine_call, deadline=params.deadline)
+            response, effective = await await_bounded(combine_call, deadline=params.deadline)
         response = await listed_sources(
             response,
             regions,
@@ -111,7 +111,7 @@ async def _stream_combined_regions(
 
         streaming_regions, stale_tasks = _reconcile_after_collapse(regions, effective)
         await asyncio.gather(
-            *(_cancel_and_await(task) for task in stale_tasks), return_exceptions=True
+            *(cancel_and_await(task) for task in stale_tasks), return_exceptions=True
         )
 
         for event in answer_events(response):
@@ -146,8 +146,8 @@ async def _stream_combined_regions(
         )
     finally:
         await asyncio.gather(
-            *(_cancel_and_await(region.slot_options_task) for region in streaming_regions),
-            *(_cancel_and_await(region.place_options_task) for region in streaming_regions),
-            *(_cancel_and_await(region.observations_task) for region in streaming_regions),
+            *(cancel_and_await(region.slot_options_task) for region in streaming_regions),
+            *(cancel_and_await(region.place_options_task) for region in streaming_regions),
+            *(cancel_and_await(region.observations_task) for region in streaming_regions),
             return_exceptions=True,
         )

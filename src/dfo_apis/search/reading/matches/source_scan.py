@@ -78,8 +78,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.models.doors.request import (
-    _PARSED_MAX_PART_SOURCES,
-    _PARSED_MAX_SOURCE_MENTION_CHARS,
+    PARSED_MAX_PART_SOURCES,
+    PARSED_MAX_SOURCE_MENTION_CHARS,
     SourceMention,
 )
 from dfo_apis.search.reading.matches.qualifier_match import read_by_vocabulary
@@ -857,7 +857,7 @@ def scan_sources(
     does not write as read, leaves each source out of the measures of the clause where the
     query first writes the source's words, else of every measure, and when it leaves out
     sources alone they apply it as for a blanked one, so it is not disclosed. A measure keeps one mention per
-    wording and polarity, at most `_PARSED_MAX_PART_SOURCES`. Treat an entity span as a
+    wording and polarity, at most `PARSED_MAX_PART_SOURCES`. Treat an entity span as a
     source when it occurs outside longer entity spans and every such occurrence overlaps
     a source hit. A stretch that
     leaves out sources alone is applied by them
@@ -967,7 +967,7 @@ def scan_sources(
                 continue
             hit = replace(hit, targets=kept)
         disclosed = i in owners and left_out[owners[i]].sources_alone
-        if len(hit.text) > _PARSED_MAX_SOURCE_MENTION_CHARS:
+        if len(hit.text) > PARSED_MAX_SOURCE_MENTION_CHARS:
             if disclosed:
                 dropped.setdefault((owners[i], written[i]), set()).update(hit.targets)
             continue
@@ -976,7 +976,7 @@ def scan_sources(
         mentions: dict[int, int] = {}
         for position in hit.targets:
             bucket = attached[position]
-            if key not in bucket and len(bucket) < _PARSED_MAX_PART_SOURCES:
+            if key not in bucket and len(bucket) < PARSED_MAX_PART_SOURCES:
                 bucket[key] = SourceMention(text=hit.text, polarity=hit.polarity)
             if key in bucket:
                 mentions[position] = list(bucket).index(key)

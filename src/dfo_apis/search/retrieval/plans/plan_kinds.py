@@ -18,24 +18,24 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     ServedDates,
     ServedYears,
     YearBounds,
-    _bulk_populated,
-    _collapsed_counts,
-    _elect_groups,
-    _omitted_by_role,
-    _pair_populated,
-    _probe_as_datasets,
-    _series_as_datasets,
-    _tuple_counts,
-    _without,
+    bulk_populated,
+    collapsed_counts,
+    elect_groups,
     has_points,
     holds_year,
     kept_dates,
     kept_points,
+    omitted_by_role,
     opt_in,
+    pair_populated,
     plan_declared_defaults,
+    probe_as_datasets,
     role_election,
+    series_as_datasets,
     series_dates,
     series_probes,
+    tuple_counts,
+    without,
     year_of,
 )
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, NationalCurrency
@@ -531,15 +531,15 @@ class BulkPlan:
         """Each served member's role tuples with an observation under the facets the group's
         selection serves it (`selected_candidates`) in its years, each with the observations
         it serves there: the points from one facet, or the points a mint keeps across several
-        (`_collapsed_counts`). Empty with no election."""
+        (`collapsed_counts`). Empty with no election."""
         counted: dict[str, Mapping[RoleTuple, int]] = {}
         for sv in self.served_members:
             candidates = self.selected_candidates(sv)
             years = self.member_years(sv)
             if len(self.selected.get(sv, ())) > 1:
-                counted[sv] = _collapsed_counts(candidates, *years)
+                counted[sv] = collapsed_counts(candidates, *years)
             else:
-                counted[sv] = _tuple_counts(candidates, *years)
+                counted[sv] = tuple_counts(candidates, *years)
         return counted
 
     @property
@@ -731,7 +731,7 @@ class BulkPlan:
         candidates: dict[str, RoleBulkCandidate] = {}
         for facet_id, candidate in self.candidates.items():
             by_sv = {
-                sv: [_without(c, _omitted_by_role(omitted, sv)) for c in per_sv]
+                sv: [without(c, omitted_by_role(omitted, sv)) for c in per_sv]
                 for sv, per_sv in candidate.by_sv.items()
             }
             if by_sv == candidate.by_sv:
@@ -774,8 +774,8 @@ def populated_members(plan: ReadPlan) -> frozenset[str]:
     a pair plan's members whose probe or observation group has a candidate with a facet ID,
     a bulk plan's those a candidate has pairs for."""
     if isinstance(plan, BulkPlan):
-        return _bulk_populated(plan.candidates, members=plan.members)
-    return _pair_populated(plan.series, plan.probes)
+        return bulk_populated(plan.candidates, members=plan.members)
+    return pair_populated(plan.series, plan.probes)
 
 
 def plan_pairs(
@@ -807,17 +807,17 @@ def plan_pairs(
     reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`) before any election, so the member
     provenances of a declared dataset elect as one table whatever dataset a member's family
     elects."""
-    series = [_series_as_datasets(s) for s in series]
+    series = [series_as_datasets(s) for s in series]
     if probes is not None:
-        probes = {sv: _probe_as_datasets(probe) for sv, probe in probes.items()}
+        probes = {sv: probe_as_datasets(probe) for sv, probe in probes.items()}
     if probes is None:
         probes = series_probes(
             series,
             places=() if scope else places,
             deadline=deadline,
         )
-    declared_defaults = plan_declared_defaults(declared, _pair_populated(series, probes))
-    elected, facet_id, selections, unserved = _elect_groups(
+    declared_defaults = plan_declared_defaults(declared, pair_populated(series, probes))
+    elected, facet_id, selections, unserved = elect_groups(
         series,
         members=members,
         years=years,

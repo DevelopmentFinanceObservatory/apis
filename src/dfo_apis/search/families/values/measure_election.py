@@ -9,20 +9,20 @@ from dfo_apis.search.families.identity_edit import population_refusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.measure_families import (
-    _MEASURE_AXIS_DRAFT_FIELDS,
-    _MEASURE_AXIS_ELECTED_SHAPE_FIELDS,
+    MEASURE_AXIS_DRAFT_FIELDS,
+    MEASURE_AXIS_ELECTED_SHAPE_FIELDS,
     MeasureFamilyElection,
     MeasurePartition,
     OpenAxisFact,
-    _family_memo_lock,
-    _member_five_tuple,
-    _resolved_family,
-    _served_cache,
+    as_member_five_tuple,
     elect_default_partition,
+    family_memo_lock,
     label_for_partition,
     measure_family_partitions,
     open_constraint_axes,
     query_bound_values,
+    resolved_family,
+    served_cache,
     shape_datasets,
     shape_family,
     shape_five_tuple,
@@ -153,7 +153,7 @@ def elect_measure_family(
         values = dict(partition.values)
         for axis in axes:
             if axis.kind == "shape" and values.get(axis.axis) != getattr(
-                shape, _MEASURE_AXIS_DRAFT_FIELDS[axis.axis]
+                shape, MEASURE_AXIS_DRAFT_FIELDS[axis.axis]
             ):
                 return False
         return all(
@@ -318,7 +318,7 @@ def mint_sibling_identity(
         denominator.ref if isinstance(denominator, IdentityShapeDenominatorRef) else None
     )
 
-    # Read through _MEASURE_AXIS_ELECTED_SHAPE_FIELDS for every declared
+    # Read through MEASURE_AXIS_ELECTED_SHAPE_FIELDS for every declared
     # `kind="shape"` axis, the same way `measure_axis_value` and `_family_key`
     # read through their two tables -- an axis the table does not name
     # raises KeyError here too, rather than being silently dropped. An axis
@@ -326,7 +326,7 @@ def mint_sibling_identity(
     # before.
     carried_shape_values = {
         axis.axis: carried(
-            axis.axis, getattr(elected_shape, _MEASURE_AXIS_ELECTED_SHAPE_FIELDS[axis.axis])
+            axis.axis, getattr(elected_shape, MEASURE_AXIS_ELECTED_SHAPE_FIELDS[axis.axis])
         )
         for axis in axes
         if axis.kind == "shape"
@@ -419,7 +419,7 @@ def measure_without_price_basis(partition: MeasurePartition) -> tuple[tuple[str,
     )
 
 
-def _collapse_bindings(bindings: Sequence[SlotBindingDraft]) -> dict[str, list[str]]:
+def collapse_bindings(bindings: Sequence[SlotBindingDraft]) -> dict[str, list[str]]:
     """The pre-expansion {property_dcid: [value_dcids]} map: what `bindings`
     itself asks for (kind=value/set bindings that include a value),
     before the code index's descendant walk widens any of it. Two bindings
@@ -435,7 +435,7 @@ def _collapse_bindings(bindings: Sequence[SlotBindingDraft]) -> dict[str, list[s
     }
 
 
-def _expand_values(index: CodeIndex, values: list[str]) -> list[str]:
+def expand_values(index: CodeIndex, values: list[str]) -> list[str]:
     """`values` widened by each value's code-index expansion
     (``CodeIndex.expansion``: its descendants in a system whose parent-coded records are
     apart from its children's), deduped, first-seen order (each value's dcid first,
@@ -567,11 +567,11 @@ def members_by_value(
 ) -> dict[str, list[str]]:
     """The members of `member_values` including each of `values` or one of its descendants,
     in member order: the members a binding of that value would admit, widened as
-    `bound_values_from_bindings` widens a bound value (`_expand_values`)."""
+    `bound_values_from_bindings` widens a bound value (`expand_values`)."""
     index = get_index()
     admitted: dict[str, list[str]] = {}
     for value in values:
-        codes = frozenset(_expand_values(index, [value]))
+        codes = frozenset(expand_values(index, [value]))
         admitted[value] = [sv for sv, code in member_values.items() if code in codes]
     return admitted
 
@@ -587,20 +587,20 @@ def bound_values_from_bindings(bindings: Sequence[SlotBindingDraft]) -> dict[str
 
     Each property's value list is then widened to every bound value's
     descendants, via the release's code index's descendant walk (see
-    _expand_values). This is the resolver's whole expansion step: a value
+    expand_values). This is the resolver's whole expansion step: a value
     bound on a dimension the index declares ``hierarchical`` resolves to that
     node and its descendants that include members, and every caller of this
     function sees the widened set by construction -- no dispatch here on
     which resolve path, or which code system, is in play. The widening is a
     genuine no-op for a flat code system or an unindexed property (see
-    _expand_values), which is what keeps this safe to call unconditionally
+    expand_values), which is what keeps this safe to call unconditionally
     for every shape, CRS or not. Adds values under an existing key only, and
-    never adds a key -- _collapse_bindings above already decided which
+    never adds a key -- collapse_bindings above already decided which
     properties are bound.
     """
     index = get_index()
-    collapsed = _collapse_bindings(bindings)
-    return {prop: _expand_values(index, values) for prop, values in collapsed.items()}
+    collapsed = collapse_bindings(bindings)
+    return {prop: expand_values(index, values) for prop, values in collapsed.items()}
 
 
 def without_values(
@@ -629,11 +629,11 @@ def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion
     all, or a bound value already at a leaf.
     """
     index = get_index()
-    collapsed = _collapse_bindings(bindings)
+    collapsed = collapse_bindings(bindings)
     expansions: dict[str, Expansion] = {}
     for prop, values in collapsed.items():
         original = set(values)
-        added_dcids = [d for d in _expand_values(index, values) if d not in original]
+        added_dcids = [d for d in expand_values(index, values) if d not in original]
         if not added_dcids:
             continue
         expansions[prop] = Expansion(
@@ -648,7 +648,7 @@ def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion
     return expansions
 
 
-def _identity_document(identity: BaseIdentity) -> Mapping[str, object]:
+def identity_document(identity: BaseIdentity) -> Mapping[str, object]:
     """Return `identity` as the document a reader of one table's family reads: the document
     the Datasets mint reads, or for a composite the identity its option was set on
     (`dfo_data_tools.indexes.code_index.model.composites.table_identity`). Refuses a composite whose population is
@@ -666,9 +666,9 @@ def identity_query(identity: BaseIdentity) -> FamilyQuery:
     The reader is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.identity_family_query`, over the
     document the mint reads: the identity's five-tuple, its slots widened to their
     descendants, and the dataset its provenance facet names. A composite reads the family of
-    the identity its option was set on (`_identity_document`).
+    the identity its option was set on (`identity_document`).
     """
-    return identity_family_query(get_index(), _identity_document(identity))
+    return identity_family_query(get_index(), identity_document(identity))
 
 
 class PartNotServed(Exception):
@@ -749,7 +749,7 @@ def part_source(
     if family is None or not family.rows:
         raise PartNotServed
     if all(
-        (plain := _resolved_family(index, unnamed)) is not None and plain.provenance == dataset
+        (plain := resolved_family(index, unnamed)) is not None and plain.provenance == dataset
         for unnamed in (query, settled)
     ):
         return None
@@ -761,7 +761,7 @@ def _named_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
     (`dfo_data_tools.indexes.code_index.views.members.index_family`), or `None` where the election refuses the dataset
     as outside the family the query's slot keys select."""
     try:
-        return _resolved_family(index, query)
+        return resolved_family(index, query)
     except SourceNotInFamily:
         return None
 
@@ -834,7 +834,7 @@ def shape_query(
     for prop, values in bound_values_from_bindings(bindings).items():
         slots[prop] = ("value", values[0]) if len(values) == 1 else ("set", tuple(values))
     return FamilyQuery(
-        five_tuple=_member_five_tuple(shape_five_tuple(shape)),
+        five_tuple=as_member_five_tuple(shape_five_tuple(shape)),
         slots=slots,
         source=bound_source(bindings),
         role_keys=frozenset(role_keys),
@@ -883,7 +883,7 @@ def index_decides_membership(identity: BaseIdentity) -> bool:
     return index_decides(get_index(), identity_query(identity))
 
 
-def _identity_family(identity: BaseIdentity) -> DatasetFamily | None:
+def identity_family(identity: BaseIdentity) -> DatasetFamily | None:
     """The family the code index resolves for `identity`, or None.
 
     The resolution is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.index_family`, over the
@@ -894,24 +894,24 @@ def _identity_family(identity: BaseIdentity) -> DatasetFamily | None:
         return None
     query = identity_query(identity)
     try:
-        return _resolved_family(get_index(), query)
+        return resolved_family(get_index(), query)
     except SourceNotInFamily:
         return None
 
 
-def _index_served_rows(family: DatasetFamily) -> tuple[StatVarRow, ...] | None:
+def index_served_rows(family: DatasetFamily) -> tuple[StatVarRow, ...] | None:
     """The rows the Datasets mint serves from `family`, the family the code index resolves
     for an identity it decides: its antichain-minimal rows. `None` when the family has no
     row or its role election ties (`DatasetFamily.tied`), which the mint refuses."""
-    return _family_served(family)[0]
+    return family_served(family)[0]
 
 
-def _family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None, bool]:
-    """`family`'s served rows (`_index_served_rows`) and whether one of them declares an
+def family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None, bool]:
+    """`family`'s served rows (`index_served_rows`) and whether one of them declares an
     `observationAbout` role, computed once per family object."""
     key = id(family)
-    with _family_memo_lock:
-        found = _served_cache.get(key)
+    with family_memo_lock:
+        found = served_cache.get(key)
     if found is not None:
         return found
     rows = None if family.tied else antichain_minimal_rows(get_index(), family.rows) or None
@@ -921,10 +921,10 @@ def _family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None
         rows = family.rows
     about = any("observationAbout" in (row.observation_properties or ()) for row in rows or ())
     served = (rows, about)
-    with _family_memo_lock:
-        if key not in _served_cache:
-            _served_cache[key] = served
-            weakref.finalize(family, _served_cache.pop, key, None)
+    with family_memo_lock:
+        if key not in served_cache:
+            served_cache[key] = served
+            weakref.finalize(family, served_cache.pop, key, None)
     return served
 
 
@@ -952,20 +952,20 @@ def refuse_source_outside_family(identity: BaseIdentity, *, pointer: str) -> Non
 def identity_dataset(identity: BaseIdentity) -> str | None:
     """The provenance of the dataset elected for `identity`'s family, or None.
 
-    None wherever `_identity_family` is, and when no index row matches.
+    None wherever `identity_family` is, and when no index row matches.
     """
-    family = _identity_family(identity)
+    family = identity_family(identity)
     return family.provenance if family is not None else None
 
 
 def identity_variables(identity: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
     """The dataset elected for `identity`'s family and the statistical variables the Datasets
-    mint serves from it (`_index_served_rows`), or None wherever `identity_dataset` is and
+    mint serves from it (`index_served_rows`), or None wherever `identity_dataset` is and
     where the family serves no row."""
-    family = _identity_family(identity)
+    family = identity_family(identity)
     if family is None or family.provenance is None:
         return None
-    rows = _index_served_rows(family)
+    rows = index_served_rows(family)
     return None if not rows else (family.provenance, tuple(row.dcid for row in rows))
 
 
@@ -975,7 +975,7 @@ def other_families_properties(shape: ShapeDraft, index: CodeIndex | None = None)
     slot for. On a CRS shape, `dac1AidType`; none on a five-tuple with one family."""
     index = index or get_index()
     own = shape_family(shape, index)
-    families = index.families_by_five_tuple.get(_member_five_tuple(shape_five_tuple(shape)), ())
+    families = index.families_by_five_tuple.get(as_member_five_tuple(shape_five_tuple(shape)), ())
     others = frozenset().union(
         *(family.properties for family in families if own is None or family != own)
     )
@@ -1070,7 +1070,7 @@ def shape_listed_rows(shape: ShapeDraft, index: CodeIndex | None = None) -> tupl
     """The rows the index lists for `shape`'s five-tuple without a declared dataset
     (`CodeIndex.listed_by_five_tuple`), each with the provenances that contain it."""
     index = index or get_index()
-    return index.listed_by_five_tuple.get(_member_five_tuple(shape_five_tuple(shape)), ())
+    return index.listed_by_five_tuple.get(as_member_five_tuple(shape_five_tuple(shape)), ())
 
 
 def shape_partly_stated(
@@ -1079,7 +1079,7 @@ def shape_partly_stated(
     """Each dataset mapped to the (property, value) pairs it states partly on `shape`'s
     five-tuple (`CodeIndex.partly_stated_on`)."""
     index = index or get_index()
-    return index.partly_stated_on(_member_five_tuple(shape_five_tuple(shape)))
+    return index.partly_stated_on(as_member_five_tuple(shape_five_tuple(shape)))
 
 
 def shape_part_datasets(shape: ShapeDraft, index: CodeIndex) -> tuple[str, ...]:
@@ -1112,7 +1112,7 @@ def _publishing_datasets(shape: ShapeDraft, index: CodeIndex) -> tuple[str, ...]
     family = shape_family(shape, index)
     if family is not None:
         return family.datasets
-    return index.datasets_by_five_tuple.get(_member_five_tuple(shape_five_tuple(shape)), ())
+    return index.datasets_by_five_tuple.get(as_member_five_tuple(shape_five_tuple(shape)), ())
 
 
 @dataclass(frozen=True)
@@ -1139,13 +1139,13 @@ def walk_key(query: FamilyQuery) -> WalkKey:
     it."""
     return (
         query.five_tuple,
-        tuple(sorted((prop, _walked_binding(binding)) for prop, binding in query.slots.items())),
+        tuple(sorted((prop, walked_binding(binding)) for prop, binding in query.slots.items())),
         query.role_keys,
         query.open_role_keys,
     )
 
 
-def _walked_binding(binding: SlotBinding) -> SlotBinding:
+def walked_binding(binding: SlotBinding) -> SlotBinding:
     """`binding` as a walk reads it: a ``set`` binding's refs sorted and deduplicated, and
     a set of one ref the ``value`` binding of it, as `slot_bindings_from_identity` maps
     one."""

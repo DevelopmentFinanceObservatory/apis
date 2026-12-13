@@ -90,7 +90,7 @@ from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.render.parts.role_scope_warning import (
     NO_ROLE_NAMES,
     AxisRoleNames,
-    _role_scope_defaulted_base,
+    role_scope_defaulted_base,
     role_scope_defaulted_message,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -357,7 +357,7 @@ def role_scope_defaulted_message_for_axis(
 
     This path has no discovered scope or member count.
     """
-    return f"{_role_scope_defaulted_base(axis, role_names)}."
+    return f"{role_scope_defaulted_base(axis, role_names)}."
 
 
 def memoised_labels(

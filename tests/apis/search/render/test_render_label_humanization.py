@@ -7,8 +7,8 @@ import pytest
 from dfo_apis.search.models.terms.grammar import BindingValue, Shape, Slot, SlotValue
 from dfo_apis.search.models.terms.statvar import SentenceFacts, StatVar
 from dfo_apis.search.render.heading import heading_from_parts
-from dfo_apis.search.render.phrases.labels import _humanize_ref
-from dfo_apis.search.render.phrases.what import _normalize_what_label
+from dfo_apis.search.render.phrases.labels import humanize_ref
+from dfo_apis.search.render.phrases.what import normalize_what_label
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
 from tests.apis.search.render._helpers import (
     _entity_from,
@@ -237,12 +237,12 @@ def test_promotion_gate_a_content_words_ignore_punctuation():
 def test_slice_list_bracket_renders_its_values(label: str, expected: str):
     """A graph label's ``Key=Value`` slice list renders its values without keys, and only
     the values the label's head does not already name."""
-    assert _normalize_what_label(label) == expected
+    assert normalize_what_label(label) == expected
 
 
 def test_single_token_title_case_label_untouched():
     """Keep a single-token label unchanged."""
-    assert _normalize_what_label("Livestock") == "Livestock"
+    assert normalize_what_label("Livestock") == "Livestock"
 
 
 def test_catalog_prefix_retained_and_recased():
@@ -384,4 +384,4 @@ def test_how_connective_of_property():
 def test_humanize_real_label_passes_through_verbatim():
     """Keep authored acronym casing."""
     label = "WHO eHealth OECD Profile"
-    assert _humanize_ref("SomeDcidXyz", label) == label
+    assert humanize_ref("SomeDcidXyz", label) == label

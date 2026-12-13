@@ -75,13 +75,13 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     PlanYears,
     ServedDates,
     ServedYears,
-    _hull,
     facet_dates,
     has_points,
     kept_dates,
     kept_points,
     opt_in,
     role_election,
+    served_dates_hull,
     year_of,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
@@ -233,7 +233,7 @@ def year_window(year: int, years: PlanYears) -> TimeWindow:
     return TimeWindow(start_year=year, end_year=year, include=sorted(opt_in(years)) or None)
 
 
-def _absent_readings() -> Mapping[str, AbsentReading]:
+def absent_readings() -> Mapping[str, AbsentReading]:
     """Map each code system to its `absent_reading` for `enumerate_members`.
 
     Read from the in-memory CodeIndex on each call. This keeps `dfo_data_tools.indexes.statvar_members` independent
@@ -254,7 +254,7 @@ def minimal_constraint_svs(
     `member_constraints` have unknown constraint sets, so the antichain keeps them. An empty
     default could remove a valid sibling.
     """
-    readings = _absent_readings()
+    readings = absent_readings()
     keys_by_sv = {
         sv: frozenset(member_constraints[sv]) for sv in sv_dcids if sv in member_constraints
     }
@@ -313,7 +313,9 @@ def window_gap(plan: ReadPlan | None, years: TimeWindow) -> WindowGap:
     `plan` is the plan the same answer builds with the window removed. The span is the
     first and last dates that plan serves (`served_dates`), so the departure names the years a
     dateless answer states and runs no separate election. None states no span."""
-    first, last = (_hull(served_dates(plan).values()) if plan is not None else None) or (
+    first, last = (
+        served_dates_hull(served_dates(plan).values()) if plan is not None else None
+    ) or (
         None,
         None,
     )
@@ -571,7 +573,11 @@ def served_dates(plan: ReadPlan) -> dict[str, ServedDates]:
         for s in plan.served:
             if (dates := plan.series_dates(s)) is not None:
                 by_sv.setdefault(s.stat_var, []).append(dates)
-        return {sv: hull for sv, spans in by_sv.items() if (hull := _hull(spans)) is not None}
+        return {
+            sv: hull
+            for sv, spans in by_sv.items()
+            if (hull := served_dates_hull(spans)) is not None
+        }
     if plan.elected is None:
         return {}
     served: dict[str, ServedDates] = {}
@@ -634,7 +640,9 @@ def data_years(plan: ReadPlan | None) -> tuple[int, int] | None:
     if plan is None:
         return None
     if isinstance(plan, PairPlan):
-        hull = _hull(d for s in plan.served for f in s.group if (d := facet_dates(f, None)))
+        hull = served_dates_hull(
+            d for s in plan.served for f in s.group if (d := facet_dates(f, None))
+        )
         if hull is None:
             return None
         first, last = year_of(hull[0]), year_of(hull[1])
@@ -689,7 +697,7 @@ def serves_continuation(plan: ReadPlan | None) -> bool:
     )
     for s in plan.served:
         selection = plan.selections.get(s.stat_var, frozenset())
-        hull = _hull(
+        hull = served_dates_hull(
             d
             for f in s.candidates
             if f.facet_id in selection and (d := facet_dates(f, plan.election_years))
@@ -924,7 +932,7 @@ def plan_role_read(
     its members declare (`declared`).
 
     `sv_dcids` are the members the role-class election keeps
-    (`role_resolve._elect_role_class`, the mint's `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`), and
+    (`role_resolve.elect_admitted_role_class`, the mint's `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`), and
     the preview reads each of them at each role pair of `entity_lists`, one list per bound
     role. An observation group is one full role tuple, an open role's members
     included, as the bulk read serves it. The preview mode rule

@@ -32,8 +32,8 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.heading import Heading, heading_for, sibling_how_properties
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.phrases.labels import join_labels
-from dfo_apis.search.render.phrases.what import _lower_first_word
-from dfo_apis.search.render.tokens import _SENTENCE_ENDS, heading_tokens
+from dfo_apis.search.render.phrases.what import lower_first_word
+from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -71,9 +71,9 @@ class ScopeSources:
     labels: tuple[str, ...]
 
 
-# Term-free wording by NoDataReason. Unknown codes use _GENERIC_NO_DATA.
+# Term-free wording by NoDataReason. Unknown codes use GENERIC_NO_DATA.
 # no_data_phrase adds query terms for supported reasons.
-_NO_DATA_PHRASES: dict[str, str] = {
+NO_DATA_PHRASES: dict[str, str] = {
     "no_observations": "No data found for this query.",
     "source_not_resolved": (
         f"Could not match the data source named in this query. {_NAME_A_SOURCE}"
@@ -132,7 +132,7 @@ _NO_DATA_PHRASES: dict[str, str] = {
         "Try again, or ask a narrower question."
     ),
 }
-_GENERIC_NO_DATA = "No data is available for this query."
+GENERIC_NO_DATA = "No data is available for this query."
 
 
 # Variable-term templates for the five supported reasons. no_data_phrase
@@ -201,7 +201,7 @@ def _no_observations_concept(
         not ref.label or ref.label == ref.ref for ref in elected_stat_vars
     ):
         return quoted
-    labels = [_lower_first_word(ref.label) for ref in elected_stat_vars]
+    labels = [lower_first_word(ref.label) for ref in elected_stat_vars]
     if len(labels) <= _MAX_NAMED_CONCEPTS:
         return join_labels(labels)
     if quoted:
@@ -346,7 +346,7 @@ def no_data_phrase(
             return f"No {axis} has data for this query."
         if concept:
             return f"No data for {concept}."
-        return _NO_DATA_PHRASES["no_observations"]
+        return NO_DATA_PHRASES["no_observations"]
     if reason == "qualifier_not_bound" and qualifier_terms:
         unbound = [q for q in qualifier_terms if q.disposition == "unbound"]
         if unbound:
@@ -402,7 +402,7 @@ def no_data_phrase(
                     return f'"{variable_term}" data is not reported for {joined}.'
                 verb = "are" if plural else "is"
                 return f"{joined} {verb} not the kind of entity this query's data is reported for."
-    return _NO_DATA_PHRASES.get(reason, _GENERIC_NO_DATA)
+    return NO_DATA_PHRASES.get(reason, GENERIC_NO_DATA)
 
 
 _WHOLE_SET_QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
@@ -580,7 +580,7 @@ def _source_phrase(
     for an ambiguous one, the sources they match."""
     terms = [t.strip() for t in source_terms or () if t and t.strip()]
     if not terms:
-        return _NO_DATA_PHRASES[reason]
+        return NO_DATA_PHRASES[reason]
     plural = len(terms) != 1
     joined = join_labels([f'"{t}"' for t in terms])
     if reason == "source_not_resolved":
@@ -602,7 +602,7 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
     cannot answer the question (`unanswerable`), or the requested unit differs from the
     unit the code names (`unit`)."""
     if refusal is None:
-        return _NO_DATA_PHRASES[reason]
+        return NO_DATA_PHRASES[reason]
     code = f'"{refusal.code}"'
     sources = join_labels([f'"{source.label}"' for source in refusal.sources])
     if reason == "source_code_ambiguous":
@@ -804,8 +804,8 @@ def denominator_sentence(denominator: NoDataDenominator) -> str:
     """The sentence, with its leading space, naming the denominator a question named and
     the one the closest reading divides by: `" The question names GDP as the base, and the
     closest series divides by gross national income."` Empty when it names neither."""
-    asked = _lower_first_word(denominator.asked.label) if denominator.asked else None
-    found = _lower_first_word(denominator.found.label) if denominator.found else None
+    asked = lower_first_word(denominator.asked.label) if denominator.asked else None
+    found = lower_first_word(denominator.found.label) if denominator.found else None
     if asked and found:
         return (
             f" The question names {asked} as the base, and the closest series divides by {found}."
@@ -1250,7 +1250,7 @@ def _near_match_lead_plan(heading: Heading) -> list[SentenceToken]:
     """The near-match's heading as plain text tokens, to follow a lead-in: claim form
     (`heading_tokens`), closed by a period unless it already ends a sentence."""
     lead = _text_tokens(heading_tokens(heading, claim=True))
-    if lead and not lead[-1].text.endswith(_SENTENCE_ENDS):
+    if lead and not lead[-1].text.endswith(SENTENCE_ENDS):
         lead.append(_text("."))
     return lead
 

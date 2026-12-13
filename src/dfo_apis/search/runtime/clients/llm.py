@@ -25,37 +25,37 @@ from pydantic import BaseModel
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.runtime.clients.llm_clients import (
-    _CALL_TIMING,
-    _INFLIGHT_LEADERS,
-    _LLM_MEMO_LEADER_FAILED_DETAIL,
-    _LLM_WAITER_DEADLINE_EXCEEDED_DETAIL,
-    _STAGE_THINKING_LEVELS,
-    _WARM_REJECTION_CODES,
-    _WARM_TIMEOUT_S,
+    CALL_TIMING,
+    INFLIGHT_LEADERS,
+    LLM_MEMO_LEADER_FAILED_DETAIL,
+    LLM_WAITER_DEADLINE_EXCEEDED_DETAIL,
+    STAGE_THINKING_LEVELS,
+    WARM_REJECTION_CODES,
+    WARM_TIMEOUT_S,
     Agreement,
+    ApiKeyClients,
+    CallTiming,
     LLMMemo,
     MistralClients,
     Sampled,
+    SchemaT,
     SupportsLLM,
-    _ApiKeyClients,
-    _CallTiming,
-    _elapsed_ms,
-    _forget_leader,
-    _gemini_finish_reason,
-    _get_client,
-    _get_detached_client,
-    _memo_key,
-    _memo_value,
-    _parse,
-    _SchemaT,
-    _served,
-    _temperature_for_model,
-    _thinking_config_for_model,
-    _validate_stage_thinking_levels,
+    elapsed_ms,
+    forget_leader,
+    gemini_finish_reason,
+    get_client,
+    get_detached_client,
     logger,
+    memo_key,
+    memo_value,
     note_spent_usage,
+    parse,
     schema_digest,
+    served,
     sum_usage,
+    temperature_for_model,
+    thinking_config_for_model,
+    validate_stage_thinking_levels,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import Lease
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.runtime.extraction_store import ExtractionStore
     from search.engine.parser_replay import ReplayRecord
 
-_validate_stage_thinking_levels()
+validate_stage_thinking_levels()
 
 
 def for_stage(
@@ -81,7 +81,7 @@ def for_stage(
     copy pins the stage value without rerunning ``__init__``'s config fallback.
     It shares the original client, connection pool, and concurrency cap.
     """
-    level = _STAGE_THINKING_LEVELS.get(stage)
+    level = STAGE_THINKING_LEVELS.get(stage)
     if level is None or not isinstance(llm, LLM) or llm._thinking_level is not None:
         return llm
     clone = copy.copy(llm)
@@ -92,7 +92,7 @@ def for_stage(
 def reseeded(llm: SupportsLLM) -> SupportsLLM:
     """`llm` sampling under another seed: a shallow copy whose seed is one past `llm`'s, or
     1 for an unseeded client. It shares the original's client, memo and extraction store,
-    and the seed enters the memo key (`_memo_key`), so the memo keeps the two answers apart.
+    and the seed enters the memo key (`memo_key`), so the memo keeps the two answers apart.
     Any other `SupportsLLM` comes back as it is."""
     if not isinstance(llm, LLM):
         return llm
@@ -304,7 +304,7 @@ async def _generate_structured[SchemaT: BaseModel](
     """Run one structured-output request, single-flighted when memoised.
 
     The resolved request forms the memo key. The memo has the model's text with how long
-    the live call took (`_memo_value`). A hit returns freshly validated JSON with zero
+    the live call took (`memo_value`). A hit returns freshly validated JSON with zero
     usage and that live time. One leader calls Gemini in a shielded task and publishes the
     model's text, an answer its schema refuses included. Followers wait up to
     ``llm_timeout_s`` and parse that text as the leader did, with its live time, so a
@@ -322,13 +322,13 @@ async def _generate_structured[SchemaT: BaseModel](
 
     memo = llm._memo
     config_obj = llm._resolve_config(system=system, schema=schema)
-    key = _memo_key(model=llm._model, prompt=prompt, schema=schema, config=config_obj)
+    key = memo_key(model=llm._model, prompt=prompt, schema=schema, config=config_obj)
 
     stored, lease = await memo.acquire(key)
     if stored is not None:
         logger.info("LLM memo hit: schema=%s", schema.__name__)
         # Each hit builds a fresh instance so callers can mutate their results independently.
-        return _served(stored, schema, model=llm._model)
+        return served(stored, schema, model=llm._model)
 
     assert lease is not None  # acquire() returns a lease exactly when it missed
     if lease.is_leader:
@@ -344,17 +344,17 @@ async def _generate_structured[SchemaT: BaseModel](
     except TimeoutError as exc:
         # await_leader raises TimeoutError at the follower's deadline. Live Gemini
         # timeouts use the same type, giving followers and leaders one outcome.
-        raise LLMInfraError(f"Gemini API error: {_LLM_WAITER_DEADLINE_EXCEEDED_DETAIL}") from exc
+        raise LLMInfraError(f"Gemini API error: {LLM_WAITER_DEADLINE_EXCEEDED_DETAIL}") from exc
     finally:
         memo.leave(lease)
     if published is None:
         # A failed leader stores nothing and hands every parked caller None.
         # Re-acquiring the key here would re-issue the Gemini call that is
         # failing, once per parked request.
-        raise LLMInfraError(f"Gemini API error: {_LLM_MEMO_LEADER_FAILED_DETAIL}")
+        raise LLMInfraError(f"Gemini API error: {LLM_MEMO_LEADER_FAILED_DETAIL}")
     # Followers report zero usage. The leader's live call reports its token cost.
     logger.info("LLM memo hit: schema=%s", schema.__name__)
-    return _served(published.value, schema, model=llm._model)
+    return served(published.value, schema, model=llm._model)
 
 
 async def _lead[SchemaT: BaseModel](
@@ -375,7 +375,7 @@ async def _lead[SchemaT: BaseModel](
     async def publish(text: str, live_s: float) -> None:
         # Preserve the caller's outcome if memo publication fails.
         try:
-            payload = _memo_value(text, live_s=live_s)
+            payload = memo_value(text, live_s=live_s)
             await memo.publish(lease, payload, size=len(payload))
         except BaseException:
             logger.exception(
@@ -385,10 +385,10 @@ async def _lead[SchemaT: BaseModel](
             await memo.abandon(lease)
 
     async def lead_and_settle():
-        # The memo keeps how long the model took (`_CallTiming`), which a second sample
+        # The memo keeps how long the model took (`CallTiming`), which a second sample
         # served this answer's twin is given (`two_samples`).
-        timing = _CallTiming()
-        token = _CALL_TIMING.set(timing)
+        timing = CallTiming()
+        token = CALL_TIMING.set(timing)
         started = asyncio.get_running_loop().time()
         try:
             text, usage = await llm._fetch_text(prompt=prompt, config=config)
@@ -396,10 +396,10 @@ async def _lead[SchemaT: BaseModel](
             await memo.abandon(lease)
             raise
         finally:
-            _CALL_TIMING.reset(token)
+            CALL_TIMING.reset(token)
         live_s = asyncio.get_running_loop().time() - (timing.sent_at or started)
         try:
-            parsed = _parse(text, schema, model=llm._model, usage=usage)
+            parsed = parse(text, schema, model=llm._model, usage=usage)
         except LLMOutputRefused:
             # A refusal is the model's answer, so the memo stores it like any other.
             await publish(text, live_s)
@@ -411,8 +411,8 @@ async def _lead[SchemaT: BaseModel](
         return parsed, usage
 
     task = asyncio.create_task(lead_and_settle())
-    _INFLIGHT_LEADERS.add(task)
-    task.add_done_callback(_forget_leader)
+    INFLIGHT_LEADERS.add(task)
+    task.add_done_callback(forget_leader)
 
     def cancel_orphan() -> None:
         logger.info("LLM memo cancelled an orphaned Gemini call: schema=%s", schema.__name__)
@@ -431,20 +431,20 @@ async def warm() -> None:
     """Build the singleton at startup and check the key with one models.get on the engine
     model, which spends no tokens.
 
-    A missing key or dependency, and a client error in ``_WARM_REJECTION_CODES``, raise
+    A missing key or dependency, and a client error in ``WARM_REJECTION_CODES``, raise
     ``LLMInfraError``, so the instance never serves. Any other failure, a 5xx, a 408 or 429,
-    a transport error, an answer the SDK cannot read or ``_WARM_TIMEOUT_S`` passing, logs a
+    a transport error, an answer the SDK cannot read or ``WARM_TIMEOUT_S`` passing, logs a
     WARNING and returns: the instance serves, and searches answer 503 until Gemini answers.
     """
-    client = _get_client()
+    client = get_client()
     from google.genai import errors
 
     model = config.settings().engine_model
     try:
-        async with asyncio.timeout(_WARM_TIMEOUT_S):
+        async with asyncio.timeout(WARM_TIMEOUT_S):
             await client.aio.models.get(model=model)
     except Exception as exc:
-        if isinstance(exc, errors.ClientError) and exc.code in _WARM_REJECTION_CODES:
+        if isinstance(exc, errors.ClientError) and exc.code in WARM_REJECTION_CODES:
             raise LLMInfraError(f"Gemini rejected the startup key check: {exc}") from exc
         # Searches report any other failure, request by request, as they did before the check.
         logger.warning("Gemini key check failed; serving without it: %r", exc)
@@ -491,7 +491,7 @@ class LLM:
         # An instance api_key gets its clients, each built on its first call and shared
         # with the instance's clones. Otherwise _client() uses the singletons.
         self._model = model or config.settings().engine_model
-        self._own_clients = _ApiKeyClients(api_key) if api_key else None
+        self._own_clients = ApiKeyClients(api_key) if api_key else None
         # Explicit seed and thinking_level kwargs override settings.
         # Unset kwargs use process defaults.
         self._seed = seed if seed is not None else config.settings().llm_seed
@@ -510,8 +510,8 @@ class LLM:
     def _client(self) -> genai.Client:
         own = self._own_clients
         if self._detached:
-            return own.detached if own is not None else _get_detached_client()
-        return own.served if own is not None else _get_client()
+            return own.detached if own is not None else get_detached_client()
+        return own.served if own is not None else get_client()
 
     def _resolve_config(self, *, system: str, schema: type[BaseModel]) -> GenerateContentConfig:
         """Build the config shared by live calls and the memo key."""
@@ -528,8 +528,8 @@ class LLM:
             "response_mime_type": "application/json",
             # Pass the Pydantic class directly so response.parsed is a typed instance.
             "response_schema": schema,
-            "temperature": _temperature_for_model(self._model),
-            "thinking_config": _thinking_config_for_model(self._model, self._thinking_level),
+            "temperature": temperature_for_model(self._model),
+            "thinking_config": thinking_config_for_model(self._model, self._thinking_level),
         }
         # Seed applies to every model. It is omitted only when the kwarg and setting are unset.
         if self._seed is not None:
@@ -541,8 +541,8 @@ class LLM:
         *,
         prompt: str,
         system: str,
-        schema: type[_SchemaT],
-    ) -> tuple[_SchemaT, dict | None]:
+        schema: type[SchemaT],
+    ) -> tuple[SchemaT, dict | None]:
         """Call Gemini and return ``(parsed, usage)``.
 
         ``usage`` has ``input_tokens``, ``output_tokens``, and ``cached_tokens`` keys, or ``None``
@@ -555,13 +555,13 @@ class LLM:
         text, usage = await self._fetch_text(
             prompt=prompt, config=self._resolve_config(system=system, schema=schema)
         )
-        return _parse(text, schema, model=self._model, usage=usage), usage
+        return parse(text, schema, model=self._model, usage=usage), usage
 
     async def _fetch_text(
         self, *, prompt: str, config: GenerateContentConfig
     ) -> tuple[str, dict | None]:
         """One live generate_content call: the model's text, empty when it sent none, and
-        its usage. `_parse` reads the text against the request's schema."""
+        its usage. `parse` reads the text against the request's schema."""
         client = self._client()
         try:
             response = await client.aio.models.generate_content(
@@ -632,7 +632,7 @@ class _ReplayLLM(LLM):
             attempt="first" if self._seed == self._base_seed else "second",
             prompt_digest=hashlib.sha256(system.encode()).hexdigest(),
             schema_digest=schema_digest(schema),
-            duration_ms=_elapsed_ms(started),
+            duration_ms=elapsed_ms(started),
             first_content_ms=first_content_ms,
             usage=usage,
             finish_reason=finish_reason,
@@ -663,7 +663,7 @@ class ReplayGeminiLLM(_ReplayLLM):
                     model=self._model, contents=prompt, config=config
                 ):
                     if chunk.text and first_content_ms is None:
-                        first_content_ms = _elapsed_ms(started)
+                        first_content_ms = elapsed_ms(started)
                     chunks.append(chunk.text or "")
                     response = chunk
                 text = "".join(chunks)
@@ -720,7 +720,7 @@ class ReplayGeminiLLM(_ReplayLLM):
                 if usage is None or usage_meta is None
                 else {**usage, "thought_tokens": usage_meta.thoughts_token_count or 0}
             ),
-            finish_reason=_gemini_finish_reason(response),
+            finish_reason=gemini_finish_reason(response),
         )
         return text, usage
 
@@ -800,7 +800,7 @@ class MistralLLM(_ReplayLLM):
                         finish_reason = choice.get("finish_reason") or finish_reason
                         if content := (choice.get("delta") or {}).get("content"):
                             if first_content_ms is None:
-                                first_content_ms = _elapsed_ms(started)
+                                first_content_ms = elapsed_ms(started)
                             chunks.append(content)
                 text = "".join(chunks)
             else:

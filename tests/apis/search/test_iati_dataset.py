@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.binding.bind import ShapeRating
-from dfo_apis.search.families.values.measure_election import _expand_values
+from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
@@ -2468,7 +2468,7 @@ def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
         "IATITransactionType8",
     }
 
-    searched = _expand_values(index, [_EXPENDITURE, _DISBURSEMENTS_ALL])
+    searched = expand_values(index, [_EXPENDITURE, _DISBURSEMENTS_ALL])
     widened = _widen_hierarchical_slots(
         {_TRANSACTION_TYPE: ("set", (_EXPENDITURE, _DISBURSEMENTS_ALL))}
     )[_TRANSACTION_TYPE]

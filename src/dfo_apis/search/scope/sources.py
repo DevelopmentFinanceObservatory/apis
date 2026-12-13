@@ -287,7 +287,7 @@ def _name_keys(name: str) -> list[str]:
 
 
 @functools.cache
-def _aliases() -> tuple[Alias, ...]:
+def aliases() -> tuple[Alias, ...]:
     return load_registry().alias
 
 
@@ -355,7 +355,7 @@ def build_source_dictionary(rows: Sequence[ProvenanceRow]) -> SourceDictionary:
     keys: dict[str, tuple[SourceReference, ...] | SourceCollection] = {
         key: tuple(refs) for key, refs in catalogue_keys.items()
     }
-    for alias in _aliases():
+    for alias in aliases():
         members = tuple(references[ref] for ref in alias.refs if ref in references)
         if not members:
             logger.info("source alias skipped: none of %s is admitted", alias.refs)

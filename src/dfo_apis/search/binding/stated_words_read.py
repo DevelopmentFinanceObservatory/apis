@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from dfo_apis.search.binding.bind import stated_reading
-from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.runtime.clients.llm import for_stage, generate_structured_async
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.scope_conventions import grouping_of
@@ -177,7 +177,7 @@ def _property_values(shape: ShapeDraft, values: Iterable[tuple[str, Sequence[str
     label on `shape`."""
     slot_labels = {key.property_dcid: key.label for key in shape.slot_keys}
     return "; ".join(
-        f"{_humanize_ref(prop, slot_labels.get(prop))}=" + bound_values_label(shape, prop, dcids)
+        f"{humanize_ref(prop, slot_labels.get(prop))}=" + bound_values_label(shape, prop, dcids)
         for prop, dcids in values
     )
 
@@ -213,7 +213,7 @@ def bound_value_label(shape: ShapeDraft, prop: str, dcid: str) -> str:
     if (row := get_index().code_by_dcid(dcid)) is not None:
         return row.label
     labels = shape.value_labels or {}
-    return without_property_suffix(_humanize_ref(dcid, labels.get(dcid)), labels.get(prop))
+    return without_property_suffix(humanize_ref(dcid, labels.get(dcid)), labels.get(prop))
 
 
 def word_ratings(output: StatedWordsOutput, words: Sequence[str]) -> dict[str, float]:

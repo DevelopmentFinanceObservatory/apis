@@ -920,7 +920,7 @@ class _CountingModels:
 def _stored_llm(monkeypatch, read: ExclusionRead) -> tuple[LLM, _CountingModels]:
     models = _CountingModels(read)
     monkeypatch.setattr(
-        clients_llm, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
+        clients_llm, "get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
     )
     return LLM(extraction_store=MemoryExtractionStore(max_bytes=1024 * 1024)), models
 

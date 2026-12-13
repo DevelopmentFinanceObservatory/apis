@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.values.measure_election import _expand_values
+from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms
@@ -52,7 +52,7 @@ def _phase_detect_edits(state: _PromoteState) -> None:
             if not requested:
                 continue
             posted_bound_values[prop] = requested
-            covers = set(_expand_values(get_index(), requested))
+            covers = set(expand_values(get_index(), requested))
             if not union_constraints.get(prop, set()) <= covers:
                 edits[prop] = requested
     finally:

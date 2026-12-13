@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.definition import SpecDefinition
-from dfo_apis.search.models.terms.entity import ResolvedEntity, _is_none
+from dfo_apis.search.models.terms.entity import ResolvedEntity, is_none
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, GraphRef, SourceRef, TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, FacetBasis, RoleAxis
 from dfo_data_tools.platform.vocabulary.roles import FlowAccount
@@ -117,7 +117,7 @@ class ResolvedFacet(StrictModel):
     )
     prices: list[Literal["current", "constant"]] | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "unit axis only, alongside ref or selection: the price bases the served units "
             "are in, 'current' before 'constant', one per distinct basis over every carried "
@@ -134,7 +134,7 @@ class ResolvedFacet(StrictModel):
     )
     stated_prices: list[Literal["current", "constant"]] | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "unit axis only, alongside prices: the bases in prices the data states, in the "
             "same order. A unit the unit registry prices, a priced measurementQualifier or a "
@@ -430,7 +430,7 @@ class RoleAxisFact(StrictModel):
     )
     residual_count: int | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "how many members of this axis' open scope hold figures no single party does "
             "(party_kind residual, such as the DAC's 'Africa, unallocated by country'), "
@@ -447,7 +447,7 @@ class RoleAxisFact(StrictModel):
     )
     holds_multilaterals: bool | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for the origin axis, whether its open population holds a multilateral "
             "organisation (see ResolvedEntity.multilateral), read from the member list "

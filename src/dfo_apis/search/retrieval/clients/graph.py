@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 # Let coverage probes and later observation reads share a cache key within one request.
 # ContextVar keeps concurrent requests' settings isolated.
-_force_full_facets: contextvars.ContextVar[bool] = contextvars.ContextVar(
+force_full_facets_var: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "search_force_full_facets", default=False
 )
 
@@ -52,11 +52,11 @@ def force_full_facets(enabled: bool):
     ``True`` upgrades every call. ``False`` lets nested probes opt out of an outer upgrade.
     Restore the previous setting on exit.
     """
-    token = _force_full_facets.set(enabled)
+    token = force_full_facets_var.set(enabled)
     try:
         yield
     finally:
-        _force_full_facets.reset(token)
+        force_full_facets_var.reset(token)
 
 
 @pydantic.dataclasses.dataclass

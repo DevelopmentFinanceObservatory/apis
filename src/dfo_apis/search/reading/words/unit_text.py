@@ -2,21 +2,21 @@
 
 The pure, deterministic binder runs five stages in order:
 
-1. ``_normalise`` applies NFKC, casefolding, and punctuation flattening.
-2. ``_tokenise`` splits symbols, digits, and letters. ``_erased_spans`` sends
+1. ``normalise`` applies NFKC, casefolding, and punctuation flattening.
+2. ``tokenise`` splits symbols, digits, and letters. ``_erased_spans`` sends
    unrecognised characters to classification as unresolved content. Separators
    are whitespace and declared punctuation.
-3. ``_classify`` scans longest phrases first.
+3. ``classify`` scans longest phrases first.
    Every token must match. Otherwise the phrase refuses. Bare ambiguous
    currency names and collision-prone ISO codes refuse with alternatives.
    Qualified aliases resolve directly. Role currencies resolve against bound
    roles during assembly.
-4. ``_assemble`` applies the rules below.
-5. ``_complete`` fills unnamed members from declared sources: prices read as
+4. ``assemble`` applies the rules below.
+5. ``complete`` fills unnamed members from declared sources: prices read as
    current, the currency comes from ``UnitDefaultPolicy.currency``, and a
    constant-price base year from ``UnitDefaultPolicy.base_year``.
 
-Assembly rule table (``_assemble``), in the order applied:
+Assembly rule table (``assemble``), in the order applied:
 
 - Unsupported phrases take priority over unresolved tokens. Unresolved tokens,
   including erased characters, yield ``unit_not_resolved``.
@@ -217,7 +217,7 @@ BindOutcome = BoundUnitRequest | UnitNotResolved | UnitRequestUnsupported
 _DASH_TRANSLATION = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
 
 
-def _normalise(text: str, *, casefold: bool = True) -> str:
+def normalise(text: str, *, casefold: bool = True) -> str:
     # Folding marks makes "córdobas" match the lexicon's names, which include none.
     normalised = fold_marks(text).translate(_DASH_TRANSLATION)
     if casefold:
@@ -239,7 +239,7 @@ _SEPARATOR_CHARACTERS = " \t\n\r\v\f,()[]{}:;/"
 _SEPARATOR_RE = re.compile(f"[{re.escape(_SEPARATOR_CHARACTERS)}]+")
 
 
-def _tokenise(normalised: str) -> list[str]:
+def tokenise(normalised: str) -> list[str]:
     return _TOKEN_RE.findall(normalised)
 
 
@@ -272,7 +272,7 @@ class _ClassifyOutcome:
     ambiguous_alternatives: tuple[str, ...] = ()
     base_year_cue: bool = False
     prices_token: bool = False
-    # "beside" or fixed role per match. _assemble resolves "beside" against bound roles.
+    # "beside" or fixed role per match. assemble resolves "beside" against bound roles.
     role_currency_mentions: tuple[str, ...] = ()
     # The (start, length) in tokens of the first ambiguous currency mention, else of the
     # first "beside" role currency mention: the words a refusal's alternatives replace.
@@ -323,7 +323,7 @@ def _is_year_token(token: str) -> bool:
     return len(token) == 4 and token.isdigit() and MIN_YEAR <= int(token) <= MAX_YEAR
 
 
-def _classify(tokens: list[str]) -> _ClassifyOutcome:
+def classify(tokens: list[str]) -> _ClassifyOutcome:
     currencies: list[str] = []
     price_bases: list[str] = []
     years: list[int] = []
@@ -371,12 +371,12 @@ def _classify(tokens: list[str]) -> _ClassifyOutcome:
 
         token = tokens[i]
         if token == "base" and i + 1 < n and tokens[i + 1] in ("year", "years"):
-            # The year value may be a separate token. _assemble checks for it.
+            # The year value may be a separate token. assemble checks for it.
             base_year_cue = True
             i += 2
             continue
         if token == "prices":
-            # _assemble distinguishes "2015 prices" from a bare year.
+            # assemble distinguishes "2015 prices" from a bare year.
             prices_token = True
             i += 1
             continue
@@ -414,7 +414,7 @@ class _Assembled:
     base_year: int | None
 
 
-def _assemble(
+def assemble(
     outcome: _ClassifyOutcome, *, bound_roles: frozenset[EntityRoleKey] = frozenset()
 ) -> _Assembled | UnitNotResolved | UnitRequestUnsupported:
     """Assemble classified values. ``bound_roles`` resolve "beside" currencies.
@@ -577,7 +577,7 @@ def _validate_completed_request(
     identity.validate_identity_core(doc)
 
 
-def _complete(assembled: _Assembled, *, policy: UnitDefaultPolicy) -> BoundUnitRequest:
+def complete(assembled: _Assembled, *, policy: UnitDefaultPolicy) -> BoundUnitRequest:
     """Fill each open member from its declared source and record its basis."""
     basis: dict[str, RequestBasis] = {}
 
@@ -616,11 +616,11 @@ def _parse(
     text: str, *, bound_roles: frozenset[EntityRoleKey]
 ) -> _Assembled | UnitNotResolved | UnitRequestUnsupported:
     """Stages 1 to 4: the members `text` names, or the refusal."""
-    normalised = _normalise(text)
-    outcome = _classify(_tokenise(normalised))
+    normalised = normalise(text)
+    outcome = classify(tokenise(normalised))
     if erased := _erased_spans(normalised):
         outcome = replace(outcome, unresolved=outcome.unresolved + tuple(erased))
-    return _assemble(outcome, bound_roles=bound_roles)
+    return assemble(outcome, bound_roles=bound_roles)
 
 
 def bind_unit_text(
@@ -641,7 +641,7 @@ def bind_unit_text(
     assembled = _parse(text, bound_roles=bound_roles)
     if not isinstance(assembled, _Assembled):
         return assembled
-    return _complete(assembled, policy=policy)
+    return complete(assembled, policy=policy)
 
 
 def _phrases_naming(currency: IdentityCurrency) -> list[str]:
@@ -661,8 +661,8 @@ def unit_text_naming(text: str, currency: IdentityCurrency) -> str | None:
     name `currency` alone, such as "constant 2015 XOF" for "constant 2015 francs". The
     result is read back through the binder, with no role bound, and kept only when it binds
     `currency`. `None` when `text` has no such words or no replacement binds."""
-    tokens = _tokenise(_normalise(text))
-    span = _classify(tokens).choice_span
+    tokens = tokenise(normalise(text))
+    span = classify(tokens).choice_span
     if span is None:
         return None
     start, length = span
@@ -677,7 +677,7 @@ def unit_text_naming(text: str, currency: IdentityCurrency) -> str | None:
 def names_price_basis(text: str) -> bool:
     """Whether `text` names a price basis ("constant 2022 dollars", "in real terms"), read
     with the binder's lexicon. A dropped phrase that does is cleared by the unit token."""
-    return bool(_classify(_tokenise(_normalise(text))).price_bases)
+    return bool(classify(tokenise(normalise(text))).price_bases)
 
 
 def names_unit_request(text: str) -> bool:

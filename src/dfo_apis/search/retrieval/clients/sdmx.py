@@ -210,7 +210,7 @@ def _validate_role_variables(*, method: str, variables: Sequence[str]) -> None:
         seen.add(variable)
 
 
-def _validate_role_series_params(
+def validate_role_series_params(
     *,
     variables: Sequence[str],
     entities: Mapping[str, Sequence[str]],
@@ -444,7 +444,7 @@ def _check_facet_consistency(facet_id: str | None, rows: list[SdmxObservation]) 
             )
 
 
-def _facets_from_sdmx_rows(rows: Sequence[SdmxObservation]) -> list[Facet]:
+def facets_from_sdmx_rows(rows: Sequence[SdmxObservation]) -> list[Facet]:
     """Group homogeneous rows into one ``Facet`` per facet id, in first-seen order.
 
     Dates and values follow sorted ``time_period``. Rows without a period are
@@ -483,7 +483,7 @@ def _facets_from_sdmx_rows(rows: Sequence[SdmxObservation]) -> list[Facet]:
     return facets
 
 
-def _split_facet_ids_for_request(
+def split_facet_ids_for_request(
     facet_ids: AbstractSet[str],
     *,
     variables: Sequence[str],
@@ -643,7 +643,7 @@ class LiveSdmxClient:
         upstream variable raises ``UpstreamVariableRoutedToSdmx``
         (`assert_dfo_role_variables`).
         """
-        _validate_role_series_params(
+        validate_role_series_params(
             variables=variables,
             entities=entities,
             facet_ids=facet_ids,
@@ -651,7 +651,7 @@ class LiveSdmxClient:
         )
         assert_dfo_role_variables(variables)
         entities_arg = {role: list(dcids) for role, dcids in entities.items()}
-        chunks = _split_facet_ids_for_request(
+        chunks = split_facet_ids_for_request(
             facet_ids,
             variables=variables,
             entities=entities_arg,
@@ -693,7 +693,7 @@ class LiveSdmxClient:
 
         return {
             variable: {
-                role_tuple: _facets_from_sdmx_rows(rows) for role_tuple, rows in role_groups.items()
+                role_tuple: facets_from_sdmx_rows(rows) for role_tuple, rows in role_groups.items()
             }
             for variable, role_groups in by_variable.items()
         }

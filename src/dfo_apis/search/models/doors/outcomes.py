@@ -14,7 +14,7 @@ from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.identity import IdentityCurrency
 from dfo_apis.search.models.terms.vocab import (
-    _UNRESOLVED_NO_DATA_REASONS,
+    UNRESOLVED_NO_DATA_REASONS,
     NoDataCategory,
     NoDataGate,
     NoDataReason,
@@ -512,7 +512,7 @@ class NoData(StrictModel):
 
     @model_validator(mode="after")
     def _derive_category(self) -> NoData:
-        self.category = "unresolved" if self.reason in _UNRESOLVED_NO_DATA_REASONS else "absent"
+        self.category = "unresolved" if self.reason in UNRESOLVED_NO_DATA_REASONS else "absent"
         return self
 
     @model_validator(mode="after")

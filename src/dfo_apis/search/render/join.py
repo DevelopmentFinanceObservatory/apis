@@ -20,11 +20,11 @@ from dataclasses import dataclass
 
 from dfo_apis.search.models.terms.grammar import SentenceToken, Slot
 from dfo_apis.search.render.heading import Heading, RolePhrase
-from dfo_apis.search.render.phrases.labels import _text_token, join_labels
+from dfo_apis.search.render.phrases.labels import join_labels, text_token
 from dfo_apis.search.render.tokens import (
-    _SENTENCE_ENDS,
+    SENTENCE_ENDS,
     HeadingPiece,
-    _capitalize_first_token,
+    capitalize_first_token,
     heading_pieces,
     lowered_opening,
     piece_tokens,
@@ -95,8 +95,8 @@ def join_headings(headings: Sequence[tuple[int, Heading]]) -> list[Owned] | None
     )
     composed = capitalised(composed)
     last = next((token.text for _owner, token in reversed(composed) if token.text), "")
-    if last and not last.endswith(_SENTENCE_ENDS):
-        composed.append((None, _text_token(".")))
+    if last and not last.endswith(SENTENCE_ENDS):
+        composed.append((None, text_token(".")))
     return composed
 
 
@@ -109,7 +109,7 @@ def join_phrases(phrases: Sequence[Sequence[Owned]]) -> list[Owned]:
     for phrase in phrases:
         if _has_text(phrase):
             if seen:
-                composed.append((None, _text_token(connectives[seen - 1])))
+                composed.append((None, text_token(connectives[seen - 1])))
             seen += 1
         composed.extend(phrase)
     return composed
@@ -252,7 +252,7 @@ def _oxford_connectives(count: int) -> list[str]:
 def capitalised(owned: list[Owned]) -> list[Owned]:
     """The tokens with the first word of the first one with text capitalised."""
     tokens = [token for _owner, token in owned]
-    _capitalize_first_token(tokens)
+    capitalize_first_token(tokens)
     return [(owner, token) for (owner, _old), token in zip(owned, tokens, strict=True)]
 
 

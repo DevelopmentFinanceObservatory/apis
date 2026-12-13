@@ -993,7 +993,7 @@ def _spy_builder(monkeypatch, module) -> list[int]:
 
 
 def _named_plan(index) -> ReadPlan:
-    return role_resolve._role_plan(
+    return role_resolve.role_plan(
         [FLOW],
         member_facts={FLOW: ArcsMemberFacts(arcs={})},
         names={"destination": "debtor", "origin": "creditor"},
@@ -1147,7 +1147,7 @@ def test_a_per_pair_plan_builds_only_the_series_holding_a_point_in_its_years(
         assert isinstance(result, Materialised)
         plan = result.read_plan
     else:
-        plan = role_resolve._role_plan(
+        plan = role_resolve.role_plan(
             [FLOW],
             member_facts={FLOW: ArcsMemberFacts(arcs={})},
             names={"destination": "debtor", "origin": "creditor"},

@@ -2077,8 +2077,8 @@ def test_a_resolution_moved_to_studio_reads_its_sources_against_its_measures(
     reads as measures. A key the measure shares words with is the measure's and its place
     stays a place, and an organisation that may be a party names no source."""
     studio_router.clear_memo()
-    monkeypatch.setattr(studio_router, "_LANE", studio_router.router_lane())
-    monkeypatch.setattr(studio_router, "_ask", RouterAsk(0.75))
+    monkeypatch.setattr(studio_router, "LANE", studio_router.router_lane())
+    monkeypatch.setattr(studio_router, "ask", RouterAsk(0.75))
     llm = ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=entities, variables=variables)
     )
@@ -3095,7 +3095,7 @@ def test_the_data_decide_whether_an_organisation_is_a_source_or_a_party(
     """`answered` is the series the source reading's answer elected, if any. The rows'
     scores read against a governance threshold of 0.65."""
     monkeypatch.setattr(
-        config, "_SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
+        config, "SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
     )
     contested = dataclasses.replace(_WORLD_BANK, role_stated=role_stated)
     reading = choose_reading(
@@ -3301,7 +3301,7 @@ def test_each_contested_organisation_takes_its_own_reading(
     """Each row's readings give each organisation's role, reason and the sources listing
     it, read against a governance threshold of 0.65."""
     monkeypatch.setattr(
-        config, "_SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
+        config, "SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
     )
     chosen = choose_readings(organisations, measure=measure, scoped=scoped)
 
@@ -3944,7 +3944,7 @@ def test_a_party_reading_the_pass_admits_no_flow_for_refuses_and_says_so(
     longer governs, so no flow outranks the subject (`_role_bearing_outranks`). The part
     refuses `entity_role_not_admitted` on the World Bank and says it read it as a party."""
     monkeypatch.setattr(
-        config, "_SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
+        config, "SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
     )
     recall = [
         dataclasses.replace(_IDS_DEBT, score=0.60),

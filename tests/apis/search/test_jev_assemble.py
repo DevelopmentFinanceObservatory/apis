@@ -18,16 +18,16 @@ from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPoo
 from dfo_apis.search.binding.binders.jev.assemble import (
     ASK_TEXT,
     SPAN_SEARCH_BUDGET,
+    Claim,
     Confidence,
     JevAnswers,
+    Search,
     SpanRound,
-    _Claim,
-    _owners,
-    _Search,
     assemble,
     assemble_quantity,
     bind_result,
     frame_stated_form,
+    owning_claims,
     span_round,
 )
 from dfo_apis.search.binding.binders.jev.menu import asked_values, jev_menu
@@ -1311,16 +1311,16 @@ def test_a_set_keeps_the_value_no_other_claim_contests():
     assert ("A" in bound.get("p", [])) != ("C" in bound.get("q", []))
 
 
-def _owners_by_enumeration(worded: Sequence[_Claim], reserved: frozenset[int]) -> set[_Claim]:
+def _owners_by_enumeration(worded: Sequence[Claim], reserved: frozenset[int]) -> set[Claim]:
     """Step 1 of the span rule over every subset of `worded`: the maximal word-consistent
     subset with the largest sum of w, ties to the first sorted (property, value) list.
     Occurrences of two slots clash on a shared word, of one slot when one strictly
     contains the other."""
 
-    def clash(a: _Claim, o: frozenset[int], b: _Claim, q: frozenset[int]) -> bool:
+    def clash(a: Claim, o: frozenset[int], b: Claim, q: frozenset[int]) -> bool:
         return bool(o & q) if a.slot != b.slot else o < q or q < o
 
-    def fits(claims: Sequence[_Claim]) -> bool:
+    def fits(claims: Sequence[Claim]) -> bool:
         placing = [c for c in claims if c.occurrences]
         choices = [[o for o in c.occurrences or () if not o & reserved] for c in placing]
         return any(
@@ -1345,7 +1345,7 @@ def _owners_by_enumeration(worded: Sequence[_Claim], reserved: frozenset[int]) -
     )
 
 
-def _random_claims(rng: random.Random) -> tuple[list[_Claim], frozenset[int]]:
+def _random_claims(rng: random.Random) -> tuple[list[Claim], frozenset[int]]:
     """Up to eight claims on two or three slots over four words, each written once, twice or
     not read, some spanning two words, and an anchor on one word half the time."""
     slots = rng.randint(2, 3)
@@ -1356,17 +1356,17 @@ def _random_claims(rng: random.Random) -> tuple[list[_Claim], frozenset[int]]:
         for _ in range(rng.choice([0, 1, 1, 2])):
             start = rng.randrange(4)
             occurrences.append(frozenset(range(start, min(start + rng.randint(1, 2), 4))))
-        claims.append(_Claim(slot, f"p{slot}", f"v{k}", rng.uniform(-3, 3), tuple(occurrences)))
+        claims.append(Claim(slot, f"p{slot}", f"v{k}", rng.uniform(-3, 3), tuple(occurrences)))
     reserved = frozenset({rng.randrange(4)}) if rng.random() < 0.5 else frozenset()
     return claims, reserved
 
 
 @pytest.mark.parametrize("seed", range(200))
 def test_the_word_owners_are_the_heaviest_maximal_subset_of_every_subset(seed: int):
-    """The search in groups (`_owners`) keeps what enumerating every subset keeps."""
+    """The search in groups (`owning_claims`) keeps what enumerating every subset keeps."""
     claims, reserved = _random_claims(random.Random(seed))
 
-    owners = _owners(claims, reserved, _Search(SPAN_SEARCH_BUDGET))
+    owners = owning_claims(claims, reserved, Search(SPAN_SEARCH_BUDGET))
 
     assert set(owners) == _owners_by_enumeration(claims, reserved)
 
@@ -1402,13 +1402,13 @@ def test_tied_word_owners_fall_to_the_first_sorted_list_across_groups():
     """Two groups of two claims contending for one word each, every claim weighing 1: each
     group keeps its claim on the first property, as the whole subset's sorted list does."""
     claims = [
-        _Claim(0, "p0", "a", 1.0, (frozenset({0}),)),
-        _Claim(1, "p1", "b", 1.0, (frozenset({0}),)),
-        _Claim(1, "p1", "d", 1.0, (frozenset({1}),)),
-        _Claim(0, "p0", "c", 1.0, (frozenset({1}),)),
+        Claim(0, "p0", "a", 1.0, (frozenset({0}),)),
+        Claim(1, "p1", "b", 1.0, (frozenset({0}),)),
+        Claim(1, "p1", "d", 1.0, (frozenset({1}),)),
+        Claim(0, "p0", "c", 1.0, (frozenset({1}),)),
     ]
 
-    owners = _owners(claims, frozenset(), _Search(SPAN_SEARCH_BUDGET))
+    owners = owning_claims(claims, frozenset(), Search(SPAN_SEARCH_BUDGET))
 
     assert {c.value for c in owners} == {"a", "c"}
     assert set(owners) == _owners_by_enumeration(claims, frozenset())

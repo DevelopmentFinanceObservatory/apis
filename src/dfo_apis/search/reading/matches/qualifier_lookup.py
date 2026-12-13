@@ -32,7 +32,7 @@ MatchSource = Literal["code", "label", "synonym"]
 
 
 # A `CodeRow` and a `MeasureValueRow` are both reachable by label/synonym
-# text (see `_candidate_rows`). `_row_system` is the one place this module
+# text (see `_candidate_rows`). `row_system` is the one place this module
 # reaches past that shared shape to translate each into the axis identity
 # `QualifierMatch.code_system` includes -- `CodeRow.code_system` for one,
 # `MeasureValueRow.axis` for the other (see that field's docstring in
@@ -57,10 +57,10 @@ class QualifierSpan:
 
 
 @dataclass(frozen=True, slots=True)
-class _RawSpan:
+class RawSpan:
     """Internal: one claimed span plus the `MatchSource` of each of its rows,
     in `rows` order. `start`/`end` are character offsets in the query text
-    passed to `_recognise_raw`, from its first and last word token; `matched_text`
+    passed to `recognise_raw`, from its first and last word token; `matched_text`
     is the query text between them."""
 
     start: int
@@ -73,7 +73,7 @@ class _RawSpan:
 # Splits a `code_system` string into its camelCase words, each an uppercase letter with the
 # lowercase or digit characters after it, or a run of lowercase or digit characters.
 # "crsCooperationModality" yields ["crs", "Cooperation", "Modality"].
-_CAMEL_WORD_RE = re.compile(r"[A-Z][a-z0-9]*|[a-z0-9]+")
+CAMEL_WORD_RE = re.compile(r"[A-Z][a-z0-9]*|[a-z0-9]+")
 
 
 _LABEL_WORD_RE = re.compile(r"[a-z0-9]+")
@@ -98,7 +98,7 @@ CONNECTIVES = UNION_CONNECTIVES | EXCLUSION_CONNECTIVES | COMPARISON_CONNECTIVES
 
 
 # The comparison connectives that name what they compare at any distance after them.
-_COMPARING_VERBS = frozenset({"compare", "compared"})
+COMPARING_VERBS = frozenset({"compare", "compared"})
 
 
 # How the words between two located matches on one code system join them (`joins`).
@@ -179,12 +179,12 @@ def joins(
     return tuple(kinds)
 
 
-def _normalize(text: str) -> str:
+def normalize(text: str) -> str:
     """`text` stripped and casefolded, with no other normalisation."""
     return text.strip().casefold()
 
 
-def _all_normalized_text_ranges(needle: str, haystack: str) -> list[tuple[int, int]]:
+def all_normalized_text_ranges(needle: str, haystack: str) -> list[tuple[int, int]]:
     """Return every occurrence of `needle` in `haystack`, both casefolded, as a character
     range of `haystack` itself.
 
@@ -195,7 +195,7 @@ def _all_normalized_text_ranges(needle: str, haystack: str) -> list[tuple[int, i
     cycle between extraction and region binding. It uses plain substring matching.
     callers decide whether a range is a genuine word occurrence.
     """
-    normalized_needle = _normalize(needle)
+    normalized_needle = normalize(needle)
     if not normalized_needle:
         return []
     folded: list[str] = []
@@ -217,7 +217,7 @@ def _all_normalized_text_ranges(needle: str, haystack: str) -> list[tuple[int, i
     return ranges
 
 
-def _ranges_overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
+def ranges_overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
     """Whether character ranges `a` and `b` share any position."""
     return a[0] < b[1] and b[0] < a[1]
 
@@ -232,7 +232,7 @@ def plural_forms(noun: str) -> frozenset[str]:
 
 
 # A possessive ending stays within a word token ("France's").
-_POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
+POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
 
 
 # The articles that may stand between a role preposition and its place ("to the
@@ -298,7 +298,7 @@ def _possessive_at(end: int, tokens: Sequence[Token]) -> bool:
     last word ends in "'s" ("Ghana's"), or an apostrophe follows it straight after
     ("United States'")."""
     for token in tokens:
-        if token.end == end and token.kind == "word" and _POSSESSIVE_RE.search(token.text):
+        if token.end == end and token.kind == "word" and POSSESSIVE_RE.search(token.text):
             return True
         if token.start == end and token.kind == "sep" and token.text in _APOSTROPHES:
             return True
@@ -319,11 +319,11 @@ class NamedMeasure:
 
 # The texts whose named measures each pair of indexes keeps, most recent first, across the
 # requests of one release: its variables, measure nouns and member labels.
-_NAMED_TEXTS = 4096
+NAMED_TEXTS = 4096
 
 
 @per_index
-def _measure_name_readers(
+def measure_name_readers(
     _index: CodeIndex,
 ) -> dict[int, tuple[MeasureIndex, Callable[[str], tuple[NamedMeasure, ...]]]]:
     """Readers `_measures_named_in` built for `_index`, keyed by measure index identity.
@@ -335,7 +335,7 @@ def _measure_name_readers(
 _PARENTHESISED_RE = re.compile(r"\s*\(\s*([^()]*?)\s*\)")
 
 
-def _with_parenthesised_name(
+def with_parenthesised_name(
     text: str, span: tuple[int, int], spans: Collection[tuple[int, int]]
 ) -> tuple[int, int]:
     """`span` widened over the parentheses straight after it in `text` when their words are
@@ -399,21 +399,21 @@ class BreakdownSpan:
     words: tuple[str, ...]
 
 
-def _row_system(row: MatchableRow) -> str:
+def row_system(row: MatchableRow) -> str:
     """`row`'s axis identity: `CodeRow.code_system` for a code row,
     `MeasureValueRow.axis` for a measure value -- the field either type
     plays `QualifierMatch.code_system` with."""
     return row.code_system if isinstance(row, CodeRow) else row.axis
 
 
-def _match_source(row: MatchableRow, candidate: str) -> MatchSource:
+def match_source(row: MatchableRow, candidate: str) -> MatchSource:
     """Whether `row`'s label matches the query text `candidate` ("label") or only a
-    synonym of it does ("synonym"). `_recognise_raw` records this source on an
+    synonym of it does ("synonym"). `recognise_raw` records this source on an
     unambiguous span's `QualifierMatch` and on every row of a `QualifierTie`."""
     return "label" if text_matches(row.label, tokenize(candidate)) else "synonym"
 
 
-def _measure_lookup(measure_index: MeasureIndex | None) -> TokenLookup[MeasureValueRow]:
+def measure_lookup(measure_index: MeasureIndex | None) -> TokenLookup[MeasureValueRow]:
     """Every matchable `MeasureValueRow` in `measure_index`, found by its label and
     synonyms as `CodeIndex.codes_by_tokens` finds a `CodeRow`. A row with
     `matchable=False` is omitted, so its label and synonyms resolve to nothing here even
@@ -441,7 +441,7 @@ def _measure_lookup(measure_index: MeasureIndex | None) -> TokenLookup[MeasureVa
     )
 
 
-def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
+def holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
     """Whether `run` occurs in `words` as consecutive words."""
     n = len(run)
     return n > 0 and any(tuple(words[i : i + n]) == tuple(run) for i in range(len(words) - n + 1))
@@ -449,7 +449,7 @@ def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
 
 # Each index's longest code label or synonym in words, by index object id. A weakref
 # finaliser removes the entry before Python can reuse the id.
-_code_phrase_words_cache: dict[int, int] = {}
+code_phrase_words_cache: dict[int, int] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -462,7 +462,7 @@ class _Scope:
 
 
 def _rows_for(
-    span: Sequence[Token], lexicon: _Lexicon, scope: _Scope | None
+    span: Sequence[Token], lexicon: Lexicon, scope: _Scope | None
 ) -> tuple[MatchableRow, ...]:
     """Every code row of a system in `scope`'s vocabulary that a shape of it can bind
     (`bindable_codes`), every code row when `scope` is `None`, and every measure value
@@ -478,7 +478,7 @@ def _rows_for(
 
 
 def _candidate_rows(
-    span: Sequence[Token], lexicon: _Lexicon, scope: _Scope | None
+    span: Sequence[Token], lexicon: Lexicon, scope: _Scope | None
 ) -> tuple[bool, tuple[MatchableRow, ...]] | None:
     """Whether the query span `span` resolves only less its trailing "s", and every
     row it resolves to (a code row `scope` reads, every code row when `None`,
@@ -523,7 +523,7 @@ class _SystemMarkers:
 
 
 @per_index
-def _all_system_markers(index: CodeIndex) -> dict[str, _SystemMarkers]:
+def all_system_markers(index: CodeIndex) -> dict[str, _SystemMarkers]:
     """Return each system's bare-code markers, read from its camelCase name.
 
     A word shared by several indexed systems, such as `crs` or `of`, cannot distinguish a
@@ -537,7 +537,7 @@ def _all_system_markers(index: CodeIndex) -> dict[str, _SystemMarkers]:
     manual marker list. Built once per index.
     """
     names = {
-        system: tuple(word.casefold() for word in _CAMEL_WORD_RE.findall(system))
+        system: tuple(word.casefold() for word in CAMEL_WORD_RE.findall(system))
         for system in index.declarations
     }
     raw = {system: frozenset(words) for system, words in names.items()}
@@ -584,7 +584,7 @@ def _dataset_name_words(index: CodeIndex) -> dict[str, frozenset[str]]:
     return {word: frozenset(systems) for word, systems in words.items()}
 
 
-def _preceding_marker_systems(
+def preceding_marker_systems(
     tokens: tuple[str, ...], index_in_query: int, system_markers: Mapping[str, _SystemMarkers]
 ) -> frozenset[str]:
     """Every code system some token before position `index_in_query` marks -- the
@@ -626,7 +626,7 @@ def _lookup_code_in_systems(
 
 
 @dataclass(frozen=True, slots=True)
-class _Lexicon:
+class Lexicon:
     """The lookup tables every scan of one call reads, built once per call so a query
     read in several vocabularies builds them once."""
 
@@ -707,12 +707,12 @@ def _carried_systems(index: CodeIndex) -> frozenset[str]:
     )
 
 
-def _recognise_raw(
+def recognise_raw(
     query: str,
-    lexicon: _Lexicon,
+    lexicon: Lexicon,
     vocabulary: AbstractSet[str] | None,
     datasets: Collection[str] = (),
-) -> tuple[_RawSpan, ...]:
+) -> tuple[RawSpan, ...]:
     """Return the spans one scan claims, sorted by start offset.
 
     `vocabulary` has the code systems the scan reads. `None` reads every system. A code
@@ -740,7 +740,7 @@ def _recognise_raw(
         return ()
 
     claimed = [False] * n
-    found: list[_RawSpan] = []
+    found: list[RawSpan] = []
     scope = (
         None
         if vocabulary is None
@@ -766,12 +766,12 @@ def _recognise_raw(
             matched_text = query[words[start].start : words[last].end]
             source_text = matched_text[:-1] if plural_stripped else matched_text
             found.append(
-                _RawSpan(
+                RawSpan(
                     start=words[start].start,
                     end=words[last].end,
                     matched_text=matched_text,
                     rows=rows,
-                    sources=tuple(_match_source(row, source_text) for row in rows),
+                    sources=tuple(match_source(row, source_text) for row in rows),
                 )
             )
 
@@ -779,7 +779,7 @@ def _recognise_raw(
     for i, word in enumerate(words):
         if claimed[i]:
             continue
-        systems = _preceding_marker_systems(texts, i, lexicon.system_markers)
+        systems = preceding_marker_systems(texts, i, lexicon.system_markers)
         if vocabulary is not None:
             systems = systems.intersection(vocabulary)
         if not systems:
@@ -788,7 +788,7 @@ def _recognise_raw(
         if row is None or (scope is not None and row.dcid not in scope.bindable):
             continue
         found.append(
-            _RawSpan(
+            RawSpan(
                 start=word.start,
                 end=word.end,
                 matched_text=word.text,
@@ -802,12 +802,12 @@ def _recognise_raw(
     return tuple(found)
 
 
-def _is_measure_span(span: _RawSpan) -> bool:
+def is_measure_span(span: RawSpan) -> bool:
     """Whether `span` names one measure value and nothing else."""
     return len(span.rows) == 1 and isinstance(span.rows[0], MeasureValueRow)
 
 
-# The texts each index's scans in every code system are kept for (`_scan_everywhere`): a
+# The texts each index's scans in every code system are kept for (`scan_everywhere`): a
 # request reads a few texts per part, and one part reads its variable twice.
 _EVERYWHERE_SCANS = 512
 
@@ -815,14 +815,14 @@ _EVERYWHERE_SCANS = 512
 @per_index
 def _everywhere_scans(
     _index: CodeIndex,
-) -> LruMemo[tuple[str, int], tuple[MeasureIndex | None, tuple[_RawSpan, ...]]]:
+) -> LruMemo[tuple[str, int], tuple[MeasureIndex | None, tuple[RawSpan, ...]]]:
     """The scans in every code system of texts read on one index, by text and measure
     index object, each with that measure index."""
     return LruMemo(_EVERYWHERE_SCANS)
 
 
-def _scan_everywhere(text: str, lexicon: _Lexicon) -> tuple[_RawSpan, ...]:
-    """`_recognise_raw`'s scan of `text` in every code system with `lexicon`, kept per
+def scan_everywhere(text: str, lexicon: Lexicon) -> tuple[RawSpan, ...]:
+    """`recognise_raw`'s scan of `text` in every code system with `lexicon`, kept per
     index, text and measure index (`_everywhere_scans`). Every reader of a text in every
     system reads this scan."""
     memo = _everywhere_scans(lexicon.index)
@@ -830,7 +830,7 @@ def _scan_everywhere(text: str, lexicon: _Lexicon) -> tuple[_RawSpan, ...]:
     kept = memo.get(key)
     if kept is not None and kept[0] is lexicon.measure_index:
         return kept[1]
-    raw = _recognise_raw(text, lexicon, None)
+    raw = recognise_raw(text, lexicon, None)
     memo.put(key, (lexicon.measure_index, raw))
     return raw
 
@@ -864,7 +864,7 @@ def _names_span(names: Iterable[str], forms: Sequence[Sequence[Token]]) -> bool:
 # code systems those tokens resolved under: "and" and "or" join two codes in
 # one phrase, and "code" is the bare filler the marker rule above already
 # ignores ("purpose code 31120").
-_PHRASE_FILLER_WORDS = frozenset({"and", "or", "code"})
+PHRASE_FILLER_WORDS = frozenset({"and", "or", "code"})
 
 
 # A party's graph name ends in the name of the list that publishes it: "non-DAC countries
@@ -877,7 +877,7 @@ _PARENTHETICAL_SUFFIX_RE = re.compile(r"\s*\([^()]*\)\s*$")
 _party_lookup_cache: dict[int, tuple[TokenLookup[str], int]] = {}
 
 
-def _party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
+def party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
     """Every party of `index` with a label, found by its label less a trailing
     parenthetical, plus the longest label length in non-separator tokens. Build once per index."""
     key = id(index)
@@ -901,5 +901,5 @@ def _party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
     return cached
 
 
-def _row_key(row: MatchableRow) -> list[str]:
-    return [_row_system(row), row.dcid]
+def row_key(row: MatchableRow) -> list[str]:
+    return [row_system(row), row.dcid]

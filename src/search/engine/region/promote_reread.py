@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
-from dfo_apis.search.families.series.facts import _value_for, read_five_tuple
+from dfo_apis.search.families.series.facts import read_five_tuple, value_for
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
     shape_member_facts,
@@ -44,7 +44,7 @@ from search.engine.region.result import RegionResult
 
 def _family_measurement_qualifier(arcs: dict) -> str | None:
     """Return the qualifier value that the family arc reader will expose."""
-    value = _value_for(arcs, "measurementQualifier")
+    value = value_for(arcs, "measurementQualifier")
     if value is not None:
         return value
     nodes = arcs.get("measurementQualifier", {}).get("nodes", [])

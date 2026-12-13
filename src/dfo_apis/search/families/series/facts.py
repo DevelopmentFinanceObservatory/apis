@@ -51,7 +51,7 @@ def _kept_on_answer[T](read: Callable[[dict], T]) -> Callable[[dict], T]:
     return kept
 
 
-def _dcids_for(arcs: dict, prop: str) -> list[str]:
+def dcids_for(arcs: dict, prop: str) -> list[str]:
     """Extract dcid values from an arcs entry."""
     nodes = arcs.get(prop, {}).get("nodes", [])
     return [n["dcid"] for n in nodes if "dcid" in n]
@@ -64,20 +64,20 @@ def read_name(arcs: dict, dcid: str) -> str | None:
     return label_or_self_name(names, dcid)
 
 
-def _value_for(arcs: dict, prop: str) -> str | None:
+def value_for(arcs: dict, prop: str) -> str | None:
     """Extract a single string value from an arcs entry (for literal props)."""
     nodes = arcs.get(prop, {}).get("nodes", [])
     for n in nodes:
         if "value" in n:
             return n["value"]
-    dcids = _dcids_for(arcs, prop)
+    dcids = dcids_for(arcs, prop)
     return dcids[0] if dcids else None
 
 
 def _is_unresolved(arcs: dict, prop: str) -> bool:
     """True when the arc has nodes but none yields a value or dcid."""
     nodes = arcs.get(prop, {}).get("nodes", [])
-    return bool(nodes) and _value_for(arcs, prop) is None
+    return bool(nodes) and value_for(arcs, prop) is None
 
 
 def _is_provisional_target(arcs: dict, prop: str) -> bool:
@@ -100,15 +100,15 @@ def read_five_tuple(sv_arcs: dict) -> FiveTuple:
     qualifier is also ``None``. An unresolved denominator sets
     ``meas_denom_unresolved``, which can coexist with its dcid for grouping.
     """
-    pop_type = _value_for(sv_arcs, "populationType") or ""
-    meas_prop = _value_for(sv_arcs, "measuredProperty") or ""
-    stat_type = _value_for(sv_arcs, "statType") or ""
+    pop_type = value_for(sv_arcs, "populationType") or ""
+    meas_prop = value_for(sv_arcs, "measuredProperty") or ""
+    stat_type = value_for(sv_arcs, "statType") or ""
     meas_qual = (
         None
         if _is_provisional_target(sv_arcs, "measurementQualifier")
-        else _value_for(sv_arcs, "measurementQualifier")
+        else value_for(sv_arcs, "measurementQualifier")
     )
-    meas_denom = _value_for(sv_arcs, "measurementDenominator")
+    meas_denom = value_for(sv_arcs, "measurementDenominator")
     meas_denom_unresolved = _is_unresolved(
         sv_arcs, "measurementDenominator"
     ) or _is_provisional_target(sv_arcs, "measurementDenominator")
@@ -156,8 +156,8 @@ def read_constraints(sv_arcs: dict) -> dict[str, str]:
 def _constraint_pairs(sv_arcs: dict) -> tuple[tuple[str, str], ...]:
     """`read_constraints` as (property, value) pairs, in declaration order."""
     result: dict[str, str] = {}
-    for prop_dcid in _dcids_for(sv_arcs, "constraintProperties"):
-        value = _value_for(sv_arcs, prop_dcid)
+    for prop_dcid in dcids_for(sv_arcs, "constraintProperties"):
+        value = value_for(sv_arcs, prop_dcid)
         if value is not None:
             result[prop_dcid] = value
     return tuple(result.items())
@@ -167,7 +167,7 @@ def _constraint_pairs(sv_arcs: dict) -> tuple[tuple[str, str], ...]:
 def read_declared_constraint_properties(sv_arcs: dict) -> tuple[str, ...]:
     """Return the constraint properties a member lists in `constraintProperties`, whether
     or not it includes a value arc for each."""
-    return tuple(_dcids_for(sv_arcs, "constraintProperties"))
+    return tuple(dcids_for(sv_arcs, "constraintProperties"))
 
 
 @_kept_on_answer
@@ -178,7 +178,7 @@ def read_unresolved_constraints(sv_arcs: dict) -> frozenset[str]:
     values so presence checks cannot mistake them for bound values. Consumers
     treat this set as distinct from both a match and silence.
     """
-    constraint_prop_dcids = _dcids_for(sv_arcs, "constraintProperties")
+    constraint_prop_dcids = dcids_for(sv_arcs, "constraintProperties")
     return frozenset(p for p in constraint_prop_dcids if _is_unresolved(sv_arcs, p))
 
 
@@ -241,7 +241,7 @@ def read_declared_roles(sv_arcs: dict) -> tuple[str, ...]:
     An absent or empty arc defaults to ``("observationAbout",)``. A non-empty
     arc that names ``observationAbout`` raises ``DegenerateObservationProperties``.
     """
-    return declared_roles(tuple(_dcids_for(sv_arcs, "observationProperties")))
+    return declared_roles(tuple(dcids_for(sv_arcs, "observationProperties")))
 
 
 def read_slot_taxonomy(

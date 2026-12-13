@@ -66,16 +66,16 @@ class ScopeWindowSettings(BaseSettings):
 
 # Built on first read, after `dfo_apis.search.runtime.config` has loaded `.env` into the environment. A
 # test fixture installs a different instance with
-# `monkeypatch.setattr(dfo_apis.search.models.terms.scope_window, "_SETTINGS", ScopeWindowSettings(...))`.
-_SETTINGS: ScopeWindowSettings | None = None
+# `monkeypatch.setattr(dfo_apis.search.models.terms.scope_window, "SETTINGS", ScopeWindowSettings(...))`.
+SETTINGS: ScopeWindowSettings | None = None
 
 
 def scope_window_settings() -> ScopeWindowSettings:
     """Return the process-wide `ScopeWindowSettings` object, building it on first use."""
-    global _SETTINGS
-    if _SETTINGS is None:
-        _SETTINGS = ScopeWindowSettings()
-    return _SETTINGS
+    global SETTINGS
+    if SETTINGS is None:
+        SETTINGS = ScopeWindowSettings()
+    return SETTINGS
 
 
 def read_range(

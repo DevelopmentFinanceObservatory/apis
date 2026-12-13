@@ -8,9 +8,9 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
-    _PARSED_MAX_CODE_PARTS,
-    _PARSED_MAX_PARTS,
-    _RESUBMIT_MAX_CANDIDATES,
+    PARSED_MAX_CODE_PARTS,
+    PARSED_MAX_PARTS,
+    RESUBMIT_MAX_CANDIDATES,
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
@@ -96,51 +96,49 @@ class TestDatasetResubmitDiscrimination:
     @pytest.mark.parametrize(
         ("entries", "accepted"),
         [
+            pytest.param([_identity_entry()] * PARSED_MAX_CODE_PARTS, True, id="identities-at-cap"),
             pytest.param(
-                [_identity_entry()] * _PARSED_MAX_CODE_PARTS, True, id="identities-at-cap"
-            ),
-            pytest.param(
-                [_identity_entry()] * (_PARSED_MAX_CODE_PARTS + 1), False, id="identities-past-cap"
+                [_identity_entry()] * (PARSED_MAX_CODE_PARTS + 1), False, id="identities-past-cap"
             ),
             pytest.param(
                 [_parsed_entry(part={"variable_text": "debt", "source_code": "DT.TDS.DEGG.CD"})]
-                * _PARSED_MAX_CODE_PARTS,
+                * PARSED_MAX_CODE_PARTS,
                 True,
                 id="code-parts-at-cap",
             ),
-            pytest.param([_parsed_entry()] * _PARSED_MAX_PARTS, True, id="free-text-at-cap"),
+            pytest.param([_parsed_entry()] * PARSED_MAX_PARTS, True, id="free-text-at-cap"),
             pytest.param(
-                [*[_identity_entry()] * _PARSED_MAX_PARTS, _parsed_entry()],
+                [*[_identity_entry()] * PARSED_MAX_PARTS, _parsed_entry()],
                 False,
                 id="one-free-text-part-past-cap",
             ),
             pytest.param(
                 [
-                    *[_identity_entry()] * (_PARSED_MAX_CODE_PARTS - 1),
+                    *[_identity_entry()] * (PARSED_MAX_CODE_PARTS - 1),
                     _parsed_entry(part={"variable_text": "debt", "source_code": "DT.TDS.DEGG.CD"}),
                 ],
                 True,
                 id="identities-and-a-code-part-at-cap",
             ),
             pytest.param(
-                [_candidates_entry()] * _PARSED_MAX_PARTS, True, id="candidates-at-free-text-cap"
+                [_candidates_entry()] * PARSED_MAX_PARTS, True, id="candidates-at-free-text-cap"
             ),
             pytest.param(
-                [_candidates_entry()] * (_PARSED_MAX_PARTS + 1),
+                [_candidates_entry()] * (PARSED_MAX_PARTS + 1),
                 False,
                 id="candidates-past-free-text-cap",
             ),
             pytest.param(
-                [*[_identity_entry()] * _PARSED_MAX_PARTS, _candidates_entry()],
+                [*[_identity_entry()] * PARSED_MAX_PARTS, _candidates_entry()],
                 False,
                 id="one-candidates-entry-past-free-text-cap",
             ),
         ],
     )
     def test_entries_cap_depends_on_what_each_entry_costs(self, entries, accepted):
-        """An answer of `_PARSED_MAX_CODE_PARTS` code parts posts back whole as identity,
+        """An answer of `PARSED_MAX_CODE_PARTS` code parts posts back whole as identity,
         placeholder and coded parsed entries; a candidates entry, or a parsed entry with no
-        series code, holds the request to `_PARSED_MAX_PARTS` entries."""
+        series code, holds the request to `PARSED_MAX_PARTS` entries."""
         if accepted:
             model = DatasetResubmitInput.model_validate({"entries": entries})
             assert len(model.entries) == len(entries)
@@ -275,7 +273,7 @@ class TestResubmitCandidatesEntry:
     def test_candidates_beyond_ceiling_rejected(self):
         with pytest.raises(ValidationError):
             ResubmitCandidatesEntry.model_validate(
-                _candidates_entry(n_candidates=_RESUBMIT_MAX_CANDIDATES + 1)
+                _candidates_entry(n_candidates=RESUBMIT_MAX_CANDIDATES + 1)
             )
 
     def test_ordering_rejects_unknown_value(self):

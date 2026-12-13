@@ -105,9 +105,9 @@ def test_facts_parse_an_answer_once_and_a_live_answer_on_every_read(monkeypatch)
     """Each phase of a resolve reads a member's constraints and five-tuple again. A table
     answer is parsed on the first read only, and gives what the live answer gives."""
     reads: list[str] = []
-    value_for = facts._value_for
+    value_for = facts.value_for
     monkeypatch.setattr(
-        facts, "_value_for", lambda arcs, prop: reads.append(prop) or value_for(arcs, prop)
+        facts, "value_for", lambda arcs, prop: reads.append(prop) or value_for(arcs, prop)
     )
     answer = served_arcs(_ROWS)
     live = wire_arcs(_ROWS)

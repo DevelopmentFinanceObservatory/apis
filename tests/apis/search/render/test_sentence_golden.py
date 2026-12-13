@@ -138,7 +138,7 @@ def _edit_targets(spec: Spec) -> set[str]:
     options, the when slot, the byline's unit and source, and the flow roles. A flow
     family edits both roles, and another answer each role it names or counts. The
     destination is edited through the where slot's token, as
-    `render.labels._entity_token` keys it."""
+    `render.labels.entity_token` keys it."""
     resolved = spec.resolved
     bound = {slot.key.as_ref() for slot in resolved.slots if slot.binding.kind != "unbound"}
     unbound = {slot.key.as_ref() for slot in resolved.slots if slot.binding.kind == "unbound"}

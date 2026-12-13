@@ -64,7 +64,7 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
-from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_apis.search.runtime.clients.llm_clients import (
     SupportsLLM,
@@ -1155,7 +1155,7 @@ async def _default_after_others(
     in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
     standing too. Cancellation propagates. Whichever answer stands includes both passes'
     step timings and model usage, and the dropped answer's trailing tasks are cancelled
-    (`deadline._cancel_trailing_tasks`)."""
+    (`deadline.cancel_trailing_tasks`)."""
     try:
         plan = _default_after_others_plan(result, first)
     except Exception:
@@ -1199,7 +1199,7 @@ async def _default_after_others(
             )
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
-            await _cancel_trailing_tasks([second])
+            await cancel_trailing_tasks([second])
         return result
     finally:
         if state.un_leg is not None:
@@ -1207,11 +1207,11 @@ async def _default_after_others(
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
     if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
-        await _cancel_trailing_tasks([second])
+        await cancel_trailing_tasks([second])
         chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:
         carry(reads)
-        await _cancel_trailing_tasks([result])
+        await cancel_trailing_tasks([result])
         unavailable = tuple(
             warning
             for warning in result.warnings
@@ -1382,7 +1382,7 @@ async def _fill_gap(
     (`_representative_score_is_weak`): such an answer has no better claim to the question
     than the alternate. The answer includes both passes' step timings and model usage, and
     states `alternates_unevaluated` when either pass left an alternate unevaluated. The
-    dropped answer's trailing tasks are cancelled (`deadline._cancel_trailing_tasks`).
+    dropped answer's trailing tasks are cancelled (`deadline.cancel_trailing_tasks`).
 
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
@@ -1499,7 +1499,7 @@ async def _fill_gap(
         timing[step] = timing.get(step, 0) + ms
     other = result if chosen is second else second
     # The dropped answer's trailing reads serve a Spec the response never names.
-    await _cancel_trailing_tasks([other])
+    await cancel_trailing_tasks([other])
     carried = (
         ()
         if chosen.alternates_left_out
@@ -1784,7 +1784,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         _with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
-                        await _cancel_trailing_tasks([answered])
+                        await cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
                     previewed = await _with_composite_preview(answered, state)
                     return _with_pass_facts(_stating_noted_words(previewed, state), state)

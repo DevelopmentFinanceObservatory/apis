@@ -483,7 +483,7 @@ def test_only_the_nouns_keyed_on_a_price_basis_have_a_name_stating_one() -> None
         (entry.label, name)
         for entry in (*MEASURE_PARTITION_LABELS, *MEASURE_NOUNS)
         for name in (entry.label, *entry.also_called)
-        if qualifier_match._price_bases_in(name, index, measures)
+        if qualifier_match.price_bases_in(name, index, measures)
     }
 
     assert stating == {("GNI, PPP", "GNI, PPP"), ("GDP", "GDP, PPP")}

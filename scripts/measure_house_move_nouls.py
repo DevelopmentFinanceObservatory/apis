@@ -248,7 +248,7 @@ def run(args: argparse.Namespace) -> None:
     if args.arm.startswith("g"):
         model = "" if args.arm == "gplain" else "gemini-decision-1"
         update = {"binder": "gemini", "move_decision_model": model}
-        _patch(config, "_SETTINGS", config.settings().model_copy(update=update))
+        _patch(config, "SETTINGS", config.settings().model_copy(update=update))
     _install_spies(args.arm)
     handler = _SeatLines(level=logging.INFO)
     logger = logging.getLogger("search.engine.region.phase_rank_bind")

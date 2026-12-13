@@ -19,8 +19,8 @@ from typing import NoReturn, cast
 
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 
-_PACKAGE = "dfo_apis.search.families.series"
-_DATA_FILENAME = "equivalent_series.json"
+PACKAGE = "dfo_apis.search.families.series"
+DATA_FILENAME = "equivalent_series.json"
 _EXPECTED_FORMAT_VERSION = 1
 _ALLOWED_DOCUMENT_KEYS = {"format_version", "entries"}
 _ALLOWED_ENTRY_KEYS = {"members", "note", "preferred", "currency"}
@@ -165,13 +165,13 @@ def _parse_document(*, source: str, text: str) -> tuple[EquivalentCluster, ...]:
     )
 
 
-def _load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentCluster, ...]:
+def load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentCluster, ...]:
     """Load the registry from ``directory`` or this package's resources.
 
     The resource reader supports installed wheels and zip files. Tests can
     supply a temporary directory to check invalid or missing data.
     """
-    resource = (directory if directory is not None else resources.files(_PACKAGE)) / _DATA_FILENAME
+    resource = (directory if directory is not None else resources.files(PACKAGE)) / DATA_FILENAME
     source = str(resource)
     try:
         text = resource.read_text(encoding="utf-8")
@@ -180,7 +180,7 @@ def _load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentC
     return _parse_document(source=source, text=text)
 
 
-_CLUSTERS: tuple[EquivalentCluster, ...] = _load_clusters()
+_CLUSTERS: tuple[EquivalentCluster, ...] = load_clusters()
 # The cluster of every registered `StatVar`. A `StatVar` belongs to at most one, and a member
 # set intersected with the keys has only registered statistical variables.
 CLUSTER_BY_MEMBER: Mapping[str, EquivalentCluster] = MappingProxyType(

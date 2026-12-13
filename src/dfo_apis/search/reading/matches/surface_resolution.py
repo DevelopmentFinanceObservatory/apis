@@ -33,7 +33,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from dfo_apis.search.reading.matches.qualifier_lookup import _normalize
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
 )
@@ -48,8 +48,8 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 
 
 def is_surface(words: str, name: str) -> bool:
-    """Whether the normalised `words` differ from the normalised `name` (`qualifier_lookup._normalize`)."""
-    return _normalize(words) != _normalize(name)
+    """Whether the normalised `words` differ from the normalised `name` (`qualifier_lookup.normalize`)."""
+    return normalize(words) != normalize(name)
 
 
 def _is_qualified(surface: str, name: str) -> bool:

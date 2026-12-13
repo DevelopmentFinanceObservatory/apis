@@ -20,8 +20,8 @@ from typing import Any
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.clients.sdmx import (
     RoleTimePeriod,
-    _validate_role_series_params,
     assert_no_un_variables,
+    validate_role_series_params,
 )
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from dfo_data_tools.datacommons.sdmx.query import ContainedIn, EntityFilter
@@ -304,7 +304,7 @@ class FakeSdmxClient:
         max_bytes: int,
         deadline: float | None = None,
     ) -> _ObsResult:
-        _validate_role_series_params(
+        validate_role_series_params(
             variables=variables,
             entities=entities,
             facet_ids=facet_ids,

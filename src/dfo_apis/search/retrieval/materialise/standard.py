@@ -22,16 +22,16 @@ from dfo_apis.search.retrieval.clients.materialise_bridge import observation_fac
 from dfo_apis.search.retrieval.download import pair_extent
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.materialise.standard_members import (
-    _admit_standard_members,
-    _AdmittedStandardMembers,
-    _answering,
-    _ConfirmedMember,
-    _default_scope_short_circuit,
-    _facet_reads,
-    _member_places,
-    _no_entity_disambiguation,
-    _serving,
-    _standard_probe_key,
+    AdmittedStandardMembers,
+    ConfirmedMember,
+    admit_standard_members,
+    answering_members,
+    default_scope_short_circuit,
+    facet_reads,
+    member_places,
+    no_entity_disambiguation,
+    serving,
+    standard_probe_key,
 )
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, scope_members
 from dfo_apis.search.retrieval.plans.elected_dataset import (
@@ -97,7 +97,7 @@ def facets_at_own_places(
     Of two read plans, the one with fewer POSTs runs, the per-scope plan on a tie, its reads
     one after another. The per-scope plan reads the statistical variables sharing a place set
     together, in first-`StatVar` order; the union plan reads every `StatVar` at the union of
-    their places, in `places_of` order. Each read is chunked by `_facet_reads`. Either way a
+    their places, in `places_of` order. Each read is chunked by `facet_reads`. Either way a
     `StatVar` keeps its facets at its places alone, so both plans return the same result.
     A `StatVar` with no places maps to `{}` and is not read.
 
@@ -113,13 +113,11 @@ def facets_at_own_places(
         if places:
             by_places.setdefault(tuple(places), []).append(sv)
     per_scope = [
-        (chunk, places) for places, svs in by_places.items() for chunk in _facet_reads(svs, places)
+        (chunk, places) for places, svs in by_places.items() for chunk in facet_reads(svs, places)
     ]
     union = list(dict.fromkeys(place for places in by_places for place in places))
     read_svs = [sv for sv, places in places_of.items() if places]
-    union_reads = (
-        [(chunk, tuple(union)) for chunk in _facet_reads(read_svs, union)] if union else []
-    )
+    union_reads = [(chunk, tuple(union)) for chunk in facet_reads(read_svs, union)] if union else []
     reads = union_reads if len(union_reads) < len(per_scope) else per_scope
     if settled is not None:
         reads = [
@@ -184,9 +182,9 @@ class _Probe(NamedTuple):
     # Each member read, to its facets at its places that its elected dataset publishes.
     facets_by_sv: dict[str, dict[str, list[Facet]]]
     # Members with a point in the years read, in probe order.
-    confirmed: list[_ConfirmedMember]
+    confirmed: list[ConfirmedMember]
     # Members with data at their places only in other years.
-    outside_years: list[_ConfirmedMember]
+    outside_years: list[ConfirmedMember]
     # The confirmed members with a point in the years the request judges by
     # (`extracted.DateRequest.judged`), all of them unless the request trails.
     judged: frozenset[str]
@@ -281,8 +279,8 @@ def _probe_and_scan(
         sv: {entity: published(datasets, sv, facets) for entity, facets in by_entity.items()}
         for sv, by_entity in own.items()
     }
-    confirmed: list[_ConfirmedMember] = []
-    outside_years: list[_ConfirmedMember] = []
+    confirmed: list[ConfirmedMember] = []
+    outside_years: list[ConfirmedMember] = []
     for sv in probe_members:
         facets_by_entity = facets_by_sv_batch.get(sv, {})
         facets = [f for entity in places_of[sv] for f in facets_by_entity.get(entity, [])]
@@ -396,8 +394,8 @@ def _standard_plan(
     return narrowed
 
 
-def _no_data_in_years(
-    member: _ConfirmedMember,
+def no_data_in_years(
+    member: ConfirmedMember,
     *,
     dateless_plan: PairPlan,
     date_request: DateRequest | None,
@@ -440,10 +438,10 @@ def _no_data_in_years(
     )
 
 
-def _newest_year_ahead(
+def newest_year_ahead(
     served: Sequence[str],
     winner: str,
-    data_by_sv: Mapping[str, _ConfirmedMember],
+    data_by_sv: Mapping[str, ConfirmedMember],
     *,
     before: int,
 ) -> int | None:
@@ -469,7 +467,7 @@ def _newest_year_ahead(
 
 
 def _materialise_collected(
-    collected: list[_ConfirmedMember],
+    collected: list[ConfirmedMember],
     *,
     passed_over_newest_year: int | None,
     confirmed_facets: Mapping[str, list[Facet]],
@@ -488,7 +486,7 @@ def _materialise_collected(
     the defaults `declared` names.
 
     A plan that serves no point in its years (`read_plan.serves_nothing`) returns the
-    carrier for data outside them (`_no_data_in_years`). A scope-defaulted probe lists the
+    carrier for data outside them (`no_data_in_years`). A scope-defaulted probe lists the
     places the plan serves as its scope members.
 
     A single winner supplies the result. A ``kind="set"`` collect emits every
@@ -509,7 +507,7 @@ def _materialise_collected(
         scope=default_scope_probe and is_plural,
     )
     if serves_nothing(plan):
-        return _no_data_in_years(
+        return no_data_in_years(
             collected[0],
             dateless_plan=plan.every_date(),
             date_request=date_request,
@@ -570,7 +568,7 @@ def standard_resolve(
     all unknown, elects the first of them in election order that has one, and a
     ``kind="set"`` binding returns each of them, in probe order. With none, a kept member
     with data at the place in other years answers for the window
-    (``_no_data_in_years``), and with no kept member with data the first in election
+    (``no_data_in_years``), and with no kept member with data the first in election
     order is flagged as unavailable. A result naming one member, served or flagged, that
     is not the family's total records it in ``family_total_absent``. A place-set probe unions facets across
     its entities. An empty default scope can return before a probe because its presence
@@ -600,10 +598,10 @@ def standard_resolve(
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 
     # A standard shape declares no flow role, so it does not leave any axis open.
-    admitted = _admit_standard_members(
+    admitted = admit_standard_members(
         shape, bindings, entity_role_keys(entities, open_axes=()).bound
     )
-    if not isinstance(admitted, _AdmittedStandardMembers):
+    if not isinstance(admitted, AdmittedStandardMembers):
         return admitted
     member_facts = admitted.member_facts
     exact = admitted.exact
@@ -611,8 +609,8 @@ def standard_resolve(
     # The request deadline bound to the context bounds the read.
     declared = read_declared_policies(graph, member_facts, deadline=None)
 
-    probe_members, multi_collect, family, answering = _answering(admitted, bindings)
-    served, serves_every = _serving(family, member_facts)
+    probe_members, multi_collect, family, answering = answering_members(admitted, bindings)
+    served, serves_every = serving(family, member_facts)
     if default_presence is not None:
         if place_dcid is not None:
             raise AssertionError(
@@ -636,7 +634,7 @@ def standard_resolve(
             )
         return replace(result, default_scope=scope)
 
-    scope_check = _default_scope_short_circuit(
+    scope_check = default_scope_short_circuit(
         place_dcid=place_dcid,
         place_dcids=place_dcids,
         member_facts=member_facts,
@@ -652,9 +650,9 @@ def standard_resolve(
             return scope_check.terminal
         return scoped(scope_check.terminal)
 
-    probe_key = _standard_probe_key(list(member_facts), place_dcid, date_request, place_dcids)
+    probe_key = standard_probe_key(list(member_facts), place_dcid, date_request, place_dcids)
     if probe_key is None:
-        return _no_entity_disambiguation(
+        return no_entity_disambiguation(
             member_facts=member_facts,
             family=admitted.family,
             served=served if serves_every else [representative_sv],
@@ -666,7 +664,7 @@ def standard_resolve(
     members, probe_entities, needs_dates = probe_key
     # Members in election order, so the reads reach the answering member first.
     kept = set(family.order)
-    places_of = _member_places(
+    places_of = member_places(
         [*family.order, *(sv for sv in members if sv not in kept)],
         probe_entities,
         own_scope_members=family.order,
@@ -734,7 +732,7 @@ def standard_resolve(
                 and isinstance(judged_years, TimeWindow)
                 and judged_years.start_year is not None
             ):
-                passed_over_newest_year = _newest_year_ahead(
+                passed_over_newest_year = newest_year_ahead(
                     served, collected[0][0], data_by_sv, before=judged_years.start_year
                 )
     if not any(member[0] in judged for member in collected):
@@ -759,7 +757,7 @@ def standard_resolve(
 
     if not collected and held:
         return scoped(
-            _no_data_in_years(
+            no_data_in_years(
                 held[0],
                 dateless_plan=_standard_plan(
                     [sv for sv, _, _ in held],
@@ -890,7 +888,7 @@ def standard_option_coverage(
         return slot_options
 
     # Option coverage uses recalled arcs because it runs before binding.
-    probe_key = _standard_probe_key(list(sv_arc_facts), place_dcid, date_request, place_dcids)
+    probe_key = standard_probe_key(list(sv_arc_facts), place_dcid, date_request, place_dcids)
     if probe_key is None:
         return slot_options
     _members, probe_entities, _answer_reads_dates = probe_key

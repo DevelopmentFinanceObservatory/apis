@@ -32,7 +32,7 @@ from dfo_apis.search.families.values import measure_election, measure_families, 
 from dfo_apis.search.families.values.walked_members import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars
-from dfo_apis.search.scope.composite import _stat_vars, served_components
+from dfo_apis.search.scope.composite import served_components, stat_vars
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -285,7 +285,7 @@ def test_the_composite_cases_cover_every_declared_composite():
 def test_search_states_how_the_mints_time_sum_collapses_every_composite(
     monkeypatch: pytest.MonkeyPatch, identity: dict, populated: download._Populated
 ):
-    """Search's restated StatVar counts (`_stat_vars`) serve `sums_components` true on a
+    """Search's restated StatVar counts (`stat_vars`) serve `sums_components` true on a
     stacked composite and `splices_components` true on the spliced headline, and the mint's sum
     over time collapses each one's components with no `rollup_not_summable` refusal: a
     stacked composite adds them, and the headline serves each year from the one component
@@ -311,7 +311,7 @@ def test_search_states_how_the_mints_time_sum_collapses_every_composite(
     declaration = get_index().composite(identity["facets"]["provenance"]["ref"])
     assert declaration is not None
 
-    served = _stat_vars(
+    served = stat_vars(
         served_components(identity, facts=facts),
         ResolvedStatVars(member_count=0),
         declaration,

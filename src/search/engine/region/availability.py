@@ -52,7 +52,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
-from dfo_apis.search.retrieval.materialise.standard_members import _facet_reads
+from dfo_apis.search.retrieval.materialise.standard_members import facet_reads
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -157,7 +157,7 @@ def read_coverage(
 ) -> dict[str, ReadingCoverage] | None:
     """The places among `places` at which each of `stat_vars` has observations, each with
     the years its facets contain (`reading_coverage.observed_years`), from batched facet
-    reads in the chunks standard retrieval reads (`standard_members._facet_reads`), each bounded by
+    reads in the chunks standard retrieval reads (`standard_members.facet_reads`), each bounded by
     `deadline`, the fail-open budget from the first read on, shared by every chunk
     (`degraded_reads.fail_open_reads`), and the response byte
     cap (`sdmx_max_bytes`). `None` when a read fails, a slow or oversized one among them,
@@ -169,7 +169,7 @@ def read_coverage(
         about={"stat_vars": len(stat_vars), "places": len(places)},
     ):
         read_facets: dict[str, dict[str, list[Facet]]] = {}
-        for chunk in _facet_reads(stat_vars, places):
+        for chunk in facet_reads(stat_vars, places):
             read_facets.update(
                 graph.observation_facets_batch(
                     chunk,

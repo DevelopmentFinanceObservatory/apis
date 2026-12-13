@@ -447,7 +447,7 @@ def _served_entity_years(
         for s in plan.served:
             entity = dict(s.role_tuple).get(role)
             if entity is not None:
-                yield entity, _series_years(s, years)
+                yield entity, series_years(s, years)
         return
     if plan.roles is None or index is None:
         return
@@ -475,7 +475,7 @@ def _served_entity_years(
             yield entity, frozenset(epoch + i for i in range(bits.bit_length()) if bits >> i & 1)
 
 
-def _series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
+def series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
     """The years a standard observation group serves under `years`: its kept dates' years when its
     facets include them all (`series_point_dates`), else every year of its span."""
     if years != "latest" and not dated_without_complete_dates(series.group):

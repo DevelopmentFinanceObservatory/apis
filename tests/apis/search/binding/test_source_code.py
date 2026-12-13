@@ -1759,15 +1759,15 @@ def test_a_ratio_family_elects_one_class_whatever_recall_and_the_catalogue_hold(
     recalled, held, bind_catalogue, monkeypatch
 ):
     """With the creditor open, DT.CUR.USDL.ZS elects the share by creditor over the index
-    rows of its ratio family (`walked_members._elected_ratio_class`), so the identity names
+    rows of its ratio family (`walked_members.elected_ratio_class`), so the identity names
     the by-creditor PPG stock and the mint serves the share by creditor whichever of the
     code's shares recall returned and whether or not the catalogue holds the by-creditor
     class's family."""
     bind_catalogue(_holding(*held))
-    member_detection = interpret._member_detection
+    member_detection = interpret.member_detection
     monkeypatch.setattr(
         interpret,
-        "_member_detection",
+        "member_detection",
         lambda members: member_detection([sv for sv in members if sv in recalled]),
     )
     part = ParsedPart(
@@ -2386,10 +2386,10 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
     shape is the menu, which divides by each class's denominator, its base's first
     (`quantity.statvar_denominators`)."""
     if beside:
-        member_detection = interpret._member_detection
+        member_detection = interpret.member_detection
         monkeypatch.setattr(
             interpret,
-            "_member_detection",
+            "member_detection",
             lambda members: member_detection([*members, _FLOW_SHARE_BY_CREDITOR]),
         )
     nodes = {
@@ -2869,7 +2869,7 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
     import dfo_apis.search.runtime.config as config
 
     monkeypatch.setattr(
-        config, "_SETTINGS", config.settings().model_copy(update={"unit_default_currency": "EUR"})
+        config, "SETTINGS", config.settings().model_copy(update={"unit_default_currency": "EUR"})
     )
     answer = _weo_answer("NGDPD", ["Kenya"], monkeypatch, "current prices")
 

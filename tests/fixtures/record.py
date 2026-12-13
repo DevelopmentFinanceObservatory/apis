@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
-from dfo_apis.search.families.series.facts import _dcids_for
+from dfo_apis.search.families.series.facts import dcids_for
 from dfo_apis.search.retrieval.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import (
@@ -594,7 +594,7 @@ class _RecordingGraph:
         for dcid in dcids:
             node = self._nodes.get(dcid)
             arcs = node.get("arcs") if node is not None else None
-            result[dcid] = tuple(_dcids_for(arcs, "observationProperties")) if arcs else ()
+            result[dcid] = tuple(dcids_for(arcs, "observationProperties")) if arcs else ()
         return result
 
     def exists(self, dcid: str) -> bool:

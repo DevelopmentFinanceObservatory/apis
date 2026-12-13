@@ -21,7 +21,7 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     ONLY_ALTERNATE_HAS_DATA,
-    _elect_no_data_reason,
+    elect_candidate_no_data_reason,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -240,7 +240,7 @@ def _handle_sparse_survivors(
     if len(unique_specs) == 0:
         # Prefer the elected shape's earlier-ranked failure, such as `no_matching_slice`, over the
         # `no_observations` fallback. No candidate survived to attach as a match.
-        _elected_reason = _elect_no_data_reason(
+        _elected_reason = elect_candidate_no_data_reason(
             state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else None,
             fallback="no_observations",
         )
@@ -292,7 +292,7 @@ def _handle_sparse_survivors(
     # Nothing answers for the elected shape: the part refuses with its failure, and the
     # first nominated reading with data rides on it. `grounded_near_match` keeps
     # unresolved-entity and unresolved-variable reasons from contradicting that match.
-    _elected_reason = _elect_no_data_reason(
+    _elected_reason = elect_candidate_no_data_reason(
         state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else None,
         fallback="no_observations",
         grounded_near_match=True,

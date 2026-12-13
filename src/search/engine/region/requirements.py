@@ -28,7 +28,7 @@ from dfo_apis.search.families.values.measure_families import shape_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.qualifier_lookup import _normalize, bindable_codes
+from dfo_apis.search.reading.matches.qualifier_lookup import bindable_codes, normalize
 from dfo_apis.search.retrieval.units.conversion import PriceBasis
 from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
@@ -179,7 +179,7 @@ class Judgement:
         With no answer, what the bindings leave unapplied departs: every requirement but a
         query record of the elected reading and a value that refuses, which are unmet only
         against an answer."""
-        settled = {_normalize(term.text) for term in self.refused} | self.met_phrases()
+        settled = {normalize(term.text) for term in self.refused} | self.met_phrases()
         needing = {
             requirement.phrase
             for requirement in self.requirements
@@ -351,7 +351,7 @@ def judge(
     slot_terms: list[dict[int, ResolvedQualifier]] = []
     for (shape, bindings), prices, own in zip(answers, served, uncovered, strict=True):
         records = elected_uncovered if own is None else own
-        by_phrase = None if records is None else {_normalize(r.text): r for r in records}
+        by_phrase = None if records is None else {normalize(r.text): r for r in records}
         held = shape_vocabulary(shape)
         bound: dict[str, set[str]] = {}
         for binding in bindings:
@@ -544,12 +544,12 @@ def _in_reading_order(
 ) -> list[ResolvedQualifier]:
     """The elected reading's bound records and the terms `unmet`, each unmet phrase in the
     place of the reading's record of it, the rest after them in order."""
-    pending = {_normalize(term.text): term for term in unmet}
+    pending = {normalize(term.text): term for term in unmet}
     terms: list[ResolvedQualifier] = []
     for record in reading:
         if record.disposition == "bound":
             terms.append(record)
-        elif (term := pending.pop(_normalize(record.text), None)) is not None:
+        elif (term := pending.pop(normalize(record.text), None)) is not None:
             terms.append(term)
     return [*terms, *pending.values()]
 
@@ -743,7 +743,7 @@ def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -
     phrase, where that requirement judges the words on each answer (`judge`)."""
     held = {r.phrase for r in state.requirements}
     state.requirements = _record_unbound(
-        state.requirements, [record for record in records if _normalize(record.text) not in held]
+        state.requirements, [record for record in records if normalize(record.text) not in held]
     )
 
 
@@ -758,7 +758,7 @@ def _record_unbound(
         r.phrase for r in requirements if isinstance(r.rule, CodeRule | MeasureRule | ValueRule)
     }
     for record in records:
-        if record.disposition == "bound" or _normalize(record.text) in judged:
+        if record.disposition == "bound" or normalize(record.text) in judged:
             continue
         requirements = with_requirement(
             requirements,
@@ -829,7 +829,7 @@ def unbinding_phrases(requirements: Iterable[Requirement]) -> frozenset[str]:
     """The normalised words of each departure unbinding records
     (`unrealisable.unbind_unrealisable`), the phrases the part's answer reads without."""
     return frozenset(
-        _normalize(r.departure[1].asked)
+        normalize(r.departure[1].asked)
         for r in requirements
         if r.origin == "unbinding" and r.departure is not None and r.departure[1].asked
     )

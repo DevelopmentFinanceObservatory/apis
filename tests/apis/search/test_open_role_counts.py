@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.statvar import (
     SentenceFacts,
 )
 from dfo_apis.search.render import heading
-from dfo_apis.search.render.heading import _open_role_reading
+from dfo_apis.search.render.heading import open_role_reading
 from dfo_apis.search.retrieval.plans import coverage
 from dfo_apis.search.scope.composite import CompositeMint
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -113,7 +113,7 @@ def _warning(axis: RoleAxis, members: tuple[str, ...] | frozenset[str]) -> str:
 
 def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
     fact = _fact("destination", _MEMBERS)
-    dim = coverage._open_role_dim("recipients", _MEMBERS, role="recipient", sv_dcids=[_SV])
+    dim = coverage.open_role_dim("recipients", _MEMBERS, role="recipient", sv_dcids=[_SV])
     snapshot: Any = SimpleNamespace(
         _held_parties={"recipient": _MEMBERS, "donor": frozenset()},
         facts=SimpleNamespace(index=SimpleNamespace(parties=_PARTIES)),
@@ -132,7 +132,7 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
     assert "covers all 81 recipients and 10 unallocated amounts with data" in _warning(
         "destination", _MEMBERS
     )
-    assert _open_role_reading(
+    assert open_role_reading(
         "destination",
         _AID.noun("destination"),
         role_axis_facts=[fact],
@@ -208,7 +208,7 @@ def test_the_heading_and_warning_name_residual_members_by_side(
 ) -> None:
     fact = _fact(axis, members)
 
-    stated = _open_role_reading(
+    stated = open_role_reading(
         axis,
         _DEBT.noun(axis) if axis == "origin" else _AID.noun(axis),
         role_axis_facts=[fact],
@@ -235,7 +235,7 @@ def test_a_heading_with_no_fact_splits_its_scope_as_the_fact_does() -> None:
         ],
     )
 
-    stated = _open_role_reading(
+    stated = open_role_reading(
         "destination",
         GENERIC_ROLE_WORDING.noun("destination"),
         role_axis_facts=[],
@@ -259,7 +259,7 @@ def _scope(*dcids: str) -> ResolvedScope:
 def test_a_heading_names_the_one_party_its_scope_holds_beside_a_total(with_fact: bool) -> None:
     members = (_COUNTRIES[0], _TOTAL)
 
-    stated = _open_role_reading(
+    stated = open_role_reading(
         "destination",
         _AID.noun("destination"),
         role_axis_facts=[_fact("destination", members)] if with_fact else [],
@@ -274,11 +274,11 @@ def test_a_heading_names_the_one_party_its_scope_holds_beside_a_total(with_fact:
 
 
 def test_a_heading_counted_by_coverage_names_its_residual_members_apart() -> None:
-    dim = coverage._open_role_dim(
+    dim = coverage.open_role_dim(
         "recipients", (*_COUNTRIES[:3], *_RESIDUALS[:2], _TOTAL), role="recipient", sv_dcids=[_SV]
     )
 
-    stated = _open_role_reading(
+    stated = open_role_reading(
         "destination",
         _AID.noun("destination"),
         role_axis_facts=[],
@@ -294,7 +294,7 @@ def test_a_heading_counted_by_coverage_names_its_residual_members_apart() -> Non
 def test_a_heading_names_the_one_party_its_scope_holds_beside_residual_members() -> None:
     members = (_COUNTRIES[0], *_RESIDUALS[:2], _TOTAL)
 
-    stated = _open_role_reading(
+    stated = open_role_reading(
         "destination",
         _AID.noun("destination"),
         role_axis_facts=[_fact("destination", members)],
@@ -327,7 +327,7 @@ def test_a_heading_splits_its_scope_in_the_datasets_the_answer_serves() -> None:
     def reading(datasets: list[str]) -> tuple[str, list[Any]] | None:
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(heading, "get_index", lambda: index)
-            return _open_role_reading(
+            return open_role_reading(
                 "destination",
                 _AID.noun("destination"),
                 role_axis_facts=[],
@@ -344,7 +344,7 @@ def test_a_heading_splits_its_scope_in_the_datasets_the_answer_serves() -> None:
 def test_a_heading_names_no_lone_party_its_role_axis_fact_does_not_count() -> None:
     """The scope names one party only where the role's fact, split in the served StatVars'
     datasets, counts one party too. Otherwise the fact counts the role."""
-    stated = _open_role_reading(
+    stated = open_role_reading(
         "destination",
         _AID.noun("destination"),
         role_axis_facts=[_fact("destination", (*_COUNTRIES[:2], _TOTAL))],
@@ -370,6 +370,6 @@ def test_a_heading_splits_its_scope_in_the_datasets_of_the_served_stat_vars() ->
 
     heading.get_index().statvar_provenances = provenances
 
-    assert heading._served_datasets(facts, ()) == (_DAC2A, _IDS)
-    assert heading._served_datasets(None, [_SV]) == (_DAC2A, _IDS)
+    assert heading.served_datasets(facts, ()) == (_DAC2A, _IDS)
+    assert heading.served_datasets(None, [_SV]) == (_DAC2A, _IDS)
     assert read == [frozenset({_SV}), frozenset({_SV})]

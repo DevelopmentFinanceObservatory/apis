@@ -13,13 +13,13 @@ import pytest
 
 from dfo_apis.search.binding.bind_repair import (
     FiredDefault,
-    _label_named_in_text,
-    _label_negated_in_text,
     apply_declared_defaults,
     apply_named_exclusions,
     declared_default_slots_named,
     defaulted_slot_notes,
     defaulted_slots_named,
+    label_named_in_text,
+    label_negated_in_text,
 )
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.slot_drafts import (
@@ -74,12 +74,12 @@ class TestLabelNamedInTextCodeSystemValue:
     """Code-system labels omit suffixes so plain query wording can match (issue #866)."""
 
     def test_plain_code_system_label_matches_a_realistic_query(self):
-        assert _label_named_in_text("standard grant", "give me odf standard grant flows") is True
+        assert label_named_in_text("standard grant", "give me odf standard grant flows") is True
 
     def test_suffixed_graph_label_never_matches_the_same_query(self):
         """The code-system suffix blocks a match to the plain query phrase."""
         assert (
-            _label_named_in_text("standard grant (CRS Finance)", "give me standard grant flows")
+            label_named_in_text("standard grant (CRS Finance)", "give me standard grant flows")
             is False
         )
 
@@ -1399,7 +1399,7 @@ class TestAReplyValueAboveTheDefault:
     ],
 )
 def test_a_negator_negates_unless_it_opens_a_sentence_a_mark_closes(label, text, negated):
-    assert _label_negated_in_text(label, text) is negated
+    assert label_negated_in_text(label, text) is negated
 
 
 def test_a_second_occurrence_stays_negated_by_a_not_before_the_first():

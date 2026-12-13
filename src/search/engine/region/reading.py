@@ -15,7 +15,7 @@ part's place, bindings and minted identity stay as the request named them.
 
 The window belongs to the read. A trailing request settles on a narrower range after the read
 (`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
-the bilateral option is judged year by year (`provider_options._sibling_option`), so a composite
+the bilateral option is judged year by year (`provider_options.sibling_option`), so a composite
 elected over the read window covers every range the answer can settle on."""
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import _requested_window_member, identity_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id, requested_window_member
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
@@ -877,8 +877,8 @@ def _read_window(date_request: DateRequest | None) -> dict:
     the window the answer's identity requests (`grounding.requested_window_from_date_request`,
     which refuses a reversed window), the latest year, or every year."""
     if date_request is not None and date_request.trailing is not None:
-        return _requested_window_member(read_window(date_request))
-    return _requested_window_member(requested_window_from_date_request(date_request))
+        return requested_window_member(read_window(date_request))
+    return requested_window_member(requested_window_from_date_request(date_request))
 
 
 def _elected_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:

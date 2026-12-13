@@ -27,7 +27,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
-from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_series
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import (
@@ -412,7 +412,7 @@ def test_a_role_plan_reading_a_member_coverage_lacks_states_no_years() -> None:
         [(_FLOW, "f1", _FRA, _KEN, [2000, 2001])],
         role_names={_FLOW: _FLOW_ROLES, "Amount_Uncovered": _FLOW_ROLES},
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW, "Amount_Uncovered"],
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},
@@ -535,7 +535,7 @@ def _invariant_plan(
         role_names={_FLOW: _FLOW_ROLES},
         facet_metadata=usd,
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},

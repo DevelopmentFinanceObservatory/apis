@@ -38,7 +38,7 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.budgets.deadline import _cancel_and_await
+from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
@@ -786,7 +786,7 @@ def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_
         streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b, r_c], effective)
 
         assert set(stale_tasks) == {task_a, task_b}
-        await asyncio.gather(*(_cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
+        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
 
         survivor_c = next(r for r in streaming_regions if r.spec.spec_id == spec_c.spec_id)
         assert survivor_c.slot_options_task is task_c
@@ -844,7 +844,7 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
             max_candidates=10,
         )
         streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
-        await asyncio.gather(*(_cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
+        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
 
         response_spec_ids = {part.spec.spec_id for part in response.parts}
 
@@ -978,7 +978,7 @@ def test_stale_slot_options_task_cancelled_before_it_runs():
         task = asyncio.create_task(_tracked_probe("never-should-run"))
         # No await in between task creation and cancellation: the loop has not
         # yet had a chance to schedule this task's first step.
-        await _cancel_and_await(task)
+        await cancel_and_await(task)
 
         assert task.cancelled()
         assert call_log == [], (
@@ -1084,7 +1084,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         # The merged preview's task is request-owned (`composite_answer.IdentityPreview`).
         async with scoped_concurrency():
             streaming, stale = _reconcile_after_collapse(regions, effective)
-            await asyncio.gather(*(_cancel_and_await(t) for t in stale), return_exceptions=True)
+            await asyncio.gather(*(cancel_and_await(t) for t in stale), return_exceptions=True)
             async for _event in _stream_slot_options(
                 streaming,
                 deadline=time.monotonic() + 5,

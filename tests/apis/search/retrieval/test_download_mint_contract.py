@@ -28,7 +28,7 @@ from dfo_apis.search.models.terms.grammar import RequestedWindow, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import download_facts
-from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import plan_pairs
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
@@ -170,7 +170,7 @@ def test_a_role_answer_states_the_rows_its_mint_wrote(name: str) -> None:
     # An open role reads every entity holding a row on it.
     recipients = sorted({entities[recipient] for _v, _d, recipient, _m in recorded["rows"]})
     donors = sorted({entities[donor] for _v, donor, _r, _m in recorded["rows"]})
-    plan = _role_plan(
+    plan = role_plan(
         members,
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},

@@ -656,7 +656,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
     `degraded`, so the door reports a degraded leg and no cache stores the response, and
     it includes none of `region`'s trailing tasks or relaunches, so nothing streams under
     the refused spec_id once the caller cancels `region`'s tasks
-    (`deadline._cancel_trailing_tasks`)."""
+    (`deadline.cancel_trailing_tasks`)."""
     scope = region.scope_choices
     if (
         region.status != "definite"

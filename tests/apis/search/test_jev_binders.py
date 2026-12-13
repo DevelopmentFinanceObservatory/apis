@@ -155,7 +155,7 @@ def _golden_request(step: _CountingStep, golden=_GOLDEN) -> BindRequest:
 
 
 def _with_settings(monkeypatch: pytest.MonkeyPatch, **update: object) -> None:
-    monkeypatch.setattr(config, "_SETTINGS", config.settings().model_copy(update=update))
+    monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
 
 def _binder_parts(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -220,7 +220,7 @@ def test_the_setting_routes_to_its_binder(monkeypatch, setting, percent, expecte
 def test_the_jev_setting_alone_routes_every_query_to_jev(monkeypatch):
     monkeypatch.setenv("SEARCH_BINDER", "jev")
     monkeypatch.delenv("SEARCH_JEV_TRAFFIC_PCT", raising=False)
-    monkeypatch.setattr(config, "_SETTINGS", config.SearchSettings())
+    monkeypatch.setattr(config, "SETTINGS", config.SearchSettings())
 
     routed = {type(configured_binder(f"aid to Kenya {n}")) for n in range(200)}
 

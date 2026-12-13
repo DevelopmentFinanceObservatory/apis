@@ -52,7 +52,7 @@ def _reset_trace_id():
 
 @pytest.fixture
 def _held_families_read_off_the_loop(monkeypatch: pytest.MonkeyPatch):
-    """Fail a test whose code reads a held family's member arcs (`bound_values._held_members`)
+    """Fail a test whose code reads a held family's member arcs (`bound_values.held_members`)
     on a thread running an event loop, where a family of 8,248 members holds the loop for
     about 200 ms. The phases read them off it first (`bound_values.read_held_families`). A
     read is recorded and failed at teardown, so no handler on the way out can swallow it."""

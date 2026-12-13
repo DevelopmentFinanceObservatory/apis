@@ -62,7 +62,7 @@ class Entity(StrictModel):
     role: EntityRole = Field(description="always present; defaults to the subject role")
 
 
-def _is_none(value: object) -> bool:
+def is_none(value: object) -> bool:
     return value is None
 
 
@@ -84,7 +84,7 @@ class ResolvedEntity(StrictModel):
     )
     party_kind: PartyKind | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a party of a flow, what it is where the answer's datasets publish it: party, "
             "total (it holds other parties' figures, such as DAC countries, total) or residual "
@@ -94,7 +94,7 @@ class ResolvedEntity(StrictModel):
     )
     party_class: PartyClass | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a party of a flow, whose money its figures count: official, private (a "
             "private provider such as a foundation) or residual. A total states the one class "
@@ -104,7 +104,7 @@ class ResolvedEntity(StrictModel):
     )
     multilateral: bool | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for an origin entity that is a party of a flow, whether it is a multilateral "
             "organisation, an official organisation such as IDA or the EU institutions, whose "
@@ -194,7 +194,7 @@ class EntityGroup(StrictModel):
     members: list[IdentityString] | None = Field(
         default=None,
         max_length=1024,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a role that binds the group's published total (total), the group's members "
             "as the membership registry lists them, sorted, e.g. the 32 DAC member countries "
@@ -205,7 +205,7 @@ class EntityGroup(StrictModel):
     )
     whole_of: list[PartyClass] | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the classes of party the role's whole population covers, sorted: official, "
             'private or residual, e.g. ["official"] for Official Donors, Total, which holds '
@@ -214,7 +214,7 @@ class EntityGroup(StrictModel):
     )
     holds_multilaterals: bool | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a donor role that binds a published total (total) or reads as its whole "
             "population (whole_of), whether that population holds a multilateral organisation "
@@ -226,7 +226,7 @@ class EntityGroup(StrictModel):
     )
     side_classes: list[PartyClass] | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a role read as its whole population, the classes of party, totals aside, the "
             'answer\'s dataset publishes on that side, sorted, e.g. ["official", "private", '
@@ -239,7 +239,7 @@ class EntityGroup(StrictModel):
     left_out: list[str] | None = Field(
         default=None,
         max_length=64,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a group the role reads as its members, the labels of the residuals the "
             "group's published total counts beside the members that the answer leaves out "
@@ -252,7 +252,7 @@ class EntityGroup(StrictModel):
     )
     sum_differs: bool | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a group the role reads as its members, true when the dataset publishes its "
             "own figure for the group's total and that figure is not the members' sum, so it "

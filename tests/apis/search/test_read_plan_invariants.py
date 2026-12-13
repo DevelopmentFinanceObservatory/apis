@@ -27,7 +27,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
 from dfo_apis.search.retrieval.plans.coverage import (
     CoverageForm,
@@ -388,7 +388,7 @@ def _discover(index, date_request, search_settings, max_pairs: int = 120) -> Mat
 
 
 def _named(index, recipients: list[str], date_request) -> ReadPlan:
-    return _role_plan(
+    return role_plan(
         ["V"],
         member_facts={"V": ArcsMemberFacts(arcs={})},
         names={"destination": "debtor"},

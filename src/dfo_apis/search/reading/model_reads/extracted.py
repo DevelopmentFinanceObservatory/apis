@@ -17,9 +17,9 @@ from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import OperationAxis, OperationVerb
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _all_normalized_text_ranges,
-    _normalize,
+    all_normalized_text_ranges,
     names_plain_name,
+    normalize,
     slot_noun_named,
 )
 from dfo_apis.search.reading.matches.quantity import query_normalisation
@@ -343,7 +343,7 @@ def _trailing_request(extracted: ExtractedDate) -> DateRequest | None:
     )
 
 
-def _extract_version(system: str, schema: type[BaseModel]) -> str:
+def extract_version(system: str, schema: type[BaseModel]) -> str:
     """Hash the system prompt and the response schema the model answers in."""
     document = {"system": system, "schema": schema_digest(schema)}
     canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -361,7 +361,7 @@ def _char_script(char: str) -> str | None:
 
 
 # A piece of an operation phrase in a script without word spaces matches the query as a
-# substring (`_occurs_in`). Keep this list explicit and independent of Unicode data.
+# substring (`occurs_in`). Keep this list explicit and independent of Unicode data.
 # "KATAKANA-HIRAGANA" names the marks both kana share, the long-vowel mark of "ドナー"
 # among them, and "IDEOGRAPHIC" the iteration mark of "国々".
 _NON_DELIMITED_SCRIPTS = frozenset(
@@ -395,7 +395,7 @@ def _modifies_measure_word(
     Any variable word qualifies. Words of one character or less are skipped.
     """
     measure_words = {
-        word for variable in variables for word in _normalize(variable).split() if len(word) > 1
+        word for variable in variables for word in normalize(variable).split() if len(word) > 1
     }
     if not measure_words:
         return False
@@ -412,8 +412,8 @@ def _modifies_measure_word(
     return False
 
 
-def _grounding_form(text: str) -> str:
-    """`text` folded as `_occurs_in` folds it, a typographic apostrophe read as a plain
+def grounding_form(text: str) -> str:
+    """`text` folded as `occurs_in` folds it, a typographic apostrophe read as a plain
     one and whitespace collapsed."""
     return " ".join(_folded(text.replace("\u2019", "'")).split())
 
@@ -421,7 +421,7 @@ def _grounding_form(text: str) -> str:
 def cue_grounded(entity: ExtractedEntity, query: str) -> bool:
     """Whether `query` has `entity`'s cue as whole words (`_end_of_whole_occurrence`), or
     at an occurrence of the place's span that it contains or touches on either side
-    with no space between, all in one folded form (`_grounding_form`).
+    with no space between, all in one folded form (`grounding_form`).
 
     A case ending or particle joined to the place grounds there, written alone ("sta"
     after "Norja" in "Norjasta", "'ya" after "Kenya" in "Kenya'ya", "から" after "ケニア")
@@ -431,18 +431,18 @@ def cue_grounded(entity: ExtractedEntity, query: str) -> bool:
     trim (`_applied_phrases`). A role whose cue the model misquoted is read off the
     measure.
     """
-    return cue_grounded_in_form(entity, _grounding_form(query))
+    return cue_grounded_in_form(entity, grounding_form(query))
 
 
 def cue_grounded_in_form(entity: ExtractedEntity, text: str) -> bool:
-    """`cue_grounded` for a query already folded by `_grounding_form` into `text`, so a
+    """`cue_grounded` for a query already folded by `grounding_form` into `text`, so a
     request that asks it of many entities folds the query once."""
-    folded = _grounding_form(entity.cue or "")
+    folded = grounding_form(entity.cue or "")
     if not folded:
         return False
     if _end_of_whole_occurrence(folded, text, 0) is not None:
         return True
-    place = _grounding_form(entity.span or "")
+    place = grounding_form(entity.span or "")
     if not place:
         return False
     places = [(at, at + len(place)) for at in _occurrences(place, text)]
@@ -475,13 +475,13 @@ def cue_is_its_span(entity: ExtractedEntity) -> bool:
     cue is the bare name ("Norway" in "Norway give to the UN"), which reads the role off
     the measure too.
     """
-    return bool(entity.span and entity.cue) and _normalize(entity.cue) == _normalize(entity.span)
+    return bool(entity.span and entity.cue) and normalize(entity.cue) == normalize(entity.span)
 
 
 type EntityOrigin = Literal["model", "named_organisation"]
 
 
-def _ground_roles(
+def ground_roles(
     query: str,
     entities: list[ExtractedEntity],
     variables: list[str],
@@ -503,8 +503,8 @@ def _ground_roles(
     pass that adds the organisations the query names and the model did not
     (`named_organisation`, `raw_text._with_organisations`).
     """
-    normalized_query = _normalize(query)
-    folded_query = _grounding_form(query)
+    normalized_query = normalize(query)
+    folded_query = grounding_form(query)
     grounded: list[ExtractedEntity] = []
     for index, entity in enumerate(entities):
         if _lends_the_measure(normalized_query, entity, variables):
@@ -546,7 +546,7 @@ def _log_entity_role(
     count: int,
     folded_query: str,
 ) -> None:
-    """Log one INFO line for an entity `_ground_roles` settled, as `json_fields` an
+    """Log one INFO line for an entity `ground_roles` settled, as `json_fields` an
     operator reads in Cloud Logging (`event` is `extract_entity_role`). The line has no
     query text.
 
@@ -554,7 +554,7 @@ def _log_entity_role(
     `named_organisation` for one the raw-text pass added, which the model never returned,
     so a count of model omissions filters on `origin="model"`. `origin_index` and
     `origin_count` are the entity's position and the number of entities in the one
-    `_ground_roles` call, which has the entities of that origin alone. `variables`
+    `ground_roles` call, which has the entities of that origin alone. `variables`
     lists the entity's measures as positions in the call's `variables`: the model's
     variables clamped to the admitted ones for `model`, the extraction's variables for
     `named_organisation`. `model_role` is the role the entity came with (null when none),
@@ -608,40 +608,40 @@ def _lends_the_measure(
     qualifies."""
     if not is_organisation_name(entity.text):
         return False
-    ranges = _all_normalized_text_ranges((entity.span or entity.text).strip(), normalized_query)
+    ranges = all_normalized_text_ranges((entity.span or entity.text).strip(), normalized_query)
     return bool(ranges) and _modifies_measure_word(ranges, normalized_query, variables)
 
 
-def _dedupe_stripped(values: Sequence[str]) -> list[str]:
+def dedupe_stripped(values: Sequence[str]) -> list[str]:
     """Strip values and deduplicate them in first-seen order."""
     return list(dict.fromkeys(v.strip() for v in values))
 
 
-def _admitted_variables(variables: Sequence[str]) -> frozenset[str]:
+def variables_under_cap(variables: Sequence[str]) -> frozenset[str]:
     """The stripped distinct variables, in first-seen order, that fit under the cap."""
-    return frozenset(_dedupe_stripped(variables)[: settings().max_variables])
+    return frozenset(dedupe_stripped(variables)[: settings().max_variables])
 
 
-def _clamped_variables(variables: Sequence[str]) -> tuple[list[str], list[int]]:
-    """`variables` with every occurrence of an admitted variable (`_admitted_variables`)
+def variables_clamped_to_cap(variables: Sequence[str]) -> tuple[list[str], list[int]]:
+    """`variables` with every occurrence of an admitted variable (`variables_under_cap`)
     kept, and the positions in `variables` of the occurrences that survive. The position
     of an occurrence in the first list is its index in the second."""
-    admitted = _admitted_variables(variables)
+    admitted = variables_under_cap(variables)
     positions = [i for i, v in enumerate(variables) if v.strip() in admitted]
     return [variables[i] for i in positions], positions
 
 
-def _span_occurrences(query: str, span: str) -> list[re.Match[str]]:
+def span_occurrences(query: str, span: str) -> list[re.Match[str]]:
     """Each whole occurrence of `span` in `query`, casing aside, in query order."""
     if not span:
         return []
     return list(re.finditer(rf"(?<!\w){re.escape(span)}(?!\w)", query, flags=re.IGNORECASE))
 
 
-def _stored_name_from(query: str, occurrence: re.Match[str], *, reach: int) -> str | None:
+def stored_name_from(query: str, occurrence: re.Match[str], *, reach: int) -> str | None:
     """The longest stretch of `query` that starts at `occurrence`, runs at most `reach`
     word tokens past it and is a name the entity pack stores, `None` where none is."""
-    after = list(_WORD_RE.finditer(query, occurrence.end()))[:reach]
+    after = list(WORD_RE.finditer(query, occurrence.end()))[:reach]
     for word in reversed(after):
         name = query[occurrence.start() : word.end()]
         if is_stored_name(name):
@@ -649,7 +649,7 @@ def _stored_name_from(query: str, occurrence: re.Match[str], *, reach: int) -> s
     return None
 
 
-def _variable_preceding(phrase: str, variables: Sequence[str], normalized_query: str) -> int | None:
+def variable_preceding(phrase: str, variables: Sequence[str], normalized_query: str) -> int | None:
     """Return the target variable index, or `None` when it is uncertain.
 
     One variable is always the target. Otherwise, the phrase and every variable
@@ -659,14 +659,14 @@ def _variable_preceding(phrase: str, variables: Sequence[str], normalized_query:
     """
     if len(variables) == 1:
         return 0
-    phrase_ranges = _all_normalized_text_ranges(phrase, normalized_query)
+    phrase_ranges = all_normalized_text_ranges(phrase, normalized_query)
     if not phrase_ranges:
         return None
     phrase_start = phrase_ranges[0][0]
     target: int | None = None
     best_end = -1
     for position, variable in enumerate(variables):
-        variable_ranges = _all_normalized_text_ranges(variable, normalized_query)
+        variable_ranges = all_normalized_text_ranges(variable, normalized_query)
         if not variable_ranges:
             return None
         for _start, end in variable_ranges:
@@ -679,7 +679,7 @@ def _variable_preceding(phrase: str, variables: Sequence[str], normalized_query:
 # A non-resolution query that names a measure resolves, so the measure is shown. One
 # in-scope measure makes the query in scope, so text in the query cannot decline a data
 # question. An off-topic measure resolves no_data.
-_KINDS_THAT_YIELD_TO_A_MEASURE: frozenset[ExtractionKind] = frozenset(
+KINDS_THAT_YIELD_TO_A_MEASURE: frozenset[ExtractionKind] = frozenset(
     {"requires_analysis", "catalogue", "out_of_scope"}
 )
 
@@ -689,15 +689,15 @@ MAX_OPERATIONS = 8
 any other operation `_admit_operations` rejects."""
 
 
-_WORD_RE = re.compile(r"\w+")
+WORD_RE = re.compile(r"\w+")
 
 
-_PREPOSITIONS = JOINING_PREPOSITIONS | RESTRICTING_PREPOSITIONS
+PREPOSITIONS = JOINING_PREPOSITIONS | RESTRICTING_PREPOSITIONS
 
 
-def _words(text: str) -> list[str]:
+def casefolded_words(text: str) -> list[str]:
     """The casefolded words of `text`, in order."""
-    return [word.casefold() for word in _WORD_RE.findall(text)]
+    return [word.casefold() for word in WORD_RE.findall(text)]
 
 
 # What may sit between two words of one span: whitespace and hyphens ("under-5").
@@ -707,10 +707,10 @@ _SPAN_GAP_RE = re.compile(r"[\s-]+")
 
 def _non_joining_words(text: str) -> list[str]:
     """The casefolded words of `text` other than joining words, in order."""
-    return [word for word in _words(text) if word not in JOINING_WORDS]
+    return [word for word in casefolded_words(text) if word not in JOINING_WORDS]
 
 
-def _query_span_for(query: str, variable: str) -> str | None:
+def query_span_for(query: str, variable: str) -> str | None:
     """The query's wording of `variable` when the model only reordered it.
 
     The span's words other than joining words are exactly the variable's, each as often
@@ -722,7 +722,7 @@ def _query_span_for(query: str, variable: str) -> str | None:
     wanted = Counter(wanted_words)
     if wanted.total() < 2:
         return None
-    tokens = [(m.group().casefold(), m.start(), m.end()) for m in _WORD_RE.finditer(query)]
+    tokens = [(m.group().casefold(), m.start(), m.end()) for m in WORD_RE.finditer(query)]
     best: tuple[int, int] | None = None
     for first in range(len(tokens)):
         if tokens[first][0] not in wanted:
@@ -780,7 +780,7 @@ _VARIABLE_WORD_RE = re.compile(r"\S+")
 _YEAR_EDGE_PUNCTUATION = ",;:()"
 
 
-def _peeled_variable(variable: str) -> tuple[str, list[str]]:
+def peeled_variable(variable: str) -> tuple[str, list[str]]:
     """`variable` without its unit phrases, and those phrases in order.
 
     A unit phrase is the longest run of words from an opener (`_UNIT_PHRASE_OPENERS`) to the
@@ -872,7 +872,7 @@ def _peeled_variable(variable: str) -> tuple[str, list[str]]:
 
 
 def _folded(text: str) -> str:
-    """`text` in the one form `_occurs_in` compares a phrase and a query in: NFKC, then
+    """`text` in the one form `occurs_in` compares a phrase and a query in: NFKC, then
     casefolded. Halfwidth katakana, fullwidth Latin and fullwidth digits fold to their
     ordinary forms, so a fullwidth "TOP5" equals "top5"."""
     return unicodedata.normalize("NFKC", text).casefold()
@@ -895,7 +895,7 @@ _PIECE_RE = re.compile(r"\w+(?:(?<=\d)[.,](?=\d)\w+)*")
 
 
 def _phrase_pieces(phrase: str) -> list[str]:
-    """The folded pieces (`_folded`) `_occurs_in` looks for, in order.
+    """The folded pieces (`_folded`) `occurs_in` looks for, in order.
 
     A space-separated piece with a letter or digit of an unspaced script is one
     piece, punctuation included; any other piece gives its words, and none when it
@@ -944,7 +944,7 @@ def _end_of_whole_occurrence(piece: str, text: str, start: int) -> int | None:
     return None
 
 
-def _occurs_in(phrase: str, query: str) -> bool:
+def occurs_in(phrase: str, query: str) -> bool:
     """Whether `phrase` has pieces (`_phrase_pieces`) and they occur in `query` in the
     same order, both folded alike (`_folded`).
 
@@ -970,7 +970,7 @@ def _occurs_in(phrase: str, query: str) -> bool:
     return bool(pieces)
 
 
-def _wire_operation(operation: ExtractedOperation) -> Operation | None:
+def wire_operation(operation: ExtractedOperation) -> Operation | None:
     """The caller-visible form of `operation`, or `None` when the wire model refuses it.
 
     Refuse a phrase past the wire length. Shortening it could end mid-word or drop words
@@ -983,8 +983,8 @@ def _wire_operation(operation: ExtractedOperation) -> Operation | None:
         return None
 
 
-def _cue_runs(
-    entity: ExtractedEntity, *, words: Callable[[str], list[str]] = _words
+def cue_runs(
+    entity: ExtractedEntity, *, words: Callable[[str], list[str]] = casefolded_words
 ) -> set[tuple[str, ...]]:
     """The word runs that write `entity`'s cue with its place, each split into `words`:
     the cue straight before the place's span or name, or before "the" and it, or straight
@@ -1027,11 +1027,11 @@ def _veto_words(text: str) -> list[str]:
 
 def _cued_starts(entity: ExtractedEntity, words: Sequence[str]) -> set[int]:
     """The positions in `words` where an occurrence of `entity`'s place (its span, else
-    its name) starts inside a run that writes its cue with it (`_cue_runs`)."""
+    its name) starts inside a run that writes its cue with it (`cue_runs`)."""
     place = _veto_words(entity.span or entity.text)
     starts = span_starts(words, place)
     tied: set[int] = set()
-    for run in _cue_runs(entity, words=_veto_words):
+    for run in cue_runs(entity, words=_veto_words):
         for at in span_starts(words, run):
             tied.update(s for s in starts if at <= s and s + len(place) <= at + len(run))
     return tied
@@ -1043,7 +1043,7 @@ def veto_words(entities: Sequence[ExtractedEntity], *, query: str) -> list[tuple
     reads (`role_text.role_contradicted`). Words are split as `_veto_words` splits them.
     An entity with no role has no veto and does not get any words.
 
-    A role is tied to the occurrences its cue is written with (`_cue_runs`), so in "aid to
+    A role is tied to the occurrences its cue is written with (`cue_runs`), so in "aid to
     Kenya and Kenya's exports" the exports role, cue "Kenya's", reads only its assigned
     occurrence and the aid clause's "to" does not veto it. A role whose cue is written with
     no occurrence (detached or misquoted) reads every occurrence that no other role of
@@ -1067,7 +1067,7 @@ def veto_words(entities: Sequence[ExtractedEntity], *, query: str) -> list[tuple
     return preceding
 
 
-def _positions_inside(phrases: Iterable[tuple[str, ...]], words: Sequence[str]) -> set[int]:
+def positions_inside(phrases: Iterable[tuple[str, ...]], words: Sequence[str]) -> set[int]:
     """The positions of `words` that lie in a run of consecutive words equal to one of
     `phrases`. With the entity "United States", `"top 5 donors in fragile states"` includes
     no such run."""
@@ -1079,12 +1079,12 @@ def _positions_inside(phrases: Iterable[tuple[str, ...]], words: Sequence[str]) 
     return inside
 
 
-def _non_function_words(text: str) -> list[str]:
+def non_function_words(text: str) -> list[str]:
     """The casefolded words of `text` other than function words, in order."""
-    return [word for word in _words(text) if word not in FUNCTION_WORDS]
+    return [word for word in casefolded_words(text) if word not in FUNCTION_WORDS]
 
 
-def _words_an_operation_accounts_for(
+def words_an_operation_accounts_for(
     operation: ExtractedOperation, plain_names: frozenset[str]
 ) -> set[str]:
     """The words of `operation`'s phrase, less, for an operation over `category`, the slot
@@ -1098,13 +1098,13 @@ def _words_an_operation_accounts_for(
     noun. "Which got the most" names none and accounts for no "flows" or "sectors"
     elsewhere in its qualifier.
     """
-    words = set(_words(operation.phrase))
+    words = set(casefolded_words(operation.phrase))
     if operation.over != "category" or slot_noun_named(operation.phrase, plain_names) is not None:
         return words
     return {word for word in words if not any(names_plain_name(word, n) for n in plain_names)}
 
 
-def _names_a_role_axis(word: str, axes: frozenset[str]) -> bool:
+def names_a_role_axis(word: str, axes: frozenset[str]) -> bool:
     """Whether `word` is the role noun, or its plural, of origin or destination among
     `axes` (`"donors"`)."""
     return any(role_axis_for_text(form) in axes for form in (word, word.removesuffix("s")))
@@ -1124,8 +1124,8 @@ def slot_default_answers(qualifier: str, *, plain_name: str, variable: str) -> b
     word asked for more than the default gives: a breakdown ("by flow", "across flows")
     or a narrower question ("flows got the most aid").
     """
-    variable_words = set(_words(variable))
-    words = [word for word in _words(qualifier) if word not in _SLOT_NOUN_FILLER_WORDS]
+    variable_words = set(casefolded_words(variable))
+    words = [word for word in casefolded_words(qualifier) if word not in _SLOT_NOUN_FILLER_WORDS]
     named = [word for word in words if names_plain_name(word, plain_name)]
     return bool(named) and all(word in variable_words or word in named for word in words)
 
@@ -1135,7 +1135,7 @@ def slot_default_answers(qualifier: str, *, plain_name: str, variable: str) -> b
 _YEAR_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
 
 
-def _target_years(text: str, *, today_year: int) -> list[int]:
+def target_years(text: str, *, today_year: int) -> list[int]:
     """The years `text` names that a forecast can project to: later than `today_year`
     and no later than `MAX_FORECAST_TARGET_YEAR`, the bound set by the wire `Operation`
     a target year to."""
@@ -1143,9 +1143,9 @@ def _target_years(text: str, *, today_year: int) -> list[int]:
     return [year for year in years if today_year < year <= MAX_FORECAST_TARGET_YEAR]
 
 
-def _dated_forecast_years(phrase: str, *, today_year: int) -> list[int]:
+def dated_forecast_years(phrase: str, *, today_year: int) -> list[int]:
     """The years from `MIN_YEAR` to `today_year` a forecast's phrase names, when it names
-    none the forecast can project to (`_target_years`).
+    none the forecast can project to (`target_years`).
 
     A forecast whose phrase names years and no target year is a date the model misread,
     a past year ("in 1999") or the current one ("in 2026" in 2026): it can never project,
@@ -1153,15 +1153,15 @@ def _dated_forecast_years(phrase: str, *, today_year: int) -> list[int]:
     to 2030") or no year at all ("forecast") gives none, and so does a count below
     `MIN_YEAR` ("forecast top 1000").
     """
-    if _target_years(phrase, today_year=today_year):
+    if target_years(phrase, today_year=today_year):
         return []
     years = [int(match.group()) for match in _YEAR_RE.finditer(phrase)]
     return [year for year in years if MIN_YEAR <= year <= today_year]
 
 
-def _date_target_year(extracted: ExtractedDate, *, today_year: int) -> int | None:
+def date_target_year(extracted: ExtractedDate, *, today_year: int) -> int | None:
     """The year `extracted` gives a forecast as its target: its later named bound, a
-    range's end or else its start, when that is a target year (`_target_years`).
+    range's end or else its start, when that is a target year (`target_years`).
 
     The earlier bound never stands in for a later one a forecast cannot project to: a
     range from 2030 to 2300 does not give any target.
@@ -1169,16 +1169,16 @@ def _date_target_year(extracted: ExtractedDate, *, today_year: int) -> int | Non
     later = extracted.end or extracted.start
     if not later:
         return None
-    return max(_target_years(later, today_year=today_year), default=None)
+    return max(target_years(later, today_year=today_year), default=None)
 
 
-def _is_forecast_target(extracted: ExtractedDate, *, today_year: int) -> bool:
+def is_forecast_target(extracted: ExtractedDate, *, today_year: int) -> bool:
     """Whether `extracted` lies wholly after `today_year` and names only years a
-    forecast can project to (`_target_years`)."""
+    forecast can project to (`target_years`)."""
     if extracted.kind == "latest" or (extracted.kind == "range" and not extracted.start):
         return False
     bounds = [bound for bound in (extracted.start, extracted.end) if bound]
-    return bool(bounds) and all(_target_years(bound, today_year=today_year) for bound in bounds)
+    return bool(bounds) and all(target_years(bound, today_year=today_year) for bound in bounds)
 
 
 # The model calls an extraction that misses the store sends: one per agreement sample

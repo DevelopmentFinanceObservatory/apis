@@ -594,7 +594,7 @@ class TestMenuAvailabilityRead:
         """A read whose failure leaves availability unknown gets the fail-open budget, so a
         stalled graph holds the part for the budget at most. The chunks of a many-StatVar
         read share one budget, so the read as a whole holds the part no longer."""
-        monkeypatch.setattr(availability, "_facet_reads", lambda *_args: [["a", "b"], ["c"]])
+        monkeypatch.setattr(availability, "facet_reads", lambda *_args: [["a", "b"], ["c"]])
         graph = _RecordingFacetGraph()
         requested = request_deadline(request_in_s)
         started = time.monotonic()

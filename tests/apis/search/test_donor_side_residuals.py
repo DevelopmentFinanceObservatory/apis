@@ -71,8 +71,8 @@ def test_the_departures_count_a_donor_role_s_members_and_name_its_residual_apart
         update={"resolved": spec.resolved.model_copy(update={"entities": entities})}
     )
 
-    assert departures._role_members(spec, "origin") == list(_MEMBERS)
-    assert departures._residuals_bound(spec, "origin") == ("Creditors, unidentified",)
+    assert departures.role_members(spec, "origin") == list(_MEMBERS)
+    assert departures.residuals_bound(spec, "origin") == ("Creditors, unidentified",)
 
 
 def test_a_donor_role_binding_a_group_s_members_and_a_residual_is_that_group() -> None:

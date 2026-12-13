@@ -17,7 +17,7 @@ from pydantic_core import CoreSchema, PydanticCustomError
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
-from dfo_apis.search.models.terms.vocab import _FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
+from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
@@ -26,7 +26,7 @@ from dfo_data_tools.platform.wire.named import named_capped
 # Mirror the identity core's role and facet-axis sets so unsupported names
 # fail Pydantic validation. Keep every known axis here. BaseIdentity's
 # validator distinguishes published axes from those requiring a newer schema version.
-_IDENTITY_FACET_AXES = frozenset(_FACET_AXIS_SCHEMA_VERSION)
+_IDENTITY_FACET_AXES = frozenset(FACET_AXIS_SCHEMA_VERSION)
 _IDENTITY_ENTITY_ROLE_KEYS = frozenset({"observationAbout", "origin", "destination"})
 
 _MAX_KEY_CHARS = 32
@@ -500,7 +500,7 @@ def _validate_facet_axis_names(data: Any) -> Any:
     unknown: list[str] = []
     higher_version: list[str] = []
     for axis in facets:
-        version = _FACET_AXIS_SCHEMA_VERSION.get(axis)
+        version = FACET_AXIS_SCHEMA_VERSION.get(axis)
         if version is None:
             unknown.append(axis)
         elif version > SCHEMA_VERSION:

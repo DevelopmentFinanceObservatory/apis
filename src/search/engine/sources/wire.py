@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from dfo_apis.search.models.doors.request import (
-    _PARSED_MAX_RAW_QUERY_CHARS,
     MAX_PLACEHOLDER_WARNINGS,
+    PARSED_MAX_RAW_QUERY_CHARS,
     DatasetResubmitInput,
     OriginPublisher,
     ParsedPart,
@@ -67,7 +67,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -149,7 +149,7 @@ async def listed_sources(
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
-        return await _await_bounded(
+        return await await_bounded(
             asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
             deadline=deadline,
         )
@@ -559,7 +559,7 @@ def sources_of(
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     raw_query = echo.raw_query
-    if raw_query is not None and len(raw_query) > _PARSED_MAX_RAW_QUERY_CHARS:
+    if raw_query is not None and len(raw_query) > PARSED_MAX_RAW_QUERY_CHARS:
         raw_query = None
     part, origin = parts[index], readings[index].origin
     if not isinstance(part, DefinitePart | NoDataPart) or origin is None:

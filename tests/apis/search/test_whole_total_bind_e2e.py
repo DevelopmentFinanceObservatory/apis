@@ -4229,7 +4229,7 @@ def _with_recipients_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[int, i
 def _in_2026(monkeypatch: pytest.MonkeyPatch, *, stale: int = 3, min_year: int = 1960) -> None:
     monkeypatch.setattr(
         scope_window_module,
-        "_SETTINGS",
+        "SETTINGS",
         ScopeWindowSettings(trailing_stale_years=stale, scope_min_year=min_year),
     )
     monkeypatch.setattr(parsed_entry, "current_year", lambda: 2026)

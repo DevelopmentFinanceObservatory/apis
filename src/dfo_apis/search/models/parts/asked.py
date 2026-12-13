@@ -24,7 +24,7 @@ MAX_EXCLUDED_DATASETS = 32
 # pins the relation.
 MAX_MEASURE_AXES = 6
 # The exclusions a part's question asks, each organisation one names and each one's
-# parties. A part's source mentions are bounded at 8 (`request._PARSED_MAX_PART_SOURCES`),
+# parties. A part's source mentions are bounded at 8 (`request.PARSED_MAX_PART_SOURCES`),
 # and a raw-text door keeps at most this many when it records them (`asked_exclusions`).
 MAX_ASKED_EXCLUSIONS = 16
 MAX_EXCLUSION_ORGANISATIONS = 8

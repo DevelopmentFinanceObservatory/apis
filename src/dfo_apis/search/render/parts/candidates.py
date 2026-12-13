@@ -42,8 +42,8 @@ from dfo_apis.search.render.heading import (
 )
 from dfo_apis.search.render.parts.assumptions import clause_tokens
 from dfo_apis.search.render.parts.departures import departure_tokens
-from dfo_apis.search.render.phrases.window import Period, _format_resolved_date
-from dfo_apis.search.render.tokens import _capitalize_first_token, heading_tokens
+from dfo_apis.search.render.phrases.window import Period, format_resolved_date
+from dfo_apis.search.render.tokens import capitalize_first_token, heading_tokens
 
 # Text bucket -> summary noun. How-axis properties contribute their declared
 # nouns separately. Funder tokens use role="origin" rather than an axis.
@@ -376,7 +376,7 @@ def _reading_tokens(plan: HeadingPlan, *, telling: str | None = None) -> list[Se
     for i, item in enumerate(items):
         tokens.append(_reading_text(_BYLINE_SEPARATOR if i else " ", "byline"))
         item_tokens = [_reading_text(item, "byline")]
-        _capitalize_first_token(item_tokens)
+        capitalize_first_token(item_tokens)
         tokens.extend(item_tokens)
     if items:
         tokens.append(_reading_text(".", "byline"))
@@ -386,7 +386,7 @@ def _reading_tokens(plan: HeadingPlan, *, telling: str | None = None) -> list[Se
 def _span_text(period: Period) -> str:
     """The period as a byline item: the bare date for one date ("2024"), else as the
     heading reads it ("1973 to 2024", "since 1973")."""
-    return _format_resolved_date(period.end or "") if period.kind == "in" else period.text
+    return format_resolved_date(period.end or "") if period.kind == "in" else period.text
 
 
 def _reading_text(text: str, segment: SentenceSegment) -> SentenceToken:

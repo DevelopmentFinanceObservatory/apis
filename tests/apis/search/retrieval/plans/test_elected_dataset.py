@@ -198,7 +198,7 @@ def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
     """With no total the mint serves both members, so the male member is checked although
     the female member, read first under one StatVar per read, is elected."""
 
-    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
     with pytest.raises(DatasetDisagreementError) as raised:
         _resolve_population(
             monkeypatch,

@@ -56,7 +56,7 @@ from dfo_apis.search.reading.words.role_text import (
 )
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     SecondSamples,
@@ -463,7 +463,7 @@ class CacheScope:
         assert lease is not None  # acquire() always returns a lease alongside a miss
         while not lease.is_leader:
             try:
-                awaited = await _await_bounded(
+                awaited = await await_bounded(
                     self._cache.await_leader(lease), deadline=self._deadline
                 )
             except TimeoutError:

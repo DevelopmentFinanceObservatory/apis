@@ -2456,14 +2456,14 @@ class TestFamilyTotalRule:
         """A hierarchical binding admits the stated value and its descendants. Only the
         member asserting the stated value is the total, and it sorts first."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.materialise.standard_members import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
         member_facts = {
             "child": ArcsMemberFacts(_person_arcs(sector="Child")),
             "parent": ArcsMemberFacts(_person_arcs(sector="Parent")),
         }
 
-        family = _elect_family(list(member_facts), member_facts, {"sector": ["Parent"]})
+        family = elect_family(list(member_facts), member_facts, {"sector": ["Parent"]})
 
         assert family.order == ("parent", "child")
         assert family.totals == frozenset({"parent"})
@@ -2472,7 +2472,7 @@ class TestFamilyTotalRule:
         """Domination compares property keys, as in the mint, so the member with an
         unresolved gender drops the one asserting gender and residence. It is no total."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.materialise.standard_members import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
         member_facts = {
             "unresolved": ArcsMemberFacts(_unresolved_gender_arcs()),
@@ -2481,18 +2481,18 @@ class TestFamilyTotalRule:
             ),
         }
 
-        family = _elect_family(list(member_facts), member_facts, {})
+        family = elect_family(list(member_facts), member_facts, {})
 
         assert family.order == ("unresolved",)
         assert family.totals == frozenset()
 
     def test_a_member_with_no_arcs_mapping_is_unknown(self):
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.materialise.standard_members import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
         member_facts = {"sv_none": ArcsMemberFacts(arcs=None)}  # ty: ignore[invalid-argument-type]
 
-        family = _elect_family(list(member_facts), member_facts, {})
+        family = elect_family(list(member_facts), member_facts, {})
 
         assert family.order == ("sv_none",)
         assert family.totals == frozenset()
@@ -2501,14 +2501,14 @@ class TestFamilyTotalRule:
         """A member with no facts stays electable after every known member. It never stands
         for the family, and it leaves the constrained member beside it in the kept set."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-        from dfo_apis.search.retrieval.materialise.standard_members import _elect_family
+        from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
         member_facts = {
             "sv_unknown": ArcsMemberFacts(arcs={}),
             UN_MALE_U5: ArcsMemberFacts(un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M")),
         }
 
-        family = _elect_family(list(member_facts), member_facts, {})
+        family = elect_family(list(member_facts), member_facts, {})
 
         assert family.order == (UN_MALE_U5, "sv_unknown")
         assert family.totals == frozenset()
@@ -3028,13 +3028,13 @@ class TestNamedMemberBinding:
         that differ on what they net, and no member totals the two."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import (
-            _served_under,
             bind_named_member_values,
+            served_under,
         )
 
         shape = _named_shape(_net_members(roles))
         keys = RoleKeys(bound=frozenset({"destination"})) if roles else RoleKeys()
-        assert list(_served_under(shape, [_net_of("unbound")], keys)) == [
+        assert list(served_under(shape, [_net_of("unbound")], keys)) == [
             _NET_TRANSFERS,
             _NET_FLOWS,
         ]
@@ -3044,7 +3044,7 @@ class TestNamedMemberBinding:
         )
 
         assert added == bound == [_net_of("value", "ServicingPayment", evidence="mentioned")]
-        assert list(_served_under(shape, bound, keys)) == [_NET_TRANSFERS]
+        assert list(served_under(shape, bound, keys)) == [_NET_TRANSFERS]
 
     @pytest.mark.parametrize(
         ("variable", "written", "value"),

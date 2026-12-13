@@ -374,7 +374,7 @@ def _aliases_replaced(*aliases: Alias) -> Iterator[None]:
     """Compile with the registry's aliases replaced by `aliases`."""
     clear_source_dictionaries()
     try:
-        with patch.object(source_scope, "_aliases", lambda: aliases):
+        with patch.object(source_scope, "aliases", lambda: aliases):
             yield
     finally:
         clear_source_dictionaries()

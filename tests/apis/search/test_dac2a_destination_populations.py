@@ -810,13 +810,13 @@ def test_a_composite_answer_keeps_the_warnings_raised_before_its_read(
 def offer_the_bilateral_composite(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the coverage a scope reads offer the bilateral composite whatever years it
     serves, as a snapshot the read disagrees with would."""
-    bilateral_option = provider_options._bilateral_option
+    bilateral_option = provider_options.bilateral_option
 
     def available(*args: Any) -> Any:
         option = bilateral_option(*args)
         return option.model_copy(update={"availability": OptionAvailability(status="available")})
 
-    monkeypatch.setattr(provider, "_bilateral_option", available)
+    monkeypatch.setattr(provider, "bilateral_option", available)
 
 
 def test_a_composite_answer_keeps_a_denominator_its_words_name_unverified(
@@ -921,13 +921,13 @@ def test_an_inclusive_answer_lists_the_parties_its_role_axis_fact_counts(
     an inclusive answer's scope lists the recipients its role axis fact counts, so the total
     the count leaves out is no member either."""
     patched_coverage(monkeypatch, IMPUTED_ONLY)
-    served_parties = scope_composite._served_parties
+    served_parties = scope_composite.served_parties
 
     def reaching_a_total(served: Any, coverage: Any) -> Any:
         held = served_parties(served, coverage)
         return {**held, "recipient": held["recipient"] | {ALL_RECIPIENTS}}
 
-    monkeypatch.setattr(scope_composite, "_served_parties", reaching_a_total)
+    monkeypatch.setattr(scope_composite, "served_parties", reaching_a_total)
 
     part = resolve_fresh("H2", held=IMPUTED_ONLY)
 
@@ -971,12 +971,12 @@ def test_an_inclusive_answer_whose_component_parties_cannot_be_listed_says_so(
     inclusive answer keeps the open axes of its table read, which count the bilateral line's
     recipients alone, and logs a WARNING naming the composite and the component."""
     patched_coverage(monkeypatch, IMPUTED_ONLY)
-    lists_parties = scope_composite._lists_parties
+    lists_parties = scope_composite.lists_parties
 
     def unsettled(item: scope_composite.ServedComponent, coverage: CoverageIndex) -> bool:
         return item.component.role != "imputed" and lists_parties(item, coverage)
 
-    monkeypatch.setattr(scope_composite, "_lists_parties", unsettled)
+    monkeypatch.setattr(scope_composite, "lists_parties", unsettled)
 
     with caplog.at_level(logging.WARNING, logger=scope_composite.__name__):
         part = resolve_fresh("H2", held=IMPUTED_ONLY)

@@ -95,7 +95,7 @@ PERSON_WORDS = frozenset({"population", "populations", "people", "persons"})
 # closed by a sentence-final mark. A discourse opener may precede it ("Hmm, no, ..."). A
 # "not" is never a reply: "not, as before, multilateral" still negates, as does a negator
 # inside a sentence and a "no-" compound. `INTERJECTION` finds such a reply, and
-# `NEGATION_CUE` and `bind_repair._label_negated_in_text` pass over it.
+# `NEGATION_CUE` and `bind_repair.label_negated_in_text` pass over it.
 NEGATORS = ("not", "no", "never")
 _DISCOURSE_OPENERS = ("ok", "okay", "hmm", "oh", "ah", "well", "sorry", "actually")
 _CLAUSE_CLOSE = r"(?:\s*[,.;:!?)\u2013\u2014]|\s*-(?=\s)|\s*--)"

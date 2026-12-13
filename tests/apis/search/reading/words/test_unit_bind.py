@@ -29,13 +29,13 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicyError,
     UnitNotResolved,
     UnitRequestUnsupported,
-    _assemble,
-    _classify,
-    _complete,
-    _normalise,
-    _tokenise,
+    assemble,
     bind_unit_text,
+    classify,
+    complete,
     names_unit_request,
+    normalise,
+    tokenise,
     unit_text_naming,
     with_unit_lexicon_version,
 )
@@ -98,7 +98,7 @@ class TestNormalise:
         ],
     )
     def test_normalises_text(self, text: str, expected: str) -> None:
-        assert _normalise(text) == expected
+        assert normalise(text) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -108,19 +108,19 @@ class TestNormalise:
 
 class TestTokenise:
     def test_splits_words_and_digits(self) -> None:
-        assert _tokenise(_normalise("constant 2015 prices")) == ["constant", "2015", "prices"]
+        assert tokenise(normalise("constant 2015 prices")) == ["constant", "2015", "prices"]
 
     def test_symbol_is_its_own_token(self) -> None:
-        assert _tokenise(_normalise("$100")) == ["$", "100"]
+        assert tokenise(normalise("$100")) == ["$", "100"]
 
     def test_punctuation_is_dropped_not_tokenised(self) -> None:
-        assert _tokenise(_normalise("constant prices, 2015")) == ["constant", "prices", "2015"]
+        assert tokenise(normalise("constant prices, 2015")) == ["constant", "prices", "2015"]
 
     def test_empty_string_tokenises_to_nothing(self) -> None:
-        assert _tokenise(_normalise("")) == []
+        assert tokenise(normalise("")) == []
 
     def test_whitespace_only_tokenises_to_nothing(self) -> None:
-        assert _tokenise(_normalise("   \t\n  ")) == []
+        assert tokenise(normalise("   \t\n  ")) == []
 
 
 # ---------------------------------------------------------------------------
@@ -191,64 +191,64 @@ class TestEmptyInputAlwaysRefuses:
 
 class TestClassify:
     def test_iso_code_classifies_as_currency(self) -> None:
-        outcome = _classify(_tokenise(_normalise("EUR")))
+        outcome = classify(tokenise(normalise("EUR")))
         assert outcome.currencies == ("EUR",)
         assert not outcome.unresolved
 
     def test_curated_alias_classifies_as_currency(self) -> None:
-        outcome = _classify(_tokenise(_normalise("US dollars")))
+        outcome = classify(tokenise(normalise("US dollars")))
         assert outcome.currencies == ("USD",)
 
     def test_symbol_classifies_as_currency(self) -> None:
-        outcome = _classify(_tokenise(_normalise("$")))
+        outcome = classify(tokenise(normalise("$")))
         assert outcome.currencies == ("USD",)
 
     def test_price_basis_phrase_classifies(self) -> None:
-        outcome = _classify(_tokenise(_normalise("constant prices")))
+        outcome = classify(tokenise(normalise("constant prices")))
         assert outcome.price_bases == ("constant",)
 
     def test_longest_match_wins_over_shorter_alias(self) -> None:
         # "us dollars" (2-gram) must win over "dollars" (1-gram) matching alone.
-        outcome = _classify(_tokenise(_normalise("us dollars")))
+        outcome = classify(tokenise(normalise("us dollars")))
         assert outcome.currencies == ("USD",)
         assert not outcome.unresolved
 
     def test_four_word_phrase_matches(self) -> None:
-        outcome = _classify(_tokenise(_normalise("West African CFA francs")))
+        outcome = classify(tokenise(normalise("West African CFA francs")))
         assert outcome.currencies == ("XOF",)
 
     def test_year_in_range_classifies(self) -> None:
-        outcome = _classify(_tokenise(_normalise("2015")))
+        outcome = classify(tokenise(normalise("2015")))
         assert outcome.years == (2015,)
 
     def test_year_out_of_range_is_unresolved(self) -> None:
         # A 4-digit run outside [MIN_YEAR, MAX_YEAR] is not a year.
-        outcome = _classify(["1000"])
+        outcome = classify(["1000"])
         assert outcome.years == ()
         assert outcome.unresolved == ("1000",)
 
     def test_connective_words_are_consumed_silently(self) -> None:
-        outcome = _classify(_tokenise(_normalise("in constant 2015 prices")))
+        outcome = classify(tokenise(normalise("in constant 2015 prices")))
         assert outcome.price_bases == ("constant",)
         assert outcome.years == (2015,)
         assert not outcome.unresolved
 
     def test_for_and_years_are_consumed_as_connectives(self) -> None:
-        outcome = _classify(_tokenise(_normalise("constant prices for years 2015")))
+        outcome = classify(tokenise(normalise("constant prices for years 2015")))
         assert outcome.price_bases == ("constant",)
         assert outcome.years == (2015,)
         assert not outcome.unresolved
 
     def test_unrecognised_token_is_unresolved(self) -> None:
-        outcome = _classify(_tokenise(_normalise("gobbledygook")))
+        outcome = classify(tokenise(normalise("gobbledygook")))
         assert outcome.unresolved == ("gobbledygook",)
 
     def test_unsupported_phrase_sets_reason(self) -> None:
-        outcome = _classify(_tokenise(_normalise("per capita")))
+        outcome = classify(tokenise(normalise("per capita")))
         assert outcome.unsupported_reason is not None
 
     def test_first_unsupported_reason_wins_when_several_present(self) -> None:
-        outcome = _classify(_tokenise(_normalise("per capita percent")))
+        outcome = classify(tokenise(normalise("per capita percent")))
         assert outcome.unsupported_reason is not None
         # exactly one reason is kept, not a list/concatenation of both
         assert "per-capita" in outcome.unsupported_reason
@@ -264,15 +264,15 @@ class TestClassify:
 
 class TestBaseYearCue:
     def test_base_year_sets_the_cue_flag(self) -> None:
-        outcome = _classify(_tokenise(_normalise("base year")))
+        outcome = classify(tokenise(normalise("base year")))
         assert outcome.base_year_cue is True
 
     def test_base_years_plural_also_sets_the_cue_flag(self) -> None:
-        outcome = _classify(_tokenise(_normalise("base years")))
+        outcome = classify(tokenise(normalise("base years")))
         assert outcome.base_year_cue is True
 
     def test_no_cue_when_base_and_year_are_not_adjacent(self) -> None:
-        outcome = _classify(_tokenise(_normalise("base 2015 for years")))
+        outcome = classify(tokenise(normalise("base 2015 for years")))
         # "base" alone (not immediately followed by year/years) never forms
         # the cue bigram, and "for years" is consumed as ordinary
         # connectives -- neither sets the flag.
@@ -541,18 +541,18 @@ class TestAssembleRuleTable:
         ],
     )
     def test_refusal_rule_rows(self, text: str, expected_type: type[object]) -> None:
-        outcome = _classify(_tokenise(_normalise(text)))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise(text)))
+        result = assemble(outcome)
         assert isinstance(result, expected_type)
 
     def test_same_currency_named_twice_is_not_a_conflict(self) -> None:
-        outcome = _classify(_tokenise(_normalise("USD dollars")))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise("USD dollars")))
+        result = assemble(outcome)
         assert result.currency == "USD"  # type: ignore[union-attr]
 
     def test_year_with_no_basis_keyword_reads_as_constant(self) -> None:
-        outcome = _classify(_tokenise(_normalise("2015 EUR")))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise("2015 EUR")))
+        result = assemble(outcome)
         assert result.prices == "constant"  # type: ignore[union-attr]
         assert result.base_year == 2015  # type: ignore[union-attr]
 
@@ -561,31 +561,31 @@ class TestAssembleRuleTable:
         # literal "prices" token beside a year, with no currency and no basis
         # keyword, still binds prices=constant/base_year=2015 -- the exact
         # boundary a bare "2015" (above) sits just the other side of.
-        outcome = _classify(_tokenise(_normalise("2015 prices")))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise("2015 prices")))
+        result = assemble(outcome)
         assert result.currency is None  # type: ignore[union-attr]
         assert result.prices == "constant"  # type: ignore[union-attr]
         assert result.base_year == 2015  # type: ignore[union-attr]
 
     def test_constant_prices_with_no_year_leaves_base_year_open(self) -> None:
-        outcome = _classify(_tokenise(_normalise("constant prices")))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise("constant prices")))
+        result = assemble(outcome)
         assert result.prices == "constant"  # type: ignore[union-attr]
         assert result.base_year is None  # type: ignore[union-attr]
 
     def test_currency_only_leaves_prices_and_base_year_open(self) -> None:
-        outcome = _classify(_tokenise(_normalise("EUR")))
-        result = _assemble(outcome)
+        outcome = classify(tokenise(normalise("EUR")))
+        result = assemble(outcome)
         assert result.currency == "EUR"  # type: ignore[union-attr]
         assert result.prices is None  # type: ignore[union-attr]
         assert result.base_year is None  # type: ignore[union-attr]
 
     def test_fully_empty_phrase_refuses(self) -> None:
         # Nothing named at all: no policy or fallback could ever complete
-        # this, so it refuses right here at assemble, before _complete is
+        # this, so it refuses right here at assemble, before complete is
         # even reached.
-        outcome = _classify([])
-        result = _assemble(outcome)
+        outcome = classify([])
+        result = assemble(outcome)
         assert isinstance(result, UnitNotResolved)
 
 
@@ -617,7 +617,7 @@ class TestStructurallyIncompletePhrases:
         # connective, so this phrase's ASSEMBLE result is fully bound: prices
         # and base_year both come from the text, with no base-year-cue
         # refusal.
-        result = _assemble(_classify(_tokenise(_normalise("constant prices for years 2015"))))
+        result = assemble(classify(tokenise(normalise("constant prices for years 2015"))))
         assert result.prices == "constant"  # type: ignore[union-attr]
         assert result.base_year == 2015  # type: ignore[union-attr]
 
@@ -748,8 +748,8 @@ class TestComplete:
             _bind("constant prices", policy=policy)
 
     def test_direct_complete_call_matches_pipeline(self) -> None:
-        assembled = _assemble(_classify(_tokenise(_normalise("current EUR"))))
-        direct = _complete(assembled, policy=_NO_BASE_YEAR_READ)  # type: ignore[arg-type]
+        assembled = assemble(classify(tokenise(normalise("current EUR"))))
+        direct = complete(assembled, policy=_NO_BASE_YEAR_READ)  # type: ignore[arg-type]
         via_pipeline = _bind("current EUR")
         assert direct == via_pipeline
 
@@ -786,7 +786,7 @@ class TestInvalidPolicyNeverMintsAnIdentity:
             _policy(currency="NOT_A_CODE")
 
     def test_every_successful_bind_validates_against_the_real_identity_schema(self) -> None:
-        # Belt-and-braces: _complete calls dfo_spec_kit.identity directly
+        # Belt-and-braces: complete calls dfo_spec_kit.identity directly
         # before hashing, so a BoundUnitRequest's wire form always already
         # passed the same validation a real spec_id construction would run.
         outcome = _bind("current EUR")
@@ -937,7 +937,7 @@ class TestPropertyEveryNonRefusalIsComplete:
             outcome = _bind(phrase)
             assert isinstance(outcome, BoundUnitRequest), f"{phrase!r} -> {outcome!r}"
 
-            classified = _classify(_tokenise(_normalise(phrase)))
+            classified = classify(tokenise(normalise(phrase)))
             assert classified.unresolved == (), phrase
             assert classified.unsupported_reason is None, phrase
 
@@ -1159,7 +1159,7 @@ class TestFuzzing:
         currency and a prices value) or one of the two refusal types --
         there is no third shape with only SOME fields populated. This test
         pins that no code path can slip a None currency or None prices past
-        _complete."""
+        complete."""
         rng = random.Random(11)
         for _ in range(1000):
             text = _random_fuzz_string(rng)

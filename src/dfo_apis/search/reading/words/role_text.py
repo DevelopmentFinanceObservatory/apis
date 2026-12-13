@@ -29,7 +29,7 @@ _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*[a-z]|[a-z]")
 
 # `dfo_data_tools.platform.vocabulary.roles` has the caller lexicon of role words, so render code can read it
 # without loading the engine. test_role_text.py checks it against _ROLE_AXES.
-_ROLE_TEXT_TO_AXIS = ROLE_TEXT_AXES
+ROLE_TEXT_TO_AXIS = ROLE_TEXT_AXES
 
 
 # The parties a place can be in a flow or a debt. Each is a word of the lexicon above. A
@@ -58,7 +58,7 @@ _AXIS_TO_ROLE_TEXT: dict[RoleAxis, str] = {"origin": "from", "destination": "to"
 
 assert all(role_axis_for_text(word) == axis for axis, word in _AXIS_TO_ROLE_TEXT.items()), (
     "every _AXIS_TO_ROLE_TEXT synonym must resolve back to its own axis through "
-    "_ROLE_TEXT_TO_AXIS; see _leg_restatement, whose whole echo round-trip "
+    "ROLE_TEXT_TO_AXIS; see _leg_restatement, whose whole echo round-trip "
     "depends on it"
 )
 
@@ -184,7 +184,7 @@ _BREAKDOWN_WORDS: frozenset[str] = frozenset({"every", "each"})
 _PLACE_NOUNS: frozenset[str] = frozenset({"country", "countries"})
 # The axis each role preposition names.
 _ROLE_PREP_AXES: dict[str, RoleAxis] = {
-    prep: _ROLE_TEXT_TO_AXIS[prep] for prep in _DONOR_PREPS | _RECIPIENT_PREPS
+    prep: ROLE_TEXT_TO_AXIS[prep] for prep in _DONOR_PREPS | _RECIPIENT_PREPS
 }
 
 

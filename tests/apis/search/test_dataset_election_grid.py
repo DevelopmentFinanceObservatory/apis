@@ -132,7 +132,7 @@ from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _normalize,
+    normalize,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
@@ -150,8 +150,8 @@ from dfo_apis.search.retrieval.materialise.results import (
     NoDataDraft,
 )
 from dfo_apis.search.retrieval.materialise.role_resolve import (
-    _admit_population,
-    _AdmittedPopulation,
+    AdmittedPopulation,
+    admit_population,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
@@ -684,14 +684,14 @@ class _IndexRoles:
 
 def _admitted(
     outcome: Outcome, roles: str, rows: Sequence[StatVarRow]
-) -> NoDataDraft | _AdmittedPopulation:
+) -> NoDataDraft | AdmittedPopulation:
     """What Search's role path admits for the part `outcome` mints, about the entities of
     `roles` and asking the open roles its identity names
-    (`role_resolve._admit_population`)."""
+    (`role_resolve.admit_population`)."""
     assert outcome.shape is not None and outcome.identity is not None
     entities = _ENTITIES[roles]
     query = identity_query(outcome.identity)
-    return _admit_population(
+    return admit_population(
         outcome.shape,
         query=query,
         bound_values=bound_values_from_bindings(list(outcome.bindings)),
@@ -3652,7 +3652,7 @@ def _ledger_dispositions(state: ResolveState, result: RegionResult) -> dict[str,
     discloses each phrase of its requirements left neither named nor met."""
     judgement = state.judgement or judge(state.requirements, ())
     departed = {warning_key(warning) for warning, _fact in judgement.departures()}
-    named = {_normalize(term.text) for term in result.unbound_qualifiers}
+    named = {normalize(term.text) for term in result.unbound_qualifiers}
     met: set[str] = set()
     if judgement.outcomes:
         met = set.intersection(
@@ -4112,7 +4112,7 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
     table and members.
 
     Each part also asks no open axis, one, or both, less the axes its places bind. Search's
-    role path (`_admit_population`) reads the part under the axes asked, the identity
+    role path (`admit_population`) reads the part under the axes asked, the identity
     names the open roles it records, and the mint serves exactly the members it admits,
     from the same table. Two worlds in seven hold three tables that each place one flow
     axis (`_one_axis_world_rows`), where an admitted member can declare a role on an axis

@@ -174,7 +174,7 @@ def fold_marks(text: str) -> str:
     )
 
 
-def _name_key(name: str) -> str:
+def name_key(name: str) -> str:
     """A currency noun as the binder reads it: no marks, apostrophes or okina, hyphens as
     spaces, casefolded, words space-joined."""
     folded = fold_marks(name).casefold()
@@ -192,13 +192,13 @@ def _derived_names() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
     lemma_codes: defaultdict[str, set[str]] = defaultdict(set)
     code_heads: dict[str, set[str]] = {}
     for code, plural in CURRENCY_NOUNS.items():
-        keys = (_name_key(plural), _name_key(CURRENCY_SINGULAR_NOUNS[code]))
+        keys = (name_key(plural), name_key(CURRENCY_SINGULAR_NOUNS[code]))
         full.update(dict.fromkeys(keys, code))
         lemma_codes[keys[1].rsplit(" ", 1)[-1]].add(code)
         code_heads[code] = {key.rsplit(" ", 1)[-1] for key in keys}
     head_codes: defaultdict[str, set[str]] = defaultdict(set)
     for code, heads in code_heads.items():
-        sharing = lemma_codes[_name_key(CURRENCY_SINGULAR_NOUNS[code]).rsplit(" ", 1)[-1]]
+        sharing = lemma_codes[name_key(CURRENCY_SINGULAR_NOUNS[code]).rsplit(" ", 1)[-1]]
         for head in heads:
             head_codes[head] |= sharing
     aliases = dict(full)

@@ -10,7 +10,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.measure_election import (
     StatedMembers,
-    _identity_family,
+    identity_family,
     identity_query,
     index_decides_membership,
     source_binding,
@@ -354,11 +354,11 @@ class TestStatedMembers:
     )
     def test_an_index_family_states_its_antichain_count_and_every_rows_digest(self, omitted, rows):
         """An identity leaving a slot out, as a breakdown decision mints it, resolves the
-        rows that declare none of it (`measure_election._identity_family`)."""
+        rows that declare none of it (`measure_election.identity_family`)."""
         document = education_aid_identity()
         document["slots"] = [slot for slot in document["slots"] if slot["property"] not in omitted]
         _, identity = mint_identity(document)
-        family = _identity_family(identity)
+        family = identity_family(identity)
         assert family is not None and len(family.rows) == rows
         assert all(row.constraint_properties.keys().isdisjoint(omitted) for row in family.rows)
 

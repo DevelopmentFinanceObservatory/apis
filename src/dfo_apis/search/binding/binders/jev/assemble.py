@@ -92,7 +92,7 @@ QUANTITY_GATE = 0.5
 # A probability of 0 or 1 has no finite log-odds.
 _LOG_ODDS_CLAMP = 1e-6
 
-# The nodes the span rule's searches may visit for one shape (`_Search`): each step of a
+# The nodes the span rule's searches may visit for one shape (`Search`): each step of a
 # subset walk, each fit test and each placement a test tries. The largest bind of the
 # golden and span fixtures visits 79, and ten values of each of two slots claiming one
 # word visit 1,195. Random menus of 24 and 40 claims on three slots spend 0.5 to 3.4
@@ -797,7 +797,7 @@ def _slot_drafts(
 
 
 @dataclass(frozen=True, slots=True)
-class _Claim:
+class Claim:
     """One value a slot drafted, as the span rule weighs it: the slot's index among the
     shape's drafts and its property, the value, w = logit(p_n x p_span), and each
     occurrence of the words its ``span|`` argmax names (`jev_request.span_occurrences`).
@@ -816,7 +816,7 @@ class SpanSearchExhausted(Exception):
 
 
 @dataclass(slots=True)
-class _Search:
+class Search:
     """The nodes the span rule's searches for one shape have visited, against `budget`
     (`SPAN_SEARCH_BUDGET`)."""
 
@@ -842,7 +842,7 @@ def _clash(a: int, o: frozenset[int], b: int, q: frozenset[int]) -> bool:
     return bool(o & q) if a != b else o < q or q < o
 
 
-def _fits(claims: Sequence[_Claim], reserved: frozenset[int], search: _Search) -> bool:
+def _fits(claims: Sequence[Claim], reserved: frozenset[int], search: Search) -> bool:
     """Whether `claims` are word-consistent: one occurrence of each claim's words can be
     chosen, clear of `reserved`, with no two chosen occurrences clashing (`_clash`). Each
     test and each placement it tries is a node of `search`."""
@@ -879,24 +879,24 @@ def _fits(claims: Sequence[_Claim], reserved: frozenset[int], search: _Search) -
 
 
 def _fitting_subsets(
-    claims: Sequence[_Claim],
+    claims: Sequence[Claim],
     reserved: frozenset[int],
-    search: _Search,
+    search: Search,
     *,
-    beside: Sequence[_Claim] = (),
+    beside: Sequence[Claim] = (),
     maximal: bool = False,
-) -> Iterator[list[_Claim]]:
+) -> Iterator[list[Claim]]:
     """Each subset of `claims` word-consistent with `beside` (`_fits`), in `claims` order,
     built one claim at a time: stop a branch when its claims cease to fit. With `maximal`, only the subsets no other claim of `claims` fits
     beside. A branch leaving out a claim then ends when the claim fits beside the claims
     chosen and every later claim that fits beside them, since every subset the branch
     reaches lies within those and so leaves room for it."""
-    chosen: list[_Claim] = []
+    chosen: list[Claim] = []
 
-    def fits(*more: _Claim) -> bool:
+    def fits(*more: Claim) -> bool:
         return _fits([*beside, *chosen, *more], reserved, search)
 
-    def walk(k: int) -> Iterator[list[_Claim]]:
+    def walk(k: int) -> Iterator[list[Claim]]:
         search.visit()
         if k == len(claims):
             if not maximal or not any(fits(c) for c in claims if c not in chosen):
@@ -913,16 +913,16 @@ def _fitting_subsets(
     return walk(0)
 
 
-def _sort_key(claims: Sequence[_Claim]) -> list[tuple[str, str]]:
+def _sort_key(claims: Sequence[Claim]) -> list[tuple[str, str]]:
     return sorted((c.property_dcid, c.value) for c in claims)
 
 
-def _heaviest(claims: Sequence[_Claim]) -> tuple[float, list[tuple[str, str]]]:
+def _heaviest(claims: Sequence[Claim]) -> tuple[float, list[tuple[str, str]]]:
     """Step 1's order: the larger sum of w first, then the first sorted list."""
     return -sum(c.weight for c in claims), _sort_key(claims)
 
 
-def _owners(worded: Sequence[_Claim], reserved: frozenset[int], search: _Search) -> list[_Claim]:
+def owning_claims(worded: Sequence[Claim], reserved: frozenset[int], search: Search) -> list[Claim]:
     """Step 1 of the span rule (`_span_owned`): the maximal word-consistent subset of
     `worded` with the largest sum of w, ties to the first sorted (property, value) list.
 
@@ -935,20 +935,20 @@ def _owners(worded: Sequence[_Claim], reserved: frozenset[int], search: _Search)
     since a subset of claims that fit fits, so the one whose sorted list sorts first still
     does with any other group's claims merged into both."""
 
-    def usable(c: _Claim) -> list[frozenset[int]]:
+    def usable(c: Claim) -> list[frozenset[int]]:
         return [o for o in c.occurrences or () if not o & reserved]
 
-    def contend(a: _Claim, b: _Claim) -> bool:
+    def contend(a: Claim, b: Claim) -> bool:
         return any(_clash(a.slot, o, b.slot, q) for o in usable(a) for q in usable(b))
 
-    def free(c: _Claim) -> bool:
+    def free(c: Claim) -> bool:
         return c.occurrences == () or any(
             not any(_clash(c.slot, o, x.slot, q) for x in worded if x is not c for q in usable(x))
             for o in usable(c)
         )
 
     won = [c for c in worded if free(c)]
-    groups: list[list[_Claim]] = []
+    groups: list[list[Claim]] = []
     for c in (c for c in worded if not free(c)):
         joined = [g for g in groups if any(contend(c, x) for x in g)]
         merged = [x for g in joined for x in g]
@@ -977,7 +977,7 @@ def _span_owned(
     A slot the qualifier matcher set (`_Slot.anchors`: the menu's fixed values and a tie's
     chosen row) is an anchor. Its words are the matches' character offsets, it never loses,
     and every realisability check contains it. Every other named value is a claim
-    (`_Claim`), one per value of a set, weighed by its ``n|`` probability and its span
+    (`Claim`), one per value of a set, weighed by its ``n|`` probability and its span
     answer's. A claim is wordless when Jev answered "none". Measure-worded when every
     occurrence of its words overlaps an occurrence of the measure's words
     (``span|measure``) without containing it, so the measure noun implies it, as
@@ -1008,7 +1008,7 @@ def _span_owned(
     4. A wordless claim stays only when it narrows nothing beyond everything kept.
 
     Ties fall to the subset whose sorted (property, value) list sorts first. Steps 1 and 3
-    search exactly (`_owners`, `_fitting_subsets`), within `SPAN_SEARCH_BUDGET` nodes for
+    search exactly (`owning_claims`, `_fitting_subsets`), within `SPAN_SEARCH_BUDGET` nodes for
     the shape. Each slot is rebuilt from its surviving values: two or more
     bind a set, one a value, none leaves it unbound. A one-member slot whose value loses
     keeps it as ``sole_option``, since the slot offers nothing else, and the engine then
@@ -1040,9 +1040,9 @@ def _span_owned(
     )
     measure = _read_occurrences(answers, SPAN_MEASURE, variable)[0] or ()
 
-    worded: list[_Claim] = []
-    measured: list[_Claim] = []
-    wordless: list[_Claim] = []
+    worded: list[Claim] = []
+    measured: list[Claim] = []
+    wordless: list[Claim] = []
     for i in named:
         if slots[i].anchors:
             continue
@@ -1051,7 +1051,7 @@ def _span_owned(
         for value in d.value_dcids:
             occurrences, p_span = _read_occurrences(answers, span_id(prop, value), variable)
             weight = _logit(slots[i].named.get(value, 0.5) * p_span)
-            claim = _Claim(i, prop[1], value, weight, occurrences)
+            claim = Claim(i, prop[1], value, weight, occurrences)
             if occurrences is None:
                 wordless.append(claim)
             elif occurrences and all(
@@ -1063,7 +1063,7 @@ def _span_owned(
 
     widened: dict[tuple[int, frozenset[str]], frozenset[str]] = {}
 
-    def holds(member: Mapping[str, str], claims: Sequence[_Claim]) -> bool:
+    def holds(member: Mapping[str, str], claims: Sequence[Claim]) -> bool:
         values: dict[int, set[str]] = {i: set(drafts[i].value_dcids) for i in anchored}
         for c in claims:
             values.setdefault(c.slot, set()).add(c.value)
@@ -1079,23 +1079,23 @@ def _span_owned(
                 return False
         return True
 
-    def realisable(claims: Sequence[_Claim]) -> bool:
+    def realisable(claims: Sequence[Claim]) -> bool:
         return population is not None and any(holds(m, claims) for m in population)
 
-    def narrows_nothing(c: _Claim, kept: Sequence[_Claim]) -> bool:
+    def narrows_nothing(c: Claim, kept: Sequence[Claim]) -> bool:
         if population is None:
             return False
         holding = [m for m in population if holds(m, kept)]
         return bool(holding) and all(holds(m, [c]) for m in holding)
 
     # 1. Worded claims.
-    search = _Search(SPAN_SEARCH_BUDGET)
-    won = _owners(worded, reserved, search)
+    search = Search(SPAN_SEARCH_BUDGET)
+    won = owning_claims(worded, reserved, search)
     kept = [*won, *(x for x in worded if x not in won and narrows_nothing(x, won))]
 
     # 2 and 3. Measure-worded claims. Words are checked against the claims that won. One
     # kept for narrowing nothing shares its words with them.
-    def best_held(c: Sequence[_Claim]) -> tuple[int, int, float, list[tuple[str, str]]]:
+    def best_held(c: Sequence[Claim]) -> tuple[int, int, float, list[tuple[str, str]]]:
         return -realisable([*kept, *c]), -len(c), -sum(x.weight for x in c), _sort_key(c)
 
     open_ = [x for x in measured if _fits([*won, x], reserved, search)]

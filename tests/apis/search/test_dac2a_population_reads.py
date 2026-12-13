@@ -38,7 +38,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
-from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import _entities_key
+from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -294,7 +294,7 @@ def test_a_population_filter_keys_search_s_sdmx_reads_by_its_members() -> None:
     members = ("country/ETH", "country/KEN")
     among = Among(members=members, side="bilateral")
 
-    assert _entities_key(among) == members
+    assert entities_key(among) == members
     assert _bound_key({"financingRecipient": among}) == (("financingRecipient", members),)
 
 

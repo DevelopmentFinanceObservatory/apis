@@ -11,19 +11,19 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _all_normalized_text_ranges,
-    _all_system_markers,
+    all_normalized_text_ranges,
+    all_system_markers,
     cross_vocabulary_codes,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierTie,
     VocabularyReading,
-    _max_phrase_words,
     match_qualifier_readings,
     match_qualifier_ties,
     match_qualifiers,
     match_unsupported_qualifier_phrases,
+    max_phrase_words,
     measure_values_named,
     qualifier_occurrences,
     read_by_vocabulary,
@@ -372,7 +372,7 @@ def test_span_does_not_bridge_a_comma():
     ],
 )
 def test_text_ranges_are_offsets_in_the_haystack_itself(needle, haystack, ranges):
-    assert _all_normalized_text_ranges(needle, haystack) == ranges
+    assert all_normalized_text_ranges(needle, haystack) == ranges
 
 
 @pytest.mark.parametrize(
@@ -1079,7 +1079,7 @@ def test_unmatchable_measure_row_does_not_widen_the_matched_span_width():
             matchable=False,
         )
     )
-    assert _max_phrase_words(code_index, measure_index) == 1
+    assert max_phrase_words(code_index, measure_index) == 1
 
     # A matchable row of the same width does widen it, confirming the
     # assertion above tests the flag and not some other ceiling.
@@ -1093,7 +1093,7 @@ def test_unmatchable_measure_row_does_not_widen_the_matched_span_width():
             matchable=True,
         )
     )
-    assert _max_phrase_words(code_index, matchable_measure_index) == 5
+    assert max_phrase_words(code_index, matchable_measure_index) == 5
 
 
 def test_a_matching_call_tokenises_the_code_labels_once_per_index(monkeypatch):
@@ -1265,7 +1265,7 @@ def test_a_measure_value_keeps_its_reading_in_every_system(query, vocabulary, ma
 
 
 def test_each_code_systems_markers_come_from_its_name():
-    markers = _all_system_markers(_REAL_INDEX)
+    markers = all_system_markers(_REAL_INDEX)
 
     assert {system: sorted(m.words) for system, m in markers.items()} == {
         "crsCooperationModality": ["cooperation", "modality"],

@@ -79,8 +79,8 @@ def loopback_transport(monkeypatch: pytest.MonkeyPatch) -> None:
 def live_client_env(monkeypatch: pytest.MonkeyPatch, search_settings) -> None:
     """A fresh module singleton, built with a key, with no cached client."""
     search_settings(gemini_api_key="test-key", llm_timeout_s=5.0)
-    monkeypatch.setattr(llm_clients, "_CLIENT", None)
-    monkeypatch.setattr(llm_clients, "_DETACHED_CLIENT", None)
+    monkeypatch.setattr(llm_clients, "CLIENT", None)
+    monkeypatch.setattr(llm_clients, "DETACHED_CLIENT", None)
 
 
 def _point_at(monkeypatch: pytest.MonkeyPatch, port: int) -> None:
@@ -248,7 +248,7 @@ def test_built_clients_take_the_httpx_path():
     default = genai.Client(api_key="test-key", http_options=HttpOptions(timeout=5000))
     assert default._api_client._use_aiohttp() is bool(_api_client.has_aiohttp)
 
-    assert llm_clients._get_client()._api_client._use_aiohttp() is False
+    assert llm_clients.get_client()._api_client._use_aiohttp() is False
     assert LLM(api_key="override")._client()._api_client._use_aiohttp() is False
 
 
@@ -267,7 +267,7 @@ def test_a_dropped_connection_fails_once_and_fast(
     port, accepted = closing_listener
     _point_at(monkeypatch, port)
     llm = LLM(model="gemini-3.5-flash-lite")
-    llm_clients._get_client()  # built before the clock starts
+    llm_clients.get_client()  # built before the clock starts
 
     started = time.monotonic()
     with pytest.raises(LLMInfraError, match="Gemini API error"):
@@ -598,11 +598,11 @@ def test_the_memo_keeps_the_time_of_the_request_that_answered(monkeypatch: pytes
     upper bound leaves 0.4 s for a loaded machine's scheduling and still fails if the first
     request is counted."""
     pool = _Redirecting()
-    transport = llm_clients._LoopLocalTransport(max_connections=1)
+    transport = llm_clients.LoopLocalTransport(max_connections=1)
     monkeypatch.setattr(transport, "_pool", lambda: pool)
     monkeypatch.setattr(
         llm_module,
-        "_get_client",
+        "get_client",
         lambda: SimpleNamespace(aio=SimpleNamespace(models=_RedirectedModels(transport))),
     )
     llm = _memo_llm()
@@ -740,7 +740,7 @@ def test_an_api_key_llm_builds_each_client_on_its_first_call(monkeypatch: pytest
         built.append(max_connections)
         return object()
 
-    monkeypatch.setattr(llm_clients, "_build_client", build)
+    monkeypatch.setattr(llm_clients, "build_client", build)
     settings = llm_module.config.settings()
     llm = LLM(model="gemini-3.5-flash-lite", api_key="override")
     assert built == []
@@ -807,7 +807,7 @@ def install_scripted_models(
     """Make `llm._get_client` return a client whose models.get meets `outcome`."""
     models = _ScriptedModels(outcome)
     client = type("Client", (), {"aio": type("Aio", (), {"models": models})()})()
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: client)
     return models
 
 
@@ -913,4 +913,4 @@ def test_warm_without_a_key_fails_before_any_request(search_settings):
     with pytest.raises(LLMInfraError):
         asyncio.run(_REAL_WARM())
 
-    assert llm_clients._CLIENT is None
+    assert llm_clients.CLIENT is None

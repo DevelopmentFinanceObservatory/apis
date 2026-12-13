@@ -4,7 +4,7 @@
 Three statements are read per cell of the role grid, each asked with the cell's bound axes
 and the open axes the request asks for:
 
-- `_admit_population`: the members the answer reads and the role names on each flow axis;
+- `admit_population`: the members the answer reads and the role names on each flow axis;
 - `_served_members`: the members the answer lists as served;
 - `stated_members`: the served count and family digest stated for the identity minted
   from the answer, which carries the open roles the rule admits.
@@ -22,7 +22,7 @@ bound value the fixture index widens to its descendants is left out too: the gri
 holds the rows of the value alone.
 
 Each comparison is made twice: with the identity that carries the open roles the rule
-admits, and with the one built from the open roles `_admit_population` itself records.
+admits, and with the one built from the open roles `admit_population` itself records.
 The families of `role_grid.SHARED`, each published by two or three datasets, are asked of
 an index holding them, naming each dataset and none. One population is asked through the member
 walk and `graph_confirm_resolve`: its elected member declares a role on an open axis the
@@ -66,8 +66,8 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import (
-    _admit_population,
-    _AdmittedPopulation,
+    AdmittedPopulation,
+    admit_population,
     graph_confirm_resolve,
 )
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -290,12 +290,12 @@ class _Asked:
             open_role_keys=cell.open_keys,
         )
 
-    def population(self) -> NoDataDraft | _AdmittedPopulation:
-        """What `_admit_population` returns for the cell."""
+    def population(self) -> NoDataDraft | AdmittedPopulation:
+        """What `admit_population` returns for the cell."""
         cell = self.cell
         bindings = _bindings(cell, named=self.named)
         with _process_index(self.path, cell.population):
-            return _admit_population(
+            return admit_population(
                 self.shape,
                 query=self.query(),
                 bound_values=bound_values_from_bindings(bindings),
@@ -308,7 +308,7 @@ class _Asked:
             )
 
     def admitted(self):
-        """`_admit_population`'s survivors and role names by axis, or its no-data
+        """`admit_population`'s survivors and role names by axis, or its no-data
         reason."""
         outcome = self.population()
         if isinstance(outcome, NoDataDraft):
@@ -386,7 +386,7 @@ def _elected_roles(cell: Cell) -> tuple[str, ...]:
 
 
 def _expected_admitted(cell: Cell):
-    """What the rule says `_admit_population` returns. Search refuses `role_incompatible`
+    """What the rule says `admit_population` returns. Search refuses `role_incompatible`
     when no row places a bound axis, where the rule reads every row, and
     `role_signature_incompatible` on a tie. Else the rule's members and the roles of the
     elected role set by flow axis."""
@@ -400,7 +400,7 @@ def _expected_admitted(cell: Cell):
 
 @pytest.mark.parametrize(("path", "label"), _CASES)
 def test_search_admits_the_members_the_rule_elects_and_the_door_serves(path: str, label: str):
-    """`_admit_population` reads the rule's members under the role names of the elected
+    """`admit_population` reads the rule's members under the role names of the elected
     role set, and refuses where the rule ties or no row places a bound axis. Where the
     members door serves the minted identity, it serves those members."""
     found = _asked(path, label)
@@ -480,7 +480,7 @@ def test_search_states_the_members_the_rule_elects_and_the_door_serves(path: str
 def test_the_identity_search_records_resolves_at_the_mint_to_the_members_it_admits(
     path: str, label: str
 ):
-    """The identity is built from the open roles `_admit_population` itself records, the
+    """The identity is built from the open roles `admit_population` itself records, the
     asked axes its survivors declare, where the tests above take them from the rule. The
     members door serves that identity with the members Search admits, and `stated_members`
     states the door's count and digest for it."""
@@ -549,7 +549,7 @@ def _shared_asked() -> list[tuple[SharedCell, str | None]]:
     ]
 
 
-def _shared_admitted(cell: SharedCell, dataset: str | None) -> NoDataDraft | _AdmittedPopulation:
+def _shared_admitted(cell: SharedCell, dataset: str | None) -> NoDataDraft | AdmittedPopulation:
     shape = _shared_shape(cell.family.name)
     bindings = []
     if cell.slot is not None:
@@ -559,7 +559,7 @@ def _shared_admitted(cell: SharedCell, dataset: str | None) -> NoDataDraft | _Ad
         )
     if dataset is not None:
         bindings.append(source_binding(dataset))
-    return _admit_population(
+    return admit_population(
         shape,
         query=shape_query(shape, bindings, cell.bound, open_role_keys=cell.open_keys),
         bound_values=bound_values_from_bindings(bindings),
@@ -576,7 +576,7 @@ def _shared_admitted(cell: SharedCell, dataset: str | None) -> NoDataDraft | _Ad
 
 
 def test_search_admits_from_a_shared_family_what_the_mint_serves_for_its_identity():
-    """Over a family two or three datasets publish, `_admit_population` reads the members
+    """Over a family two or three datasets publish, `admit_population` reads the members
     the rule elects from the dataset it elects. The identity built from the open roles
     Search records is served by the members door with those members, from one dataset,
     and `stated_members` states the door's count and digest for it. Among three datasets

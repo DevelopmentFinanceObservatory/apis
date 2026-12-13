@@ -13,7 +13,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.errors import GroundingMiss
 
 
-def _ref_from_label(dcid: str, label: str | None) -> GraphRef:
+def ref_from_label(dcid: str, label: str | None) -> GraphRef:
     """Return a `GraphRef`, or raise `GroundingMiss` when `label` is absent."""
     if label is None:
         raise GroundingMiss(dcid)
@@ -26,7 +26,7 @@ def graphref(dcid: str, *, graph: EngineGraphClient) -> GraphRef:
     Raises `GroundingMiss` for an absent node and `EngineInfraError` for a
     transport or non-2xx failure.
     """
-    return _ref_from_label(dcid, graph.node_label(dcid))
+    return ref_from_label(dcid, graph.node_label(dcid))
 
 
 def graphrefs(dcids: list[str], *, graph: EngineGraphClient) -> list[GraphRef]:

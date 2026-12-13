@@ -36,7 +36,7 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.families.values.measure_election import (
     PartNotServed,
     RoleKeys,
-    _collapse_bindings,
+    collapse_bindings,
     elect_measure_family,
     named_scope,
     part_source,
@@ -67,7 +67,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _normalize,
+    normalize,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
@@ -617,7 +617,7 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
     satisfied_phrases: set[str] = set()
     held = without_sampled_claims(state.bind_result.bindings)
     for match in state.measure_query_matches:
-        phrase = _normalize(match.matched_text)
+        phrase = normalize(match.matched_text)
         if answer_reads_measure(shape_draft, match, held):
             satisfied_phrases.add(phrase)
         else:
@@ -626,9 +626,9 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
         if kept is r.measure or (
             kept is None and bound_value_reads_measure(shape_draft, r.measure, held)
         ):
-            satisfied_phrases.add(_normalize(r.matched_text))
+            satisfied_phrases.add(normalize(r.matched_text))
         elif kept is None:
-            unsatisfied.setdefault(_normalize(r.matched_text), r.measure)
+            unsatisfied.setdefault(normalize(r.matched_text), r.measure)
     state.satisfied_measure_phrases = frozenset(satisfied_phrases)
     owned = state.variable_matched_qualifier_phrases
     for phrase in sorted(unsatisfied):
@@ -756,7 +756,7 @@ def _settle_reply(
             and binding.kind == "value"
             and row.code_dcid in binding.value_dcids
         ]
-        phrase = _normalize(tie.matched_text)
+        phrase = normalize(tie.matched_text)
         if len(bound_rows) == 1:
             elected_tie_phrases.add(phrase)
         else:
@@ -1129,7 +1129,7 @@ def _validate_sole_option_bindings(
     complete = not claim_needs_walk(shape_draft)
     constraints = [member.read_constraints() for member in population.values()]
     # Other claims are under validation themselves, so only the rest state values.
-    stated = _collapse_bindings([b for b in bindings if b.evidence != "sole_option"])
+    stated = collapse_bindings([b for b in bindings if b.evidence != "sole_option"])
     validated: list[SlotBindingDraft] = []
     for binding in bindings:
         prop = binding.property_dcid
@@ -1183,7 +1183,7 @@ def _unbind_implied_values(
             or binding.value_dcids != [implied.get(prop)]
         ):
             continue
-        totals = family_totals(population, _collapse_bindings(settled[:i] + settled[i + 1 :]))
+        totals = family_totals(population, collapse_bindings(settled[:i] + settled[i + 1 :]))
         asserted = [asserted_constraint_properties(population[sv]) for sv in totals]
         if totals and all(props is not None and prop not in props for props in asserted):
             settled[i] = binding.model_copy(
@@ -1223,7 +1223,7 @@ def _keep_the_noun_pinned_property(
         ):
             properties_by_value.setdefault(b.value_dcids[0], []).append(b.property_dcid)
     population, _ = identity_member_facts(shape_draft)
-    stated = _collapse_bindings(bindings)
+    stated = collapse_bindings(bindings)
     released: set[str] = set()
     for value, drafted in properties_by_value.items():
         props = set(drafted)
@@ -1792,7 +1792,7 @@ def _default_disclosures(
             warnings=named_warnings[prop] + note_warnings[prop],
             fired_on_word=triggers[prop] == "when_named",
             phrases=frozenset(
-                _normalize(phrase)
+                normalize(phrase)
                 for phrase in state.dropped_qualifier_phrases
                 if any(
                     slot_default_answers(phrase, plain_name=plain_name, variable=state.variable)
@@ -1898,7 +1898,7 @@ async def judge_coverage(state: ResolveState) -> None:
         state.requirements = with_requirement(
             state.requirements,
             unjudged_requirement(
-                _normalize(record.text),
+                normalize(record.text),
                 asked=record.text,
                 property_dcid=systems.pop() if len(systems) == 1 else None,
                 origin="bind",

@@ -11,12 +11,12 @@ from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.render.facts.measure_noun import MeasureNoun as AuthoredNoun
 from dfo_apis.search.render.facts.measure_noun import measure_noun
-from dfo_apis.search.render.phrases.how import _is_adjectival
+from dfo_apis.search.render.phrases.how import is_adjectival
 from dfo_apis.search.render.phrases.labels import (
-    _TRAILING_PARENTHETICAL,
-    _already_named_in,
-    _binding_labels,
-    _humanize,
+    TRAILING_PARENTHETICAL,
+    already_named_in,
+    binding_labels,
+    humanize,
     join_labels,
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -110,7 +110,7 @@ def _recase_words(text: str) -> str:
     return " ".join(w.lower() if _is_plain_title_case(w) else w for w in text.split(" "))
 
 
-def _lower_first_word(text: str) -> str:
+def lower_first_word(text: str) -> str:
     """Lower the first word when it is plain Title Case, for a phrase that does not
     start the sentence ("Kenya's external debt stocks"). Acronyms stay."""
     first, _, rest = text.partition(" ")
@@ -121,13 +121,13 @@ def _lower_first_word(text: str) -> str:
 
 def breakdown_phrase(slot_labels: Sequence[str]) -> str:
     """The slots an answer groups observations by, as a phrase inside a sentence: each
-    label's first word lowered (`_lower_first_word`), joined ("sex and age")."""
-    return join_labels([_lower_first_word(label) for label in slot_labels])
+    label's first word lowered (`lower_first_word`), joined ("sex and age")."""
+    return join_labels([lower_first_word(label) for label in slot_labels])
 
 
 def _label_head(text: str) -> str:
     """Return the label head without a trailing parenthetical."""
-    match = _TRAILING_PARENTHETICAL.search(text)
+    match = TRAILING_PARENTHETICAL.search(text)
     return text[: match.start()] if match else text
 
 
@@ -153,7 +153,7 @@ def _head_is_title_case(head: str) -> bool:
     return title_case_count >= 2
 
 
-def _normalize_what_label(text: str) -> str:
+def normalize_what_label(text: str) -> str:
     """Clean a catalogue label for sentence rendering.
 
     Repeatedly strip trailing symbol-only parentheses and periods, then turn
@@ -202,7 +202,7 @@ def _slice_values(content: str, *, head: str) -> list[str]:
     return [
         _recase_words(stripped)
         for value in values
-        if (stripped := value.strip()) and not _already_named_in(stripped, head)
+        if (stripped := value.strip()) and not already_named_in(stripped, head)
     ]
 
 
@@ -228,24 +228,24 @@ def _first_content_word(text: str) -> str | None:
 def _names_every_adjectival_how_value(sv_text: str, slots: list[Slot]) -> bool:
     """Return whether every bound adjectival how value appears in ``sv_text``."""
     for slot in slots:
-        if slot.key.axis != "how" or not _is_adjectival(slot):
+        if slot.key.axis != "how" or not is_adjectival(slot):
             continue
-        labels = _binding_labels(slot.binding)
-        if labels and not _already_named_in(join_labels(labels), sv_text):
+        labels = binding_labels(slot.binding)
+        if labels and not already_named_in(join_labels(labels), sv_text):
             return False
     return True
 
 
 def _names_every_measure_extra(sv_text: str, shape: ShapeLike) -> bool:
     """Return whether ``sv_text`` names each emitted measure extra's first content word."""
-    for extra in _measure_extras(shape):
+    for extra in measure_extras(shape):
         word = _first_content_word(extra)
-        if word and not _already_named_in(word, sv_text):
+        if word and not already_named_in(word, sv_text):
             return False
     return True
 
 
-def _fallback_what(
+def fallback_what(
     shape: ShapeLike, sv_labels: list[str] | None, slots: list[Slot]
 ) -> tuple[str, bool]:
     """Choose fallback what-text and report whether it names one `StatVar`.
@@ -268,9 +268,9 @@ def _fallback_what(
         and not _is_unsplittable_allcaps_dcid(measured_property.ref, measured_property.label)
     )
     if has_property:
-        property_text = _normalize_what_label(_humanize(measured_property))
+        property_text = normalize_what_label(humanize(measured_property))
         if sv_labels is not None and len(sv_labels) == 1:
-            sv_text = _normalize_what_label(sv_labels[0])
+            sv_text = normalize_what_label(sv_labels[0])
             if (
                 _content_words(property_text) < _content_words(sv_text)
                 and _names_every_adjectival_how_value(sv_text, slots)
@@ -279,32 +279,32 @@ def _fallback_what(
                 return sv_text, True
         return property_text, False
     if sv_labels is not None and len(sv_labels) == 1:
-        return _normalize_what_label(sv_labels[0]), True
+        return normalize_what_label(sv_labels[0]), True
     if shape.population_type is not None:
-        return _normalize_what_label(_humanize(shape.population_type)), False
+        return normalize_what_label(humanize(shape.population_type)), False
     if measured_property is not None and not _is_unsplittable_allcaps_dcid(
         measured_property.ref, measured_property.label
     ):
-        return _normalize_what_label(_humanize(measured_property)), False
+        return normalize_what_label(humanize(measured_property)), False
     return shape.label, False
 
 
-def _measure_extras(shape: ShapeLike) -> list[str]:
+def measure_extras(shape: ShapeLike) -> list[str]:
     """The stat type's and measurement qualifier's phrases that qualify a graph name.
 
     Preserve that order and omit defaults. Normalise catalogue labels. A heading states
     them only beside a graph name (`MeasureNoun.kind` "graph_name"). A qualifier that
     states a price basis (`is_price_basis`: nominal, real) belongs to the unit and is left
     out.
-    A denominator is the unit's (`_unit_heading_phrase`).
+    A denominator is the unit's (`unit_heading_phrase`).
     """
     extras: list[str] = []
     stat_type = shape.stat_type
     if stat_type is not None and stat_type.ref != "measuredValue":
-        extras.append(_normalize_what_label(_humanize(stat_type)))
+        extras.append(normalize_what_label(humanize(stat_type)))
     qualifier = shape.measurement_qualifier
     if qualifier is not None and not is_price_basis(PRICE_BASIS_AXIS, qualifier.ref):
-        extras.append(_normalize_what_label(_humanize(qualifier)))
+        extras.append(normalize_what_label(humanize(qualifier)))
     return extras
 
 
@@ -313,7 +313,7 @@ def _measure_extras(shape: ShapeLike) -> list[str]:
 _FLOW_TYPE_PROPERTY = "crsTypeOfFlow"
 
 
-def _flow_short_names(constraints: Mapping[str, str]) -> list[tuple[str, str]]:
+def flow_short_names(constraints: Mapping[str, str]) -> list[tuple[str, str]]:
     """Return ``(property dcid, short name)`` for the shared CRS flow type's short name
     ("ODA", "OOF"), or an empty list. A value whose code row belongs to another property
     is skipped.
@@ -325,7 +325,7 @@ def _flow_short_names(constraints: Mapping[str, str]) -> list[tuple[str, str]]:
     return [(_FLOW_TYPE_PROPERTY, row.short_name)]
 
 
-def _authored_measure_noun(shape: ShapeLike, constraints: Mapping[str, str]) -> AuthoredNoun | None:
+def authored_measure_noun(shape: ShapeLike, constraints: Mapping[str, str]) -> AuthoredNoun | None:
     """Return the authored IDS or WEO noun (`measure_noun`) for the shape, or None."""
     return measure_noun(
         population_type=shape.population_type.ref if shape.population_type else None,
@@ -340,7 +340,7 @@ def _authored_measure_noun(shape: ShapeLike, constraints: Mapping[str, str]) -> 
 _NETTING_WORDS = frozenset({"gross", "net"})
 
 
-def _with_short_names(noun: str, names: Sequence[str]) -> str:
+def with_short_names(noun: str, names: Sequence[str]) -> str:
     """Insert flow short names before a measure noun's head, after its netting words.
 
     "gross disbursements" with "ODA" reads "gross ODA disbursements". "commitments"
@@ -406,7 +406,7 @@ def _graph_text_names_any(graph_text: str | None, words: frozenset[str]) -> bool
         return False
     if "%" in words and "%" in graph_text:
         return True
-    return any(_already_named_in(word, graph_text) for word in words)
+    return any(already_named_in(word, graph_text) for word in words)
 
 
 # The plural phrase for each purchasing-power unit `classify_unit` reads.
@@ -424,7 +424,7 @@ _CURRENCY_NAMES: Mapping[str, re.Pattern[str]] = {
 "United States dollars", "(current US$)"."""
 
 
-def _names_currency(measure_name: str, currency: str | None) -> bool:
+def names_currency(measure_name: str, currency: str | None) -> bool:
     """Whether a graph measure name names ``currency`` (`_CURRENCY_NAMES`). The graph
     has no fact saying a name includes its unit, so this matches the name's text."""
     pattern = _CURRENCY_NAMES.get(currency or "")
@@ -440,14 +440,14 @@ def facet_currency_units(unit: ResolvedFacet | None) -> dict[str, str]:
 
 
 class UnitPhrase(NamedTuple):
-    """The unit phrase a heading states (`_unit_heading_phrase`), and whether it names the
+    """The unit phrase a heading states (`unit_heading_phrase`), and whether it names the
     unit itself, so its token states `UNIT_REF`."""
 
     text: str
     names_unit: bool
 
 
-def _unit_heading_phrase(
+def unit_heading_phrase(
     shape: ShapeLike,
     facets: Mapping[str, ResolvedFacet] | None,
     graph_heading_text: str | None,
@@ -507,7 +507,7 @@ def _unit_heading_phrase(
     names_ratio = _graph_text_names_any(graph_heading_text, _RATIO_WORDS)
     if denominator is not None and unit_class.ratio_denominator is not None and not names_ratio:
         base = denominator_noun(denominator.ref) or _recase_words(
-            _normalize_what_label(_humanize(denominator))
+            normalize_what_label(humanize(denominator))
         )
         if (owner := _ratio_base_owner(facets, wording)) is not None:
             base = f"the {owner}'s {base}"

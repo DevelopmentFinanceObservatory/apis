@@ -60,7 +60,7 @@ from dfo_apis.search.families.values.walked_members import (
     spans_ratio_twins,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _normalize,
+    normalize,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
@@ -79,7 +79,7 @@ from dfo_apis.search.reading.matches.quantity import (
     serves_every_form,
     serves_quantity,
 )
-from dfo_apis.search.reading.model_reads.extracted import _words
+from dfo_apis.search.reading.model_reads.extracted import casefolded_words
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -148,9 +148,9 @@ def shape_measure_class(shape: ShapeDraft) -> str | None:
 
 # Currency names from the unit binder's lexicon, as word tuples.
 _CURRENCY_NAMES: frozenset[tuple[str, ...]] = frozenset(
-    tuple(_words(name))
+    tuple(casefolded_words(name))
     for name in (*CURRENCY_ALIASES, *AMBIGUOUS_CURRENCY_NAMES, *ISO_4217_CODES)
-    if _words(name)
+    if casefolded_words(name)
 )
 _LONGEST_CURRENCY_NAME = max(len(name) for name in _CURRENCY_NAMES)
 
@@ -161,7 +161,7 @@ def _price_basis_words(text: str) -> set[str]:
     A currency names the unit, which the user selects apart from the price basis, so
     "constant US dollars" contributes "constant" alone. Names match longest first.
     """
-    words = _words(text)
+    words = casefolded_words(text)
     kept: set[str] = set()
     i = 0
     while i < len(words):
@@ -223,10 +223,10 @@ def leaves_price_basis_unread(phrases: Iterable[str], *, operation_phrases: Iter
     """
     index, measure_index = get_index(), get_measure_index()
     vocabulary = _price_basis_vocabulary(measure_index)
-    operations = {_normalize(phrase) for phrase in operation_phrases}
+    operations = {normalize(phrase) for phrase in operation_phrases}
     return any(
-        _normalize(phrase) not in operations
-        and not vocabulary.isdisjoint(_words(phrase))
+        normalize(phrase) not in operations
+        and not vocabulary.isdisjoint(casefolded_words(phrase))
         and not any(
             match.code_system == _QUALIFIER_AXIS
             for match in (

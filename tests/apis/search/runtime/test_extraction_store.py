@@ -38,7 +38,7 @@ from dfo_apis.search.reading.model_reads.extract import (
 )
 from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
-    _extract_version,
+    extract_version,
 )
 from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, for_stage
 from dfo_apis.search.runtime.clients.llm_clients import Agreement, Sampled
@@ -98,7 +98,7 @@ def _llm(
 ) -> tuple[LLM, _CountingModels]:
     models = _CountingModels(answers)
     monkeypatch.setattr(
-        llm_module, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
+        llm_module, "get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
     )
     return LLM(extraction_store=store), models
 
@@ -171,8 +171,8 @@ def test_samples_that_disagree_serve_the_first_store_nothing_and_read_again(
 @pytest.mark.parametrize(
     "version",
     [
-        _extract_version(extract_module._EXTRACTION_SYSTEM_PROMPT + " ", Extraction),
-        _extract_version(
+        extract_version(extract_module._EXTRACTION_SYSTEM_PROMPT + " ", Extraction),
+        extract_version(
             extract_module._EXTRACTION_SYSTEM_PROMPT,
             create_model("Extraction", __base__=Extraction, note=(str, "")),
         ),
@@ -317,7 +317,7 @@ def test_a_held_read_serves_its_first_sample_while_the_second_runs(monkeypatch, 
     )
     models = _GatedModels({1: first, 2: first if agrees else other})
     monkeypatch.setattr(
-        llm_module, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
+        llm_module, "get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
     )
     llm = LLM(extraction_store=MemoryExtractionStore(max_bytes=1024 * 1024))
 

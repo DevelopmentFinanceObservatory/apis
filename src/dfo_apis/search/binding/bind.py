@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple
 from pydantic import BaseModel, BeforeValidator, Field, create_model
 from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, _declared_role_names, is_un_shape
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, declared_role_names, is_un_shape
 from dfo_apis.search.families.values.bound_values import (
     five_tuple_member_facts,
     holds_family_members,
@@ -36,16 +36,16 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _normalize,
     bindable_codes,
     names_plain_name,
+    normalize,
 )
 from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     denominator_meaning,
     schema_denominator_kind,
 )
-from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.runtime.clients.llm import (
     for_stage,
     generate_structured_async,
@@ -453,7 +453,7 @@ def stated_reading(shape: ShapeDraft) -> StatedReading:
     meaning and the party whose total it is (`menu_denominator`). The prompt prints these
     fields and `rank_elected` compares them, so two shapes the menu states alike are equal here. The sample member
     dcids a block also prints are examples of its members and state no reading."""
-    roles = _declared_role_names(shape)
+    roles = declared_role_names(shape)
     return StatedReading(
         label=shape.label,
         origin=_UN_ORIGIN if is_un_shape(shape) else _OUR_ORIGIN,
@@ -479,7 +479,7 @@ def _slot_properties(shape: ShapeDraft) -> frozenset[tuple[Axis, str]]:
     )
 
 
-def _states_same_reading(
+def states_same_reading(
     elected: ShapeDraft, other: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
     """Whether the menu states `other` as the reading `elected` is, under the `bindings`
@@ -593,7 +593,7 @@ def rank_elected(
 
     `shapes` is the bind menu in rank order and `availability` what each stated of data at
     the named places, empty when the menu stated none. A choice between two shapes the
-    menu states as one reading (`_states_same_reading`) with the same availability includes
+    menu states as one reading (`states_same_reading`) with the same availability includes
     no information, so the rank that orders the menu makes it: the first such shape is
     elected. A shape the menu tells apart from the model's choice leaves that choice as it
     is.
@@ -609,7 +609,7 @@ def rank_elected(
             for index in range(chosen)
             if (among is None or index in among)
             and (not availability or availability[index] == availability[chosen])
-            and _states_same_reading(shapes[chosen], shapes[index], output.bindings)
+            and states_same_reading(shapes[chosen], shapes[index], output.bindings)
         ),
         chosen,
     )
@@ -1097,9 +1097,9 @@ def ground_bind_output(
 def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
     """A reply's drafts grounded on `shape`, the shape it elects: each value in the slot's
     taxonomy (`_grounded_in_taxonomy`), each drafted set narrowed to available values
-    (`_narrowed_to_held`), and partly stated values unbound (`_without_partly_stated_values`)."""
+    (`narrowed_to_held`), and partly stated values unbound (`_without_partly_stated_values`)."""
     return _without_partly_stated_values(
-        _narrowed_to_held(_grounded_in_taxonomy(bindings, shape), shape), shape
+        narrowed_to_held(_grounded_in_taxonomy(bindings, shape), shape), shape
     )
 
 
@@ -1140,7 +1140,7 @@ def population_kind(shape: ShapeDraft) -> PopulationKind:
 
 
 def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
-    """Narrow a drafted set at grounding (`_narrowed_to_held`) if its taxonomy covers the
+    """Narrow a drafted set at grounding (`narrowed_to_held`) if its taxonomy covers the
     whole family, from the index's rows or an exact catalogue family. Otherwise defer to
     the family the walk settles (`phase_place_materialise._narrow_to_walked`) because a
     member absent from the taxonomy may supply another value."""
@@ -1175,9 +1175,7 @@ def missing_value_reads_open(shape: ShapeDraft, *, index_decided: bool) -> bool:
     return population_kind(shape) is not PopulationKind.HELD_FAMILY_EXACT
 
 
-def _narrowed_to_held(
-    bindings: list[SlotBindingDraft], shape: ShapeDraft
-) -> list[SlotBindingDraft]:
+def narrowed_to_held(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
     slot's taxonomy on `shape` applies (`measure_election.applies_value`), where at least one is and not
     all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on
@@ -1221,10 +1219,10 @@ def slot_label(slot_key_draft: SlotKeyDraft) -> str:
     declaration = get_index().declarations.get(prop)
     if declaration is not None:
         return declaration.plain_name
-    return _humanize_ref(prop, slot_key_draft.label)
+    return humanize_ref(prop, slot_key_draft.label)
 
 
-def _slot_name(slot_key_draft: SlotKeyDraft) -> str:
+def slot_name(slot_key_draft: SlotKeyDraft) -> str:
     """The noun a question names the slot `slot_key_draft` keys by: the plain name the
     index declares for its property outside the code systems
     (`CodeIndex.slot_plain_names`), else its label (`slot_label`)."""
@@ -1235,13 +1233,13 @@ def _slot_name(slot_key_draft: SlotKeyDraft) -> str:
 
 def _names_slot(phrase: str, slot_key_draft: SlotKeyDraft) -> bool:
     """Whether `phrase` names the slot `slot_key_draft` keys by its whole name
-    (`_slot_name`), singular or plural (`names_plain_name`).
+    (`slot_name`), singular or plural (`names_plain_name`).
 
     "Across all flows" names the flow slot and "across all types of finance" the DAC type
     of finance, while "total", "total aid" and `"all DAC donors"` name no slot, so a declared
     default still binds and the phrase stays disclosed.
     """
-    return names_plain_name(phrase, _slot_name(slot_key_draft))
+    return names_plain_name(phrase, slot_name(slot_key_draft))
 
 
 def validate_requested_all_bindings(
@@ -1276,7 +1274,7 @@ def validate_requested_all_bindings(
                 and phrase in dropped_qualifier_phrases
                 and _names_slot(phrase, key)
             ):
-                applied.add(_normalize(phrase))
+                applied.add(normalize(phrase))
                 validated.append(binding)
                 continue
             binding = binding.model_copy(

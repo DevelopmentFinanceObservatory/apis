@@ -34,7 +34,7 @@ from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 type _EntitiesKey = tuple[tuple[str, tuple[str, ...] | ContainedIn], ...]
 
 
-def _entities_key(dcids: EntityFilter) -> tuple[str, ...] | ContainedIn:
+def entities_key(dcids: EntityFilter) -> tuple[str, ...] | ContainedIn:
     """One role's binding as a read key: a containment filter itself, and the dcids a list or
     a population (`Among.members`) reads, so a population and a list naming its members
     read, and key, the same rows."""
@@ -161,7 +161,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         key: _ReadKey = (
             self._generation.stamp().key,
             tuple(variables),
-            tuple((role, _entities_key(dcids)) for role, dcids in entities.items()),
+            tuple((role, entities_key(dcids)) for role, dcids in entities.items()),
             None if facet_ids is None else tuple(facet_ids),
             time_period
             if time_period is None or isinstance(time_period, str)

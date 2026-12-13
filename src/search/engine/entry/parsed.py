@@ -44,7 +44,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
-from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
+from dfo_apis.search.runtime.budgets.deadline import gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -611,7 +611,7 @@ async def per_part_pre_resolved(
                 },
             )
 
-    resolved = await _gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
+    resolved = await gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
     by_pair = {
         (identity, batch[identity]): resolution
         for batch, resolutions in zip(batches, resolved, strict=True)

@@ -219,10 +219,10 @@ class NoDataDraft:
 class MemberConflict:
     """The bound properties that keep one member out of the answer, and whether the member
     asserts every bound property, as a probe requires
-    (`bound_values._fully_bound_members_facts`).
+    (`bound_values.fully_bound_members_facts`).
 
     The standard path names the properties the member's asserted values contradict
-    (`bound_values._bound_value_conflicts`). The role path names those and the bound
+    (`bound_values.bound_value_conflicts`). The role path names those and the bound
     properties the member does not assert (`role_resolve._mint_conflicts`), since the mint
     serves no member silent on a bound property."""
 

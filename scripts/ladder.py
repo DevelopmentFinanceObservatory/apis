@@ -272,7 +272,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
             graph = GraphCache(live_graph, path=store.graph_db_path)
             try:
                 with patch.object(
-                    config, "_SETTINGS", config.settings().model_copy(update={"bind_top_k": top_k})
+                    config, "SETTINGS", config.settings().model_copy(update={"bind_top_k": top_k})
                 ):
                     asyncio.run(
                         run_capture(

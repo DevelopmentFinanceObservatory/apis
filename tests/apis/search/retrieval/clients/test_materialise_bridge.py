@@ -223,7 +223,7 @@ class TestObservationFacetsViaMaterialise:
         self, monkeypatch
     ):
         """POST count follows `max(1, budget // entities)` chunking exactly."""
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_MAX_PAIRS_PER_POST", 10)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 10)
         stat_vars = [f"sv/{i}" for i in range(7)]
         entities = [f"country/{i}" for i in range(5)]
         # chunk = max(1, 10 // 5) = 2 StatVars/POST; 7 StatVars -> ceil(7/2) = 4 POSTs.
@@ -240,7 +240,7 @@ class TestObservationFacetsViaMaterialise:
 
     def test_entity_count_drives_chunk_size_not_stat_var_count(self, monkeypatch):
         """Entity count determines chunk size for a fixed StatVar count."""
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_MAX_PAIRS_PER_POST", 12)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 12)
         stat_vars = [f"sv/{i}" for i in range(6)]
 
         few_entities_graph = FakeGraphReader(facets={})
@@ -261,7 +261,7 @@ class TestObservationFacetsViaMaterialise:
 
     def test_chunked_merge_matches_the_per_stat_var_assembly(self, monkeypatch):
         """Chunked output matches independent per-StatVar facet reads."""
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_MAX_PAIRS_PER_POST", 4)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
         facets = {
             ("sv/A", "country/USA"): [
                 MaterialiseFacet(
@@ -368,9 +368,9 @@ class TestFacetProbeSemaphore:
         cap = 2
         search_settings(facet_probe_total_concurrency=8)
         monkeypatch.setattr(
-            materialise_bridge, "_FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
+            materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
         )
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
 
         lock = threading.Lock()
         in_flight = 0
@@ -410,7 +410,7 @@ class TestFacetProbeSemaphore:
         search_settings(graph_timeout_s=0.05)
         held = threading.BoundedSemaphore(1)
         held.acquire()  # the process-wide permit is already held elsewhere
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_SEMAPHORE", held)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", held)
 
         class _UnreachedGraphReader(FakeGraphReader):
             def observation_facets_batch_many(
@@ -442,7 +442,7 @@ class TestFacetProbeSemaphore:
                 waits.append(timeout)
                 return False
 
-        monkeypatch.setattr(materialise_bridge, "_FACET_PROBE_SEMAPHORE", _HeldSemaphore())
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", _HeldSemaphore())
 
         class _UnreachedGraphReader(FakeGraphReader):
             def observation_facets_batch_many(

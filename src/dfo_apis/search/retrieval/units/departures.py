@@ -23,7 +23,7 @@ the Spec the part answers with and the operations it includes (`spec_departure_f
 no-data answer with observations outside the requested years includes `year_unavailable`
 (`window_gap_fact`), and a no-data answer whose check the engine narrowed includes
 `scope_limited` (`scope_limited_fact`). An answer reading DAC2a's total ODA at a multilateral
-recipient includes `core_contribution_read` (`_core_contribution_facts`). An answer binding a
+recipient includes `core_contribution_read` (`core_contribution_facts`). An answer binding a
 declared parent code whose data has a child other than the one the parent's name means
 includes `codes_summed` (`_codes_summed_facts`). An answer the pass
 for a dataset declaring `default_after_others` gives in place of the default datasets'
@@ -408,7 +408,7 @@ def spec_departure_facts(
         facts.append(left_out)
     facts.extend(year_facts)
     facts.extend(_scope_window_facts(spec))
-    facts.extend(_core_contribution_facts(spec))
+    facts.extend(core_contribution_facts(spec))
     facts.extend(_codes_summed_facts(spec))
     if modelled := _modelled_fact(spec):
         facts.append(modelled)
@@ -437,10 +437,10 @@ def spec_departure_facts(
                 asked=words.get(group.label, group.label),
                 shown=join_labels(list(closure.parties)) if closure else None,
                 group=group.label,
-                group_size=len(_role_members(spec, role)),
+                group_size=len(role_members(spec, role)),
                 group_dcid=group.ref,
                 excluded=excluded,
-                included=_residuals_bound(spec, role),
+                included=residuals_bound(spec, role),
                 sum_differs=sum_differs,
                 parties=closure.parties if closure else (),
                 sources=closure.sources if closure else (),
@@ -530,7 +530,7 @@ def _whole_total_fact(
     )
 
 
-def _role_members(spec: Spec, role: str) -> list[str]:
+def role_members(spec: Spec, role: str) -> list[str]:
     """The entities `spec` binds on `role`, less the residual buckets a summed region binds
     beside its members (`scope.region.is_residual`). Member counts exclude those buckets."""
     index = get_index()
@@ -541,7 +541,7 @@ def _role_members(spec: Spec, role: str) -> list[str]:
     ]
 
 
-def _residuals_bound(spec: Spec, role: str) -> tuple[str, ...]:
+def residuals_bound(spec: Spec, role: str) -> tuple[str, ...]:
     """The labels of the residual buckets `spec` binds on `role` beside a group's members
     (`scope.region.is_residual`), each by the code index's label, as `members_left_out`
     names them, else its dcid."""
@@ -1102,7 +1102,7 @@ def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
     return facts
 
 
-def _core_contribution_facts(spec: Spec) -> list[DepartureFact]:
+def core_contribution_facts(spec: Spec) -> list[DepartureFact]:
     """`core_contribution_read` for each destination the answer names on the multilateral
     side (`dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side`) of a published total that
     declares a bilateral source (`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`), DAC2a's

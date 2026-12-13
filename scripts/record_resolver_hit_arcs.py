@@ -39,7 +39,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
 from dfo_apis.search.retrieval.clients.graph import cut_hits  # noqa: E402
-from dfo_apis.search.retrieval.clients.graph_client import _parse_detect_candidates  # noqa: E402
+from dfo_apis.search.retrieval.clients.graph_client import parse_detect_candidates  # noqa: E402
 from dfo_apis.search.runtime.config import settings  # noqa: E402
 from dfo_data_tools.datacommons.graph.client import GraphClient  # noqa: E402
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue  # noqa: E402
@@ -65,9 +65,7 @@ def _hits(graph: GraphClient, query: str, *, catalogue: CatalogueSnapshot) -> li
         "/v2/resolve",
         {"nodes": [query], "resolver": "indicator", "target": settings().resolve_target},
     )
-    cut = cut_hits(
-        _parse_detect_candidates(body), catalogue=catalogue, detect_k=settings().detect_k
-    )
+    cut = cut_hits(parse_detect_candidates(body), catalogue=catalogue, detect_k=settings().detect_k)
     return [hit.dcid for hit in cut if _origin(hit.dcid, catalogue) is not None]
 
 

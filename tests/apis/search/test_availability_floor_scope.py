@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.clients.graph import Facet, _force_full_facets
+from dfo_apis.search.retrieval.clients.graph import Facet, force_full_facets_var
 from search.engine.region.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
@@ -116,7 +116,7 @@ class _PostCountingGraph(FakeGraph):
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        needs_dates = needs_dates or _force_full_facets.get()
+        needs_dates = needs_dates or force_full_facets_var.get()
         self.calls.append((len(stat_vars), needs_dates))
         if not stat_vars or not entities:
             return {}

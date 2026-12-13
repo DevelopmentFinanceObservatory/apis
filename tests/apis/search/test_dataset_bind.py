@@ -41,7 +41,7 @@ from dfo_apis.search.families.values.walked_members import (
     shape_invariants,
     shape_pins,
 )
-from dfo_apis.search.models.spec.spec_id import _facets_member, build_spec_identity, mint_identity
+from dfo_apis.search.models.spec.spec_id import build_spec_identity, facets_member, mint_identity
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     GraphRef,
@@ -415,7 +415,7 @@ def test_build_slot_binds_the_source_slot_to_the_dataset_its_draft_names():
     assert slot.binding.value.ref == GraphRef(
         ref=CRS_PROVENANCE, label=_INDEX.datasets[CRS_PROVENANCE].label
     )
-    assert _facets_member([slot]) == {"provenance": {"state": "value", "ref": CRS_PROVENANCE}}
+    assert facets_member([slot]) == {"provenance": {"state": "value", "ref": CRS_PROVENANCE}}
 
 
 @pytest.mark.parametrize(

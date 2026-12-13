@@ -28,7 +28,7 @@ from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.definition import SpecDefinition
-from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity, _is_none
+from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity, is_none
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     SentenceToken,
@@ -114,7 +114,7 @@ class ResolvedSpec(StrictModel):
     )
     years_with_data: YearsWithData | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the first and last year the answer's series hold data, and, when gaps_known is "
             "true, the years between them that none holds, whatever window the request named: a year is stated when a read "
@@ -443,7 +443,7 @@ class ResolvedSpec(StrictModel):
     )
     price_bases: list[PriceBasisRoute] | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the price bases this part can serve, each with the route to it: 'served', a "
             "basis the Spec serves as built (the unit facet's prices, which under a bound "

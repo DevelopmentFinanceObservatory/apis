@@ -320,7 +320,7 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_family_memo() -> Iterator[None]:
-    """Start each test with no index family memoised (`measure_families._resolved_family`), so a
+    """Start each test with no index family memoised (`measure_families.resolved_family`), so a
     test that replaces `index_family` reads its own families. A run that never imported the
     module holds no memo, and installs without the engine extras cannot import it."""
     measure_families = sys.modules.get("dfo_apis.search.families.values.measure_families")
@@ -516,7 +516,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
             if module_overrides:
                 monkeypatch.setattr(
                     module,
-                    "_SETTINGS",
+                    "SETTINGS",
                     cls.model_validate({**current().model_dump(), **module_overrides}),
                 )
                 shared_overrides.update(module_overrides)
@@ -525,7 +525,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
             exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
         )
         updated = SearchSettings.model_validate({**base, **search_overrides})
-        monkeypatch.setattr(config, "_SETTINGS", updated)
+        monkeypatch.setattr(config, "SETTINGS", updated)
         return updated
 
     return _install

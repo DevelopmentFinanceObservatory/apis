@@ -23,7 +23,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import PopulationKind, population_kind
 from dfo_apis.search.families.places.place import ConsultedPresence
-from dfo_apis.search.families.representative import _shape_disagreement_props
+from dfo_apis.search.families.representative import shape_disagreement_props
 from dfo_apis.search.families.series.facts import (
     read_constraints,
     read_five_tuple,
@@ -33,9 +33,9 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values import bound_values, walked_members
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
-    _held_members,
     elected_role_class_shape,
     five_tuple_member_facts,
+    held_members,
     read_held_families,
     shape_member_facts,
 )
@@ -61,8 +61,8 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.retrieval.materialise.standard_members import (
-    _admit_standard_members,
-    _AdmittedStandardMembers,
+    AdmittedStandardMembers,
+    admit_standard_members,
     default_scope_members,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -689,12 +689,12 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
     assert len({first.release_id, alike.release_id, second.release_id}) == 3
 
     with bound_release(first), held_family_memo():
-        held = _held_members(_FLOWS)
+        held = held_members(_FLOWS)
     # `held` keeps the first request's decode alive, so `_held_decodes` still holds it.
     with bound_release(second), held_family_memo():
-        swapped = list(_held_members(_FLOWS).arcs)
+        swapped = list(held_members(_FLOWS).arcs)
     with bound_release(alike), held_family_memo():
-        shared = _held_members(_FLOWS)
+        shared = held_members(_FLOWS)
 
     assert dropped in held.arcs
     assert dropped not in swapped
@@ -706,7 +706,7 @@ def test_a_request_reads_each_held_family_off_the_loop_once(
     tmp_path: Path, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`read_held_families` skips a family the request's memo holds under the key
-    `_held_members` stores it under, so a second phase's read of the same family reads
+    `held_members` stores it under, so a second phase's read of the same family reads
     nothing."""
     bind_catalogue(_recorded_catalogue(with_dfo=False))
     release = _origin_release(tmp_path, revision="rev-a")
@@ -887,7 +887,7 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="alternate-representative",
         ),
         pytest.param(
-            _shape_disagreement_props,
+            shape_disagreement_props,
             {"creditorType"},
             id="disagreement-axes",
         ),
@@ -995,7 +995,7 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
 ) -> None:
     """A re-election sibling narrowed from a held family takes a default scope over the
     members its resolve reads at their own scope (`_group_stat_vars`), which cover the
-    family `standard_resolve` elects (`_admit_standard_members`), and not every member it
+    family `standard_resolve` elects (`admit_standard_members`), and not every member it
     holds. Its facet prewarm reads each member at its own scope over that presence alone
     (`_prewarm_places`)."""
     shape = _held_debt_shape(
@@ -1008,7 +1008,7 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
     roles = cast("PlaceAssignment", SimpleNamespace(role_keys=RoleKeys()))
 
     stat_vars = _group_stat_vars(state, [], [(sibling, bindings, roles)])
-    admitted = _admit_standard_members(sibling, bindings, ())
+    admitted = admit_standard_members(sibling, bindings, ())
 
     presence = _presence_of(stat_vars)
     members, _ = shape_member_facts(sibling, shape_query(sibling, bindings, ()))
@@ -1022,7 +1022,7 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
         (),
     )
 
-    assert isinstance(admitted, _AdmittedStandardMembers)
+    assert isinstance(admitted, AdmittedStandardMembers)
     assert set(admitted.family.order) <= set(stat_vars)
     assert stat_vars == expected
     assert len(stat_vars) < len(sibling.sv_arc_facts or {})
@@ -1228,7 +1228,7 @@ def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
         "RoleServedFilter", SimpleNamespace(probe_entities={}, open_axes=frozenset())
     )
 
-    admitted = _admit_standard_members(shape, [_imf()], ())
+    admitted = admit_standard_members(shape, [_imf()], ())
     constraints = _family_constraints(shape)
     pick = _pick_population(shape, [_imf()], served_filter, index_only=True)
     membership = elected_role_class_shape(shape, shape_query(shape, [_imf()], ()))
@@ -1236,7 +1236,7 @@ def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
     assert held_family_exact(shape) is exact
     assert (population_kind(shape) is PopulationKind.HELD_FAMILY_EXACT) is exact
     assert membership.authority.settled is exact
-    assert isinstance(admitted, _AdmittedStandardMembers)
+    assert isinstance(admitted, AdmittedStandardMembers)
     assert admitted.exact is exact
     if exact:
         assert constraints is not None
@@ -1345,13 +1345,13 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
 
     monkeypatch.setattr(walked_members, "mirrored_arcs", spy)
     # An earlier test's decode of this family can linger in uncollected garbage.
-    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "held_decodes", weakref.WeakValueDictionary())
     held: dict[str, weakref.ref[object]] = {}
     both_hold, end = threading.Barrier(3, timeout=10), threading.Event()
 
     def request() -> None:
         with held_family_memo():
-            held[threading.current_thread().name] = weakref.ref(_held_members(key))
+            held[threading.current_thread().name] = weakref.ref(held_members(key))
             both_hold.wait()
             assert end.wait(timeout=10)
 
@@ -1375,7 +1375,7 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
     assert shared
     assert sorted(decoded) == sorted(_DEBT)
     assert held["first"]() is None
-    assert not walked_members._held_decodes
+    assert not walked_members.held_decodes
 
 
 def _creditor(value: str) -> SlotBindingDraft:
@@ -1428,7 +1428,7 @@ def test_a_query_of_a_family_the_tables_hold_whole_is_elected_once(
         return group_of_arcs(*args, **kwargs)
 
     monkeypatch.setattr(bound_values, "group_of_arcs", spy)
-    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "held_decodes", weakref.WeakValueDictionary())
     if fault == "member-cap":
         monkeypatch.setattr(
             bound_values, "shared_enumerator", lambda: SimpleNamespace(member_cap=0)
@@ -1470,7 +1470,7 @@ def test_a_refused_query_keeps_no_state_of_the_requests_that_read_it(
         raise MultiValuedConstraint(stat_var=_UN_BONDS, property="creditorType", values=("a",))
 
     monkeypatch.setattr(bound_values, "group_of_arcs", refuse)
-    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "held_decodes", weakref.WeakValueDictionary())
 
     class _RequestState:
         pass
@@ -1519,7 +1519,7 @@ def test_a_request_reads_each_held_family_once_however_it_alternates(
     monkeypatch.setattr(walked_members, "mirrored_arcs", spy)
 
     with held_family_memo():
-        read = [len(_held_members(key).arcs) for key in (first, second) * 3]
+        read = [len(held_members(key).arcs) for key in (first, second) * 3]
 
     assert sizes == [8_248, 8_248]
     assert read == sizes * 3

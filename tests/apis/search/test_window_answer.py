@@ -27,8 +27,8 @@ from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
-from dfo_apis.search.retrieval.materialise.role_resolve import _zero_observation_carrier
-from dfo_apis.search.retrieval.materialise.standard import _newest_year_ahead, _no_data_in_years
+from dfo_apis.search.retrieval.materialise.role_resolve import zero_observation_carrier
+from dfo_apis.search.retrieval.materialise.standard import newest_year_ahead, no_data_in_years
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
@@ -476,7 +476,7 @@ def test_held_data_under_a_latest_or_dateless_read_makes_no_window_answer(
     """Only a range leaves data outside the years read. Handed held facets under a latest or
     every-date read, each carrier is the flagged-unavailable one, with no gap to state."""
     held = [Facet(obs_count=3, earliest_date="2010", latest_date="2012")]
-    role_carrier = _zero_observation_carrier(
+    role_carrier = zero_observation_carrier(
         surviving_svs=[_FLOW],
         member_facts={},
         bound_values={},
@@ -490,7 +490,7 @@ def test_held_data_under_a_latest_or_dateless_read_makes_no_window_answer(
         dateless_plan=None,
         open_axes=frozenset(),
     )
-    standard_carrier = _no_data_in_years(
+    standard_carrier = no_data_in_years(
         (_PERSON, held, None),
         dateless_plan=plan_standard(
             {}, members=[_PERSON], years=None, declared=NO_DECLARED_POLICIES
@@ -632,7 +632,7 @@ def test_the_year_cap_counts_the_years_a_trailing_span_asks_for(
     settles and answers its five newest."""
     monkeypatch.setattr(
         dfo_apis.search.models.terms.scope_window,
-        "_SETTINGS",
+        "SETTINGS",
         ScopeWindowSettings(scope_max_window_years=5),
     )
     result = _trailing_answer(
@@ -1007,12 +1007,12 @@ def test_the_newest_year_a_passed_over_member_holds_before_the_judged_years(
     facet: Facet, newest: int | None
 ):
     """The floor a member passed over in election sets for a span whose judged years start
-    in 2019 (`standard._newest_year_ahead`): its newest year before 2019 where its dates
+    in 2019 (`standard.newest_year_ahead`): its newest year before 2019 where its dates
     are complete or its last year lies before 2019, else 2018, the latest such a year can
     be, unless its first year lies after them."""
     data = {"AHEAD": ("AHEAD", [facet], None), "WINNER": ("WINNER", [], None)}
 
-    assert _newest_year_ahead(["AHEAD", "WINNER"], "WINNER", data, before=2019) == newest
+    assert newest_year_ahead(["AHEAD", "WINNER"], "WINNER", data, before=2019) == newest
 
 
 def _two_flows(years: range) -> Materialised:

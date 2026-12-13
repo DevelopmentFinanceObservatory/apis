@@ -13,16 +13,16 @@ from pydantic import (
 
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.doors.request import (
-    _MAX_EXCLUDED_SOURCES,
-    _OPERATIONS_DESCRIPTION,
+    MAX_EXCLUDED_SOURCES,
+    OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
     Operation,
     ParsedPart,
     PartOrigin,
     ResubmitEntry,
     ResubmitIdentityEntry,
-    _is_false,
-    _is_none,
+    is_false,
+    is_none,
 )
 from dfo_apis.search.models.parts.asked import PartAsked
 from dfo_apis.search.models.parts.assumption import Assumption
@@ -39,7 +39,7 @@ from dfo_apis.search.models.terms.vocab import (
     SourceRefKind,
     SourceStatus,
     StatusLiteral,
-    _require_schema_version_int,
+    require_schema_version_int,
 )
 from dfo_data_tools.platform.wire.problem import Cause
 
@@ -122,7 +122,7 @@ class PartSource(StrictModel):
     )
     reason: SourceGreyReason | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "why a greyed row offers no request: source_excluded (the origin's "
             "asked.excluded_datasets hold the dataset), role_not_published (no figure on a "
@@ -140,7 +140,7 @@ class PartSource(StrictModel):
     )
     measure_label: str | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the measure an answer from this row shows, as the answered "
             "Spec.resolved.measure_label names it, such as 'gross disbursements'; on a "
@@ -159,7 +159,7 @@ class PartSource(StrictModel):
     )
     years: PartSourceYears | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the first and last year the coverage snapshot holds for the row's request "
             "within the question's window, counting the series its facet pins admit, or for "
@@ -169,7 +169,7 @@ class PartSource(StrictModel):
     )
     series: int | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the series the coverage snapshot holds for the row's request in the last of "
             "those years, the series the answer's headline counts, a composite's over every "
@@ -190,7 +190,7 @@ class PartSource(StrictModel):
     )
     request: DatasetResubmitInput | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the complete input of /api/search/resolve that answers the response with this "
             "part from this source: one dataset_resubmit entry per response part, in part "
@@ -230,7 +230,7 @@ class _PartBase(StrictModel):
     )
     separate: bool = Field(
         default=False,
-        exclude_if=_is_false,
+        exclude_if=is_false,
         description=(
             "true when this part was asked beside the others to be compared with them. "
             "A client resubmitting an identity, candidate set, or placeholder posts this "
@@ -323,7 +323,7 @@ class _PartBase(StrictModel):
             "own. [] when `restatement` is null or names no entity"
         ),
     )
-    operations: list[Operation] = Field(default_factory=list, description=_OPERATIONS_DESCRIPTION)
+    operations: list[Operation] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
     departures: list[Departure] = Field(
         default_factory=list,
         description=(
@@ -375,7 +375,7 @@ class _PartBase(StrictModel):
 
     origin: PartOrigin | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the first answer this part was switched from, echoed from the "
             "dataset_resubmit identity entry that rebuilt it (ResubmitIdentityEntry.origin), "
@@ -445,7 +445,7 @@ class DefinitePart(_PartBase):
     )
     asked: PartAsked | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "what the request asked of the answer's measure and window: each measure-axis "
             "value the identity holds, named by the request or elected, and whether the "
@@ -482,7 +482,7 @@ class DefinitePart(_PartBase):
     excluded_sources: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty,
-        max_length=_MAX_EXCLUDED_SOURCES,
+        max_length=MAX_EXCLUDED_SOURCES,
         description=(
             "the provenances this part's sources exclude that a declared composite reads "
             "as a component table, sorted. A scope option binding such a composite is "
@@ -663,7 +663,7 @@ class _AnswerBase(BaseModel):
         description="contract schema version; exactly 1 for v1. Required on every response.",
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     query_echo: QueryEcho = Field(description="what the response was understood to be answering")
     diagnostics: Diagnostics = Field(description="run health, warnings, timing, build stamp")

@@ -23,7 +23,7 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     QualifierSpan,
-    _normalize,
+    normalize,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
@@ -31,38 +31,38 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
 )
 from dfo_apis.search.reading.model_reads.extracted import (
-    _KINDS_THAT_YIELD_TO_A_MEASURE,
-    _PREPOSITIONS,
-    _WORD_RE,
+    KINDS_THAT_YIELD_TO_A_MEASURE,
     MAX_OPERATIONS,
+    PREPOSITIONS,
+    WORD_RE,
     ExtractedEntity,
     ExtractedOperation,
     ExtractionKind,
-    _admitted_variables,
-    _clamped_variables,
-    _cue_runs,
-    _date_target_year,
-    _dated_forecast_years,
-    _dedupe_stripped,
-    _extract_version,
-    _ground_roles,
-    _grounding_form,
-    _is_forecast_target,
-    _names_a_role_axis,
-    _non_function_words,
-    _occurs_in,
-    _peeled_variable,
-    _positions_inside,
-    _query_span_for,
-    _span_occurrences,
-    _stored_name_from,
-    _target_years,
-    _variable_preceding,
-    _wire_operation,
-    _words,
-    _words_an_operation_accounts_for,
+    casefolded_words,
     cue_grounded_in_form,
+    cue_runs,
+    date_target_year,
+    dated_forecast_years,
+    dedupe_stripped,
+    extract_version,
+    ground_roles,
+    grounding_form,
+    is_forecast_target,
     logger,
+    names_a_role_axis,
+    non_function_words,
+    occurs_in,
+    peeled_variable,
+    positions_inside,
+    query_span_for,
+    span_occurrences,
+    stored_name_from,
+    target_years,
+    variable_preceding,
+    variables_clamped_to_cap,
+    variables_under_cap,
+    wire_operation,
+    words_an_operation_accounts_for,
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import (
@@ -322,7 +322,7 @@ Example — "What climate data do you have?":
 
 # Enters every extraction-store key, so an edit to the prompt or the schema reads afresh.
 # The template hash is stable across years. The store key adds the year.
-EXTRACT_VERSION = _extract_version(_EXTRACTION_SYSTEM_PROMPT, Extraction)
+EXTRACT_VERSION = extract_version(_EXTRACTION_SYSTEM_PROMPT, Extraction)
 
 
 def _extraction_system(year: int) -> str:
@@ -334,14 +334,14 @@ def _entities_on_admitted_measures(
     extraction: Extraction, *, positions: Sequence[int]
 ) -> list[ExtractedEntity]:
     """`extraction.entities` with each one's measure indices (`ExtractedEntity.variables`)
-    re-indexed onto the variable list `_clamp_variables` leaves, as `_admit_operations`
+    re-indexed onto the variable list `_clamp_variables` leaves, as `admit_operations`
     re-indexes operations.
 
     An index outside `variables` names no measure and is dropped, so an entity that names
     none scopes every measure (`scoped_measures`). An entity whose every index names a
     measure past the variable cap scopes only measures the request drops, and is dropped
     with them. `positions` are the positions in `extraction.variables` of the occurrences
-    the cap admits (`_clamped_variables`).
+    the cap admits (`variables_clamped_to_cap`).
     """
     kept: list[ExtractedEntity] = []
     for entity in extraction.entities:
@@ -393,7 +393,7 @@ def _bound_entities(extraction: Extraction) -> Extraction:
     return extraction
 
 
-def _widen_to_stored_names(query: str, extraction: Extraction) -> Extraction:
+def widen_to_stored_names(query: str, extraction: Extraction) -> Extraction:
     """`extraction` with each entity whose occurrence in `query` runs on into a longer
     name the entity pack stores (`dfo_data_tools.indexes.entity_resolution.pack.pack.is_stored_name`) read as that name,
     the longest one winning, and with each dropped qualifier that is exactly the words the
@@ -412,21 +412,21 @@ def _widen_to_stored_names(query: str, extraction: Extraction) -> Extraction:
     for entity in extraction.entities:
         span = (entity.span or entity.text).strip()
         occurrence = next(
-            (m for m in _span_occurrences(query, span) if m.start() not in claimed), None
+            (m for m in span_occurrences(query, span) if m.start() not in claimed), None
         )
         if occurrence is None:
             entities.append(entity)
             continue
         claimed.add(occurrence.start())
-        widened = _stored_name_from(query, occurrence, reach=reach)
+        widened = stored_name_from(query, occurrence, reach=reach)
         if widened is None:
             entities.append(entity)
             continue
         entities.append(entity.model_copy(update={"text": widened, "span": widened}))
-        taken.append(_words(query[occurrence.end() : occurrence.start() + len(widened)]))
+        taken.append(casefolded_words(query[occurrence.end() : occurrence.start() + len(widened)]))
     if not taken:
         return extraction
-    kept = [q for q in extraction.dropped_qualifiers if _words(q) not in taken]
+    kept = [q for q in extraction.dropped_qualifiers if casefolded_words(q) not in taken]
     return extraction.model_copy(update={"entities": entities, "dropped_qualifiers": kept})
 
 
@@ -445,8 +445,8 @@ def _bound_extraction(
     The result is `(extraction, raw_variable_count, raw_dropped_qualifier_count,
     admitted_variables)`.
     """
-    raw_variable_count = len(_dedupe_stripped(extraction.variables))
-    admitted_variables = _admitted_variables(extraction.variables)
+    raw_variable_count = len(dedupe_stripped(extraction.variables))
+    admitted_variables = variables_under_cap(extraction.variables)
 
     raw_dropped_qualifier_count = len(extraction.dropped_qualifiers)
     bounded_dropped = extraction.dropped_qualifiers[: settings().max_dropped_qualifiers]
@@ -465,7 +465,7 @@ def _reattach_coded_qualifiers(
 ) -> tuple[Extraction, Mapping[str, tuple[CodedQualifier, ...]]]:
     """Move indexed coded qualifiers into a sidecar keyed by target variable text.
 
-    Attach each phrase whole to the target from `_variable_preceding`. Keep
+    Attach each phrase whole to the target from `variable_preceding`. Keep
     uncertain phrases in `dropped_qualifiers`. Store attached codes in a sidecar
     and preserve original `variables` text.
     Phrases already present in variable text stay dropped because text matching
@@ -481,7 +481,7 @@ def _reattach_coded_qualifiers(
         return extraction, {}
     index = get_index()
     measure_index = get_measure_index()
-    normalized_query = _normalize(query)
+    normalized_query = normalize(query)
     reattached: list[tuple[str, int, tuple[QualifierSpan, ...], tuple[QualifierMatch, ...]]] = []
     dropped: list[str] = []
     for phrase in extraction.dropped_qualifiers:
@@ -489,7 +489,7 @@ def _reattach_coded_qualifiers(
         if coded is None:
             dropped.append(phrase)
             continue
-        target = _variable_preceding(phrase, extraction.variables, normalized_query)
+        target = variable_preceding(phrase, extraction.variables, normalized_query)
         if target is None:
             dropped.append(phrase)
             continue
@@ -522,7 +522,7 @@ def _clamp_variables(
     variables return to `dropped_qualifiers` in order, so they cannot attach to a
     different measure and remain visible in the unapplied-qualifier warning.
     """
-    clamped_variables, _ = _clamped_variables(extraction.variables)
+    clamped_variables, _ = variables_clamped_to_cap(extraction.variables)
     discarded_keys = [key for key in qualifiers if key not in admitted_variables]
     if clamped_variables == extraction.variables and not discarded_keys:
         return extraction, qualifiers
@@ -562,7 +562,7 @@ def _enforce_kind(extraction: Extraction) -> Extraction:
     into a catalogue. The catalogue reads its places for `scope.place`, so "Show me what's
     in the database for Nigeria" lists the data available for Nigeria."""
     names_measure = any(v.strip() for v in extraction.variables)
-    if extraction.kind in _KINDS_THAT_YIELD_TO_A_MEASURE and names_measure:
+    if extraction.kind in KINDS_THAT_YIELD_TO_A_MEASURE and names_measure:
         return extraction.model_copy(update={"kind": "resolution"})
     if extraction.kind == "resolution" and not names_measure and not extraction.operations:
         return extraction.model_copy(update={"kind": "catalogue"})
@@ -583,7 +583,7 @@ def _disclose_lost_words(
     education" read as `["aid", "aid"]` loses "health and education". A run is a maximal
     stretch of query words that no variable, place, role cue, operation phrase, dropped
     qualifier, date bound, applied relative-date wording (`date_wording`, from
-    `_resolve_relative_dates`) or unit text peeled from a variable (`unit_texts`) claims. A
+    `resolve_relative_dates`) or unit text peeled from a variable (`unit_texts`) claims. A
     measure's qualifier attaches to it, so a run qualifies one from its first preposition on
     ("get for health and education"), or whole when it follows a variable's word ("aid
     disbursements to Kenya"); request openers ("Show me", "How much") attach to
@@ -604,11 +604,11 @@ def _disclose_lost_words(
         *date_wording,
         *unit_texts,
     ]
-    covered = {word for text in held for word in _words(text)}
-    variable_words = {word for text in extraction.variables for word in _words(text)}
+    covered = {word for text in held for word in casefolded_words(text)}
+    variable_words = {word for text in extraction.variables for word in casefolded_words(text)}
     # Each run with whether the covered word before it is a variable's.
     runs: list[tuple[bool, list[re.Match[str]]]] = [(False, [])]
-    for match in _WORD_RE.finditer(query):
+    for match in WORD_RE.finditer(query):
         word = match.group().casefold()
         if word in covered or word.isdigit():
             runs.append((word in variable_words, []))
@@ -618,7 +618,7 @@ def _disclose_lost_words(
     for follows_variable, run in runs:
         if not follows_variable:
             opens = next(
-                (i for i, m in enumerate(run) if m.group().casefold() in _PREPOSITIONS), None
+                (i for i, m in enumerate(run) if m.group().casefold() in PREPOSITIONS), None
             )
             if opens is None:
                 continue
@@ -638,7 +638,7 @@ def _disclose_lost_words(
 
 def _restore_query_word_order(query: str, extraction: Extraction) -> Extraction:
     """Put back the query's wording in a variable the model reworded only by reordering
-    its words, adding or removing at most joining words (`_query_span_for`).
+    its words, adding or removing at most joining words (`query_span_for`).
 
     Recall reads word order: "extreme poverty rate" and "rate of extreme poverty"
     elect different indicators. The model's order is a sampling choice that moves with
@@ -646,14 +646,14 @@ def _restore_query_word_order(query: str, extraction: Extraction) -> Extraction:
     Operations, coded qualifiers and the variable cap all key on variable text, so
     this runs before them.
     """
-    restored = [_query_span_for(query, variable) or variable for variable in extraction.variables]
+    restored = [query_span_for(query, variable) or variable for variable in extraction.variables]
     if restored == extraction.variables:
         return extraction
     return extraction.model_copy(update={"variables": restored})
 
 
 def _peel_unit_phrases(extraction: Extraction) -> tuple[Extraction, dict[str, str]]:
-    """Remove each variable's unit phrases (`_peeled_variable`) and return
+    """Remove each variable's unit phrases (`peeled_variable`) and return
     each peeled variable's unit text, its phrases joined, keyed on its stripped text. The
     raw-text door binds that text as the variable's part's unit request.
 
@@ -664,7 +664,7 @@ def _peel_unit_phrases(extraction: Extraction) -> tuple[Extraction, dict[str, st
     measure. Operations, coded qualifiers and the variable cap all key on variable text, so
     this runs before them.
     """
-    peeled = [_peeled_variable(variable) for variable in extraction.variables]
+    peeled = [peeled_variable(variable) for variable in extraction.variables]
     while True:
         owners: dict[str, set[str]] = {}
         for variable, (text, _) in zip(extraction.variables, peeled, strict=True):
@@ -687,14 +687,14 @@ def _peel_unit_phrases(extraction: Extraction) -> tuple[Extraction, dict[str, st
     )
 
 
-def _admit_operations(
+def admit_operations(
     query: str, extraction: Extraction, *, today_year: int
 ) -> tuple[Extraction, Mapping[str, tuple[Operation, ...]]]:
     """Keep the operations that name an admitted variable in the query's words.
 
     An operation is discarded when its index is outside `variables`, its variable
     falls past the variable cap, its phrase does not occur in the query
-    (`_occurs_in`), it is a forecast over a date (`_dated_forecast_years`), the wire
+    (`occurs_in`), it is a forecast over a date (`dated_forecast_years`), the wire
     `Operation` refuses its phrase, or it comes after the first `MAX_OPERATIONS` kept.
     `dropped_qualifiers` is left to `_trim_qualifiers_to_what_operations_leave`, which
     reads the kept phrases.
@@ -707,14 +707,14 @@ def _admit_operations(
     which drops exactly the occurrences outside the admitted set. The sidecar is keyed
     on stripped variable text, as the coded-qualifier sidecar is, and has each
     distinct wire operation once. Only the sidecar exists after admission, so a
-    caller that needs the admitted operations, as `_target_forecasts` and
-    `_drop_forecast_years` do, cannot read them before it.
+    caller that needs the admitted operations, as `target_forecasts` and
+    `drop_forecast_years` do, cannot read them before it.
     """
     if not extraction.operations:
         return extraction, {}
     variables = extraction.variables
-    _, surviving_positions = _clamped_variables(variables)
-    admitted = _admitted_variables(variables)
+    _, surviving_positions = variables_clamped_to_cap(variables)
+    admitted = variables_under_cap(variables)
     kept: list[ExtractedOperation] = []
     dates = list(extraction.dates)
     sidecar: dict[str, dict[tuple[str, str, str | None], Operation]] = {}
@@ -724,15 +724,15 @@ def _admit_operations(
         if not 0 <= operation.variable < len(variables):
             continue
         variable = variables[operation.variable].strip()
-        if variable not in admitted or not _occurs_in(operation.phrase, query):
+        if variable not in admitted or not occurs_in(operation.phrase, query):
             continue
         if operation.verb == "forecast" and (
-            dated := _dated_forecast_years(operation.phrase, today_year=today_year)
+            dated := dated_forecast_years(operation.phrase, today_year=today_year)
         ):
             restored = (ExtractedDate(kind="point", start=str(y), end=str(y)) for y in dated)
             dates += [d for d in restored if d not in dates]
             continue
-        wire = _wire_operation(operation)
+        wire = wire_operation(operation)
         if wire is None:
             continue
         kept.append(
@@ -750,12 +750,12 @@ def _admit_operations(
     )
 
 
-def _applied_phrases(
+def applied_phrases(
     extraction: Extraction, *, query: str, date_wording: Sequence[str]
 ) -> frozenset[tuple[str, ...]]:
     """The word sequences the answer applies whenever it resolves: each entity's text
     and span, each role-bearing entity's cue found in `query` (`cue_grounded`),
-    written with its place (`_cue_runs`), and the wording of each relative date `_resolve_relative_dates` applied
+    written with its place (`cue_runs`), and the wording of each relative date `resolve_relative_dates` applied
     (`date_wording`), which the resolved date's bounds do not include.
 
     The span is the query's wording of a place the model names in English ("Kenia",
@@ -769,13 +769,13 @@ def _applied_phrases(
     """
     texts = [text for entity in extraction.entities for text in (entity.text, entity.span) if text]
     texts += date_wording
-    phrases = {words for text in texts if (words := tuple(_words(text)))}
-    folded_query = _grounding_form(query)
+    phrases = {words for text in texts if (words := tuple(casefolded_words(text)))}
+    folded_query = grounding_form(query)
     phrases.update(
         run
         for entity in extraction.entities
         if entity.role and cue_grounded_in_form(entity, folded_query)
-        for run in _cue_runs(entity)
+        for run in cue_runs(entity)
     )
     return frozenset(phrases)
 
@@ -784,7 +784,7 @@ def _date_words(extraction: Extraction) -> frozenset[str]:
     """The words of the extraction's date bounds. A bound is written in ISO form
     ("2020-03") where the query may write "March 2020", so its words match one at a time."""
     bounds = [bound for d in extraction.dates for bound in (d.start, d.end) if bound]
-    return frozenset(word for bound in bounds for word in _words(bound))
+    return frozenset(word for bound in bounds for word in casefolded_words(bound))
 
 
 def _trim_qualifiers_to_what_operations_leave(
@@ -795,11 +795,11 @@ def _trim_qualifiers_to_what_operations_leave(
     An operation accounts for a qualifier's words when one phrase has the other's
     words in order ("Top 5" in `"Top 5 donors for education aid"`, "ten largest" in
     `"ten largest donors"`). It then accounts for its phrase's words
-    (`_words_an_operation_accounts_for`) and, over origin or destination, the role noun
-    anywhere in the qualifier (`_names_a_role_axis`). Such a qualifier loses, from both
+    (`words_an_operation_accounts_for`) and, over origin or destination, the role noun
+    anywhere in the qualifier (`names_a_role_axis`). Such a qualifier loses, from both
     ends, those words, function words, date words, and every run of words that is an
     entity's text or span, a grounded role's cue written with its place, or an applied
-    relative date's wording (`_applied_phrases`). What is left
+    relative date's wording (`applied_phrases`). What is left
     stays in `dropped_qualifiers` for
     the region, which reports it unless the answer applied it. For example,
     `"top 5 donors of standard grants"` leaves "standard grants" unapplied when bind asks
@@ -815,16 +815,16 @@ def _trim_qualifiers_to_what_operations_leave(
     """
     if not extraction.dropped_qualifiers or not extraction.operations:
         return extraction
-    phrases = _applied_phrases(extraction, query=query, date_wording=date_wording)
+    phrases = applied_phrases(extraction, query=query, date_wording=date_wording)
     dates = _date_words(extraction)
     plain_names = frozenset(d.plain_name for d in get_index().declarations.values())
-    variables = {tuple(_non_function_words(v)) for v in extraction.variables}
+    variables = {tuple(non_function_words(v)) for v in extraction.variables}
 
     def residue(qualifier: str) -> str:
         overlapping = [
             op
             for op in extraction.operations
-            if _occurs_in(op.phrase, qualifier) or _occurs_in(qualifier, op.phrase)
+            if occurs_in(op.phrase, qualifier) or occurs_in(qualifier, op.phrase)
         ]
         if (
             not overlapping
@@ -832,12 +832,12 @@ def _trim_qualifiers_to_what_operations_leave(
         ):
             return qualifier
         accounted = {
-            word for op in overlapping for word in _words_an_operation_accounts_for(op, plain_names)
+            word for op in overlapping for word in words_an_operation_accounts_for(op, plain_names)
         }
         axes = frozenset(op.over for op in overlapping if op.over)
-        matches = list(_WORD_RE.finditer(qualifier))
+        matches = list(WORD_RE.finditer(qualifier))
         words = [match.group().casefold() for match in matches]
-        applied = _positions_inside(phrases, words)
+        applied = positions_inside(phrases, words)
         left = [
             match
             for position, (match, word) in enumerate(zip(matches, words, strict=True))
@@ -846,13 +846,13 @@ def _trim_qualifiers_to_what_operations_leave(
                 or position in applied
                 or word in dates
                 or word in accounted
-                or _names_a_role_axis(word, axes)
+                or names_a_role_axis(word, axes)
             )
         ]
         if not left:
             return ""
         rest = qualifier[left[0].start() : left[-1].end()]
-        return "" if tuple(_non_function_words(rest)) in variables else rest
+        return "" if tuple(non_function_words(rest)) in variables else rest
 
     kept = [r for q in extraction.dropped_qualifiers if (r := residue(q))]
     if kept == extraction.dropped_qualifiers:
@@ -860,7 +860,7 @@ def _trim_qualifiers_to_what_operations_leave(
     return extraction.model_copy(update={"dropped_qualifiers": kept})
 
 
-def _target_forecasts(
+def target_forecasts(
     extraction: Extraction,
     operations: Mapping[str, tuple[Operation, ...]],
     *,
@@ -868,32 +868,32 @@ def _target_forecasts(
 ) -> Mapping[str, tuple[Operation, ...]]:
     """Set each admitted forecast's `target_year` to the year it projects to.
 
-    That is the latest target year (`_target_years`) the forecast's phrase names
+    That is the latest target year (`target_years`) the forecast's phrase names
     ("in 2030", "预测2050年"), or else the latest the query's dates give
-    (`_date_target_year`), read before
-    `_drop_forecast_years` takes those years out of the data window. A number past the
+    (`date_target_year`), read before
+    `drop_forecast_years` takes those years out of the data window. A number past the
     bound is no year, so "forecast top 5000" beside the date 2030 targets 2030. The
     target rides on the operation, apart from the window, so reposting a single part preserves its target. "forecast aid to Ethiopia to 2050" with the phrase "forecast" targets
     2050 while its part resolves over the years with data. A forecast naming no
-    target year has none. `operations` is `_admit_operations`' sidecar.
+    target year has none. `operations` is `admit_operations`' sidecar.
     """
     date_years = [
         year
         for d in extraction.dates
-        if (year := _date_target_year(d, today_year=today_year)) is not None
+        if (year := date_target_year(d, today_year=today_year)) is not None
     ]
 
     def targeted(operation: Operation) -> Operation:
         if operation.verb != "forecast":
             return operation
-        phrase_years = _target_years(operation.phrase, today_year=today_year)
+        phrase_years = target_years(operation.phrase, today_year=today_year)
         target = max(phrase_years or date_years, default=None)
         return operation if target is None else operation.model_copy(update={"target_year": target})
 
     return {variable: tuple(map(targeted, ops)) for variable, ops in operations.items()}
 
 
-def _drop_forecast_years(
+def drop_forecast_years(
     extraction: Extraction,
     operations: Mapping[str, tuple[Operation, ...]],
     *,
@@ -903,7 +903,7 @@ def _drop_forecast_years(
     part resolves over the years with data.
 
     A date is a forecast's target when it lies wholly after today's year and every year
-    it names is one `_target_years` accepts (`_is_forecast_target`). Earlier dates and
+    it names is one `target_years` accepts (`is_forecast_target`). Earlier dates and
     ranges that reach back to today or before stay, since they choose the data, and so
     does a date past `MAX_FORECAST_TARGET_YEAR`: no operation includes it as a target,
     so it stays in the window and the part answers for that year as any other. Dates are
@@ -913,22 +913,22 @@ def _drop_forecast_years(
     otherwise `dates` keeps them and the second value maps each forecasting variable, by
     stripped text, to its dates.
     A forecast the model emitted but admission discarded drops nothing. `operations` is
-    `_admit_operations`' sidecar, so the drop cannot run on unadmitted operations.
+    `admit_operations`' sidecar, so the drop cannot run on unadmitted operations.
     """
     forecasting = {
         variable for variable, ops in operations.items() if any(op.verb == "forecast" for op in ops)
     }
     if not forecasting:
         return extraction, {}
-    kept = [d for d in extraction.dates if not _is_forecast_target(d, today_year=today_year)]
+    kept = [d for d in extraction.dates if not is_forecast_target(d, today_year=today_year)]
     if len(kept) == len(extraction.dates):
         return extraction, {}
-    if forecasting >= _admitted_variables(extraction.variables):
+    if forecasting >= variables_under_cap(extraction.variables):
         return extraction.model_copy(update={"dates": kept}), {}
     return extraction, dict.fromkeys(forecasting, kept)
 
 
-def _resolve_relative_dates(
+def resolve_relative_dates(
     extraction: Extraction, *, current_year: int
 ) -> tuple[Extraction, tuple[Warning, ...], tuple[str, ...]]:
     """Replace each date the model gave as relative wording (`ExtractedDate.relative`)
@@ -997,7 +997,7 @@ class ExtractionResult:
     clamp warning. `raw_dropped_qualifier_count` records the model's phrase count
     before its cap, for the overflow warning. Both default to zero for manually
     constructed results. `warnings` has the `time_text_not_parsed` warning of each
-    relative date `_resolve_relative_dates` could not read. `agreed` settles whether two
+    relative date `resolve_relative_dates` could not read. `agreed` settles whether two
     samples of the model read the query the same way (`_model_extraction`). A disagreeing
     reading is served and neither stored nor cached under its wording. A result built
     outside `extract()` has one fixed reading and counts as agreed. `agreed` does not take any part
@@ -1083,19 +1083,19 @@ def _second_reading(query: str, second: Extraction, *, year: int) -> ExtractionR
 def _read_extraction(query: str, extraction: Extraction, *, year: int) -> ExtractionResult:
     """Post-process the model's `extraction` of `query`, with relative dates read against
     `year` (`extract`)."""
-    extraction, date_warnings, date_wording = _resolve_relative_dates(extraction, current_year=year)
+    extraction, date_warnings, date_wording = resolve_relative_dates(extraction, current_year=year)
     extraction, unit_texts = _peel_unit_phrases(
         _restore_query_word_order(query, _enforce_kind(extraction))
     )
     extraction = _bound_entities(extraction)
-    extraction = _widen_to_stored_names(query, extraction)
-    extraction, operations = _admit_operations(query, extraction, today_year=year)
-    operations = _target_forecasts(extraction, operations, today_year=year)
-    extraction, dates_by_variable = _drop_forecast_years(extraction, operations, today_year=year)
-    clamped_variables, positions = _clamped_variables(extraction.variables)
+    extraction = widen_to_stored_names(query, extraction)
+    extraction, operations = admit_operations(query, extraction, today_year=year)
+    operations = target_forecasts(extraction, operations, today_year=year)
+    extraction, dates_by_variable = drop_forecast_years(extraction, operations, today_year=year)
+    clamped_variables, positions = variables_clamped_to_cap(extraction.variables)
     entities = _entities_on_admitted_measures(extraction, positions=positions)
     extraction = extraction.model_copy(
-        update={"entities": _ground_roles(query, entities, clamped_variables)}
+        update={"entities": ground_roles(query, entities, clamped_variables)}
     )
     extraction = _disclose_lost_words(
         query, extraction, date_wording=date_wording, unit_texts=unit_texts.values()
@@ -1129,18 +1129,18 @@ async def extract(
     """Extract structured fields and return the result with token usage.
 
     `result.extraction` has its relative dates resolved against the current year
-    (`_resolve_relative_dates`), its kind enforced, the query's word order restored in
+    (`resolve_relative_dates`), its kind enforced, the query's word order restored in
     reordered variables, the unit phrases removed from its variables and moved to
     `result.unit_texts` (`_peel_unit_phrases`), its entities bounded, its operations admitted (a
     forecast over a past year returns the year to `dates`), each admitted forecast's target
-    year set on it (`_target_forecasts`) and then removed from its variable's dates
+    year set on it (`target_forecasts`) and then removed from its variable's dates
     (`dates`, or `result.dates_by_variable` when another variable keeps them), each entity's
     measure indices re-indexed onto the variables the cap admits
     (`_entities_on_admitted_measures`), and its roles grounded against the query
-    (`_ground_roles`). A reading that repeats a variable then lists the query words it lost
+    (`ground_roles`). A reading that repeats a variable then lists the query words it lost
     as dropped qualifiers (`_disclose_lost_words`). The words an admitted operation accounts
     for are then cut from its dropped qualifiers, crediting only the cues of grounded roles
-    (`_applied_phrases`),
+    (`applied_phrases`),
     before the qualifier cap counts them. It is then bounded, reattached, clamped, and
     display-truncated in that order. Qualifier checks use full phrases and variables before
     caps can change their meaning. Usage is `None` when the client does not provide it. The stage

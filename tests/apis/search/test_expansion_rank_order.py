@@ -13,7 +13,7 @@ from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads import derive
-from dfo_apis.search.retrieval.graph_reads.derive import _EXPANSION_RANK_EPSILON, derive_shapes
+from dfo_apis.search.retrieval.graph_reads.derive import EXPANSION_RANK_EPSILON, derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -152,7 +152,7 @@ class TestExpansionRankStamp:
     def test_expansion_rank_score_is_the_root_score_clamped_under_the_best_recall(self):
         shapes = _derive_two_roots()
         assert _shape_with(shapes, "StrongExpanded_1").expansion_rank_score == (
-            min(0.8, 0.9 - _EXPANSION_RANK_EPSILON)
+            min(0.8, 0.9 - EXPANSION_RANK_EPSILON)
         )
         assert _shape_with(shapes, "WeakExpanded_1").expansion_rank_score == 0.5
 
@@ -166,7 +166,7 @@ class TestExpansionRankStamp:
         shapes = _derive_two_roots()
         assert _shape_with(shapes, "RecallHigh_SV").rank_score == 0.9
         assert _shape_with(shapes, "StrongExpanded_1").rank_score == min(
-            0.8, 0.9 - _EXPANSION_RANK_EPSILON
+            0.8, 0.9 - EXPANSION_RANK_EPSILON
         )
         assert _shape_with(shapes, "WeakExpanded_1").rank_score == 0.5
 
@@ -191,7 +191,7 @@ class TestExpansionRankStamp:
         """A 1.0 topic self-match stays below the best recalled candidate."""
         shapes = _derive_two_roots(strong_root_score=1.0)
         strong = _shape_with(shapes, "StrongExpanded_1")
-        assert strong.expansion_rank_score == 0.9 - _EXPANSION_RANK_EPSILON
+        assert strong.expansion_rank_score == 0.9 - EXPANSION_RANK_EPSILON
         assert strong.expansion_rank_score < 0.9
         assert _members(shapes) == [
             {"RecallHigh_SV"},
@@ -728,7 +728,7 @@ class TestScoreFloorReadsTopicRootScore:
     def test_derive_stamps_the_uncapped_root_score(self):
         shapes = _derive_two_roots(strong_root_score=1.0)
         strong = _shape_with(shapes, "StrongExpanded_1")
-        assert strong.expansion_rank_score == 0.9 - _EXPANSION_RANK_EPSILON
+        assert strong.expansion_rank_score == 0.9 - EXPANSION_RANK_EPSILON
         assert strong.expansion_root_score == 1.0
         assert strong.expansion_root == _STRONG_ROOT
         assert strong.measured_score == 1.0
@@ -752,7 +752,7 @@ class TestScoreFloorReadsTopicRootScore:
         )
         roots = {"Old_Leaf": _STRONG_ROOT, "Weak_Leaf": _WEAK_ROOT}
         ranks = {"Old_Leaf": 0.8, "Weak_Leaf": 0.5}
-        pool = derive._stand_pool(
+        pool = derive.stand_pool(
             ["Old_Leaf", "Weak_Leaf"],
             sv_scores={},
             recall_svs=set(),

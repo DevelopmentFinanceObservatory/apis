@@ -15,7 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from search.engine import core as core_mod
 from search.engine import envelope as envelope_mod
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
@@ -121,7 +121,7 @@ def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitabl
 
         loop.set_task_factory(_factory)
         with pytest.raises(asyncio.TimeoutError):
-            await _await_bounded(_never_run(), deadline=clock.now - 1.0)
+            await await_bounded(_never_run(), deadline=clock.now - 1.0)
 
     asyncio.run(_drive())
 

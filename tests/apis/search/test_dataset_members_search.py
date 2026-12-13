@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
-from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_kinds, read_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -379,7 +379,7 @@ def _plan(
             "fS": FacetMetadata(provenance_id=south, unit="USDollar", observation_period="P1Y"),
         },
     )
-    return _role_plan(
+    return role_plan(
         [_FLOW],
         member_facts={_FLOW: _Facts(dataset=dataset)},
         names={"destination": "debtor"},

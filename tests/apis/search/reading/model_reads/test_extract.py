@@ -24,24 +24,24 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractedDate,
     Extraction,
     ExtractionResult,
-    _admit_operations,
-    _applied_phrases,
-    _drop_forecast_years,
-    _resolve_relative_dates,
-    _target_forecasts,
-    _widen_to_stored_names,
+    admit_operations,
+    applied_phrases,
+    drop_forecast_years,
     extract,
+    resolve_relative_dates,
+    target_forecasts,
+    widen_to_stored_names,
 )
 from dfo_apis.search.reading.model_reads.extracted import (
     MAX_OPERATIONS,
     ExtractedEntity,
     ExtractedOperation,
-    _clamped_variables,
-    _ground_roles,
-    _occurs_in,
     cue_grounded,
     dates_to_request,
+    ground_roles,
+    occurs_in,
     slot_default_answers,
+    variables_clamped_to_cap,
 )
 from dfo_apis.search.reading.words.role_text import Party
 from dfo_apis.search.runtime.clients import llm as clients_llm
@@ -239,7 +239,7 @@ def test_each_entity_widens_at_its_own_occurrence():
         dropped_qualifiers=["unspecified", "countries unspecified"],
     )
 
-    widened = _widen_to_stored_names(query, extraction)
+    widened = widen_to_stored_names(query, extraction)
 
     assert [e.text for e in widened.entities] == [
         "developing countries",
@@ -291,7 +291,7 @@ def test_an_entity_reads_as_the_longer_stored_name_its_span_runs_into(
         dropped_qualifiers=dropped,
     )
 
-    widened = _widen_to_stored_names(query, extraction)
+    widened = widen_to_stored_names(query, extraction)
 
     assert [(e.text, e.span) for e in widened.entities] == [(text, text)]
     assert widened.dropped_qualifiers == kept
@@ -341,7 +341,7 @@ def test_the_role_description_bans_world_knowledge():
     assert '"ODA Kenya Norway" is null for BOTH places' in description
 
 
-# _ground_roles: a role stands only on a cue the query holds
+# ground_roles: a role stands only on a cue the query holds
 
 
 def _entity(text, span=None, role=None, cue=None, variables=()) -> ExtractedEntity:
@@ -386,7 +386,7 @@ def _entity(text, span=None, role=None, cue=None, variables=()) -> ExtractedEnti
     ],
 )
 def test_ground_roles_keeps_a_role_whose_cue_the_query_holds(query, entity):
-    assert _ground_roles(query, [entity], ["aid"]) == [entity]
+    assert ground_roles(query, [entity], ["aid"]) == [entity]
     assert cue_grounded(entity, query)
 
 
@@ -400,7 +400,7 @@ def test_ground_roles_keeps_a_role_whose_cue_the_query_holds(query, entity):
     ],
 )
 def test_ground_roles_drops_a_role_with_no_cue(query, entity):
-    (grounded,) = _ground_roles(query, [entity], ["ODA"])
+    (grounded,) = ground_roles(query, [entity], ["ODA"])
     assert (grounded.role, grounded.cue) == (None, None)
 
 
@@ -439,7 +439,7 @@ def test_ground_roles_drops_a_role_with_no_cue(query, entity):
 )
 def test_ground_roles_keeps_a_role_whose_cue_the_query_does_not_hold(query, entity):
     """The role stays and is read off the measure (`raw_text._states_direction`)."""
-    assert _ground_roles(query, [entity], ["ODA"]) == [entity]
+    assert ground_roles(query, [entity], ["ODA"]) == [entity]
     assert not cue_grounded(entity, query)
 
 
@@ -447,7 +447,7 @@ def test_a_cue_the_query_does_not_hold_credits_no_words():
     """ "to" for Togo in "Togo aid" grounds nowhere, so the trim credits it no words."""
     togo = _entity("Togo", "Togo", "recipient", "to")
     extraction = Extraction(kind="resolution", variables=["aid"], entities=[togo])
-    assert _applied_phrases(extraction, query="Togo aid", date_wording=()) == {("togo",)}
+    assert applied_phrases(extraction, query="Togo aid", date_wording=()) == {("togo",)}
 
 
 @pytest.mark.parametrize(
@@ -460,7 +460,7 @@ def test_an_entity_reads_a_blank_span_as_none(span, expected):
 def test_ground_roles_leaves_an_entity_with_no_role_alone():
     """A cue with no role states nothing, so grounding has nothing to check."""
     entity = _entity("Kenya", "Kenya", cue="nowhere in the query")
-    assert _ground_roles("ODA Kenya", [entity], ["ODA"]) == [entity]
+    assert ground_roles("ODA Kenya", [entity], ["ODA"]) == [entity]
 
 
 @pytest.mark.parametrize(
@@ -483,7 +483,7 @@ def test_ground_roles_reads_an_organisation_before_the_measure_as_lender(
 ):
     """An organisation named straight before a measure word is the source, with its own
     name as cue, whatever role the model gave it."""
-    (grounded,) = _ground_roles(query, [_entity("IMF", "IMF", role, cue)], [variable])
+    (grounded,) = ground_roles(query, [_entity("IMF", "IMF", role, cue)], [variable])
     assert grounded.role == expected
     assert grounded.cue == ("IMF" if expected else None)
 
@@ -494,7 +494,7 @@ def test_ground_roles_logs_query_text_only_at_debug_level(caplog):
     query = "aid to Kenya with a secret-marker-phrase in it"
     entity = _entity("Kenya", "Kenya", "recipient")
     with caplog.at_level(logging.DEBUG, logger="dfo_apis.search.reading.model_reads.extracted"):
-        _ground_roles(query, [entity], [])
+        ground_roles(query, [entity], [])
     (warning,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     (debug,) = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
     assert all(text not in warning for text in ("secret-marker-phrase", "Kenya"))
@@ -568,7 +568,7 @@ def test_ground_roles_logs_how_each_entity_role_settled(
     caplog, query, entities, variables, expected, origin
 ):
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):
-        grounded = _ground_roles(query, entities, variables, origin=origin)
+        grounded = ground_roles(query, entities, variables, origin=origin)
     lines = [
         r.json_fields
         for r in caplog.records
@@ -1020,7 +1020,7 @@ def test_extract_reattaches_on_a_memo_hit_too(monkeypatch):
         )
     )
     client = _MemoCountingClient(answer)
-    monkeypatch.setattr(clients_llm, "_get_client", lambda: client)
+    monkeypatch.setattr(clients_llm, "get_client", lambda: client)
     llm = LLM(memo=LLMMemo(max_bytes=1024 * 1024, max_entry_bytes=256 * 1024, ttl_s=3600.0))
 
     first, _ = _run(extract(query, llm=llm))
@@ -1065,13 +1065,13 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
     from dfo_apis.search.runtime.clients.llm import LLM
 
     seen_lengths: list[int] = []
-    original = model_reads_extracted._variable_preceding
+    original = model_reads_extracted.variable_preceding
 
     def _spy(phrase, variables, normalized_query):
         seen_lengths.append(len(variables))
         return original(phrase, variables, normalized_query)
 
-    monkeypatch.setattr(extract_module, "_variable_preceding", _spy)
+    monkeypatch.setattr(extract_module, "variable_preceding", _spy)
 
     n = settings().max_variables + 20
     query = "an oversized variables query naming type of finance 110"
@@ -1090,7 +1090,7 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
         if second_differs
         else None,
     )
-    monkeypatch.setattr(clients_llm, "_get_client", lambda: client)
+    monkeypatch.setattr(clients_llm, "get_client", lambda: client)
     result, _ = _run(extract(query, llm=LLM(seed=1)))
     extraction = result.extraction
 
@@ -1111,7 +1111,7 @@ def test_clamped_variables_keeps_every_occurrence_of_an_admitted_variable_with_i
     admitted = [f"measure {i}" for i in range(cap - 1)]
     variables = ["GDP", " GDP ", *admitted, "measure past the cap"]
 
-    clamped, positions = _clamped_variables(variables)
+    clamped, positions = variables_clamped_to_cap(variables)
 
     assert clamped == ["GDP", " GDP ", *admitted]
     assert positions == list(range(cap + 1))
@@ -1287,9 +1287,9 @@ def test_extract_refuses_oversized_entities_before_the_role_scan(monkeypatch):
     """More than `max_entities` distinct entities raises before roles are grounded."""
 
     def _must_not_run(*args, **kwargs):
-        raise AssertionError("_ground_roles must not run for a refused extraction")
+        raise AssertionError("ground_roles must not run for a refused extraction")
 
-    monkeypatch.setattr(extract_module, "_ground_roles", _must_not_run)
+    monkeypatch.setattr(extract_module, "ground_roles", _must_not_run)
 
     n = settings().max_entities + 5
     query = "a query naming far too many places"
@@ -1326,13 +1326,13 @@ def test_extract_clears_the_places_of_a_question_past_a_cap_it_does_not_resolve(
     resolution may still answers with its kind, with no entities: the role scan gets an
     empty list."""
     scanned: list[list] = []
-    ground = model_reads_extracted._ground_roles
+    ground = model_reads_extracted.ground_roles
 
     def _recording(query, entities, variables):
         scanned.append(list(entities))
         return ground(query, entities, variables)
 
-    monkeypatch.setattr(extract_module, "_ground_roles", _recording)
+    monkeypatch.setattr(extract_module, "ground_roles", _recording)
     query = "Which of these many places do you cover?"
     names = _many_places()[cap]
     llm = _stub_for(
@@ -1368,9 +1368,9 @@ def test_extract_refuses_oversized_entity_occurrences_before_the_role_scan(monke
     repeated name."""
 
     def _must_not_run(*args, **kwargs):
-        raise AssertionError("_ground_roles must not run for a refused extraction")
+        raise AssertionError("ground_roles must not run for a refused extraction")
 
-    monkeypatch.setattr(extract_module, "_ground_roles", _must_not_run)
+    monkeypatch.setattr(extract_module, "ground_roles", _must_not_run)
 
     n = settings().max_entity_occurrences + 1
     query = "population in Kenya repeated far too many times"
@@ -1805,7 +1805,7 @@ def test_drop_forecast_years_removes_dates_wholly_after_today():
         _date("range", None, "2030"),
         _date("latest"),
     ]
-    extraction, by_variable = _drop_forecast_years(
+    extraction, by_variable = drop_forecast_years(
         _with_dates(dates), _admitted("forecast"), today_year=2026
     )
     assert extraction.dates == dates[3:]
@@ -1817,7 +1817,7 @@ def test_drop_forecast_years_keeps_a_date_past_the_target_bound():
     in the window; a range reaching past the bound stays whole."""
     past = MAX_FORECAST_TARGET_YEAR + 1
     dates = [_date("point", "2030"), _date("point", str(past)), _date("range", "2030", str(past))]
-    extraction, by_variable = _drop_forecast_years(
+    extraction, by_variable = drop_forecast_years(
         _with_dates(dates), _admitted("forecast"), today_year=2026
     )
     assert extraction.dates == dates[1:]
@@ -1846,8 +1846,8 @@ def test_drop_forecast_years_leaves_dates_without_a_forecast():
     dates = [_date("point", "2030")]
     extraction = _with_dates(dates)
     admitted = _admitted("growth", "explain")
-    assert _drop_forecast_years(extraction, admitted, today_year=2026) == (extraction, {})
-    assert _drop_forecast_years(extraction, {}, today_year=2026) == (extraction, {})
+    assert drop_forecast_years(extraction, admitted, today_year=2026) == (extraction, {})
+    assert drop_forecast_years(extraction, {}, today_year=2026) == (extraction, {})
 
 
 def test_drop_forecast_years_keeps_a_year_another_variable_asks_for():
@@ -1856,7 +1856,7 @@ def test_drop_forecast_years_keeps_a_year_another_variable_asks_for():
     dates = [_date("point", "2050"), _date("range", "2010", "2020")]
     extraction = Extraction(kind="resolution", variables=["aid", "population"], dates=dates)
 
-    kept, by_variable = _drop_forecast_years(extraction, _admitted("forecast"), today_year=2026)
+    kept, by_variable = drop_forecast_years(extraction, _admitted("forecast"), today_year=2026)
 
     assert kept is extraction
     assert by_variable == {"aid": dates[1:]}
@@ -1867,7 +1867,7 @@ def test_drop_forecast_years_removes_the_year_when_every_variable_forecasts():
     extraction = Extraction(kind="resolution", variables=["aid", "population"], dates=dates)
     forecast = (Operation(verb="forecast", phrase="forecast"),)
 
-    kept, by_variable = _drop_forecast_years(
+    kept, by_variable = drop_forecast_years(
         extraction, {"aid": forecast, "population": forecast}, today_year=2026
     )
 
@@ -1878,7 +1878,7 @@ def test_drop_forecast_years_removes_the_year_when_every_variable_forecasts():
 def test_target_forecasts_sets_the_latest_future_year_on_each_forecast():
     """The target is the latest year after today's in the dates; other verbs keep none."""
     dates = [_date("point", "2040"), _date("range", "2010", "2050"), _date("latest")]
-    targeted = _target_forecasts(
+    targeted = target_forecasts(
         _with_dates(dates), _admitted("forecast", "growth"), today_year=2026
     )
     assert targeted == {
@@ -1911,18 +1911,18 @@ def test_a_range_gives_a_forecast_its_later_bound_or_no_target(start, end, targe
     `MAX_FORECAST_TARGET_YEAR` it is no target, the earlier bound does not stand in
     for it, and the range stays in the dates."""
     extraction = _with_dates([_date("range", start, end)])
-    targeted = _target_forecasts(extraction, _admitted("forecast"), today_year=2026)
+    targeted = target_forecasts(extraction, _admitted("forecast"), today_year=2026)
     assert targeted == {"aid": (Operation(verb="forecast", phrase="forecast", target_year=target),)}
-    remaining, _ = _drop_forecast_years(extraction, targeted, today_year=2026)
+    remaining, _ = drop_forecast_years(extraction, targeted, today_year=2026)
     assert remaining.dates == (extraction.dates if kept else [])
 
 
 def test_target_forecasts_reads_each_date_on_its_own():
     """Points 2050 and 2300: 2050 is the target, and 2300 stays in the dates."""
     extraction = _with_dates([_date("point", "2050"), _date("point", "2300")])
-    targeted = _target_forecasts(extraction, _admitted("forecast"), today_year=2026)
+    targeted = target_forecasts(extraction, _admitted("forecast"), today_year=2026)
     assert targeted == {"aid": (Operation(verb="forecast", phrase="forecast", target_year=2050),)}
-    remaining, _ = _drop_forecast_years(extraction, targeted, today_year=2026)
+    remaining, _ = drop_forecast_years(extraction, targeted, today_year=2026)
     assert [d.start for d in remaining.dates] == ["2300"]
 
 
@@ -1947,14 +1947,14 @@ def test_extract_gives_no_target_to_a_forecast_over_a_range_ending_past_the_boun
 def test_target_forecasts_prefers_the_year_the_forecast_phrase_names():
     """A phrase carrying its own year ("in 2030") targets it over a query-wide date."""
     admitted = {"aid": (Operation(verb="forecast", phrase="in 2030"),)}
-    targeted = _target_forecasts(_with_dates([_date("point", "2050")]), admitted, today_year=2026)
+    targeted = target_forecasts(_with_dates([_date("point", "2050")]), admitted, today_year=2026)
     assert targeted == {"aid": (Operation(verb="forecast", phrase="in 2030", target_year=2030),)}
 
 
 def test_target_forecasts_leaves_a_forecast_naming_no_future_year_untargeted():
     admitted = _admitted("forecast")
     dates = [_date("point", "2026"), _date("range", "2010", "2020"), _date("latest")]
-    assert _target_forecasts(_with_dates(dates), admitted, today_year=2026) == admitted
+    assert target_forecasts(_with_dates(dates), admitted, today_year=2026) == admitted
 
 
 @pytest.mark.parametrize(
@@ -1973,7 +1973,7 @@ def test_target_forecasts_reads_a_year_whatever_sits_beside_its_digits(phrase, t
     """A year is a run of exactly four digits, so a letter, a suffix or a script
     written without spaces beside it does not hide it."""
     admitted = {"aid": (Operation(verb="forecast", phrase=phrase),)}
-    targeted = _target_forecasts(_with_dates([]), admitted, today_year=2026)
+    targeted = target_forecasts(_with_dates([]), admitted, today_year=2026)
     assert targeted == {"aid": (Operation(verb="forecast", phrase=phrase, target_year=target),)}
 
 
@@ -1985,14 +1985,14 @@ def test_target_forecasts_takes_a_number_past_the_bound_for_no_year(phrase):
     """A four-digit number past the wire bound is a count, and a longer digit run holds
     no year, so the query's date gives the target."""
     admitted = {"aid": (Operation(verb="forecast", phrase=phrase),)}
-    targeted = _target_forecasts(_with_dates([_date("point", "2030")]), admitted, today_year=2026)
+    targeted = target_forecasts(_with_dates([_date("point", "2030")]), admitted, today_year=2026)
     assert targeted == {"aid": (Operation(verb="forecast", phrase=phrase, target_year=2030),)}
 
 
 def test_target_forecasts_reads_no_date_past_the_bound():
     admitted = _admitted("forecast")
     dates = [_date("point", "5000"), _date("point", "12000")]
-    assert _target_forecasts(_with_dates(dates), admitted, today_year=2026) == admitted
+    assert target_forecasts(_with_dates(dates), admitted, today_year=2026) == admitted
 
 
 @pytest.mark.parametrize(
@@ -2162,7 +2162,7 @@ def test_admit_operations_returns_a_dated_forecast_year_to_dates(query, phrase, 
     returns to `dates` once, the current year included."""
     extraction = _nigeria_1999(_op("forecast", 0, phrase), dates)
 
-    admitted, operations = _admit_operations(query, extraction, today_year=2026)
+    admitted, operations = admit_operations(query, extraction, today_year=2026)
 
     assert operations == {}
     assert admitted.operations == []
@@ -2183,10 +2183,10 @@ def test_admit_operations_keeps_a_forecast_naming_no_dated_year_alone(query, phr
     admitted and adds no date."""
     extraction = _nigeria_1999(_op("forecast", 0, phrase), [])
 
-    admitted, operations = _admit_operations(query, extraction, today_year=2026)
+    admitted, operations = admit_operations(query, extraction, today_year=2026)
 
     assert admitted.dates == []
-    targeted = _target_forecasts(admitted, operations, today_year=2026)
+    targeted = target_forecasts(admitted, operations, today_year=2026)
     assert targeted == {
         "education aid": (Operation(verb="forecast", phrase=phrase, target_year=target),)
     }
@@ -2318,7 +2318,7 @@ def test_extract_drops_an_unspaced_operation_phrase_not_in_the_query(query, phra
     ],
 )
 def test_occurs_in_finds_a_piece_between_word_edges_or_unspaced_script(phrase, query):
-    assert _occurs_in(phrase, query)
+    assert occurs_in(phrase, query)
 
 
 @pytest.mark.parametrize(
@@ -2346,7 +2346,7 @@ def test_occurs_in_finds_a_piece_between_word_edges_or_unspaced_script(phrase, q
 def test_occurs_in_finds_a_number_with_its_separators_as_one_piece(phrase, query):
     """A "." or "," between two digits joins a number, so "10,000" and "2.5" are matched
     whole, in fullwidth form too; a separator with no digit after it joins nothing."""
-    assert _occurs_in(phrase, query)
+    assert occurs_in(phrase, query)
 
 
 @pytest.mark.parametrize(
@@ -2370,7 +2370,7 @@ def test_occurs_in_refuses_a_number_the_query_extends(phrase, query):
     """A number is absent from a longer one on either side, whether the query carries
     it on with digits or with a separator and digits. "2020,2021" reads as one number,
     since the text alone does not tell two years from a decimal comma."""
-    assert not _occurs_in(phrase, query)
+    assert not occurs_in(phrase, query)
 
 
 @pytest.mark.parametrize(
@@ -2437,7 +2437,7 @@ def test_occurs_in_refuses_a_piece_that_cuts_a_spaced_script_word(phrase, query)
     the phrase is in; Hangul is spaced, so a numeral with its counter attached is one
     word; a phrase of punctuation has no piece; a digit beside a group or decimal
     separator is part of a longer number; "_" is a word character."""
-    assert not _occurs_in(phrase, query)
+    assert not occurs_in(phrase, query)
 
 
 def test_extract_drops_a_mixed_script_phrase_whose_number_the_query_extends():
@@ -3125,7 +3125,7 @@ def test_resolve_relative_dates_reads_the_wording_against_the_current_year(
     dates, resolved, warning_codes
 ):
     extraction = Extraction(kind="resolution", variables=["aid"], dates=dates)
-    out, warnings, _ = _resolve_relative_dates(extraction, current_year=2026)
+    out, warnings, _ = resolve_relative_dates(extraction, current_year=2026)
     # A resolved date dumps without `relative`, as the wire and the response cache keys read it,
     # and a span counted back states the years it trails.
     assert [d.model_dump(mode="json") for d in out.dates] == resolved

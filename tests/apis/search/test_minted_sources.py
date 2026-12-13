@@ -686,17 +686,17 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The first menu builds each other dataset's rows once (`build_target_rows`), each
-    served family's antichain (`measure_election._family_served`) and each member set's held
+    served family's antichain (`measure_election.family_served`) and each member set's held
     codes (`measure_families._members_held_codes`); a second menu of the same release builds
     none of them and mints the same rows."""
     origin = _ORIGINS["oda-to-kenya"]()
     monkeypatch.setattr(mint_module, "_TARGET_ROWS", weakref.WeakKeyDictionary())
-    monkeypatch.setattr(measure_families, "_served_cache", {})
-    monkeypatch.setattr(measure_election, "_served_cache", {})
+    monkeypatch.setattr(measure_families, "served_cache", {})
+    monkeypatch.setattr(measure_election, "served_cache", {})
     monkeypatch.setattr(
         measure_families,
-        "_held_codes_memo",
-        per_index(lambda _index: LruMemo(measure_families._HELD_CODES_SIZE)),
+        "held_codes_memo",
+        per_index(lambda _index: LruMemo(measure_families.HELD_CODES_SIZE)),
     )
     built: list[str] = []
 

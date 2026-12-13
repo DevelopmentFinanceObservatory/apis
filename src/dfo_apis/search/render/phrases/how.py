@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import Slot, SlotValue
 from dfo_apis.search.render.phrases.labels import (
-    _already_named_in,
-    _binding_values,
-    _humanize_ref,
+    already_named_in,
+    binding_values,
+    humanize_ref,
     join_labels,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -37,7 +37,7 @@ def _implied_properties(
     """The how properties whose one shared value another shared value implies, so the
     sentence omits it: the guarantee status "public or publicly guaranteed" beside a
     public-sector debtor type."""
-    shared = _shared_constraint_values(slots, open_axis_facts)
+    shared = shared_constraint_values(slots, open_axis_facts)
     debtor = shared.get(_DEBTOR_TYPE)
     if debtor is None or shared.get(_GUARANTEE_STATUS) != _PUBLIC_OR_PUBLICLY_GUARANTEED:
         return frozenset()
@@ -47,7 +47,7 @@ def _implied_properties(
     return frozenset({_GUARANTEE_STATUS}) if public else frozenset()
 
 
-def _is_adjectival(slot: Slot) -> bool:
+def is_adjectival(slot: Slot) -> bool:
     """Whether a how-slot's constraint property reads as a pre-noun modifier."""
     prop_dcid = slot.key.property.ref if slot.key.property else None
     return prop_dcid is not None and HOW_CONNECTIVES.get(prop_dcid) == ""
@@ -98,7 +98,7 @@ def how_values(
 
     ``graph_name`` is the measure's graph name when one states the measure, None when an
     authored noun or measure label does. Only a graph name is read as text, and a value
-    label it already contains (`_already_named_in`) is omitted.
+    label it already contains (`already_named_in`) is omitted.
 
     Process declared slots and ``open_axis_facts`` together. An open fact with one
     agreed value states that humanised value, unless ``used_sv_name`` folds it as it
@@ -134,7 +134,7 @@ def how_values(
 
     for slot in how_slots:
         prop_dcid = slot.key.property.ref if slot.key.property else None
-        values = _binding_values(slot.binding)
+        values = binding_values(slot.binding)
         if not values:
             unresolved_props.append(prop_dcid)
             continue
@@ -145,7 +145,7 @@ def how_values(
         if prop_dcid in implied and not silent:
             entries.append((sort_key, HowValue(prop_dcid, "", "", slot)))
             continue
-        if _is_adjectival(slot):
+        if is_adjectival(slot):
             text = (
                 "" if silent else _adjectival_fold_text(values, graph_name, bypass_boolean=is_kept)
             )
@@ -264,7 +264,7 @@ def _how_member_text(
         label = value.literal
     else:
         return None
-    return None if graph_name is not None and _already_named_in(label, graph_name) else label
+    return None if graph_name is not None and already_named_in(label, graph_name) else label
 
 
 def _named_by_graph_name(
@@ -275,7 +275,7 @@ def _named_by_graph_name(
     prop_dcid: str | None = None,
     property_label: str | None = None,
 ) -> bool:
-    """Whether the graph name already names every member (`_already_named_in`), so the
+    """Whether the graph name already names every member (`already_named_in`), so the
     noun says the whole value. A boolean member the filter drops is named by nothing."""
     if graph_name is None or not values:
         return False
@@ -287,7 +287,7 @@ def _named_by_graph_name(
             prop_dcid=prop_dcid,
             property_label=property_label,
         )
-        if label is None or not _already_named_in(label, graph_name):
+        if label is None or not already_named_in(label, graph_name):
             return False
     return True
 
@@ -299,7 +299,7 @@ def _how_value_text(
     one, its humanised dcid."""
     return how_value_text(
         dcid,
-        _humanize_ref(dcid, label),
+        humanize_ref(dcid, label),
         prop=prop_dcid,
         property_label=property_label,
         index=get_index(),
@@ -319,7 +319,7 @@ def _adjectival_fold_text(
     return join_labels(labels)
 
 
-def _shared_constraint_values(
+def shared_constraint_values(
     slots: list[Slot], open_axis_facts: Sequence[OpenConstraintAxisFact]
 ) -> dict[str, str]:
     """Return the constraint values every served member shares, property dcid to value dcid.
@@ -330,7 +330,7 @@ def _shared_constraint_values(
     """
     shared: dict[str, str] = {}
     for slot in slots:
-        values = _binding_values(slot.binding)
+        values = binding_values(slot.binding)
         if slot.key.axis == "how" and slot.key.property and len(values) == 1:
             ref = values[0].ref
             if ref is not None:

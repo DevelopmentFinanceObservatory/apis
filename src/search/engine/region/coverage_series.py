@@ -26,7 +26,7 @@ from dfo_apis.search.families.series.member_facts import (
 )
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    _bound_value_filter_facts,
+    bound_value_filter_facts,
 )
 from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
@@ -41,7 +41,7 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.materialise.role_scope import _COVERAGE_ROLE_FOR_AXIS
+from dfo_apis.search.retrieval.materialise.role_scope import COVERAGE_ROLE_FOR_AXIS
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.region.place_set import PlaceSet
@@ -70,9 +70,9 @@ def _held_query(
     axis, keyed by coverage role. `None` when no flow axis binds a place or the coverage
     index contains none of `variables`."""
     by_role = {
-        _COVERAGE_ROLE_FOR_AXIS[axis]: frozenset(dcids)
+        COVERAGE_ROLE_FOR_AXIS[axis]: frozenset(dcids)
         for axis, dcids in bound.items()
-        if axis in _COVERAGE_ROLE_FOR_AXIS and dcids
+        if axis in COVERAGE_ROLE_FOR_AXIS and dcids
     }
     covered = [dcid for dcid in variables if coverage.covers(dcid)]
     if not by_role or not covered:
@@ -135,7 +135,7 @@ def _elected_members(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> dict[str, MemberFacts]:
     """The members of `shape`'s family no value of `bindings` contradicts
-    (`bound_values._bound_value_filter_facts`). The family is the rows its part may answer
+    (`bound_values.bound_value_filter_facts`). The family is the rows its part may answer
     from (`part_member_rows`), else its recalled members."""
     rows = part_member_rows(shape, get_index())
     members: dict[str, MemberFacts] = (
@@ -143,7 +143,7 @@ def _elected_members(
         if rows
         else {dcid: ArcsMemberFacts(arcs=arcs) for dcid, arcs in (shape.sv_arc_facts or {}).items()}
     )
-    return _bound_value_filter_facts(members, bound_values_from_bindings(bindings))
+    return bound_value_filter_facts(members, bound_values_from_bindings(bindings))
 
 
 def _family_at(
@@ -162,7 +162,7 @@ def _family_at(
             for dcid in (*place_set.dcids("default"), *place_set.dcids("members"))
         ]
         for axis, placed in sets.items()
-        if axis in _COVERAGE_ROLE_FOR_AXIS
+        if axis in COVERAGE_ROLE_FOR_AXIS
     }
     return list(elected), bound
 
@@ -178,7 +178,7 @@ def holds_series(
     on each role, within the part's requested years (`series_held`). A set gives its node
     and its members. The family is the rows its part may answer from (`part_member_rows`),
     else its recalled members, less those asserting a value `bindings` does not bind
-    (`bound_values._bound_value_filter_facts`). `None` when no flow role binds a place or
+    (`bound_values.bound_value_filter_facts`). `None` when no flow role binds a place or
     the coverage index has no such member."""
     variables, bound = _family_at(state, shape, sets, bindings)
     return series_held(

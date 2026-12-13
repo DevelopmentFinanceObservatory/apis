@@ -33,7 +33,7 @@ from dfo_data_tools.indexes.unit_words.unit_class import is_known_non_currency, 
 logger = logging.getLogger(__name__)
 
 
-def _graph_currency(
+def graph_currency(
     graph: EngineGraphClient, unit_dcid: str, *, deadline: float | None
 ) -> str | None:
     """The ISO 4217 code `unit_dcid` is denominated in, or None (`_graph_currency_read`).
@@ -76,7 +76,7 @@ def unit_currency(
     untyped is read from the graph's currency units within the absolute monotonic
     `deadline`. An expired deadline raises. Any other failed read names no currency.
     """
-    return _graph_currency(graph, unit_dcid, deadline=deadline)
+    return graph_currency(graph, unit_dcid, deadline=deadline)
 
 
 PRICES_UNREAD: Final = "unread"
@@ -101,7 +101,7 @@ def unit_prices(
     """The price basis of observations served in `unit_dcid`, under the `measurementQualifier`
     `qualifier` of its `StatVar`, by the rule `satisfies` reads, with whether the data states
     it. A unit the registry prices (`Money`) gives its price basis. A chained unit uses constant prices.
-    Any other currency unit (`_graph_currency`) is in the prices a priced qualifier states
+    Any other currency unit (`graph_currency`) is in the prices a priced qualifier states
     (`PRICES_BY_QUALIFIER`: `Nominal` current, `RealValue` constant), else in current prices
     the rule infers. A PPP or international-dollar unit is money in the prices a priced
     qualifier states. None for a unit that is no money, and for a PPP unit whose qualifier
@@ -148,7 +148,7 @@ def satisfies(
         )
     if not _is_current_no_base_year(request):
         return False
-    return _graph_currency(graph, unit_dcid, deadline=deadline) == request.currency
+    return graph_currency(graph, unit_dcid, deadline=deadline) == request.currency
 
 
 def admits(

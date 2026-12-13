@@ -11,8 +11,8 @@ from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_apis.search.render.parts.no_data import (
-    _GENERIC_NO_DATA,
-    _NO_DATA_PHRASES,
+    GENERIC_NO_DATA,
+    NO_DATA_PHRASES,
     no_data_phrase,
     no_data_sentence_plan,
 )
@@ -110,8 +110,8 @@ def test_no_data_phrase_is_distinct_for_every_reason():
 
 def test_no_data_phrase_unknown_code_falls_back():
     phrase = no_data_phrase("some_future_unknown_code")  # ty: ignore[invalid-argument-type]  # intentionally out-of-type to exercise runtime fallback
-    assert phrase == _GENERIC_NO_DATA
-    assert phrase not in _NO_DATA_PHRASES.values()
+    assert phrase == GENERIC_NO_DATA
+    assert phrase not in NO_DATA_PHRASES.values()
 
 
 # ---------------------------------------------------------------------------
@@ -735,7 +735,7 @@ def test_no_data_phrase_qualifier_not_bound_ignores_bound_entries():
     ]
     assert (
         no_data_phrase("qualifier_not_bound", qualifier_terms=qualifiers)
-        == (_NO_DATA_PHRASES["qualifier_not_bound"])
+        == (NO_DATA_PHRASES["qualifier_not_bound"])
     )
 
 

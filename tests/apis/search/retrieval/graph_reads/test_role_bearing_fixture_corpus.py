@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.families.series.facts import _dcids_for
+from dfo_apis.search.families.series.facts import dcids_for
 from dfo_apis.search.families.shape import is_role_bearing
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from tests.fixtures import FakeGraph, _load_json
@@ -26,7 +26,7 @@ def _role_declaring_dcids(nodes: dict) -> dict[str, list[str]]:
         if not isinstance(node, dict):
             continue
         arcs = node.get("arcs") or {}
-        roles = _dcids_for(arcs, "observationProperties")
+        roles = dcids_for(arcs, "observationProperties")
         if roles:
             declared[dcid] = roles
     return declared
@@ -41,7 +41,7 @@ def _stat_variable_dcids(nodes: dict) -> list[str]:
         if node.get("type") == "StatisticalVariable":
             dcids.append(dcid)
             continue
-        if "StatisticalVariable" in _dcids_for(node.get("arcs") or {}, "typeOf"):
+        if "StatisticalVariable" in dcids_for(node.get("arcs") or {}, "typeOf"):
             dcids.append(dcid)
     return dcids
 

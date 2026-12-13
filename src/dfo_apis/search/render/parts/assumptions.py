@@ -65,7 +65,7 @@ from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
 from dfo_apis.search.render.heading import Heading, heading_for
-from dfo_apis.search.render.phrases.labels import _humanize_ref, join_labels
+from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -224,7 +224,7 @@ def _name_corrected(entity: ResolvedEntity, *, asked: str) -> Assumption | None:
 
 def _entity_label(entity: ResolvedEntity) -> str:
     """The name the answer shows for `entity`: its label, else its dcid's readable tail."""
-    return _humanize_ref(entity.ref, entity.label)
+    return humanize_ref(entity.ref, entity.label)
 
 
 def _defaulted_values(slot_filter: ResolvedFilter) -> set[str]:
@@ -279,7 +279,7 @@ def declared_default_text(slot_filter: ResolvedFilter) -> str:
         labels.append(
             row.label
             if row is not None
-            else without_property_suffix(_humanize_ref(value.ref, value.label), property_label)
+            else without_property_suffix(humanize_ref(value.ref, value.label), property_label)
         )
     return join_labels(labels)
 

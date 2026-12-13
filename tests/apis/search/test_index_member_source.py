@@ -40,9 +40,9 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSch
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard_members import (
-    _admit_standard_members,
-    _AdmittedStandardMembers,
-    _elect_family,
+    AdmittedStandardMembers,
+    admit_standard_members,
+    elect_family,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
@@ -350,7 +350,7 @@ def test_shape_member_facts_matches_the_mint_family_for_a_named_source():
     ids=["crs", "imputed", "imputed-source-named"],
 )
 def test_standard_election_keeps_the_members_the_mint_serves(identity: dict, member_count: int):
-    """`_elect_family` reduces the elected dataset's rows with the mint's reducer, so the
+    """`elect_family` reduces the elected dataset's rows with the mint's reducer, so the
     members Search elects among are the mint's shapes."""
     member_facts, _ = shape_member_facts(*_education_shape(identity))
     stated = {
@@ -359,7 +359,7 @@ def test_standard_election_keeps_the_members_the_mint_serves(identity: dict, mem
         if slot["binding"]["state"] == "value"
     }
 
-    family = _elect_family(list(member_facts), member_facts, stated)
+    family = elect_family(list(member_facts), member_facts, stated)
 
     assert set(family.order) == _mint_family(identity)
     assert len(family.order) == member_count
@@ -461,12 +461,12 @@ def test_the_resolver_reads_the_dataset_a_source_binding_names():
     assert result.member_facts is not None
     assert set(result.member_facts) == family
 
-    admitted = _admit_standard_members(
+    admitted = admit_standard_members(
         dataclasses.replace(shape, declared_roles=None),
         [*bindings, source_binding(IMPUTED_PROVENANCE)],
         (),
     )
-    assert isinstance(admitted, _AdmittedStandardMembers)
+    assert isinstance(admitted, AdmittedStandardMembers)
     assert set(admitted.member_facts) == family
 
 

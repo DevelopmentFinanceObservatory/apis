@@ -249,11 +249,11 @@ def build_client(
         raise JevError(None, "invalid_request") from exc
 
 
-_CLIENT: AsyncTypeSafeClient | None = None
+CLIENT: AsyncTypeSafeClient | None = None
 _CLIENT_LOCK = threading.Lock()
-_BREAKER = CircuitBreaker()
+BREAKER = CircuitBreaker()
 # The running loop's Jev request semaphore. An asyncio semaphore serves one loop.
-_SEMAPHORES: LoopLocal[asyncio.Semaphore] = LoopLocal()
+SEMAPHORES: LoopLocal[asyncio.Semaphore] = LoopLocal()
 
 
 def _binder_slots(settings: SearchSettings) -> int:
@@ -280,11 +280,11 @@ class JevLane:
 
 
 def _client(settings: SearchSettings) -> AsyncTypeSafeClient:
-    global _CLIENT
+    global CLIENT
     with _CLIENT_LOCK:
-        if _CLIENT is None:
-            _CLIENT = build_client(settings)
-        return _CLIENT
+        if CLIENT is None:
+            CLIENT = build_client(settings)
+        return CLIENT
 
 
 def _jev_error(exc: TypeSafeError) -> JevError:
@@ -448,8 +448,8 @@ async def ask(
     """
     chunks = split_questions(state, questions)
     # Read at call time, so a test that installs a fresh default breaker or slots reaches it.
-    breaker = lane.breaker if lane is not None else _BREAKER
-    semaphores = lane.semaphores if lane is not None else _SEMAPHORES
+    breaker = lane.breaker if lane is not None else BREAKER
+    semaphores = lane.semaphores if lane is not None else SEMAPHORES
     slots = lane.slots(settings) if lane is not None else settings.jev_max_concurrency
     probe = breaker.enter()
     ok: bool | None = None

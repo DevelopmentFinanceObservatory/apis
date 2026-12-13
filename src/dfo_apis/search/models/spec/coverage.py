@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.entity import _is_none
+from dfo_apis.search.models.terms.entity import is_none
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 
 # ---------------------------------------------------------------------------
@@ -20,7 +20,7 @@ class BreadthDim(StrictModel):
     count: int = Field(description="e.g. 36, 22, 3")
     residual_count: int | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "on an open role's dimension, how many of `count` are residual members "
             "(party_kind residual), counted as RoleAxisFact.residual_count counts them, so "
@@ -287,7 +287,7 @@ class Headline(StrictModel):
 
     missing_year: MissingYear | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "for a latest window, the series the answer reads with no value in `year` and "
             "the span of their own latest years before it, so '2023 is the latest year with "

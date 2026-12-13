@@ -1,5 +1,5 @@
 """`bound_values_from_bindings` covers empty values, missing properties, excluded kinds, and
-collisions where the later binding wins. The family memo (`_resolved_family`) keeps one entry
+collisions where the later binding wins. The family memo (`resolved_family`) keeps one entry
 per deciding query and stays within its row bound.
 """
 
@@ -15,7 +15,7 @@ from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
 )
 from dfo_apis.search.families.values.measure_families import (
-    _resolved_family,
+    resolved_family,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingEvidence,
@@ -203,10 +203,10 @@ def test_an_unbound_slot_no_row_declares_shares_the_familys_memo_entry():
     index = get_index()
     widened = replace(_EDU_ODA, slots={**_EDU_ODA.slots, "undeclaredProperty": ("unbound",)})
 
-    family = _resolved_family(index, _EDU_ODA)
+    family = resolved_family(index, _EDU_ODA)
 
     assert family is not None and len(family.rows) == 15
-    assert _resolved_family(index, widened) is family
+    assert resolved_family(index, widened) is family
 
 
 @pytest.mark.parametrize(
@@ -220,14 +220,14 @@ def test_an_unbound_slot_no_row_declares_shares_the_familys_memo_entry():
 def test_the_family_memo_holds_at_most_its_row_bound(monkeypatch, headroom, between, kept):
     """With room for 15 rows the education family stays memoised. A bound below its size
     keeps it out, and a later one-row family evicts it."""
-    monkeypatch.setattr(measure_families, "_FAMILY_CACHE_ROWS", 15 + headroom)
+    monkeypatch.setattr(measure_families, "FAMILY_CACHE_ROWS", 15 + headroom)
     index = get_index()
 
-    first = _resolved_family(index, _EDU_ODA)
+    first = resolved_family(index, _EDU_ODA)
     if between is not None:
-        _resolved_family(index, between)
+        resolved_family(index, between)
 
-    assert (_resolved_family(index, _EDU_ODA) is first) is kept
+    assert (resolved_family(index, _EDU_ODA) is first) is kept
 
 
 def test_a_memo_key_has_a_fixed_size_and_one_entry_per_query():
@@ -239,9 +239,9 @@ def test_a_memo_key_has_a_fixed_size_and_one_entry_per_query():
 
     assert len(family_query_digest(huge)) == len(family_query_digest(_EDU_ODA)) == 32
 
-    first = _resolved_family(index, _EDU_ODA)
-    second = _resolved_family(index, _EDU_ODA_PROJECTS)
-    memo = measure_families._index_family_cache[id(index)]
+    first = resolved_family(index, _EDU_ODA)
+    second = resolved_family(index, _EDU_ODA_PROJECTS)
+    memo = measure_families.index_family_cache[id(index)]
 
     assert first is not second
     assert len(memo.families) == 2
@@ -292,7 +292,7 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     for cache in (
         members.five_tuple_rows_cache,
         members.five_tuple_facts_cache,
-        measure_families._index_five_tuples_cache,
+        measure_families.index_five_tuples_cache,
     ):
         cache.pop(id(index), None)
 
@@ -310,4 +310,4 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     assert five_tuples
     for five_tuple in five_tuples:
         members.five_tuple_facts(index, five_tuple)
-    assert measure_families._index_five_tuples(index)
+    assert measure_families.index_five_tuples(index)

@@ -143,7 +143,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -988,7 +988,7 @@ async def handle(
         )
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
-            await _cancel_trailing_tasks([answered])
+            await cancel_trailing_tasks([answered])
             return refused
         if composite:
             # Streamed, its closure launches with the other trailing tasks
@@ -1126,9 +1126,7 @@ async def handle(
         # Timeout fails the request instead of replacing a resolved part with no-data. A
         # promote that ran no full read ends by its reads' deadline, `params.deadline`.
         resolved = (
-            await _await_bounded(_gather_all(), deadline=full_read_deadline)
-            if promote_tasks
-            else []
+            await await_bounded(_gather_all(), deadline=full_read_deadline) if promote_tasks else []
         )
         if replay_task is not None:
             replayed = await replay_task

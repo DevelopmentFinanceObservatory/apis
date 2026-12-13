@@ -207,8 +207,8 @@ def router_lane() -> JevLane:
 
 
 # The router's Jev call. Tests replace it with a fake.
-_ask: Ask = jev_client.ask
-_LANE = router_lane()
+ask: Ask = jev_client.ask
+LANE = router_lane()
 
 MEMO_SIZE = 4096
 
@@ -242,7 +242,7 @@ class _VerdictMemo:
 
 _MEMO = _VerdictMemo()
 # Keep references to calls that outlive the routing decision.
-_BACKGROUND: set[asyncio.Task[_Answered | _Failed]] = set()
+BACKGROUND: set[asyncio.Task[_Answered | _Failed]] = set()
 
 
 def clear_memo() -> None:
@@ -310,8 +310,8 @@ class JevRead:
         if (memo := _MEMO.get(key)) is not None:
             return cls(None, memo)
         task = asyncio.create_task(_read(query, key=key, questions=routing.questions))
-        _BACKGROUND.add(task)
-        task.add_done_callback(_BACKGROUND.discard)
+        BACKGROUND.add(task)
+        task.add_done_callback(BACKGROUND.discard)
         return cls(task, None)
 
     def outcome(self) -> JevOutcome:
@@ -338,12 +338,12 @@ async def _read(
         return round((time.perf_counter() - started) * 1000)
 
     try:
-        response = await _ask(
+        response = await ask(
             questions.state(query),
             questions.questions,
             settings=config.settings(),
             model=questions.model,
-            lane=_LANE,
+            lane=LANE,
         )
         probability = questions.studio_probability(response)
     except JevError as exc:

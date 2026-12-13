@@ -11,7 +11,7 @@ import pytest
 import dfo_apis.search.retrieval.clients.sdmx as sdmx_module
 from dfo_apis.search.retrieval.clients.sdmx import (
     LiveSdmxClient,
-    _facets_from_sdmx_rows,
+    facets_from_sdmx_rows,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
@@ -98,7 +98,7 @@ def _row(**overrides: object) -> SdmxObservation:
 
 def test_facets_from_rows_single_facet_groups_all_rows_together():
     rows = [_row(time_period="2019", value="10"), _row(time_period="2020", value="20")]
-    facets = _facets_from_sdmx_rows(rows)
+    facets = facets_from_sdmx_rows(rows)
     assert len(facets) == 1
     facet = facets[0]
     assert facet.dates == ("2019", "2020")
@@ -118,7 +118,7 @@ def test_facets_from_rows_splits_by_distinct_facet_id():
         _row(facet_id="facet1", time_period="2020"),
         _row(facet_id="facet2", time_period="2020", unit="EUR"),
     ]
-    facets = _facets_from_sdmx_rows(rows)
+    facets = facets_from_sdmx_rows(rows)
     assert len(facets) == 2
     assert {f.unit for f in facets} == {"USDollar", "EUR"}
     # role_series filters by each Facet's id, on the wire and in the fake.
@@ -131,16 +131,16 @@ def test_facets_from_rows_same_facet_id_disagreeing_unit_raises():
         _row(facet_id="facet1", unit="EUR"),
     ]
     with pytest.raises(GraphInfraError, match="facet1"):
-        _facets_from_sdmx_rows(rows)
+        facets_from_sdmx_rows(rows)
 
 
 def test_facets_from_rows_empty_rows_returns_empty_list():
-    assert _facets_from_sdmx_rows([]) == []
+    assert facets_from_sdmx_rows([]) == []
 
 
 def test_facets_from_rows_carries_scaling_factor_through():
     rows = [_row(scaling_factor="100"), _row(scaling_factor="100", time_period="2021")]
-    facets = _facets_from_sdmx_rows(rows)
+    facets = facets_from_sdmx_rows(rows)
     assert len(facets) == 1
     assert facets[0].scaling_factor == "100"
 
@@ -151,7 +151,7 @@ def test_facets_from_rows_same_facet_id_disagreeing_scaling_factor_raises():
         _row(facet_id="facet1", scaling_factor="1000"),
     ]
     with pytest.raises(GraphInfraError, match="facet1"):
-        _facets_from_sdmx_rows(rows)
+        facets_from_sdmx_rows(rows)
 
 
 # LiveSdmxClient.role_series request shape, guards, and caps.
@@ -263,7 +263,7 @@ def test_role_series_splits_across_requests_when_facet_ids_exceed_url_budget(mon
 
     def _chunk_count(candidate_budget: int) -> int | None:
         try:
-            chunks = sdmx_module._split_facet_ids_for_request(
+            chunks = sdmx_module.split_facet_ids_for_request(
                 facet_ids,
                 variables=variables,
                 entities=entities,
@@ -434,7 +434,7 @@ def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeyp
     exact_len = real_joint_len(facet_id)
 
     with pytest.raises(SdmxQueryError, match=r"facet id.*" + facet_id):
-        sdmx_module._split_facet_ids_for_request(
+        sdmx_module.split_facet_ids_for_request(
             {facet_id},
             variables=[variable],
             entities=entities,
@@ -442,7 +442,7 @@ def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeyp
             budget=exact_len - 1,
         )
 
-    chunks = sdmx_module._split_facet_ids_for_request(
+    chunks = sdmx_module.split_facet_ids_for_request(
         {facet_id},
         variables=[variable],
         entities=entities,
@@ -516,7 +516,7 @@ def test_role_series_long_facet_fits_with_longest_variable_not_with_half_budget_
             break
     assert long_facet_id is not None, "no facet id in the search range hit the target window"
 
-    chunks = sdmx_module._split_facet_ids_for_request(
+    chunks = sdmx_module.split_facet_ids_for_request(
         {long_facet_id},
         variables=variables,
         entities=entities,
@@ -542,7 +542,7 @@ def test_role_series_facet_ids_within_half_budget_of_headroom_pack_into_one_chun
     c = len(sdmx_module.or_list("facetId", sorted(facet_ids)))
     assert c <= a // 2, "test fixture must exercise the c <= a/2 regime"
 
-    chunks = sdmx_module._split_facet_ids_for_request(
+    chunks = sdmx_module.split_facet_ids_for_request(
         facet_ids, variables=variables, entities=entities, time_period=time_period, budget=budget
     )
 

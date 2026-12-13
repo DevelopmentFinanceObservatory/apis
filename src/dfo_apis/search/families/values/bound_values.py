@@ -51,53 +51,53 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.families.values.measure_election import (
-    _family_served,
+    family_served,
     identity_query,
     part_datasets,
     walk_key,
 )
 from dfo_apis.search.families.values.measure_families import (
-    _MEASURE_AXIS_DRAFT_FIELDS,
-    _log_refused_election,
-    _member_five_tuple,
-    _resolved_family,
+    MEASURE_AXIS_DRAFT_FIELDS,
+    as_member_five_tuple,
     index_carries_shape,
+    log_refused_election,
+    resolved_family,
     shape_datasets,
     shape_five_tuple,
 )
 from dfo_apis.search.families.values.walked_members import (
-    _ROLE_CLASS_WALK_BUDGET_S,
-    _WALK_FAILED,
-    _WALK_FOUND_NONE,
+    ROLE_CLASS_WALK_BUDGET_S,
+    WALK_FAILED,
+    WALK_FOUND_NONE,
+    FailedWalkRead,
+    HeldMembers,
+    HeldRefusal,
     MembershipAuthority,
     MembershipResolution,
     ResubmitWalk,
     WalkedFamily,
     WalkedMembers,
-    _elected_ratio_class,
-    _exact_member_facts,
-    _FailedWalkRead,
-    _held_family_memo,
-    _held_keys,
-    _held_lock,
-    _HeldMembers,
-    _HeldRefusal,
-    _index_lists,
-    _joined,
-    _log_failed_walk,
-    _matches_query_slots,
-    _recall_election,
-    _recall_role_class,
-    _recall_role_election,
-    _shared_held_members,
-    _tables_hold_five_tuple,
-    _walked_label,
+    elected_ratio_class,
+    exact_member_facts,
+    held_family_memo_var,
+    held_keys,
+    held_lock,
+    index_lists,
     index_member_rows,
+    joined,
+    log_failed_walk,
+    matches_query_slots,
     part_member_rows,
     phrases_within,
     reads_fewer,
+    recall_election,
+    recall_role_class,
+    recall_role_election,
+    shared_held_members,
     spans_ratio_twins,
+    tables_hold_five_tuple,
     walked_family_label,
+    walked_label,
 )
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
@@ -175,11 +175,11 @@ def served_members(identity: BaseIdentity) -> frozenset[str] | None:
     index = get_index()
     query = identity_query(identity)
     try:
-        family = _resolved_family(index, query)
+        family = resolved_family(index, query)
     except SourceNotInFamily:
         return None
     if family is not None:
-        rows, about = _family_served(family)
+        rows, about = family_served(family)
         if rows is None or about:
             return None
         return frozenset(row.dcid for row in rows)
@@ -303,7 +303,7 @@ def shape_member_facts(
     An exact elected set (`shape.sv_arc_facts_complete`, stamped by the resubmit's shape
     constructor) is returned as it stands, with `index_sourced=False`. A member that is a
     row of the family the index elects for `query` includes that family's dataset
-    (`_exact_member_facts`), as the same member includes it on a first answer.
+    (`exact_member_facts`), as the same member includes it on a first answer.
 
     For a recall sample the index answers whenever it decides the query's membership
     (`dfo_data_tools.indexes.code_index.views.members.index_decides`). A query whose values match no row, and
@@ -312,7 +312,7 @@ def shape_member_facts(
     recall member stands in for the family.
 
     A population the index does not decide is returned narrowed to the role class the
-    query's role keys elect (`_recall_role_class`), with `index_sourced=False`. This
+    query's role keys elect (`recall_role_class`), with `index_sourced=False`. This
     covers a five-tuple the index does not include and an unresolved denominator, which no
     exported row has. The population is the members the shape stands for
     (`shape_population_arcs`): for a shape assigned a catalogue family, the recalled members
@@ -321,12 +321,12 @@ def shape_member_facts(
     and a floor otherwise. Any other is the recall sample.
     """
     if shape.sv_arc_facts_complete:
-        return _exact_member_facts(shape, query), False
+        return exact_member_facts(shape, query), False
     index = get_index()
     try:
-        family = _resolved_family(index, query)
+        family = resolved_family(index, query)
     except SourceNotInFamily as exc:
-        _log_refused_election(exc)
+        log_refused_election(exc)
         return {}, True
     if family is not None:
         return {
@@ -335,7 +335,7 @@ def shape_member_facts(
     recall: dict[str, MemberFacts] = {
         sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()
     }
-    return _recall_role_class(recall, query), False
+    return recall_role_class(recall, query), False
 
 
 def shape_population_arcs(shape: ShapeDraft) -> dict[str, dict]:
@@ -346,8 +346,8 @@ def shape_population_arcs(shape: ShapeDraft) -> dict[str, dict]:
     to when one did (`ShapeDraft.held_roles`). Every reader of a shape's members reads them
     here, so the members agree with the slot taxonomy derive read from the same family."""
     population = dict(shape.sv_arc_facts or {})
-    for key in _held_keys(shape):
-        held = _held_members(key)
+    for key in held_keys(shape):
+        held = held_members(key)
         for sv, arcs in held.arcs.items():
             if sv not in population and (
                 shape.held_roles is None or held.roles[sv] == shape.held_roles
@@ -363,16 +363,16 @@ def held_family_arcs(shape: ShapeDraft) -> dict[str, dict]:
     The families of the ratio twins it spans (`ShapeDraft.twin_families`) follow. The
     shape's members alone for a shape with no family. Reads no graph."""
     population = dict(shape.sv_arc_facts or {})
-    for key in _held_keys(shape):
-        for sv, arcs in _held_members(key).arcs.items():
+    for key in held_keys(shape):
+        for sv, arcs in held_members(key).arcs.items():
             population.setdefault(sv, arcs)
     return population
 
 
 def holds_family_members(shape: ShapeDraft) -> bool:
     """Whether the bound catalogue's tables have at least one member of the family `shape`
-    is stamped with (`ShapeDraft.held_family`, `_held_members`). False for a shape assigned no family, or one whose family the catalogue does not list. Reads no graph."""
-    return shape.held_family is not None and bool(_held_members(shape.held_family).arcs)
+    is stamped with (`ShapeDraft.held_family`, `held_members`). False for a shape assigned no family, or one whose family the catalogue does not list. Reads no graph."""
+    return shape.held_family is not None and bool(held_members(shape.held_family).arcs)
 
 
 async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
@@ -383,7 +383,7 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
     the words it nominates read their members' names, and settling the election reads any
     the bind did not, which candidate admission, the alternates' walks and refusals read
     after it. Reads nothing with no memo bound or every family already read."""
-    memo = _held_family_memo.get()
+    memo = held_family_memo_var.get()
     if memo is None:
         return
     build_id = current_catalogue().build_id
@@ -392,26 +392,26 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
         dict.fromkeys(
             key
             for shape in shapes
-            for key in _held_keys(shape)
+            for key in held_keys(shape)
             if (build_id, origin, key) not in memo
         )
     )
     if keys:
-        await asyncio.to_thread(lambda: [_held_members(key) for key in keys])
+        await asyncio.to_thread(lambda: [held_members(key) for key in keys])
 
 
-def _held_members(key: FamilyKey) -> _HeldMembers:
+def held_members(key: FamilyKey) -> HeldMembers:
     """Every member of family `key` included in the bound catalogue's tables, in table order, with
     the arcs the tables provide for it (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.mirrored_arcs`), read once a
     request (`held_family_memo`) and shared by every request that references it (`_held_decodes`),
     with one decode at a time per family. Reads no graph. Empty when the tables have no
     member."""
     catalogue = current_catalogue()
-    memo = _held_family_memo.get()
+    memo = held_family_memo_var.get()
     memo_key = (catalogue.build_id, served_content_key(), key)
     if memo is not None and (cached := memo.get(memo_key)) is not None:
         return cached
-    held = _shared_held_members(memo_key, catalogue)
+    held = shared_held_members(memo_key, catalogue)
     if memo is not None:
         held = memo.setdefault(memo_key, held)
     return held
@@ -424,13 +424,13 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
     The index's family when it decides `query` (an exact member set is read past, as a
     resubmit of `query` reads the index's family). Otherwise the members of the population
     `shape_member_facts` reads that the mint's graph walk confirms for `query`'s slots
-    (`_matches_query_slots`): the family a walk settled for the answer, the catalogue-assigned
+    (`matches_query_slots`): the family a walk settled for the answer, the catalogue-assigned
     family beside the shape's recall when no walk settled one, or its recall alone.
     """
     members, index_sourced = shape_member_facts(replace(shape, sv_arc_facts_complete=False), query)
     if index_sourced:
         return members, True
-    return {sv: m for sv, m in members.items() if _matches_query_slots(m, query.slots)}, False
+    return {sv: m for sv, m in members.items() if matches_query_slots(m, query.slots)}, False
 
 
 def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
@@ -438,7 +438,7 @@ def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
     (`shape_population_arcs`) ties, so no family of them answers the roles `query` binds
     and the walk refuses (`dfo_data_tools.indexes.statvar_members.member_groups.MemberRoleDisagreement`).
 
-    The election is `_recall_election`'s. A shape the index decides, an exact shape and a
+    The election is `recall_election`'s. A shape the index decides, an exact shape and a
     shape spanning ratio twins never tie. World Bank IDS disbursements to a recipient tie:
     its variables by creditor and recipient key on the financing resource, and its
     recipient totals on the creditor type, so neither role set's keys have the other's."""
@@ -450,7 +450,7 @@ def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
     ):
         return False
     recall = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in shape_population_arcs(shape).items()}
-    election = _recall_election(recall, query)
+    election = recall_election(recall, query)
     return election is not None and election.tied
 
 
@@ -466,7 +466,7 @@ class RoleClassWalks:
     shape, passes and alternates.
 
     A first answer's walk is seeded with its recalled members and bound by
-    `_ROLE_CLASS_WALK_BUDGET_S`. A read failure or a crossed bound settles nothing and
+    `ROLE_CLASS_WALK_BUDGET_S`. A read failure or a crossed bound settles nothing and
     notes the lost read (`degraded_reads.note_lost_read`), as does a failed read of the
     arcs of members it adds (`elected_role_class_shape`): the answer then stands on less
     than the walk would have read, so no cache stores it. A walk cut by the budget of an
@@ -491,7 +491,7 @@ class RoleClassWalks:
             | RoleSignatureError
             | FamilyNotResolvableError
             | MembershipTooBroadError
-            | _FailedWalkRead,
+            | FailedWalkRead,
         ] = {}
 
     def family(
@@ -501,7 +501,7 @@ class RoleClassWalks:
         on a first answer, as `AUTHORITATIVE` when the walk read every candidate and
         `PROVEN` when it truncated with proof (`MemberGroup.proven_complete`).
 
-        A first answer's walk is bound by `deadline` and by `_ROLE_CLASS_WALK_BUDGET_S`,
+        A first answer's walk is bound by `deadline` and by `ROLE_CLASS_WALK_BUDGET_S`,
         whichever comes first, and every graph read it makes includes that bound. It settles
         nothing, a `FAILED` resolution with no group, when it runs past that bound, when a
         graph read fails, when it truncates without proof or leaves a candidate unread, and
@@ -534,7 +534,7 @@ class RoleClassWalks:
             try:
                 walked = self._walk(query, candidates, deadline=deadline)
             except GraphInfraError as exc:
-                walked = _FailedWalkRead(exc)
+                walked = FailedWalkRead(exc)
             self._walked[key] = walked
             # Every member of a settled family is a candidate the walk confirmed, so the
             # walk seeded with that family resolves it again, so a first answer that elects
@@ -544,7 +544,7 @@ class RoleClassWalks:
             ):
                 self._walked.setdefault(self._key(query, settled.group.family), walked)
         walked = self._walked[key]
-        if isinstance(walked, _FailedWalkRead):
+        if isinstance(walked, FailedWalkRead):
             raise walked.fresh()
         if isinstance(walked, Exception):
             raise walked
@@ -568,11 +568,11 @@ class RoleClassWalks:
         def failed(
             reason: str, exc: Exception | None = None
         ) -> MembershipResolution[WalkedFamily | None]:
-            _log_failed_walk(query, reason, started=started, exc=exc)
-            return _WALK_FAILED
+            log_failed_walk(query, reason, started=started, exc=exc)
+            return WALK_FAILED
 
         if resubmit is None:
-            bound = started + _ROLE_CLASS_WALK_BUDGET_S
+            bound = started + ROLE_CLASS_WALK_BUDGET_S
             if deadline is not None:
                 bound = min(bound, deadline)
         else:
@@ -634,7 +634,7 @@ class RoleClassWalks:
             # The reverse read under the query has no candidate, and the mint walks that
             # read alone, with no seed, so it serves no member for the identity whatever a
             # seed the walk could not settle reads.
-            return _WALK_FOUND_NONE
+            return WALK_FOUND_NONE
         if group.undismissed_candidates and resubmit is not None:
             if group.undismissed_rereadable:
                 # A later walk can settle them, as after a failed read; the mint answers
@@ -650,7 +650,7 @@ class RoleClassWalks:
         if group.undismissed_candidates:
             return failed("undismissed")
         if not group.members:
-            return _WALK_FOUND_NONE
+            return WALK_FOUND_NONE
         authority = (
             MembershipAuthority.PROVEN if group.truncated else MembershipAuthority.AUTHORITATIVE
         )
@@ -664,30 +664,30 @@ class RoleClassWalks:
         )
 
 
-def _held_family_group(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _HeldRefusal:
+def _held_family_group(key: FamilyKey, query: FamilyQuery) -> MemberGroup | HeldRefusal:
     """The group the mint's walk resolves for `query` over family `key`. The catalogue tables
-    publish the complete five-tuple (`_tables_hold_five_tuple`), elected from the tables'
+    publish the complete five-tuple (`tables_hold_five_tuple`), elected from the tables'
     arcs with no graph read (`_elect_held_family`). Elected once per catalogue-assigned family (`_HeldKey`)
     and walk key, and shared across requests using that family decode
-    (`_HeldMembers.groups`): the first reader elects and every reader arriving meanwhile
+    (`HeldMembers.groups`): the first reader elects and every reader arriving meanwhile
     waits for it. On the recorded eval build the largest family, UNHCR's 8,182 members,
     elects in about 0.23 s, so the phases call it off the event loop.
 
-    A refusal the walk would make (`_HeldRefusal`) is the entry's result, so every later
+    A refusal the walk would make (`HeldRefusal`) is the entry's result, so every later
     reader reads it; any other failure clears the entry, so the next reader elects again."""
-    groups = _held_members(key).groups
+    groups = held_members(key).groups
     walk = walk_key(query)
-    with _held_lock:
+    with held_lock:
         flight = groups.get(walk)
         electing = flight is None
         if flight is None:
             flight = groups[walk] = Future()
     if not electing:
-        return _joined(flight)
+        return joined(flight)
     try:
         group = _elect_held_family(key, query)
     except BaseException as exc:
-        with _held_lock:
+        with held_lock:
             del groups[walk]
         flight.set_exception(exc)
         raise
@@ -695,7 +695,7 @@ def _held_family_group(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _Hel
     return group
 
 
-def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _HeldRefusal:
+def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | HeldRefusal:
     """One election of `_held_family_group` through the walk's admission and election
     (`dfo_data_tools.indexes.statvar_members.enumerate.group_of_arcs`). The walk reads every variable of the five-tuple, so
     the family of the other role class joins when the tables have one. Returns the refusal
@@ -705,7 +705,7 @@ def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _Hel
     arcs = {
         sv: parse_arcs(found, tuple(found), mark_unresolved=True)
         for role_bearing in (False, True)
-        for sv, found in _held_members(key._replace(role_bearing=role_bearing)).arcs.items()
+        for sv, found in held_members(key._replace(role_bearing=role_bearing)).arcs.items()
     }
     try:
         return group_of_arcs(
@@ -718,15 +718,15 @@ def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _Hel
             open_role_keys=query.open_role_keys,
         )
     except MemberEnumerationTooLarge as exc:
-        return _HeldRefusal(None, str(exc))
+        return HeldRefusal(None, str(exc))
     except MemberRoleDisagreement as exc:
-        return _HeldRefusal(RoleSignatureError, str(exc))
+        return HeldRefusal(RoleSignatureError, str(exc))
     except (
         MemberDegenerateObservationProperties,
         MultiValuedConstraint,
         NotAStatisticalVariable,
     ) as exc:
-        return _HeldRefusal(FamilyNotResolvableError, str(exc))
+        return HeldRefusal(FamilyNotResolvableError, str(exc))
 
 
 def elected_role_class_shape(
@@ -753,7 +753,7 @@ def elected_role_class_shape(
     `arcs_graph` are given (`RoleClassWalks.family`). A settled shape has the walked
     family exactly: when the family differs from the shape's members, it replaces them,
     the arcs of a member the shape lacks are read through `arcs_graph` under the walk's
-    bound, and a settled shape is named by `_walked_label`. A member the walk does not
+    bound, and a settled shape is named by `walked_label`. A member the walk does not
     confirm is dropped, so no later reader of the shape's members answers it, and a settled
     shape has no catalogue family (`ShapeDraft.held_family`). An exact shape
     (`ShapeDraft.sv_arc_facts_complete`) stays exact, representing the family in place of its
@@ -761,7 +761,7 @@ def elected_role_class_shape(
     (`degraded_reads.note_lost_read`).
 
     The authority is `AUTHORITATIVE` when the index decides the shape, and when the
-    catalogue's tables have its five-tuple whole (`_tables_hold_five_tuple`), which no walk
+    catalogue's tables have its five-tuple whole (`tables_hold_five_tuple`), which no walk
     could extend: no walk runs, and the tables elect the family as the walk would
     (`_held_family_group`). That election settles nothing (`FAILED`) where the walk's would
     not: past the member cap or with no member. It also settles nothing when it elects a
@@ -772,10 +772,10 @@ def elected_role_class_shape(
     the walk or the tables settled states what the mint states of the members
     (`MembershipResolution.walked`). The walk is seeded with the shape's recalled members
     (`ShapeDraft.walk_seeds`). A shape with no member runs no walk, unless the index lists
-    its five-tuple (`_index_lists`), whose walk elects from the index and reads no seed.
+    its five-tuple (`index_lists`), whose walk elects from the index and reads no seed.
 
     A shape spanning the classes of a ratio family (`ShapeDraft.twin_families`) leaves the
-    first election on one class (`_elected_ratio_class`), and `query` is read on that
+    first election on one class (`elected_ratio_class`), and `query` is read on that
     class's five-tuple from then on, so the tables, the walk and the mint read one
     five-tuple. A caller that reads its query after this call rebuilds it from the
     returned shape.
@@ -787,12 +787,12 @@ def elected_role_class_shape(
     narrowed = _recalled_role_class_shape(shape, query)
     assert not spans_ratio_twins(narrowed), "the role-class election resolves ratio twins"
     if narrowed.meas_denom_dcid != shape.meas_denom_dcid:
-        query = replace(query, five_tuple=_member_five_tuple(shape_five_tuple(narrowed)))
+        query = replace(query, five_tuple=as_member_five_tuple(shape_five_tuple(narrowed)))
     if index_decides(get_index(), query):
         return MembershipResolution(narrowed, MembershipAuthority.AUTHORITATIVE)
-    if narrowed.held_family is not None and _tables_hold_five_tuple(narrowed.held_family):
+    if narrowed.held_family is not None and tables_hold_five_tuple(narrowed.held_family):
         held_group = _held_family_group(narrowed.held_family, query)
-        if isinstance(held_group, _HeldRefusal):
+        if isinstance(held_group, HeldRefusal):
             if held_group.error is None:
                 return MembershipResolution(narrowed, MembershipAuthority.FAILED)
             raise held_group.error(held_group.message)
@@ -803,7 +803,7 @@ def elected_role_class_shape(
         return MembershipResolution(
             narrowed, MembershipAuthority.AUTHORITATIVE, WalkedMembers.of(query, held_group)
         )
-    if walks is None or arcs_graph is None or not (narrowed.sv_arc_facts or _index_lists(query)):
+    if walks is None or arcs_graph is None or not (narrowed.sv_arc_facts or index_lists(query)):
         return MembershipResolution(narrowed, MembershipAuthority.SAMPLED)
     seeds = tuple(
         sv
@@ -817,7 +817,7 @@ def elected_role_class_shape(
     recalled = narrowed.sv_arc_facts or {}
     settled = WalkedMembers.of(query, group)
     if set(recalled) == set(group.family):
-        label = _walked_label(narrowed, group, recalled)
+        label = walked_label(narrowed, group, recalled)
         if (
             narrowed.held_family is not None
             or narrowed.walk_seeds is not None
@@ -843,7 +843,7 @@ def elected_role_class_shape(
     }
     if len(members) != len(group.family):
         return MembershipResolution(narrowed, MembershipAuthority.FAILED)
-    label = _walked_label(narrowed, group, members)
+    label = walked_label(narrowed, group, members)
     return MembershipResolution(
         replace(
             narrowed,
@@ -873,10 +873,10 @@ def _recalled_role_class_shape(shape: ShapeDraft, query: FamilyQuery) -> ShapeDr
     that set. When none of its members is of that set it
     has the set's least-constrained member. `shape` is returned unchanged when the index
     decides the query's membership and when the election decides nothing
-    (`_recall_role_election`).
+    (`recall_role_election`).
 
     A shape spanning the classes of a ratio family (`ShapeDraft.twin_families`) always
-    leaves on one class (`on_ratio_class`), the one `_elected_ratio_class` elects over the
+    leaves on one class (`on_ratio_class`), the one `elected_ratio_class` elects over the
     family's index rows, so recall plays no part in it."""
     if spans_ratio_twins(shape):
         return on_elected_ratio_class(shape, query)
@@ -887,7 +887,7 @@ def _recalled_role_class_shape(shape: ShapeDraft, query: FamilyQuery) -> ShapeDr
     recall: dict[str, MemberFacts] = {
         sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in population.items()
     }
-    elected = _recall_role_election(recall, query)
+    elected = recall_role_election(recall, query)
     if elected is None:
         return shape
     role_set, least_constrained = elected
@@ -919,13 +919,13 @@ def _recalled_role_class_shape(shape: ShapeDraft, query: FamilyQuery) -> ShapeDr
 
 
 def on_elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> ShapeDraft:
-    """`shape` on the class of its ratio family `query` elects (`_elected_ratio_class`,
+    """`shape` on the class of its ratio family `query` elects (`elected_ratio_class`,
     `on_ratio_class`) when it spans the family's classes (`spans_ratio_twins`), else
     `shape` itself. Raises `RoleSignatureError` when the asked roles cannot choose between
     the ratio and its twin (`_unelected_ratio_class`)."""
     if not spans_ratio_twins(shape):
         return shape
-    return on_ratio_class(shape, _elected_ratio_class(shape, query))
+    return on_ratio_class(shape, elected_ratio_class(shape, query))
 
 
 def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
@@ -946,7 +946,7 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
 
     denominator = ratio_class.denominator
     five_tuple = shape_five_tuple(shape)._replace(meas_denom_dcid=denominator)
-    assert _member_five_tuple(five_tuple) == ratio_class.five_tuple, (
+    assert as_member_five_tuple(five_tuple) == ratio_class.five_tuple, (
         "a ratio family's classes differ in their denominator alone"
     )
     key = FamilyKey(*five_tuple, True)
@@ -958,7 +958,7 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     }
     label = shape.label
     if denominator != shape.meas_denom_dcid:
-        named = members or (_held_members(key).arcs if held is not None else {})
+        named = members or (held_members(key).arcs if held is not None else {})
         label = (
             walked_family_label(
                 named, held=held, population_type_label=None, prop_labels={}, value_labels={}
@@ -996,7 +996,7 @@ def held_codes(shape: ShapeDraft) -> Callable[[QualifierMatch], bool]:
         (),
         {
             axis: getattr(shape, field_name)
-            for axis, field_name in _MEASURE_AXIS_DRAFT_FIELDS.items()
+            for axis, field_name in MEASURE_AXIS_DRAFT_FIELDS.items()
         },
     )
     constraints: dict[str, frozenset[str]] | None = None
@@ -1008,7 +1008,7 @@ def held_codes(shape: ShapeDraft) -> Callable[[QualifierMatch], bool]:
         if key in held:
             return held[key]
         carried = axes
-        if match.code_system not in _MEASURE_AXIS_DRAFT_FIELDS:
+        if match.code_system not in MEASURE_AXIS_DRAFT_FIELDS:
             if constraints is None:
                 member_facts, _index_sourced = five_tuple_member_facts(shape)
                 constraints = carried_values(
@@ -1209,7 +1209,7 @@ def undeclared_bound_roles(
     return undeclared
 
 
-def _bound_value_filter_facts(
+def bound_value_filter_facts(
     member_facts: Mapping[str, MemberFacts],
     bound_values: Mapping[str, list[str]],
 ) -> dict[str, MemberFacts]:
@@ -1225,15 +1225,15 @@ def _bound_value_filter_facts(
     return {
         sv: member
         for sv, member in member_facts.items()
-        if not _bound_value_conflicts(member, bound_values)
+        if not bound_value_conflicts(member, bound_values)
     }
 
 
-def _bound_value_conflicts(
+def bound_value_conflicts(
     member: MemberFacts, bound_values: Mapping[str, list[str]]
 ) -> frozenset[str]:
     """The bound properties whose value `member` asserts outside the bound values, the
-    filter's predicate (``_bound_value_filter_facts``). Silence on a bound property
+    filter's predicate (``bound_value_filter_facts``). Silence on a bound property
     is no conflict. Empty when the member passes the filter, and unbinding exactly these
     properties lets it pass."""
     constraints = member.read_constraints()
@@ -1244,7 +1244,7 @@ def _bound_value_conflicts(
     )
 
 
-def _fully_bound_members_facts(
+def fully_bound_members_facts(
     svs: Sequence[str],
     member_facts: Mapping[str, MemberFacts],
     bound_values: Mapping[str, list[str]],
@@ -1288,7 +1288,7 @@ def bound_value_filter(
     all. All three differences are load-bearing. Do not unify the two filters
     on the strength of the seam they share here.
 
-    A thin arcs-dict wrapper over ``_bound_value_filter_facts``, the same
+    A thin arcs-dict wrapper over ``bound_value_filter_facts``, the same
     protocol-generic filter ``standard_resolve`` itself reads member
     facts through (see ``shape_member_facts``) -- kept as its function,
     with this exact signature, because ``engine.bind_repair`` calls it
@@ -1296,7 +1296,7 @@ def bound_value_filter(
     behaviour, never a MemberFacts object.
     """
     member_facts = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in sv_arc_facts.items()}
-    filtered = _bound_value_filter_facts(member_facts, bound_values)
+    filtered = bound_value_filter_facts(member_facts, bound_values)
     if bound_values and not filtered:
         return sv_arc_facts, True
     return {sv: sv_arc_facts[sv] for sv in filtered}, False
@@ -1319,12 +1319,12 @@ def fully_bound_members(
     no-entity representative selection, so the two agree on what "backs a
     bound claim" means -- and by engine.bind_repair's realizability check.
 
-    A thin arcs-dict wrapper over ``_fully_bound_members_facts``; see
+    A thin arcs-dict wrapper over ``fully_bound_members_facts``; see
     ``bound_value_filter``'s docstring for why this stays a separate,
     signature-stable function rather than folding into the generic one.
     """
     member_facts = {sv: ArcsMemberFacts(arcs=sv_arc_facts[sv]) for sv in svs}
-    return _fully_bound_members_facts(svs, member_facts, bound_values)
+    return fully_bound_members_facts(svs, member_facts, bound_values)
 
 
 def bound_realizable_members(

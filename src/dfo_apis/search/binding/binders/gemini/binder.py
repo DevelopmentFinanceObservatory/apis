@@ -7,10 +7,10 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.binding.bind import (
-    _states_same_reading,
     _UniversalBindOutput,
     bind_universal,
     stated_reading,
+    states_same_reading,
     validate_requested_all_bindings,
 )
 from dfo_apis.search.binding.binders.assembly import elected_result
@@ -195,7 +195,7 @@ def pick_rating(
     shapes: Sequence[ShapeDraft], output: _UniversalBindOutput, ratings: Mapping[int, float]
 ) -> float:
     """The reply's rating of the shape `output` elects. A pick the reply leaves unrated takes
-    the best rating of a shape the menu states as its reading (`bind._states_same_reading`),
+    the best rating of a shape the menu states as its reading (`bind.states_same_reading`),
     since the menu prints the two alike. A pick with neither reads 0."""
     chosen = output.chosen_shape_index
     if chosen in ratings:
@@ -205,7 +205,7 @@ def pick_rating(
             rating
             for index, rating in ratings.items()
             if index != chosen
-            and _states_same_reading(shapes[chosen], shapes[index], output.bindings)
+            and states_same_reading(shapes[chosen], shapes[index], output.bindings)
         ),
         default=0.0,
     )
@@ -219,7 +219,7 @@ def rated_pool(
     then in menu order every menu shape rated above `RATED_POOL_FLOOR` and near the best
     rating of the menu (`near_best` with `RATED_POOL_FRACTION`), that states the chosen
     shape's denominator (`bind.stated_reading`). The chosen shape stays whatever its rating, and so does each
-    shape the menu states as its reading (`bind._states_same_reading`), so the menu-rank
+    shape the menu states as its reading (`bind.states_same_reading`), so the menu-rank
     tie-break (`bind.rank_elected`) can choose between the two.
 
     A rated shape joins only when it has every value the phrase names as the chosen shape
@@ -233,7 +233,7 @@ def rated_pool(
     for index, shape in enumerate(shapes):
         if index == chosen:
             continue
-        if _states_same_reading(pick, shape, output.bindings):
+        if states_same_reading(pick, shape, output.bindings):
             holds[index] = holds_mentioned_values(pick, shape, output.bindings)
             continue
         rating = ratings.get(index, 0.0)

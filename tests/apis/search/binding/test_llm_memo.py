@@ -27,8 +27,8 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.clients.llm_clients import (
     LLMMemo,
-    _memo_key,
     build_memo,
+    memo_key,
     recording_llm_usage,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
@@ -47,7 +47,7 @@ pytestmark = pytest.mark.usefixtures(
 # How many bytes the memo holds for one `_DummySchema(value=1)` answer, its text and the
 # live latency beside it (`_memo_value`), so the byte-budget tests below can state an exact
 # ceiling.
-_ANSWER_BYTES = len(llm_clients._memo_value('{"value":1}', live_s=0.0))
+_ANSWER_BYTES = len(llm_clients.memo_value('{"value":1}', live_s=0.0))
 
 
 class _DummySchema(BaseModel):
@@ -96,7 +96,7 @@ class _CountingClient:
 
 def _llm(monkeypatch, answer, **kwargs) -> tuple[LLM, _CountingClient]:
     client = _CountingClient(answer)
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: client)
     return LLM(**kwargs), client
 
 
@@ -203,7 +203,7 @@ def test_cancelling_a_memo_less_call_cancels_the_underlying_fetch(monkeypatch):
         def __init__(self) -> None:
             self.aio = SimpleNamespace(models=_HangingModels())
 
-    monkeypatch.setattr(llm_module, "_get_client", lambda: _HangingClient())
+    monkeypatch.setattr(llm_module, "get_client", lambda: _HangingClient())
 
     async def scenario():
         llm = LLM()
@@ -350,12 +350,12 @@ def test_key_moves_on_each_request_field(monkeypatch, field):
     memo = _memo()
 
     base_client = _CountingClient(_response())
-    monkeypatch.setattr(llm_module, "_get_client", lambda: base_client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: base_client)
     base_llm = LLM(memo=memo)
     asyncio.run(generate_structured_async(base_llm, **base_call))
 
     other_client = _CountingClient(_response())
-    monkeypatch.setattr(llm_module, "_get_client", lambda: other_client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: other_client)
     varied_llm = LLM(memo=memo, **llm_kwargs)
     asyncio.run(generate_structured_async(varied_llm, **{**base_call, **call_kwargs}))
 
@@ -419,7 +419,7 @@ def test_key_covers_every_field_of_a_real_config():
             continue
         moved = value + 1 if isinstance(value, (int, float)) else f"{value}x"
         perturbed = GenerateContentConfig(**{**dumped, field: moved}, response_schema=_DummySchema)
-        assert _memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != _memo_key(
+        assert memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != memo_key(
             model="m", prompt="p", schema=_DummySchema, config=perturbed
         ), field
 
@@ -428,7 +428,7 @@ def test_key_covers_every_field_of_a_real_config():
         **{**dumped, "thinking_config": ThinkingConfig(thinking_level=ThinkingLevel.HIGH)},
         response_schema=_DummySchema,
     )
-    assert _memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != _memo_key(
+    assert memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != memo_key(
         model="m", prompt="p", schema=_DummySchema, config=other_level
     )
 
@@ -439,7 +439,7 @@ def test_a_field_added_without_a_rename_moves_the_key():
     config = GenerateContentConfig(response_mime_type="application/json")
 
     assert grown.__qualname__ == _DummySchema.__qualname__
-    assert _memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != _memo_key(
+    assert memo_key(model="m", prompt="p", schema=_DummySchema, config=config) != memo_key(
         model="m", prompt="p", schema=grown, config=config
     )
 
@@ -480,7 +480,7 @@ def test_entries_over_the_byte_budget_evict_least_recently_used(monkeypatch):
 
     # The budget in bytes, not the answer count: the memo's own store is what
     # this test sizes, so a rule that counted entries would fail here.
-    assert len(llm_clients._memo_value(_DummySchema(value=1).model_dump_json(), live_s=0.0)) == (
+    assert len(llm_clients.memo_value(_DummySchema(value=1).model_dump_json(), live_s=0.0)) == (
         _ANSWER_BYTES
     )
 
@@ -568,7 +568,7 @@ def _blocking(monkeypatch, *, answer=None):
     client = _CountingClient(answer if answer is not None else _response())
     client.models = _BlockingModels(client.models.answer, started=started, release=release)
     client.aio = SimpleNamespace(models=client.models)
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: client)
     return LLM(memo=_memo()), client, started, release
 
 
@@ -697,7 +697,7 @@ def test_cancelling_the_leaders_request_still_publishes_for_followers(monkeypatc
     assert memo.stats().entries == 1
     assert asyncio.run(_call(llm))[0] == _DummySchema(value=1)
     assert len(client.models.calls) == 1
-    assert set() == llm_clients._INFLIGHT_LEADERS
+    assert set() == llm_clients.INFLIGHT_LEADERS
 
 
 def test_cancelling_a_follower_leaves_the_leader_unaffected(monkeypatch):
@@ -807,7 +807,7 @@ def _held(monkeypatch) -> tuple[LLM, LLMMemo, _HeldModels]:
     """An LLM with a memo whose first live call is held open."""
     models = _HeldModels(_response())
     client = SimpleNamespace(models=models, aio=SimpleNamespace(models=models))
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(llm_module, "get_client", lambda: client)
     memo = _memo()
     return LLM(memo=memo), memo, models
 
@@ -839,7 +839,7 @@ def test_cancelling_an_orphaned_leader_cancels_its_call_and_frees_the_key(monkey
     later = asyncio.run(scenario())
 
     assert later == (_DummySchema(value=1), _LIVE_USAGE)
-    assert set() == llm_clients._INFLIGHT_LEADERS
+    assert set() == llm_clients.INFLIGHT_LEADERS
     cancelled = [r.getMessage() for r in caplog.records if "orphaned" in r.getMessage()]
     assert cancelled == ["LLM memo cancelled an orphaned Gemini call: schema=_DummySchema"]
 
@@ -906,7 +906,7 @@ def test_the_last_follower_leaving_after_the_leader_cancels_the_call(
 
     assert later == (_DummySchema(value=1), _LIVE_USAGE)
     assert len(models.calls) == 2
-    assert set() == llm_clients._INFLIGHT_LEADERS
+    assert set() == llm_clients.INFLIGHT_LEADERS
 
 
 def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
@@ -948,7 +948,7 @@ def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
     assert claims == [(True, False), (True, False)]
     assert len(models.calls) == 2
     assert memo.stats().entries == 1
-    assert set() == llm_clients._INFLIGHT_LEADERS
+    assert set() == llm_clients.INFLIGHT_LEADERS
 
 
 # ---------------------------------------------------------------------------

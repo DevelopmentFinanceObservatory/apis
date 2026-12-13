@@ -68,7 +68,7 @@ election of the plan serves it where the members hold it, as a mint of its Spec 
 (`materialise.group_facets.elect_group`)."""
 
 
-def _omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[str]]:
+def omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[str]]:
     """The entities `omitted` leaves out of `stat_var`'s rows, by graph role."""
     by_role: dict[str, set[str]] = {}
     for sv, role, entity in omitted:
@@ -225,7 +225,7 @@ type ServedDates = tuple[str | None, str | None]
 """The first and last dates of a set of points, None for a bound no facet states."""
 
 
-def _hull(spans: Iterable[ServedDates]) -> ServedDates | None:
+def served_dates_hull(spans: Iterable[ServedDates]) -> ServedDates | None:
     """The earliest first and latest last date across `spans`, or None when none states one."""
     spans = list(spans)
     firsts = [first for first, _last in spans if first]
@@ -364,7 +364,7 @@ def _member_groups(
     return groups, selections, tuple(stat_vars[member] for member in group.unserved)
 
 
-def _elect_groups(
+def elect_groups(
     series: Sequence[PlanSeries],
     *,
     members: Sequence[str],
@@ -478,7 +478,7 @@ def role_election(
     a one-member read serves the facets that mint serves. Each reads the window opting in
     to `include`, the read's excluded years (`opt_in`)."""
     declared_defaults = plan_declared_defaults(
-        declared, _bulk_populated(candidates, members=members)
+        declared, bulk_populated(candidates, members=members)
     )
     index_sourced = index_sourced and len(members) > 1
     best = select_role_candidate(
@@ -508,7 +508,7 @@ def role_election(
     )
 
 
-def _tuple_counts(
+def tuple_counts(
     candidates: Iterable[RoleFacetCandidate], first: int | None, last: int | None
 ) -> dict[RoleTuple, int]:
     """Each role tuple `candidates` have an observation for in `first`..`last`, with the
@@ -522,10 +522,10 @@ def _tuple_counts(
     return counts
 
 
-def _collapsed_counts(
+def collapsed_counts(
     candidates: Iterable[RoleFacetCandidate], first: int | None, last: int | None
 ) -> dict[RoleTuple, int]:
-    """`_tuple_counts` across facets a mint collapses (`dfo_data_tools.materialise.frames.facet_collapse`), which
+    """`tuple_counts` across facets a mint collapses (`dfo_data_tools.materialise.frames.facet_collapse`), which
     keeps one row per date of facets sharing a unit, method and provenance; facets of
     different methods add. Coverage records counts by year and no dates, so facets of one
     identity count a tuple's year once, at the larger of their counts there, which is
@@ -544,7 +544,7 @@ def _collapsed_counts(
     return tuples
 
 
-def _without(
+def without(
     candidate: RoleFacetCandidate, by_role: Mapping[str, frozenset[str]]
 ) -> RoleFacetCandidate:
     """`candidate` without the tuples binding one of `by_role`'s entities on its role: its
@@ -581,10 +581,10 @@ def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
     if years == "latest":
         latest = series.latest_period
         return (latest, latest) if latest is not None else None
-    return _hull(d for f in series.group if (d := facet_dates(f, years)) is not None)
+    return served_dates_hull(d for f in series.group if (d := facet_dates(f, years)) is not None)
 
 
-def _bulk_populated(
+def bulk_populated(
     candidates: Mapping[str, RoleBulkCandidate], *, members: Sequence[str]
 ) -> frozenset[str]:
     """The `members` a candidate of a bulk read has pairs for (`populated_members`)."""
@@ -593,7 +593,7 @@ def _bulk_populated(
     )
 
 
-def _pair_populated(
+def pair_populated(
     series: Iterable[PlanSeries], probes: Mapping[str, MemberProbe]
 ) -> frozenset[str]:
     """The members whose probe or observation group has a candidate with a facet ID
@@ -627,7 +627,7 @@ def _as_datasets(facets: tuple[Facet, ...]) -> tuple[Facet, ...]:
     return facets if all(a is b for a, b in zip(read, facets, strict=True)) else tuple(read)
 
 
-def _series_as_datasets(series: PlanSeries) -> PlanSeries:
+def series_as_datasets(series: PlanSeries) -> PlanSeries:
     """`series` with its candidates and group read as a mint reads them (`_as_datasets`)."""
     candidates, group = _as_datasets(series.candidates), _as_datasets(series.group)
     if candidates is series.candidates and group is series.group:
@@ -635,7 +635,7 @@ def _series_as_datasets(series: PlanSeries) -> PlanSeries:
     return replace(series, candidates=candidates, group=group)
 
 
-def _probe_as_datasets(probe: MemberProbe) -> MemberProbe:
+def probe_as_datasets(probe: MemberProbe) -> MemberProbe:
     """`probe` with its candidates read as a mint reads them (`_as_datasets`)."""
     candidates = _as_datasets(probe.candidates)
     return probe if candidates is probe.candidates else replace(probe, candidates=candidates)

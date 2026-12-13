@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.families.series.facts import (
     FiveTuple,
-    _dcids_for,
+    dcids_for,
     read_constraints,
     read_five_tuple,
     read_name,
@@ -111,7 +111,7 @@ def read_related(
         read = graph.node_arcs_many([stat_var], properties=("memberOf",), deadline=deadline)
         groups = list((read.get(stat_var) or {}).get("memberOf", ()))
     else:
-        groups = _dcids_for(dict(arcs), "memberOf")
+        groups = dcids_for(dict(arcs), "memberOf")
     if not groups:
         return NO_RELATED
 

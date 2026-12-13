@@ -420,7 +420,7 @@ def test_the_per_scope_plan_runs_when_it_costs_fewer_posts(monkeypatch) -> None:
     StatVar over five places. StatVars sharing a place set share reads of at most the bound,
     in first-StatVar order; one whose places alone exceed it is read alone, and one with no
     places is not read."""
-    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", 4)
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
     graph = _BatchRecordingGraph({})
 
     facets = facets_at_own_places(
@@ -460,7 +460,7 @@ _DISJOINT = {"a": (_KEN, _TZA), "b": (_GHA, _EARTH)}
 def test_the_plan_with_fewer_posts_runs_and_a_tie_reads_per_scope(
     monkeypatch, bound: int, batches: list
 ) -> None:
-    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", bound)
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", bound)
     graph = _BatchRecordingGraph({})
 
     facets_at_own_places(graph, _DISJOINT, needs_dates=False)
@@ -480,7 +480,7 @@ def test_both_plans_give_the_same_answer(monkeypatch) -> None:
     union_graph = _BatchRecordingGraph(obs)
     union_facets = facets_at_own_places(union_graph, places_of, needs_dates=False)
     union_mat = _resolve(_shape(_FEMALE, _MALE), union_graph, presence)
-    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
     scope_graph = _BatchRecordingGraph(obs)
     scope_facets = facets_at_own_places(scope_graph, places_of, needs_dates=False)
     scope_mat = _resolve(_shape(_FEMALE, _MALE), scope_graph, presence)
@@ -515,7 +515,7 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
     count is then a floor. A graph that sends one read as several requests is asked no
     request past the one that settles the election: "refugees from Somalia" on the UN System
     Data Commons reads 1 of the 40 GETs its 2,896-member family takes."""
-    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", 6)
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 6)
     members = [_TOTAL, *_BREAKDOWNS]
     obs = {
         key: facets

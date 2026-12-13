@@ -92,8 +92,8 @@ class _Jev:
         self.settings = config.settings().model_copy(
             update={"jev_api_key": SecretStr("test-key"), "jev_ceiling_s": 2.5}
         )
-        monkeypatch.setattr(jev_client, "_BREAKER", CircuitBreaker(clock=self.clock))
-        monkeypatch.setattr(jev_client, "_SEMAPHORES", LoopLocal())
+        monkeypatch.setattr(jev_client, "BREAKER", CircuitBreaker(clock=self.clock))
+        monkeypatch.setattr(jev_client, "SEMAPHORES", LoopLocal())
 
     def serve(self, handler: Handler, **settings: object) -> None:
         self.settings = self.settings.model_copy(update=settings)
@@ -104,7 +104,7 @@ class _Jev:
 
         transport = httpx2.MockTransport(recording)
         self._monkeypatch.setattr(
-            jev_client, "_CLIENT", build_client(self.settings, transport=transport)
+            jev_client, "CLIENT", build_client(self.settings, transport=transport)
         )
 
     def ask(
@@ -437,7 +437,7 @@ def test_a_failure_particular_to_the_request_leaves_the_breaker_closed(
 def test_a_missing_key_leaves_the_breaker_closed(
     jev: _Jev, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(jev_client, "_CLIENT", None)
+    monkeypatch.setattr(jev_client, "CLIENT", None)
     keyless = jev.settings.model_copy(update={"jev_api_key": SecretStr("")})
     for _ in range(BREAKER_FAILURES + 1):
         with pytest.raises(JevError, match="no_key"):
@@ -455,7 +455,7 @@ def test_a_call_that_never_took_a_slot_fails_as_slot_wait_and_leaves_the_breaker
     jev.serve(_script(), jev_max_concurrency=1, jev_ceiling_s=0.05)
 
     async def run() -> list[BaseException | JevResponse]:
-        semaphore = jev_client._SEMAPHORES.get(lambda: asyncio.Semaphore(1))
+        semaphore = jev_client.SEMAPHORES.get(lambda: asyncio.Semaphore(1))
         async with semaphore:
             waits = await asyncio.gather(
                 *(ask(_STATE, _QUESTIONS, settings=jev.settings) for _ in range(BREAKER_FAILURES)),
@@ -493,7 +493,7 @@ def test_a_call_admitted_late_and_cut_by_the_ceiling_leaves_the_breaker_closed(
         return (await asyncio.gather(call, return_exceptions=True))[0]
 
     async def run() -> list[BaseException | JevResponse]:
-        semaphore = jev_client._SEMAPHORES.get(lambda: asyncio.Semaphore(1))
+        semaphore = jev_client.SEMAPHORES.get(lambda: asyncio.Semaphore(1))
         waits = [await late(semaphore) for _ in range(BREAKER_FAILURES)]
         return [*waits, await ask(_STATE, _QUESTIONS, settings=jev.settings)]
 

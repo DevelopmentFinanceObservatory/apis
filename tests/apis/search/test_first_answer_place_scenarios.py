@@ -359,7 +359,7 @@ def _no_wall_clock_budgets(monkeypatch):
     The role-class walk and the every-place availability wait each stop reading or fall
     back when their budget runs out, which a stalled worker can reach.
     """
-    monkeypatch.setattr(bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
+    monkeypatch.setattr(bound_values, "ROLE_CLASS_WALK_BUDGET_S", 1e6)
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 1e6)
 
 

@@ -18,7 +18,7 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import plain_sentence_plan, render_sentence, render_sentence_plan
-from dfo_apis.search.render.tokens import _capitalize_first_token, plan_tokens, sentence_from_plan
+from dfo_apis.search.render.tokens import capitalize_first_token, plan_tokens, sentence_from_plan
 from tests.apis.search.render._helpers import (
     _entity_to,
     _gender_slot,
@@ -250,7 +250,7 @@ def test_first_token_capitalized_skips_leading_punctuation():
         SentenceToken(kind="slot", text="", axis="what"),
         SentenceToken(kind="slot", text="(relative to total live births)", axis="unit"),
     ]
-    _capitalize_first_token(tokens)
+    capitalize_first_token(tokens)
     assert sentence_from_plan(tokens) == "(Relative to total live births)"
 
 

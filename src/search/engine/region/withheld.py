@@ -31,7 +31,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.retrieval.units.departures import unavailable_entity_facts, warning_key
 from dfo_apis.search.runtime.budgets.concurrency import current_scope
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader
@@ -71,7 +71,7 @@ async def _source_names(
     ) as bound:
         read_bound = _earlier(bound, deadline)
         read = asyncio.to_thread(provenance_labels, withheld, graph, deadline=read_bound)
-        labels = await _await_bounded(read, deadline=read_bound)
+        labels = await await_bounded(read, deadline=read_bound)
     return tuple(dict.fromkeys(labels[dcid] for dcid in withheld if dcid in labels))
 
 
@@ -122,7 +122,7 @@ async def with_withheld_warning(
     ) as scope_bound:
         read_bound = _earlier(scope_bound, bound)
         read = asyncio.to_thread(graph.withheld_provenances, variables, places, deadline=read_bound)
-        withheld = await _await_bounded(read, deadline=read_bound)
+        withheld = await await_bounded(read, deadline=read_bound)
     if not withheld:
         return result
     warning = Warning(

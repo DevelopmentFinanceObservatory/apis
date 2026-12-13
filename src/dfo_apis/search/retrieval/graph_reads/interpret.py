@@ -161,7 +161,7 @@ def _above_recall_floor(candidates: Sequence[DetectedSV]) -> list[DetectedSV]:
     return [c for c in candidates if c.score >= floor or is_topic_candidate(c.dcid, c.type_of)]
 
 
-def _without_stated_words(
+def without_stated_words(
     text: str, index: CodeIndex, party_words: AbstractSet[str] = frozenset()
 ) -> tuple[str, frozenset[str]] | None:
     """`text` less each word some declared dataset states of its rows
@@ -190,7 +190,7 @@ def _without_stated_words(
     return " ".join("".join(kept).split()), frozenset(token.text.casefold() for token in removed)
 
 
-def _states_a_word(
+def states_a_word(
     dcid: str,
     words: AbstractSet[str],
     index: CodeIndex,
@@ -216,7 +216,9 @@ def _states_a_word(
     )
 
 
-def _pooled(first: Detection, second: Detection, joins: Callable[[str], bool]) -> Detection:
+def pooled_detection(
+    first: Detection, second: Detection, joins: Callable[[str], bool]
+) -> Detection:
     """`first` with the indicators of `second` that `joins` admits by the dcid each stands as
     (`stand_in`). `candidates` and `hits` each have an indicator once, a recalled row before a
     rival-family row (`DetectedSV.rival`) and then at its higher score, in descending
@@ -254,7 +256,7 @@ def _pooled(first: Detection, second: Detection, joins: Callable[[str], bool]) -
     return replace(first, candidates=union(first.candidates, second.candidates), hits=hits)
 
 
-async def _detect(
+async def detect(
     graph: EngineGraphClient,
     text: str,
     party_words: AbstractSet[str] = frozenset(),
@@ -264,14 +266,14 @@ async def _detect(
     """The graph's detection of `text` (`EngineGraphClient.detect_svs`), with a row of each
     family that reads a code `variable` names where no recalled family of its five-tuple
     reads it (`_with_reading_families`). When `text` has a word some declared dataset
-    states, or one of `party_words` (`_without_stated_words`), the graph is searched
+    states, or one of `party_words` (`without_stated_words`), the graph is searched
     concurrently on the text without it, and the indicators of the datasets that state or name
-    a party for a removed word join the pool (`_states_a_word`, `_pooled`). A failure of
+    a party for a removed word join the pool (`states_a_word`, `pooled_detection`). A failure of
     either search raises. `variable` is read off the event loop while the graph searches
-    (`_code_phrases`)."""
+    (`code_phrases`)."""
     index = get_index()
-    unstated = _without_stated_words(text, index, party_words)
-    phrases = asyncio.to_thread(_code_phrases, variable, index)
+    unstated = without_stated_words(text, index, party_words)
+    phrases = asyncio.to_thread(code_phrases, variable, index)
     if unstated is None:
         detection, read = await asyncio.gather(asyncio.to_thread(graph.detect_svs, text), phrases)
     else:
@@ -281,13 +283,13 @@ async def _detect(
             asyncio.to_thread(graph.detect_svs, rest),
             phrases,
         )
-        detection = _pooled(
-            first, second, lambda dcid: _states_a_word(dcid, removed, index, party_words)
+        detection = pooled_detection(
+            first, second, lambda dcid: states_a_word(dcid, removed, index, party_words)
         )
     return _with_reading_families(detection, read, index)
 
 
-def _code_phrases(variable: str, index: CodeIndex) -> list[list[CodeRow]]:
+def code_phrases(variable: str, index: CodeIndex) -> list[list[CodeRow]]:
     """The code rows each span of `variable` read in every code system names there
     (`cross_vocabulary_codes`), for each span naming one or more codes, with the reader the
     bind phase reads it with (`read_by_vocabulary`, as `phase_rank_bind._read_sources` calls
@@ -302,7 +304,7 @@ def _with_reading_families(
     detection: Detection, phrases: Sequence[Sequence[CodeRow]], index: CodeIndex
 ) -> Detection:
     """`detection` with a row of each family of a five-tuple among its hits that reads one
-    of `phrases`, the code rows of each code phrase of the variable (`_code_phrases`), that
+    of `phrases`, the code rows of each code phrase of the variable (`code_phrases`), that
     no recalled family there reads (`with_reading_families`), in its hits and in its
     candidates as they stand (`stand_candidates`)."""
     if not phrases:
@@ -342,11 +344,11 @@ async def detect_measure(graph: EngineGraphClient, text: str, *, variable: str) 
     return Detected(
         text=canonical,
         variable=variable,
-        detection=await _detect(graph, canonical, variable=variable),
+        detection=await detect(graph, canonical, variable=variable),
     )
 
 
-def _member_detection(members: Sequence[str]) -> Detection:
+def member_detection(members: Sequence[str]) -> Detection:
     """`members` as a detection whose hits the request's catalogue admits (`cut_hits`),
     with supersession resolved by `stand_candidates` as in `detect_svs`, and an empty UN leg."""
     catalogue = current_catalogue()
@@ -387,7 +389,7 @@ async def recall(
     materialise stage reads the graph.
 
     A text containing a word some declared dataset states is also searched without it, for
-    the indicators of the tables that state the word (`_detect`), and so is one containing a word
+    the indicators of the tables that state the word (`detect`), and so is one containing a word
     of `party_words`, the words that name a party on an axis the request leaves unnamed
     (`region.place_roles.stated_party_words`), for the indicators of the tables that declare it.
     A family of a recalled five-tuple that reads a code of `variable` no recalled family
@@ -411,7 +413,7 @@ async def recall(
 
     canonical = _canonicalize_acronyms(detect_query)
     if members is not None:
-        detection = _member_detection(members)
+        detection = member_detection(members)
         miss_resolutions = await resolve_names(misses, resolver=resolver, surfaces=surfaces)
     elif (
         detected is not None
@@ -422,7 +424,7 @@ async def recall(
         miss_resolutions = await resolve_names(misses, resolver=resolver, surfaces=surfaces)
     else:
         detection, miss_resolutions = await asyncio.gather(
-            _detect(graph, canonical, party_words, variable=variable),
+            detect(graph, canonical, party_words, variable=variable),
             resolve_names(misses, resolver=resolver, surfaces=surfaces),
         )
     candidates = _above_recall_floor(detection.candidates)

@@ -108,7 +108,7 @@ from dfo_apis.search.reading.matches.measure_verdict import Verdict
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     NamedMeasure,
     QualifierSpan,
-    _normalize,
+    normalize,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
@@ -657,7 +657,7 @@ class Requirement:
 
     @property
     def phrase(self) -> str:
-        return _normalize(self.term.text)
+        return normalize(self.term.text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2061,7 +2061,7 @@ class ResolveState:
         """The code rows on `prop` that the query's qualifier matches, ties and admitted
         qualifiers read `asked` as, else the rows the query term of that text names. Empty
         when neither names one (a value the request named only by its bound name)."""
-        phrase = _normalize(asked)
+        phrase = normalize(asked)
         matches = (
             *self.measure_query_matches,
             *self.all_qualifier_matches(),
@@ -2082,7 +2082,7 @@ class ResolveState:
             refs = {
                 ref.ref: ref
                 for q in self.query_qualifiers
-                if _normalize(q.text) == phrase
+                if normalize(q.text) == phrase
                 for ref in q.named
             }
         return list(refs.values())

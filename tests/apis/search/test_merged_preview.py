@@ -52,7 +52,7 @@ from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
 )
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task, scoped_concurrency
-from dfo_apis.search.runtime.budgets.deadline import _cancel_and_await
+from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
@@ -263,7 +263,7 @@ def _preview_of(*, streamed: bool) -> tuple[SpecObservations, list[tuple[str, st
                 running, [_merged(*running, reads=_reads())]
             )
             assert set(stale) == {member.observations_task for member in running}
-            await asyncio.gather(*(_cancel_and_await(task) for task in stale))
+            await asyncio.gather(*(cancel_and_await(task) for task in stale))
             assert streaming.observations_task is not None
             (event,), warnings = await streaming.observations_task
             assert isinstance(event, ObservationsEvent)

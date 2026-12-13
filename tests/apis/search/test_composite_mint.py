@@ -170,7 +170,7 @@ def test_the_mint_states_the_defaulted_scope_count_its_role_axis_fact_counts(
     count. A warning on an axis the composite counts nothing on stands, as does one keyed
     to another reading beside the answer."""
     if not listed:
-        monkeypatch.setattr(composite, "_lists_parties", lambda *_args: False)
+        monkeypatch.setattr(composite, "lists_parties", lambda *_args: False)
     responses: list[Any] = []
     (first, *_rest) = _minted(monkeypatch, lambda: responses.append(_fresh("H2")()))
     (part,) = responses[0].parts

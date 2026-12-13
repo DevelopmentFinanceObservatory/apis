@@ -7,7 +7,7 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import shape_population_arcs
 
 
-def _shape_disagreement_props(shape_draft: ShapeDraft) -> set[str]:
+def shape_disagreement_props(shape_draft: ShapeDraft) -> set[str]:
     """Return constraint properties with multiple values across all members.
 
     Use every member the shape stands for (`shape_population_arcs`). Place-scoped taxonomy
@@ -60,7 +60,7 @@ def shape_bare_representative(shape_draft: ShapeDraft) -> str | None:
     if not population:
         return None
 
-    disagreement_props = _shape_disagreement_props(shape_draft)
+    disagreement_props = shape_disagreement_props(shape_draft)
     if not disagreement_props:
         return next(iter(population))
 
@@ -88,7 +88,7 @@ def shape_agreement_representative(
     if not population:
         return None
 
-    disagreement_props = _shape_disagreement_props(shape_draft)
+    disagreement_props = shape_disagreement_props(shape_draft)
     if not disagreement_props:
         return next(iter(population))
 

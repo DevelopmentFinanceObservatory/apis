@@ -123,7 +123,7 @@ JEV_POOL_CONNECTIONS = 100
 class SearchSettings(BaseSettings):
     """Engine configuration, read from `SEARCH_*` environment variables.
 
-    Constructed once at import (`_SETTINGS` below); every consumer reads a
+    Constructed once at import (`SETTINGS` below); every consumer reads a
     field off `settings()`'s return value at the point of use. Field names
     are the `SEARCH_` env var name lowercased with that prefix stripped
     (e.g. `SEARCH_MAX_VARIABLES` -> `max_variables`). Three fields are aliased:
@@ -1118,14 +1118,14 @@ class SearchSettings(BaseSettings):
             )
 
 
-_SETTINGS: SearchSettings = SearchSettings()
+SETTINGS: SearchSettings = SearchSettings()
 
 
 def settings() -> SearchSettings:
     """Return the process-wide SearchSettings object.
 
-    Constructed once at import (`_SETTINGS` above). A test fixture installs a
+    Constructed once at import (`SETTINGS` above). A test fixture installs a
     different constructed instance for its duration via
-    `monkeypatch.setattr(dfo_apis.search.runtime.config, "_SETTINGS", SearchSettings(...))`.
+    `monkeypatch.setattr(dfo_apis.search.runtime.config, "SETTINGS", SearchSettings(...))`.
     """
-    return _SETTINGS
+    return SETTINGS

@@ -10,12 +10,12 @@ import pytest
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un
 from dfo_apis.search.retrieval.graph_reads.interpret import (
     Recall,
-    _detect,
-    _pooled,
-    _states_a_word,
-    _without_stated_words,
+    detect,
     detect_measure,
+    pooled_detection,
     recall,
+    states_a_word,
+    without_stated_words,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -455,7 +455,7 @@ class TestWithoutStatedWords:
         ],
     )
     def test_text_less_the_stated_words(self, text, party_words, expected):
-        result = _without_stated_words(text, get_index(), frozenset(party_words))
+        result = without_stated_words(text, get_index(), frozenset(party_words))
 
         if expected is None:
             assert result is None
@@ -518,10 +518,10 @@ class TestStatesAWord:
         names a party for it on an axis the request leaves unnamed (`party_words`)."""
         dcid = _dcid_of(provenance, measured_property)
 
-        assert _states_a_word(dcid, words, get_index(), frozenset(party_words)) is expected
+        assert states_a_word(dcid, words, get_index(), frozenset(party_words)) is expected
 
     def test_a_dcid_the_index_holds_no_row_for_states_nothing(self):
-        assert _states_a_word("sv/NotInTheIndex", {"bilateral"}, get_index()) is False
+        assert states_a_word("sv/NotInTheIndex", {"bilateral"}, get_index()) is False
 
 
 class TestPooled:
@@ -535,7 +535,7 @@ class TestPooled:
         first = _detection([_sv("sv/A", first_score)])
         second = _detection([_sv("sv/A", second_score)])
 
-        pooled = _pooled(first, second, lambda dcid: True)
+        pooled = pooled_detection(first, second, lambda dcid: True)
 
         assert _rows(pooled.candidates) == [("sv/A", max(first_score, second_score), False)]
 
@@ -543,7 +543,7 @@ class TestPooled:
         first = _detection([_sv("sv/A", 0.8), _sv("sv/R", 0.7, rival=True)])
         second = _detection([_sv("sv/R", 0.4)])
 
-        pooled = _pooled(first, second, lambda dcid: True)
+        pooled = pooled_detection(first, second, lambda dcid: True)
 
         assert _rows(pooled.candidates) == [("sv/A", 0.8, False), ("sv/R", 0.4, False)]
 
@@ -551,7 +551,7 @@ class TestPooled:
         first = _detection([_sv("sv/A", 0.6), _sv("sv/B", 0.5), _sv("sv/C", 0.4)])
         second = _detection([_sv("sv/D", 0.7), _sv("sv/E", 0.9), _sv("sv/F", 0.8, rival=True)])
 
-        pooled = _pooled(first, second, lambda dcid: dcid in {"sv/D", "sv/F"})
+        pooled = pooled_detection(first, second, lambda dcid: dcid in {"sv/D", "sv/F"})
 
         assert _rows(pooled.candidates) == [
             ("sv/D", 0.7, False),
@@ -568,7 +568,7 @@ class TestPooled:
             seen.append(dcid)
             return True
 
-        _pooled(_detection([]), _detection([_sv("sv/Old", 0.5)]), joins)
+        pooled_detection(_detection([]), _detection([_sv("sv/Old", 0.5)]), joins)
 
         assert seen == ["sv/New"]
 
@@ -577,7 +577,7 @@ class TestPooled:
         first = _detection([_sv("sv/A", 0.6)], un=un)
         second = _detection([_sv("sv/B", 0.9)])
 
-        assert _pooled(first, second, lambda dcid: True).un is un
+        assert pooled_detection(first, second, lambda dcid: True).un is un
 
     @pytest.mark.parametrize(
         ("first_hits", "second_hits", "expected_hits"),
@@ -603,7 +603,7 @@ class TestPooled:
         first = _detection([_sv("sv/A", 0.6)], hits=first_hits)
         second = _detection([_sv("sv/B", 0.9)], hits=second_hits)
 
-        pooled = _pooled(first, second, lambda dcid: True)
+        pooled = pooled_detection(first, second, lambda dcid: True)
 
         if expected_hits is None:
             assert pooled.hits is None
@@ -722,4 +722,4 @@ class TestStatedWordSearch:
         graph = _FailingGraph(fails_on)
 
         with pytest.raises(GraphInfraError):
-            run(_detect(graph, "bilateral ODA to Kenya", variable="bilateral ODA to Kenya"))
+            run(detect(graph, "bilateral ODA to Kenya", variable="bilateral ODA to Kenya"))

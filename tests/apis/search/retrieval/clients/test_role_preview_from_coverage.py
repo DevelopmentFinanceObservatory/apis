@@ -45,7 +45,7 @@ def test_minimal_constraint_svs_uses_the_shared_package_reduction():
 
 
 def test_minimal_constraint_svs_drops_the_dominated_part(monkeypatch):
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     result = minimal_constraint_svs(
         ["Total", "BySectorHealth"],
         {"Total": {}, "BySectorHealth": {"purpose": "Health"}},
@@ -54,7 +54,7 @@ def test_minimal_constraint_svs_drops_the_dominated_part(monkeypatch):
 
 
 def test_minimal_constraint_svs_keeps_disjoint_members(monkeypatch):
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     # Disjoint constraints remain incomparable.
     result = minimal_constraint_svs(
         ["Male", "Female"], {"Male": {"gender": "Male"}, "Female": {"gender": "Female"}}
@@ -63,7 +63,7 @@ def test_minimal_constraint_svs_keeps_disjoint_members(monkeypatch):
 
 
 def test_minimal_constraint_svs_respects_not_declared_reading(monkeypatch):
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {"modality": "not_declared"})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {"modality": "not_declared"})
     result = minimal_constraint_svs(
         ["Purpose", "PurposeModality"],
         {
@@ -76,7 +76,7 @@ def test_minimal_constraint_svs_respects_not_declared_reading(monkeypatch):
 
 def test_minimal_constraint_svs_never_judges_an_sv_with_no_known_constraints(monkeypatch):
     """Unknown constraints must not make an SV dominate a known sibling."""
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     result = minimal_constraint_svs(["Total", "Unknown"], {"Total": {}})
     assert result == ["Total", "Unknown"]
 
@@ -245,7 +245,7 @@ def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(m
 
 def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeypatch):
     """The total replaces its purpose=Health part before the role index is read."""
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_TOTAL_SV, "F1", _DONOR, r, [2020]) for r in _RECIPIENTS]

@@ -46,7 +46,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import RATE_TABLE_REFUSALS, EngineInfraError
@@ -1378,7 +1378,7 @@ async def _run_variables_streaming(
         # region 0's await, leaking every later region. `task.cancel()`
         # awaits nothing, so every task is cancelled whatever happens to the
         # awaits.
-        await _cancel_trailing_tasks(landed)
+        await cancel_trailing_tasks(landed)
         raise
 
     for i in range(len(unique)):
@@ -1440,12 +1440,12 @@ async def _resolve_entities_bounded(
     Caller-side limits cap the names at `SEARCH_MAX_ENTITIES` on every door
     (`extract._bound_entities`, `entity_checks.check_entity_count`). `surfaces` maps a
     name to the query words it resolves through (`surface_resolution.resolve_names`).
-    `_await_bounded` bounds the wait by the shared monotonic deadline.
+    `await_bounded` bounds the wait by the shared monotonic deadline.
     """
     if not unique_entities:
         return {}
 
-    resolutions = await _await_bounded(
+    resolutions = await await_bounded(
         resolve_names(unique_entities, resolver=resolver, surfaces=surfaces or {}),
         deadline=deadline,
     )

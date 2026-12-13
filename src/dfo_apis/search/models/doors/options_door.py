@@ -12,7 +12,7 @@ from dfo_apis.search.models.parts.envelope import Diagnostics
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, _require_schema_version_int
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, require_schema_version_int
 
 # OptionsRequest/OptionsResponse: the options door
 # (POST /api/search/options)
@@ -82,7 +82,7 @@ class OptionsRequest(StrictModel):
         description="contract version the caller targets",
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     identity: BaseIdentity = Field(
         description="the identity to resolve and enumerate candidate options for"
@@ -149,7 +149,7 @@ class OptionsResponse(StrictModel):
         description="contract schema version; exactly 1 for v1",
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     diagnostics: Diagnostics = Field(description="run health, warnings, timing, build stamp")
     for_: OptionsFor = Field(

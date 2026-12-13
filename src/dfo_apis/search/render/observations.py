@@ -45,7 +45,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     PreviewOrder,
 )
-from dfo_apis.search.render.phrases.labels import _humanize_ref, join_labels
+from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -232,7 +232,7 @@ def member_row_label(
     if not constraints:
         return labels.get(sv)
     value_labels = [
-        _humanize_ref(value_dcid, labels.get(value_dcid))
+        humanize_ref(value_dcid, labels.get(value_dcid))
         for _prop, value_dcid in sorted(constraints.items())
     ]
     return join_labels(value_labels)
@@ -586,7 +586,7 @@ def _series(
     party kind from `index` for the facet provenance, or from all datasets when no facet
     provenance is given (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`).
     Its axes are its `StatVar`'s `member_constraints`, each value labelled from `labels`, else by
-    its humanised dcid (`_humanize_ref`), as the `StatVar`'s row label names it. For a converted
+    its humanised dcid (`humanize_ref`), as the `StatVar`'s row label names it. For a converted
     read, replace the `unit` facet with `target_currency_ref` if supplied, or remove it otherwise.
     `ObservationSeries.holds_estimates` follows `read`, and its
     provenance facet identifies the member that reported it when `read` does
@@ -626,7 +626,7 @@ def _series(
             if (role_key := as_entity_role_key(role)) is not None
         ],
         axes=[
-            SeriesAxisRef(property=prop, ref=value, label=_humanize_ref(value, labels.get(value)))
+            SeriesAxisRef(property=prop, ref=value, label=humanize_ref(value, labels.get(value)))
             for prop, value in sorted(constraints.items())
         ],
         points=[ObservationPoint(date=date, value=value) for date, value in points],

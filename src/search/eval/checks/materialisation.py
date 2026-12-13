@@ -68,7 +68,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
 from dfo_apis.search.retrieval.materialise.role_scope import (
-    _COVERAGE_ROLE_FOR_AXIS,
+    COVERAGE_ROLE_FOR_AXIS,
     facet_from_coverage,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -570,7 +570,7 @@ def _counted_reads(
             )
         members = {row.dcid for row in family.rows}
         within = {
-            _COVERAGE_ROLE_FOR_AXIS[axis]: members
+            COVERAGE_ROLE_FOR_AXIS[axis]: members
             for axis, members in population_members(component.populations).items()
         }
         reads.append(
@@ -635,7 +635,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
     except ReleaseNotBound:
         return infra_error("an exact count reads facets as their datasets from a bound release")
 
-    if any(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
+    if any(role in COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
         if ctx.coverage is None:
             return infra_error(
                 "a role-bearing answer is counted from coverage; no coverage service"
@@ -650,12 +650,12 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             if ctx.side == "base":
                 return unverifiable(f"coverage_stamp_mismatch: {detail}")
             return _unchecked("coverage_stamp_mismatch", detail)
-        if not all(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
+        if not all(role in COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
             return _unchecked("mixed_entity_roles", "observationAbout beside a flow role")
         bound: dict[CoverageRole, frozenset[str]] = {}
         for ref, role in entities:
             if role != "observationAbout":
-                coverage_role = _COVERAGE_ROLE_FOR_AXIS[role]
+                coverage_role = COVERAGE_ROLE_FOR_AXIS[role]
                 bound[coverage_role] = bound.get(coverage_role, frozenset()) | {ref}
         totals = 1
         for read in reads:

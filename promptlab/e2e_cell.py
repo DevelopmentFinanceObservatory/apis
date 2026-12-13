@@ -188,7 +188,7 @@ async def run_e2e_cell(
     )
     with patch.object(
         config,
-        "_SETTINGS",
+        "SETTINGS",
         config.settings().model_copy(update={"bind_top_k": rung.run.top_k}),
     ):
         await _run_concurrently(coros)

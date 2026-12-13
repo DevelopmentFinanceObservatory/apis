@@ -31,26 +31,26 @@ from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
     StatedMembers,
     WalkKey,
-    _collapse_bindings,
-    _identity_document,
-    _identity_family,
-    _index_served_rows,
-    _walked_binding,
+    collapse_bindings,
     identity_dataset,
+    identity_document,
+    identity_family,
     identity_query,
     index_decides_membership,
+    index_served_rows,
     shape_part_datasets,
     shape_query,
     walk_key,
+    walked_binding,
 )
 from dfo_apis.search.families.values.measure_families import (
-    _covering_family,
-    _index_five_tuples,
-    _member_five_tuple,
-    _resolved_family,
-    _row_family,
+    as_member_five_tuple,
+    covering_family,
     index_carries_shape,
+    index_five_tuples,
     logger,
+    resolved_family,
+    row_family,
     shape_family,
     shape_five_tuple,
 )
@@ -161,7 +161,7 @@ class WalkedMembers:
 
         def bound(key: WalkKey) -> WalkKey:
             five_tuple, slots, role_keys, open_role_keys = key
-            rebound = {**dict(slots), prop: _walked_binding(slot)}
+            rebound = {**dict(slots), prop: walked_binding(slot)}
             return five_tuple, tuple(sorted(rebound.items())), role_keys, open_role_keys
 
         return replace(
@@ -174,15 +174,15 @@ def stated_members(identity: BaseIdentity, walked: WalkedMembers | None) -> Stat
     Search knows it.
 
     An identity the code index decides serves the antichain-minimal rows of the family the
-    index resolves (`_identity_family`), and the mint digests every row of that family. Any
+    index resolves (`identity_family`), and the mint digests every row of that family. Any
     other identity serves what the mint's walk settles, which Search knows when `walked` is
     the walk of the identity's query. `None` otherwise: the walk ran for another query,
     settled nothing, or did not run, or the index resolves no family or one whose role
     election ties (`DatasetFamily.tied`), so the mint walks or refuses. Search answers no
     pinned identity (`check_described_arm`)."""
     if index_decides_membership(identity):
-        family = _identity_family(identity)
-        if family is None or (served := _index_served_rows(family)) is None:
+        family = identity_family(identity)
+        if family is None or (served := index_served_rows(family)) is None:
             return None
         return StatedMembers(
             served_count=len(served), family=member_family_of(row.dcid for row in family.rows)
@@ -212,7 +212,7 @@ def declaration_version(bindings: Sequence[SlotBindingDraft], identity: BaseIden
     the fact this version identifies.
     """
     index = get_index()
-    bound_props = _collapse_bindings(bindings)
+    bound_props = collapse_bindings(bindings)
     if not index_decides_membership(identity) and not any(
         prop in index.declarations for prop in bound_props
     ):
@@ -407,7 +407,7 @@ def _published_by(
     return tuple(row for row in rows if any(dataset in row.datasets for dataset in datasets))
 
 
-def _exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, MemberFacts]:
+def exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, MemberFacts]:
     """An exact member set as it stands, each member that is a row of the family the index
     elects for `query` including the elected dataset (`dfo_data_tools.materialise.facets.candidates.ElectedDataset`, as
     `IndexMemberFacts.read_dataset` builds it). A query the index does not decide, or whose
@@ -416,7 +416,7 @@ def _exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, Memb
         sv: ArcsMemberFacts(arcs=a) for sv, a in (shape.sv_arc_facts or {}).items()
     }
     try:
-        family = _resolved_family(get_index(), query)
+        family = resolved_family(get_index(), query)
     except SourceNotInFamily:
         return exact
     if family is None or family.provenance is None:
@@ -431,19 +431,19 @@ def _exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, Memb
 
 
 @dataclass(frozen=True, slots=True, weakref_slot=True)
-class _HeldMembers:
+class HeldMembers:
     """The members of a family the catalogue contains, as `_held_members` reads them. Weakly
-    referable, so `_held_decodes` shares one decode while a request has it."""
+    referable, so `held_decodes` shares one decode while a request has it."""
 
     arcs: dict[str, dict]
     """Each member's arcs, in table order."""
     roles: dict[str, frozenset[str] | None]
     """Each member's declared roles (`facts.read_declared_roles`), None for a degenerate
     declaration. Empty for a subject-only family, which no role-class election narrows."""
-    groups: dict[WalkKey, Future[MemberGroup | _HeldRefusal]] = field(default_factory=dict)
+    groups: dict[WalkKey, Future[MemberGroup | HeldRefusal]] = field(default_factory=dict)
     """The group each query elects over this family when the tables hold it whole, or the
     refusal it meets (`_held_family_group`), by walk key, held as long as the decode is.
-    Guarded by `_held_lock`."""
+    Guarded by `held_lock`."""
 
 
 type _HeldKey = tuple[str, str, FamilyKey]
@@ -459,25 +459,25 @@ the catalogue joins (`served_content_key`), and the family."""
 # memo with four such families would pin about 185 MB in a container whose loaded build
 # leaves about 1.7 GiB for everything else, and a smaller one evicts a family a menu reads
 # beside another. A request has each family it reads until it ends, and requests share one
-# decode through `_held_decodes`, so six concurrent BLS questions have one copy of each family
+# decode through `held_decodes`, so six concurrent BLS questions have one copy of each family
 # where they would otherwise keep six, about 830 MB. A family is freed once no request references it. A
 # decode's arcs are the catalogue's shared answers (`Catalogue.arc_answer`), so it keeps each
 # member's answer alive after the catalogue's memo drops it (`frozen_arcs.ARC_ANSWERS_HELD`).
-_held_family_memo: ContextVar[dict[_HeldKey, _HeldMembers] | None] = ContextVar(
+held_family_memo_var: ContextVar[dict[_HeldKey, HeldMembers] | None] = ContextVar(
     "search_held_family_memo", default=None
 )
 
 
-_held_lock = threading.Lock()
+held_lock = threading.Lock()
 
 
-_held_decodes: weakref.WeakValueDictionary[_HeldKey, _HeldMembers] = weakref.WeakValueDictionary()
-"""Each held family some request still holds, by `_HeldKey`. Guarded by `_held_lock`."""
+held_decodes: weakref.WeakValueDictionary[_HeldKey, HeldMembers] = weakref.WeakValueDictionary()
+"""Each held family some request still holds, by `_HeldKey`. Guarded by `held_lock`."""
 
 
-_held_flights: dict[_HeldKey, Future[_HeldMembers]] = {}
+held_flights: dict[_HeldKey, Future[HeldMembers]] = {}
 """Each held family being decoded, so a second reader waits for the first decode. Guarded by
-`_held_lock`."""
+`held_lock`."""
 
 
 @contextmanager
@@ -485,17 +485,17 @@ def held_family_memo() -> Generator[None]:
     """Bind a fresh catalogue-family member memo (`_held_members`) for one request, or keep the
     one bound: `core.resolve_events` binds one for the request and `resolve_variable` for a
     part, which shares the request's."""
-    if _held_family_memo.get() is not None:
+    if held_family_memo_var.get() is not None:
         yield
         return
-    token = _held_family_memo.set({})
+    token = held_family_memo_var.set({})
     try:
         yield
     finally:
-        _held_family_memo.reset(token)
+        held_family_memo_var.reset(token)
 
 
-def _held_keys(shape: ShapeDraft) -> tuple[FamilyKey, ...]:
+def held_keys(shape: ShapeDraft) -> tuple[FamilyKey, ...]:
     """The catalogue families whose members `shape` represents: its assigned family, then its
     ratio twins' (`ShapeDraft.twin_families`)."""
     held = () if shape.held_family is None else (shape.held_family,)
@@ -514,7 +514,7 @@ def narrowed_to(shape: ShapeDraft, members: dict[str, dict]) -> ShapeDraft:
     base class's five-tuple over members of every class, so its class is elected first
     (`on_elected_ratio_class`) and its members are narrowed within that class."""
     assert not spans_ratio_twins(shape), "a ratio family's class is elected before narrowing"
-    if not _held_keys(shape):
+    if not held_keys(shape):
         return replace(shape, sv_arc_facts=members)
     own = shape.sv_arc_facts or {}
     return replace(
@@ -571,35 +571,35 @@ def held_family_exact(shape: ShapeDraft) -> bool:
     return family is not None and family.un_only
 
 
-def _shared_held_members(memo_key: _HeldKey, catalogue: Catalogue) -> _HeldMembers:
+def shared_held_members(memo_key: _HeldKey, catalogue: Catalogue) -> HeldMembers:
     """The decode for the family in `memo_key`, else one decode: the first
     reader decodes and every reader arriving meanwhile waits for it."""
-    with _held_lock:
-        if (held := _held_decodes.get(memo_key)) is not None:
+    with held_lock:
+        if (held := held_decodes.get(memo_key)) is not None:
             return held
-        flight = _held_flights.get(memo_key)
+        flight = held_flights.get(memo_key)
         if flight is None:
-            flight = _held_flights[memo_key] = Future()
+            flight = held_flights[memo_key] = Future()
             decoding = True
         else:
             decoding = False
     if not decoding:
-        return _joined(flight)
+        return joined(flight)
     try:
         held = _decode_held_members(memo_key[2], catalogue)
     except BaseException as exc:
-        with _held_lock:
-            del _held_flights[memo_key]
+        with held_lock:
+            del held_flights[memo_key]
         flight.set_exception(exc)
         raise
-    with _held_lock:
-        _held_decodes[memo_key] = held
-        del _held_flights[memo_key]
+    with held_lock:
+        held_decodes[memo_key] = held
+        del held_flights[memo_key]
     flight.set_result(held)
     return held
 
 
-def _joined[T](flight: Future[T]) -> T:
+def joined[T](flight: Future[T]) -> T:
     """`flight`'s result, waited on until the bound request deadline (`bounded_deadline`) at
     most, which raises `TimeoutError` while the flight runs on, so a fail-open budget bounds
     the wait as it bounds a read."""
@@ -609,7 +609,7 @@ def _joined[T](flight: Future[T]) -> T:
     )
 
 
-def _decode_held_members(key: FamilyKey, catalogue: Catalogue) -> _HeldMembers:
+def _decode_held_members(key: FamilyKey, catalogue: Catalogue) -> HeldMembers:
     family = catalogue.held_family(key)
     arcs = (
         {}
@@ -620,7 +620,7 @@ def _decode_held_members(key: FamilyKey, catalogue: Catalogue) -> _HeldMembers:
             if (found := mirrored_arcs(sv, catalogue=catalogue)) is not None
         }
     )
-    return _HeldMembers(
+    return HeldMembers(
         arcs=arcs,
         roles={sv: _declared_or_none(found) for sv, found in arcs.items()}
         if key.role_bearing
@@ -643,13 +643,13 @@ def index_open_role_keys(query: FamilyQuery) -> frozenset[str] | None:
     Asked again with these open keys alone, the index elects the same dataset, rows, keys
     and tie (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). A different subset of the requested open
     keys can elect another dataset, for example when three datasets compete."""
-    family = _resolved_family(get_index(), query)
+    family = resolved_family(get_index(), query)
     if family is None:
         return None
     return family.role_keys - query.role_keys
 
 
-def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
+def matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
     """Whether `member` is one the graph walk confirms for `slots`: every constraint it
     asserts has a slot key specifying an allowed value, and it asserts every bound slot
     (`dfo_data_tools.indexes.statvar_members.role_elections.confirm_member`)."""
@@ -671,20 +671,20 @@ def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) 
     return True
 
 
-def _recall_role_election(
+def recall_role_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> tuple[frozenset[str], tuple[str, ...]] | None:
     """Return the role set `query` elects among `recall` and its least-constrained
-    members, or `None` when the election decides nothing (`_recall_election`), and when it
+    members, or `None` when the election decides nothing (`recall_election`), and when it
     ties."""
-    election = _recall_election(recall, query)
+    election = recall_election(recall, query)
     if election is None or election.tied:
         return None
     roles = recall[election.members[0]].read_declared_roles()
     return frozenset(roles), election.members
 
 
-def _recall_election(
+def recall_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> RoleClassElection | None:
     """The role-class election `query` runs among `recall`, or `None` when it decides
@@ -700,7 +700,7 @@ def _recall_election(
         return None
     if len({frozenset(declared) for declared in roles.values()}) <= 1:
         return None
-    matching = [sv for sv, member in recall.items() if _matches_query_slots(member, query.slots)]
+    matching = [sv for sv, member in recall.items() if matches_query_slots(member, query.slots)]
     if not matching:
         return None
     return elect_role_class(
@@ -713,16 +713,14 @@ def _recall_election(
     )
 
 
-def _recall_role_class(
-    recall: dict[str, MemberFacts], query: FamilyQuery
-) -> dict[str, MemberFacts]:
+def recall_role_class(recall: dict[str, MemberFacts], query: FamilyQuery) -> dict[str, MemberFacts]:
     """Return the members of `recall` that declare the role set `query` elects
-    (`_recall_role_election`).
+    (`recall_role_election`).
 
     Every recalled member of the elected role set is returned, matching the query's slots
     or not, so each caller's bound-value filter still reads the whole class. `recall`
     is returned whole when the election decides nothing."""
-    elected = _recall_role_election(recall, query)
+    elected = recall_role_election(recall, query)
     if elected is None:
         return recall
     role_set, _members = elected
@@ -734,7 +732,7 @@ def _recall_role_class(
 
 
 # The longest a member walk may run before Search answers from the members it serves.
-_ROLE_CLASS_WALK_BUDGET_S = 8.0
+ROLE_CLASS_WALK_BUDGET_S = 8.0
 
 
 class MembershipAuthority(StrEnum):
@@ -748,7 +746,7 @@ class MembershipAuthority(StrEnum):
 
     AUTHORITATIVE = "authoritative"
     """The code index decides the members, the catalogue's tables hold the five-tuple whole
-    (`_tables_hold_five_tuple`), or the mint's walk read every candidate."""
+    (`tables_hold_five_tuple`), or the mint's walk read every candidate."""
     PROVEN = "proven"
     """The mint's walk hit its candidate window and proved that no unread candidate
     changes its members (`MemberGroup.proven_complete`)."""
@@ -788,12 +786,12 @@ class WalkedFamily:
     bound: float | None
 
 
-_WALK_FAILED: MembershipResolution[WalkedFamily | None] = MembershipResolution(
+WALK_FAILED: MembershipResolution[WalkedFamily | None] = MembershipResolution(
     None, MembershipAuthority.FAILED
 )
 
 
-_WALK_FOUND_NONE: MembershipResolution[WalkedFamily | None] = MembershipResolution(
+WALK_FOUND_NONE: MembershipResolution[WalkedFamily | None] = MembershipResolution(
     None, MembershipAuthority.FAILED, no_member=True
 )
 
@@ -812,7 +810,7 @@ class ResubmitWalk:
     spec_id: str | None = None
 
 
-class _FailedWalkRead(NamedTuple):
+class FailedWalkRead(NamedTuple):
     """A resubmit walk's failed graph read, kept by `RoleClassWalks` so each later call for
     the query raises a fresh copy (`fresh`). One instance raised on each call would gather
     every raise's frames in its traceback."""
@@ -827,7 +825,7 @@ class _FailedWalkRead(NamedTuple):
         return copied
 
 
-def _log_failed_walk(
+def log_failed_walk(
     query: FamilyQuery, reason: str, *, started: float, exc: Exception | None
 ) -> None:
     """Log the WARNING line of a first answer's walk that settled nothing, which leaves the
@@ -843,7 +841,7 @@ def _log_failed_walk(
     )
 
 
-class _HeldRefusal(NamedTuple):
+class HeldRefusal(NamedTuple):
     """A refusal `_elect_held_family` returns, which follows from the tables and the query
     alone. Kept as a record and raised afresh by each reader (`elected_role_class_shape`),
     since an exception shared across requests would pin each reader's frames in its
@@ -855,7 +853,7 @@ class _HeldRefusal(NamedTuple):
     message: str
 
 
-def _tables_hold_five_tuple(key: FamilyKey) -> bool:
+def tables_hold_five_tuple(key: FamilyKey) -> bool:
     """Whether the catalogue's tables have every variable of family `key`'s five-tuple a
     walk can elect: `key`'s family is UN variables alone (`held_family_exact`), and so is
     the family of the other role class when the tables have one. A walk reads both
@@ -920,7 +918,7 @@ def _shape_held_family(shape: ShapeDraft) -> FamilySummary | None:
     )
 
 
-def _walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, dict]) -> str:
+def walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, dict]) -> str:
     """The label of `shape` once the walk settles `group`, whose arcs are in `members`.
 
     A family listed in the catalogue keeps the label from derivation or resubmission through
@@ -959,7 +957,7 @@ def _walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, d
     )
 
 
-def _index_lists(query: FamilyQuery) -> bool:
+def index_lists(query: FamilyQuery) -> bool:
     """Whether the index lists `query`'s five-tuple (`CodeIndex.listed_by_five_tuple`), so
     the walk elects its members from the index with no seed (`RoleClassWalks.family`)."""
     return bool(get_index().listed_by_five_tuple.get(query.five_tuple))
@@ -979,10 +977,10 @@ def shape_ratio_twins(shape: ShapeDraft) -> RatioTwins:
     return ratio
 
 
-def _elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
+def elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
     """The class of `shape`'s ratio family (`shape_ratio_twins`) that `query` elects.
 
-    The role-class election (`_recall_role_election`) runs over every index row of the
+    The role-class election (`recall_role_election`) runs over every index row of the
     family's classes (`RatioClass.rows`), the rows the listed election
     (`dfo_data_tools.indexes.code_index.views.members.listed_group`) elects from once the shape is resolved, so the
     class follows from the query and the release alone. The elected role set names its
@@ -997,7 +995,7 @@ def _elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
         for ratio_class in ratio.classes
         for row in ratio_class.rows
     }
-    elected = _recall_role_election(rows, query)
+    elected = recall_role_election(rows, query)
     if elected is None:
         return _unelected_ratio_class(shape, ratio, query)
     role_set, _members = elected
@@ -1018,7 +1016,7 @@ def _unelected_ratio_class(shape: ShapeDraft, ratio: RatioTwins, query: FamilyQu
         ratio_class
         for ratio_class in ratio.classes
         if any(
-            _matches_query_slots(IndexMemberFacts(row=row), query.slots) for row in ratio_class.rows
+            matches_query_slots(IndexMemberFacts(row=row), query.slots) for row in ratio_class.rows
         )
     ]
     if len(matching) > 1:
@@ -1037,7 +1035,7 @@ def shape_pins(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str
     part that names a dataset reads that dataset's pins."""
     index = index or get_index()
     return shared_pins(
-        index, shape_part_datasets(shape, index), _member_five_tuple(shape_five_tuple(shape))
+        index, shape_part_datasets(shape, index), as_member_five_tuple(shape_five_tuple(shape))
     )
 
 
@@ -1057,7 +1055,7 @@ def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
     identity reads it through this function, so an identity naming a dataset posted with an
     invariant bound and one posted without mint one spec_id and elect one family. Returns
     `identity` itself when nothing changes."""
-    document = _identity_document(identity)
+    document = identity_document(identity)
     canonical = canonical_identity(get_index(), document)
     if canonical is document:
         return identity
@@ -1075,13 +1073,13 @@ def _unexported_shared_values(
     if (
         not members
         or shape.sv_arc_facts_complete
-        or five_tuple not in _index_five_tuples(index)
+        or five_tuple not in index_five_tuples(index)
         or index_carries_shape(shape)
     ):
         return {}
     constraints = [ArcsMemberFacts(arcs=arcs).read_constraints() for arcs in members.values()]
     exported = carried_properties(
-        index, shape_part_datasets(shape, index), _member_five_tuple(five_tuple)
+        index, shape_part_datasets(shape, index), as_member_five_tuple(five_tuple)
     )
     closed = {
         binding.property_dcid
@@ -1242,8 +1240,8 @@ def member_family(
     none of the `crs*` properties every CRS row includes, so the graph walk decides its
     family."""
     index = index or get_index()
-    member_five_tuple = _member_five_tuple(five_tuple)
-    return _row_family(dcid, member_five_tuple, index) or _covering_family(
+    member_five_tuple = as_member_five_tuple(five_tuple)
+    return row_family(dcid, member_five_tuple, index) or covering_family(
         member_five_tuple, constraint_properties, index
     )
 
@@ -1253,14 +1251,14 @@ def five_tuple_families(
 ) -> tuple[IndexFamily, ...]:
     """The index families of `five_tuple` (`CodeIndex.families_by_five_tuple`), in serving
     order. Empty for a five-tuple the index does not include."""
-    return (index or get_index()).families_by_five_tuple.get(_member_five_tuple(five_tuple), ())
+    return (index or get_index()).families_by_five_tuple.get(as_member_five_tuple(five_tuple), ())
 
 
 def ratio_twins_of(five_tuple: FiveTuple, index: CodeIndex | None = None) -> RatioTwins | None:
     """The ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins.RatioTwins`) one of whose role classes is
     `five_tuple`, or None. The ratio's aggregate and its by-creditor twin, which divides by
     the by-creditor stock, are two classes of one family."""
-    return ratio_twins(index or get_index()).get(_member_five_tuple(five_tuple))
+    return ratio_twins(index or get_index()).get(as_member_five_tuple(five_tuple))
 
 
 def prepare_index_views() -> None:
@@ -1270,14 +1268,14 @@ def prepare_index_views() -> None:
     by the first request that reads it, about 135 ms on the dev release's code index."""
     index = get_index()
     get_measure_index()
-    _index_five_tuples(index)
+    index_five_tuples(index)
     ratio_twins(index)
     prepare_member_views(index)
 
 
 def index_carries_five_tuple(five_tuple: FiveTuple, index: CodeIndex | None = None) -> bool:
     """Whether the release's code index has a row of `five_tuple`."""
-    return five_tuple in _index_five_tuples(index or get_index())
+    return five_tuple in index_five_tuples(index or get_index())
 
 
 def query_phrases_read(

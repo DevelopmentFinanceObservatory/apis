@@ -11,12 +11,12 @@ from dfo_spec_kit import identity as _identity_core
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.spec.spec_id import (
-    _slot_binding_member,
     bound_facet_axes,
     build_identity_projection,
     build_spec_identity,
     compute_spec_id,
     mint_identity,
+    slot_binding_member,
 )
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -797,7 +797,7 @@ class TestFailLoudOnMalformedInput:
     def test_unknown_binding_type_raises_value_error(self) -> None:
         """An unknown binding type raises ValueError from the adapter helper."""
         with pytest.raises(ValueError, match="Unknown binding type"):
-            _slot_binding_member(object())
+            slot_binding_member(object())
 
 
 # ---------------------------------------------------------------------------

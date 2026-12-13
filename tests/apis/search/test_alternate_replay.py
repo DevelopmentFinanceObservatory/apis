@@ -566,7 +566,7 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     alternate = SimpleNamespace(walked=object(), shape=shape, bindings=[drafted])
     plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
 
-    grounded = bind_module._narrowed_to_held([drafted], shape)
+    grounded = bind_module.narrowed_to_held([drafted], shape)
     phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
     phase_place_materialise._alternate_on_walked(
         state, 1, cast("Any", alternate), cast("Any", plan)
@@ -880,7 +880,7 @@ def test_each_population_kind_answers_each_question_by_one_table(
     read: str,
 ):
     """Each population kind (`bind.population_kind`) answers the engine's three questions of
-    it by one table: whether a drafted set narrows at grounding (`bind._narrowed_to_held`)
+    it by one table: whether a drafted set narrows at grounding (`bind.narrowed_to_held`)
     or on the walked family (`_narrow_to_walked`, `_alternate_on_walked`), whether a
     ``sole_option`` claim is judged on the whole family or marked sampled for the walk
     (`phase_election._validate_sole_option_bindings`), and whether a bound value no member
@@ -915,7 +915,7 @@ def test_each_population_kind_answers_each_question_by_one_table(
     )
     alternate = SimpleNamespace(walked=object(), shape=shape, bindings=[drafted])
     plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
-    grounded = bind_module._narrowed_to_held([drafted], shape)
+    grounded = bind_module.narrowed_to_held([drafted], shape)
     phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
     phase_place_materialise._alternate_on_walked(
         state, 1, cast("Any", alternate), cast("Any", plan)

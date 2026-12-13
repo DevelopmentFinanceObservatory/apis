@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.families.series.facts import (
     FiveTuple,
     GroupRoles,
-    _dcids_for,
+    dcids_for,
     group_roles,
     read_constraints,
     read_declared_roles,
@@ -54,8 +54,8 @@ from dfo_apis.search.families.shape import (
     shape_draft_from,
 )
 from dfo_apis.search.families.values.bound_values import (
-    _held_members,
     five_tuple_member_facts,
+    held_members,
 )
 from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.families.values.walked_members import (
@@ -115,7 +115,7 @@ CONVERSION_TABLE_STAT_VARS: frozenset[str] = frozenset(
 # below). It keeps an expanded member ordered strictly below the best
 # recalled candidate, so a tie-cluster of expanded leaves can never outrank
 # the genuine candidate that set that ceiling in the pool's rank order.
-_EXPANSION_RANK_EPSILON = 1e-4
+EXPANSION_RANK_EPSILON = 1e-4
 
 # A group of confirmed members: their five-tuple, whether they are role-bearing, and the
 # properties of the index family they belong to, or None when the graph walk decides it.
@@ -229,7 +229,7 @@ def _split_and_expand_topics(
                 if top_real_score is None:
                     root_rank[root] = root_score
                 else:
-                    ceiling = top_real_score - _EXPANSION_RANK_EPSILON * (position + 1)
+                    ceiling = top_real_score - EXPANSION_RANK_EPSILON * (position + 1)
                     root_rank[root] = min(root_score, ceiling)
             for sv, root in leaf_to_root.items():
                 expansion_rank.setdefault(sv, root_rank[root])
@@ -270,7 +270,7 @@ def _rank_candidate_pool(
     )
 
 
-def _stand_pool(
+def stand_pool(
     candidate_pool: list[str],
     *,
     sv_scores: dict[str, float],
@@ -361,7 +361,7 @@ class _PlaceProbe:
     places: frozenset[str]
 
 
-def _probe_place_availability(
+def probe_place_availability(
     sv_facts: dict[str, dict],
     *,
     place_dcids: list[str] | None,
@@ -409,7 +409,7 @@ def _probe_place_availability(
             )
     graph_svs = [sv for sv in sv_facts if sv not in probe]
     if graph_svs:
-        read = _graph_facets_at(
+        read = graph_facets_at(
             graph_svs,
             places,
             full_facets_max_candidates=full_facets_max_candidates,
@@ -463,7 +463,7 @@ def _two_role_covered(sv_facts: Mapping[str, dict], coverage: CoverageIndex) -> 
     ]
 
 
-def _graph_facets_at(
+def graph_facets_at(
     svs: list[str],
     places: list[str],
     *,
@@ -472,7 +472,7 @@ def _graph_facets_at(
     deadline: float | None,
 ) -> dict[str, dict[str, list[Facet]]] | None:
     """`svs`' facets at `places` in one graph batch, or None when the read fails
-    (`_probe_place_availability`). The read fails open, so it runs under `deadline` or the
+    (`probe_place_availability`). The read fails open, so it runs under `deadline` or the
     fail-open budget (`fail_open_reads`), whichever ends first. A read past its byte cap
     leaves availability unknown without noting a lost read, since the same read would hit
     the cap again."""
@@ -627,8 +627,8 @@ def member_group_class(
     Derive groups members by five-tuple and class, and a resubmit reads the class of the
     members it re-reads to rebuild their shape's id (`group_shape_id`)."""
     return (
-        _is_role_bearing_candidate(tuple(_dcids_for(arcs, "observationProperties"))),
-        member_family(dcid, five_tuple, _dcids_for(arcs, "constraintProperties")),
+        _is_role_bearing_candidate(tuple(dcids_for(arcs, "observationProperties"))),
+        member_family(dcid, five_tuple, dcids_for(arcs, "constraintProperties")),
     )
 
 
@@ -738,7 +738,7 @@ def _build_group_shape(
                     "arc (non-emptily names observationAbout): %r; group skipped "
                     "rather than answered under a corrupt role signature",
                     _sv,
-                    _dcids_for(_arcs, "observationProperties"),
+                    dcids_for(_arcs, "observationProperties"),
                 )
         return None, True, False
 
@@ -940,11 +940,11 @@ def _build_group_shape(
 
 def _held_role_arcs(five_tuple: FiveTuple, role_bearing: bool) -> dict[str, dict] | None:
     """Arcs of catalogue members whose declared roles were read
-    (`bound_values._held_members`). Read the family once per request. Return None
+    (`bound_values.held_members`). Read the family once per request. Return None
     for a subject-only family, where every member declares `observationAbout`."""
     if not role_bearing:
         return None
-    held = _held_members(FamilyKey(*five_tuple, role_bearing))
+    held = held_members(FamilyKey(*five_tuple, role_bearing))
     return {sv: arcs for sv, arcs in held.arcs.items() if held.roles[sv] is not None}
 
 
@@ -1011,7 +1011,7 @@ def derive_shapes(
     the availability probe, which reads every confirmed candidate: at most recall's
     `detect_k` candidates, `topic_expand_max_roots` roots of `topic_expand_max_members`
     leaves each, and the rival rows. `coverage` is the request's coverage index. The probe
-    uses it for candidates it lists with two roles and reads the rest from the graph (`_probe_place_availability`). `None` reads every candidate from the graph.
+    uses it for candidates it lists with two roles and reads the rest from the graph (`probe_place_availability`). `None` reads every candidate from the graph.
 
     Return one shape per group: the members of one five-tuple that are subject-only or
     role-bearing, and whose family the release's code index decides or does not
@@ -1050,7 +1050,7 @@ def derive_shapes(
             expansion_rank=expansion_rank,
         )
 
-        candidate_pool = _stand_pool(
+        candidate_pool = stand_pool(
             candidate_pool,
             sv_scores=sv_scores,
             recall_svs=recall_svs,
@@ -1068,7 +1068,7 @@ def derive_shapes(
         return []
 
     with phase("shape_probe"):
-        place_probe = _probe_place_availability(
+        place_probe = probe_place_availability(
             sv_facts,
             place_dcids=place_dcids,
             full_facets_max_candidates=full_facets_max_candidates,

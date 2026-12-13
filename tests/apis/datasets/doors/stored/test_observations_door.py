@@ -355,7 +355,7 @@ def small_caps(monkeypatch: pytest.MonkeyPatch) -> None:
     """A preview cap of two series and a role bulk of two shown series."""
     monkeypatch.setattr(
         dfo_apis.search.runtime.observation_settings,
-        "_SETTINGS",
+        "SETTINGS",
         ObservationSettings(obs_preview_max_pairs=2, role_bulk_series_max=2),
     )
 

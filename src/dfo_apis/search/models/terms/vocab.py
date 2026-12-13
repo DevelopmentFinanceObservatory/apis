@@ -9,7 +9,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis  # noqa: F401 -- r
 SCHEMA_VERSION = 1
 
 
-def _require_schema_version_int(value: object) -> object:
+def require_schema_version_int(value: object) -> object:
     """Accept only an exact integer. Reject booleans and floats before Literal[1] coerces them."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError("schema_version must be the integer 1")
@@ -51,7 +51,7 @@ BindingProvenance = Literal[
 # Keep them separate: measurementMethod and unit have no request-slot axis.
 FacetAxis = Literal["provenance", "measurementMethod", "unit"]
 
-_FACET_AXIS_SCHEMA_VERSION: dict[str, int] = {
+FACET_AXIS_SCHEMA_VERSION: dict[str, int] = {
     "provenance": 1,
     "measurementMethod": 1,
     "unit": 1,
@@ -318,7 +318,7 @@ def elect_no_data_reason(reasons: Iterable[NoDataReason]) -> NoDataReason:
     return min(reasons, key=NO_DATA_RESOLUTION_ORDER.index)
 
 
-_UNRESOLVED_NO_DATA_REASONS: frozenset[NoDataReason] = frozenset(
+UNRESOLVED_NO_DATA_REASONS: frozenset[NoDataReason] = frozenset(
     {
         "source_not_resolved",
         "source_ambiguous",

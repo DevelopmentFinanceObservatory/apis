@@ -19,7 +19,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, TrailingS
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.role_resolve import _elect_role_class, _role_plan
+from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope, pair_series
 from dfo_apis.search.retrieval.plans import plan_kinds, plan_series
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, answer_headline
@@ -144,7 +144,7 @@ def _plan(sv_dcids, entity_lists) -> ReadPlan:
 
 def _elected(sv_dcids: list[str]) -> list[str]:
     """The members the role path's one reducer, the role-class election, hands the plan."""
-    elected = _elect_role_class(sv_dcids, _FAMILY_FACTS, ["destination"], ())
+    elected = elect_admitted_role_class(sv_dcids, _FAMILY_FACTS, ["destination"], ())
     assert elected is not None
     return elected
 
@@ -225,7 +225,7 @@ def test_named_destinations_plan_on_the_members_the_preview_reads() -> None:
         role_names={sv: RoleNames(donor=None, recipient="debtor") for sv in (_TOTAL, _HEALTH)},
     )
 
-    plan = _role_plan(
+    plan = role_plan(
         _elected([_TOTAL, _HEALTH]),
         member_facts=_FAMILY_FACTS,
         names={"destination": "debtor"},
@@ -263,8 +263,8 @@ def test_a_named_destination_plan_reads_a_member_whose_constraints_are_unknown_b
         role_names={sv: RoleNames(donor=None, recipient="debtor") for sv in (_TOTAL, unread)},
     )
 
-    elected = _elect_role_class([_TOTAL, unread], facts, ["destination"], ())
-    plan = _role_plan(
+    elected = elect_admitted_role_class([_TOTAL, unread], facts, ["destination"], ())
+    plan = role_plan(
         elected or [],
         member_facts=facts,
         names={"destination": "debtor"},
@@ -375,7 +375,7 @@ def _bulk_named_answer(search_settings, metadata: dict[str, FacetMetadata]):
         role_names={_FLOW: RoleNames(donor=None, recipient="debtor")},
         facet_metadata=metadata,
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -464,7 +464,7 @@ def test_named_family_coverage_dates_the_total_the_preview_reads() -> None:
         + [(_HEALTH, "f1", ABSENT_ENTITY, r, list(range(2015, 2025))) for r in _DEBTORS],
         role_names=_FAMILY_ROLES,
     )
-    plan = _role_plan(
+    plan = role_plan(
         _elected([_TOTAL, _HEALTH]),
         member_facts=_FAMILY_FACTS,
         names={"destination": "debtor"},
@@ -509,7 +509,7 @@ def test_a_trailing_request_keeping_its_years_heads_its_answer_inside_them(
         latest=False,
         trailing=TrailingSpan(years=5, stale_years=3),
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_TOTAL],
         member_facts=_FAMILY_FACTS,
         names={"destination": "debtor"},
@@ -546,7 +546,7 @@ def _election_rows(sv: str, series_by_year: dict[int, int]) -> list:
 
 
 def _election_plan(index, sv_dcids: list[str], date_request: DateRequest) -> ReadPlan:
-    return _role_plan(
+    return role_plan(
         sv_dcids,
         member_facts={sv: _Constraints({"sector": sv}) for sv in sv_dcids},
         names={"destination": "debtor"},
@@ -847,7 +847,7 @@ def test_a_dateless_role_plan_runs_no_election(monkeypatch, search_settings, bul
     )
     elections: list[object] = []
     monkeypatch.setattr(index, "elected_family_year", lambda **rows: elections.append(rows) or None)
-    plan = _role_plan(
+    plan = role_plan(
         [_TOTAL],
         member_facts={_TOTAL: _Constraints({"sector": _TOTAL})},
         names={"destination": "debtor"},
@@ -966,7 +966,7 @@ def test_a_bulk_election_ranks_the_span_and_count_a_mint_ranks(search_settings) 
     )
     bound: BoundRoles = {"recipient": frozenset({_AAA, _BBB})}
     years = read_plan.role_years(_WINDOW, index.horizon)
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -1024,7 +1024,7 @@ def test_a_plan_of_several_members_serves_the_group_a_mint_elects(
     )
     bound: BoundRoles = {"recipient": frozenset({_AAA, _BBB, _CCC})}
     years = read_plan.role_years(_WINDOW, index.horizon)
-    plan = _role_plan(
+    plan = role_plan(
         members,
         member_facts=dict.fromkeys(members, _Constraints()),
         names={"destination": "debtor"},
@@ -1123,7 +1123,7 @@ def test_a_bulk_plan_serves_every_member_holding_the_group_s_source_and_unit(
             for facet_id, method in (("fM1", "Commitment"), ("fM2", "Disbursement"))
         },
     )
-    plan = _role_plan(
+    plan = role_plan(
         members,
         member_facts=dict.fromkeys(members, _Constraints()),
         names={"destination": "debtor"},
@@ -1201,7 +1201,7 @@ def test_a_plan_serves_the_method_its_member_declares_in_the_graph(
         },
     )
     graph = FakeGraph(default_methods={_FLOW: declared})
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: facts},
         names={"destination": "debtor"},
@@ -1268,7 +1268,7 @@ def test_a_unit_served_under_each_member_s_qualifier_states_each_basis(
         role_names={sv: RoleNames(donor=None, recipient="debtor") for sv in members},
         facet_metadata={"fUsd": FacetMetadata(provenance_id=_ONE_CLIMATE, unit="USDollar")},
     )
-    plan = _role_plan(
+    plan = role_plan(
         members,
         member_facts=dict.fromkeys(members, _Constraints()),
         names={"destination": "debtor"},
@@ -1325,7 +1325,7 @@ def test_a_latest_bulk_plan_reads_the_member_s_year_under_every_facet_it_selects
         },
         build_year=2014,
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -1376,7 +1376,7 @@ def test_a_continuation_counted_in_given_years_cuts_after_the_selection_s_last_y
             for facet_id, method in (("fM1", "Commitment"), ("fE", "Estimated"))
         },
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -1434,7 +1434,7 @@ def test_a_bulk_plan_read_in_years_states_a_continuation_only_in_a_served_year(
             for facet_id, method in (("fM1", "Commitment"), ("fE", "Estimated"))
         },
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -1594,7 +1594,7 @@ def test_a_bulk_plan_states_each_entity_unserved_on_its_own_role(search_settings
         [(_FLOW, "fA", _NOR, recipient, list(range(2015, 2021))) for recipient in (_AAA, _BBB)],
         role_names={_FLOW: RoleNames(donor="lender", recipient="debtor")},
     )
-    plan = _role_plan(
+    plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor", "origin": "lender"},
@@ -1920,7 +1920,7 @@ def test_narrowing_a_bulk_plan_equals_planning_the_admitted_candidates(search_se
         role_names={_FLOW: RoleNames(donor=None, recipient="debtor")},
         facet_metadata=metadata,
     )
-    eur_plan = _role_plan(
+    eur_plan = role_plan(
         [_FLOW],
         member_facts={_FLOW: _Constraints()},
         names={"destination": "debtor"},
@@ -1957,7 +1957,7 @@ def test_named_and_discovered_pairs_elect_over_the_same_in_window_counts(search_
         },
     )
     window = DateRequest(window=TimeWindow(start_year=2020, end_year=2022), latest=False)
-    named = _role_plan(
+    named = role_plan(
         ["V"],
         member_facts={"V": _Constraints()},
         names={"destination": "debtor"},
@@ -2067,7 +2067,7 @@ def test_a_filtered_latest_bulk_plan_serves_the_latest_year_its_pairs_keep(searc
         facet_metadata={"f": FacetMetadata(provenance_id="dc/base/P", unit="USD")},
     )
     places = frozenset({"country/AAA", "country/BBB"})
-    plan = _role_plan(
+    plan = role_plan(
         [flow_a, flow_b],
         member_facts={flow_a: _Constraints({"x": "a"}), flow_b: _Constraints({"x": "b"})},
         names={"destination": "debtor"},
@@ -2095,7 +2095,7 @@ def test_a_bulk_plan_narrowed_per_statvar_serves_one_set_of_members(
     `fE` (EUR) at one. Electing USD for Health and EUR for Education keeps `fU` elected for
     Health alone, so coverage, the population, the bulk read and the headline all serve
     Health's three series and count Education's none."""
-    monkeypatch.setattr(read_plan, "_absent_readings", lambda: {})
+    monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     search_settings(obs_preview_max_pairs=1)
     health, education = "TEST/Flow_Health", "TEST/Flow_Education"
     debtors = ["country/AAA", "country/BBB", "country/CCC"]
@@ -2114,7 +2114,7 @@ def test_a_bulk_plan_narrowed_per_statvar_serves_one_set_of_members(
         },
     )
     latest = DateRequest(window=None, latest=True)
-    plan = _role_plan(
+    plan = role_plan(
         [health, education],
         member_facts={
             health: _Constraints({"sector": "Health"}),
@@ -2585,7 +2585,7 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
         },
     )
     with bound_catalogue(documenting({crs: dev_provenance_nodes()[crs]})):
-        plan = _role_plan(
+        plan = role_plan(
             [_FLOW],
             member_facts={_FLOW: _Constraints()},
             names={"destination": "debtor"},
@@ -2609,7 +2609,7 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
 def test_a_download_counting_kept_years_leaves_out_the_partial_year():
     """A CRS series to 2025, a year CRS marks partial, read from 2020 with a conversion
     keeping 2020 to 2025 writes the five rows to 2024 a mint keeps, and serves those years."""
-    from dfo_apis.search.retrieval.download import _series_years, series_rows
+    from dfo_apis.search.retrieval.download import series_rows, series_years
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         dev_provenance_nodes,
@@ -2632,4 +2632,4 @@ def test_a_download_counting_kept_years_leaves_out_the_partial_year():
 
     with bound_catalogue(documenting({crs: dev_provenance_nodes()[crs]})):
         assert series_rows(series, years, frozenset(range(2020, 2026))) == (5, True)
-        assert _series_years(series, years) == frozenset(range(2020, 2025))
+        assert series_years(series, years) == frozenset(range(2020, 2025))

@@ -28,7 +28,7 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     RoleAxis,
     SourcePolarity,
-    _require_schema_version_int,
+    require_schema_version_int,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 
@@ -72,10 +72,10 @@ class RawTextInput(StrictModel):
 # Parsed model caps mirror dfo_apis.search.runtime.config but remain local literals so
 # importing dfo_apis.search.models does not require the optional engine package. A parity
 # test checks these static values against config.py.
-_PARSED_MAX_PARTS = 6
+PARSED_MAX_PARTS = 6
 # The parts allowed when every part names a `source_code`, and the entries allowed in a
 # dataset resubmission when it has no candidates entry and every parsed entry names one.
-_PARSED_MAX_CODE_PARTS = 32
+PARSED_MAX_CODE_PARTS = 32
 _PARSED_MAX_PART_ENTITIES = 16
 _PARSED_MAX_VARIABLE_TEXT_CHARS = 200
 _PARSED_MAX_ENTITY_TEXT_CHARS = 128
@@ -83,13 +83,13 @@ _PARSED_MAX_ROLE_TEXT_CHARS = 64
 _PARSED_MAX_TIME_TEXT_CHARS = 100
 _PARSED_MAX_UNIT_TEXT_CHARS = 100
 _PARSED_MAX_SOURCE_TEXT_CHARS = 200
-_PARSED_MAX_SOURCE_MENTION_CHARS = 120
-_PARSED_MAX_PART_SOURCES = 8
+PARSED_MAX_SOURCE_MENTION_CHARS = 120
+PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
-_PARSED_MAX_RAW_QUERY_CHARS = 2000
+PARSED_MAX_RAW_QUERY_CHARS = 2000
 # At least extract's MAX_OPERATIONS, the most one query can include, so every part
 # the engine echoes posts back unrefused. A test pins the relation.
-_PARSED_MAX_PART_OPERATIONS = 8
+PARSED_MAX_PART_OPERATIONS = 8
 # One declared default per identity slot (BaseIdentity.slots has at most 64), two flow
 # roles and the place scope: the most assumptions one part includes.
 _RESUBMIT_MAX_ASSUMPTIONS = 67
@@ -99,7 +99,7 @@ _RESUBMIT_MAX_SCOPE_ENTRIES = 16
 # The member provenances of every component table of the declared composites, the most a
 # part's `excluded_sources` lists (`scope.composite.composite_exclusions`). A test pins the
 # relation.
-_MAX_EXCLUDED_SOURCES = 32
+MAX_EXCLUDED_SOURCES = 32
 # The choices a conversation includes: one per axis, and on the sector axis one per concept
 # asked for, the same bound on scope entries in a resubmitted part.
 _PARSED_MAX_CARRIED_ENTRIES = 16
@@ -107,7 +107,7 @@ _PARSED_MAX_CARRIED_ENTRIES = 16
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
 # Equal to config's max_dropped_qualifier_length, the length a dropped qualifier keeps;
 # extract discards an operation whose phrase is longer. A test pins the relation.
-_PARSED_MAX_OPERATION_PHRASE_CHARS = 200
+PARSED_MAX_OPERATION_PHRASE_CHARS = 200
 
 
 # The latest year a forecast's `target_year` names. Extract reads a target year from
@@ -132,7 +132,7 @@ class Operation(StrictModel):
     )
     phrase: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_OPERATION_PHRASE_CHARS,
+        max_length=PARSED_MAX_OPERATION_PHRASE_CHARS,
         description=(
             "the query wording that asks for the operation, e.g. 'top 5 donors'; one line "
             "with no control characters or line separators, and not blank. A share_of "
@@ -200,7 +200,7 @@ def asked_open_axes(
     }
 
 
-_OPERATIONS_DESCRIPTION = (
+OPERATIONS_DESCRIPTION = (
     "the operations the question asks for over this part's data, in query order; "
     "the engine echoes them onto the part it resolves. Empty when the question "
     "asks for none"
@@ -311,7 +311,7 @@ class ParsedEntity(StrictModel):
         return self.dcid or self.name or self.text
 
 
-def _is_false(value: bool) -> bool:
+def is_false(value: bool) -> bool:
     return not value
 
 
@@ -319,7 +319,7 @@ def _is_empty_list(value: list[object]) -> bool:
     return not value
 
 
-def _is_none(value: object) -> bool:
+def is_none(value: object) -> bool:
     return value is None
 
 
@@ -329,7 +329,7 @@ class SourceMention(StrictModel):
     text: str | None = Field(
         default=None,
         min_length=1,
-        max_length=_PARSED_MAX_SOURCE_MENTION_CHARS,
+        max_length=PARSED_MAX_SOURCE_MENTION_CHARS,
         description=(
             "the user's words naming the source, e.g. 'IDS', 'the OECD' or 'World Bank', "
             "without the words that ask for its data ('World Bank' in 'World Bank debt "
@@ -425,7 +425,7 @@ class ParsedPart(StrictModel):
     )
     sources: list[SourceMention] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_SOURCES,
+        max_length=PARSED_MAX_PART_SOURCES,
         description=(
             "the data sources this part names or excludes, in query order. Empty, the "
             "part answers from the sources the engine elects. A restatement echoes each "
@@ -457,7 +457,7 @@ class ParsedPart(StrictModel):
         default=None,
         min_length=1,
         max_length=_PARSED_MAX_SOURCE_CODE_CHARS,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "a publisher's own series code for this part's variable, such as the World "
             "Bank's DT.TDS.DEGG.CD, when the user or a skill gives one. Compared "
@@ -477,8 +477,8 @@ class ParsedPart(StrictModel):
     )
     operations: list[Operation] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_OPERATIONS,
-        description=_OPERATIONS_DESCRIPTION,
+        max_length=PARSED_MAX_PART_OPERATIONS,
+        description=OPERATIONS_DESCRIPTION,
     )
     open_roles: (
         list[Annotated[str, Field(min_length=1, max_length=_PARSED_MAX_ROLE_TEXT_CHARS)]] | None
@@ -499,7 +499,7 @@ class ParsedPart(StrictModel):
     )
     separate: bool = Field(
         default=False,
-        exclude_if=_is_false,
+        exclude_if=is_false,
         description=(
             "true when this part is asked beside the others to be compared with them, "
             "as in 'health ODA versus education ODA': it answers as its own part and "
@@ -523,13 +523,13 @@ class ParsedPart(StrictModel):
     def _fold_deprecated_sources(self) -> ParsedPart:
         """Append `provenance` and `source_text` to `sources` as included mentions, each
         unless `sources` already contains it, so a dump posted back folds to the same list.
-        The folded list has at most `_PARSED_MAX_PART_SOURCES` mentions."""
+        The folded list has at most `PARSED_MAX_PART_SOURCES` mentions."""
         for mention in self._deprecated_mentions().values():
             if mention not in self.sources:
                 self.sources.append(mention)
-        if len(self.sources) > _PARSED_MAX_PART_SOURCES:
+        if len(self.sources) > PARSED_MAX_PART_SOURCES:
             raise ValueError(
-                f"sources holds at most {_PARSED_MAX_PART_SOURCES} mentions, counting "
+                f"sources holds at most {PARSED_MAX_PART_SOURCES} mentions, counting "
                 "provenance and source_text"
             )
         return self
@@ -563,10 +563,10 @@ class ParsedInput(StrictModel):
     )
     parts: list[ParsedPart] = Field(
         min_length=1,
-        max_length=_PARSED_MAX_CODE_PARTS,
+        max_length=PARSED_MAX_CODE_PARTS,
         description=(
             "one entry per variable ask; conjunctions pre-split by the caller. At most "
-            f"{_PARSED_MAX_PARTS} parts (caps.max_parts), or {_PARSED_MAX_CODE_PARTS} "
+            f"{PARSED_MAX_PARTS} parts (caps.max_parts), or {PARSED_MAX_CODE_PARTS} "
             "(caps.max_code_parts) when every part names a source_code; a longer list "
             "refuses request_invalid. Parts that are byte-identical across every field "
             "collapse to one before resolution, so the response's own parts list can "
@@ -576,7 +576,7 @@ class ParsedInput(StrictModel):
     raw_query: str | None = Field(
         default=None,
         min_length=1,
-        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
+        max_length=PARSED_MAX_RAW_QUERY_CHARS,
         description="original query text, for echo only; does not affect resolution",
     )
     user_message: str | None = Field(
@@ -608,13 +608,13 @@ class ParsedInput(StrictModel):
     @field_validator("parts")
     @classmethod
     def _uncoded_parts_capped(cls, parts: list[ParsedPart]) -> list[ParsedPart]:
-        """Refuse more than `_PARSED_MAX_PARTS` parts unless every part names a source
-        code, which `max_length` caps at `_PARSED_MAX_CODE_PARTS`."""
+        """Refuse more than `PARSED_MAX_PARTS` parts unless every part names a source
+        code, which `max_length` caps at `PARSED_MAX_CODE_PARTS`."""
         uncoded = next((i for i, part in enumerate(parts) if part.source_code is None), None)
-        if len(parts) > _PARSED_MAX_PARTS and uncoded is not None:
+        if len(parts) > PARSED_MAX_PARTS and uncoded is not None:
             raise ValueError(
-                f"a request holds at most {_PARSED_MAX_PARTS} parts, or "
-                f"{_PARSED_MAX_CODE_PARTS} when every part names a source_code; got "
+                f"a request holds at most {PARSED_MAX_PARTS} parts, or "
+                f"{PARSED_MAX_CODE_PARTS} when every part names a source_code; got "
                 f"{len(parts)}, and parts/{uncoded} names none"
             )
         return parts
@@ -822,7 +822,7 @@ class ResubmitIdentityEntry(StrictModel):
     entity_groups: ResubmitEntityGroups
     separate: bool = Field(
         default=False,
-        exclude_if=_is_false,
+        exclude_if=is_false,
         description=(
             "true when this part is asked beside the others to be compared with them; "
             "it is kept apart from same-shape sibling parts. False, the default, folds "
@@ -831,8 +831,8 @@ class ResubmitIdentityEntry(StrictModel):
     )
     operations: list[Operation] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_OPERATIONS,
-        description=_OPERATIONS_DESCRIPTION,
+        max_length=PARSED_MAX_PART_OPERATIONS,
+        description=OPERATIONS_DESCRIPTION,
     )
     assumptions: list[Assumption] | None = Field(
         default=None,
@@ -860,7 +860,7 @@ class ResubmitIdentityEntry(StrictModel):
 
     origin: PartOrigin | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the first answer of the part this entry switches to another source, as the "
             "API wrote it into the ready request; post it as received. The rebuilt part "
@@ -874,7 +874,7 @@ class ResubmitIdentityEntry(StrictModel):
 
     asked: PartAsked | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the asked of the part this entry rebuilds (DefinitePart.asked), echoed as the "
             "response gave it in Part.entry. A part that becomes its own origin keeps "
@@ -888,7 +888,7 @@ class ResubmitIdentityEntry(StrictModel):
     excluded_sources: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
-        max_length=_MAX_EXCLUDED_SOURCES,
+        max_length=MAX_EXCLUDED_SOURCES,
         description=(
             "the excluded_sources of the part this entry rebuilds, echoed as the response "
             "gave them: the provenances its sources exclude that a declared composite reads "
@@ -956,7 +956,7 @@ class ResubmitCandidate(StrictModel):
     )
     asked: PartAsked | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "what the question asked of this reading, as the candidates part's entry gives "
             "it: the datasets its source mentions excluded and each measure value's kind. "
@@ -966,7 +966,7 @@ class ResubmitCandidate(StrictModel):
     )
 
 
-_RESUBMIT_MAX_CANDIDATES = 50
+RESUBMIT_MAX_CANDIDATES = 50
 """Structural ceiling of 50 candidates. The deployment-specific, environment-configurable
 ``SEARCH_MAX_CANDIDATES`` limit is enforced by the engine.
 """
@@ -1010,7 +1010,7 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     candidates: list[ResubmitCandidate] = Field(
         min_length=2,
-        max_length=_RESUBMIT_MAX_CANDIDATES,
+        max_length=RESUBMIT_MAX_CANDIDATES,
         description=(
             "the competing candidates to re-materialise, in posted order, always -- "
             "the rebuilt CandidateSet.specs preserves this exact order. Refused "
@@ -1022,7 +1022,7 @@ class ResubmitCandidatesEntry(StrictModel):
     excluded_sources: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
-        max_length=_MAX_EXCLUDED_SOURCES,
+        max_length=MAX_EXCLUDED_SOURCES,
         description=(
             "the provenances the candidates part's question excluded that a declared "
             "composite reads as a component table, as its Part.entry gives them. Each "
@@ -1033,7 +1033,7 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     separate: bool = Field(
         default=False,
-        exclude_if=_is_false,
+        exclude_if=is_false,
         description=(
             "true when this part is asked beside the others to be compared with them; "
             "it is kept apart from same-shape sibling parts. False, the default, folds "
@@ -1042,8 +1042,8 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     operations: list[Operation] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_OPERATIONS,
-        description=_OPERATIONS_DESCRIPTION,
+        max_length=PARSED_MAX_PART_OPERATIONS,
+        description=OPERATIONS_DESCRIPTION,
     )
 
 
@@ -1089,7 +1089,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     separate: bool = Field(
         default=False,
-        exclude_if=_is_false,
+        exclude_if=is_false,
         description=(
             "true when this part is asked beside the others to be compared with them; "
             "it is kept apart from same-shape sibling parts. False, the default, folds "
@@ -1098,12 +1098,12 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     operations: list[Operation] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_OPERATIONS,
-        description=_OPERATIONS_DESCRIPTION,
+        max_length=PARSED_MAX_PART_OPERATIONS,
+        description=OPERATIONS_DESCRIPTION,
     )
     origin: PartOrigin | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the first answer a no_data part's sources mint from, which the API writes into "
             "a ready request that restates the part as a placeholder. The rebuilt part "
@@ -1114,7 +1114,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     excluded_sources: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
-        max_length=_MAX_EXCLUDED_SOURCES,
+        max_length=MAX_EXCLUDED_SOURCES,
         description=(
             "the provenances the restated no_data part's sources exclude that a declared "
             "composite reads as a component table, which the rebuilt part keeps, so the "
@@ -1133,7 +1133,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     restatement: ParsedPart | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the restated part's own Part.restatement, which the rebuilt part carries "
             "again unchanged, so the part stays editable as a parsed entry after a click "
@@ -1142,7 +1142,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     form: ParsedPart | None = Field(
         default=None,
-        exclude_if=_is_none,
+        exclude_if=is_none,
         description=(
             "the restated no_data part's resolution inputs, written by the API when the "
             "part's refusal is decided by reads alone or offers a choice. The engine resolves "
@@ -1277,12 +1277,12 @@ class DatasetResubmitInput(StrictModel):
     )
     entries: list[ResubmitEntry] = Field(
         min_length=1,
-        max_length=_PARSED_MAX_CODE_PARTS,
+        max_length=PARSED_MAX_CODE_PARTS,
         description=(
             "one entry per response part, in response part order; a single-entry "
             "request whose entry is an identity re-resolves exactly that one part. At "
-            f"most {_PARSED_MAX_PARTS} entries (caps.max_parts), or "
-            f"{_PARSED_MAX_CODE_PARTS} (caps.max_code_parts) when no entry is a "
+            f"most {PARSED_MAX_PARTS} entries (caps.max_parts), or "
+            f"{PARSED_MAX_CODE_PARTS} (caps.max_code_parts) when no entry is a "
             "candidates entry and every parsed entry's part names a source_code, so an "
             "answer of that many code parts posts back whole as identity, placeholder and "
             "parsed entries; a longer list refuses request_invalid"
@@ -1291,20 +1291,20 @@ class DatasetResubmitInput(StrictModel):
     raw_query: str | None = Field(
         default=None,
         min_length=1,
-        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
+        max_length=PARSED_MAX_RAW_QUERY_CHARS,
         description="original query text, for echo only; does not affect resolution",
     )
 
     @field_validator("entries")
     @classmethod
     def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
-        """Refuse more than `_PARSED_MAX_PARTS` entries when one is a candidates entry,
-        which promotes up to `_RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
+        """Refuse more than `PARSED_MAX_PARTS` entries when one is a candidates entry,
+        which promotes up to `RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
         part names no source code. Identity entries promote at most one identity, and a
         placeholder calls no model: its form replays within a budget of `caps.max_parts`
         forms and `caps.max_entities` entities, past which it is restated as a stub. Both
         count as coded."""
-        if len(entries) <= _PARSED_MAX_PARTS:
+        if len(entries) <= PARSED_MAX_PARTS:
             return entries
         for i, entry in enumerate(entries):
             if isinstance(entry, ResubmitCandidatesEntry):
@@ -1314,8 +1314,8 @@ class DatasetResubmitInput(StrictModel):
             else:
                 continue
             raise ValueError(
-                f"a dataset_resubmit holds at most {_PARSED_MAX_PARTS} entries, or "
-                f"{_PARSED_MAX_CODE_PARTS} when it holds no candidates entry and every "
+                f"a dataset_resubmit holds at most {PARSED_MAX_PARTS} entries, or "
+                f"{PARSED_MAX_CODE_PARTS} when it holds no candidates entry and every "
                 f"parsed entry's part names a source_code; got {len(entries)}, and {reason}"
             )
         return entries
@@ -1412,7 +1412,7 @@ class ResolveRequest(StrictModel):
         description="contract version the caller targets",
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     input: ResolveInput = Field(description="tagged union; kind discriminates")
     response_options: ResolveOptions | None = Field(

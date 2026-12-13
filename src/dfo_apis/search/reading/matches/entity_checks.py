@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import NoReturn
 
 from dfo_apis.search.models.doors.request import ParsedPart
-from dfo_apis.search.reading.matches.qualifier_lookup import _normalize
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.surface_resolution import is_surface
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -74,7 +74,7 @@ def _entity_surfaces_for_part(part: ParsedPart, *, pointer_prefix: str) -> dict[
 
     A pinned row resolves nothing, so its text is display only and stays out. An unpinned
     entity resolves through one text, so one posted under two texts that are not the same
-    words once normalised (`qualifier_lookup._normalize`) raises `request_invalid` at the
+    words once normalised (`qualifier_lookup.normalize`) raises `request_invalid` at the
     part's entities.
     """
     texts: dict[str, str] = {}
@@ -82,7 +82,7 @@ def _entity_surfaces_for_part(part: ParsedPart, *, pointer_prefix: str) -> dict[
         if entity.dcid is not None:
             continue
         text = texts.setdefault(entity.identity, entity.text)
-        if _normalize(text) != _normalize(entity.text):
+        if normalize(text) != normalize(entity.text):
             detail = (
                 f"part posts entity {entity.identity!r} under two texts; one entity resolves "
                 "through one text within a single part"

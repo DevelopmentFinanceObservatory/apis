@@ -50,9 +50,9 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    _all_normalized_text_ranges,
-    _normalize,
-    _ranges_overlap,
+    all_normalized_text_ranges,
+    normalize,
+    ranges_overlap,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
@@ -99,12 +99,12 @@ from dfo_apis.search.reading.model_reads.extract import (
 from dfo_apis.search.reading.model_reads.extracted import (
     DateRequest,
     ExtractedEntity,
-    _dedupe_stripped,
-    _ground_roles,
-    _grounding_form,
     cue_grounded_in_form,
     cue_is_its_span,
     dates_to_request,
+    dedupe_stripped,
+    ground_roles,
+    grounding_form,
     scoped_measures,
     veto_words,
 )
@@ -129,7 +129,7 @@ from dfo_apis.search.retrieval.units.departures import (
     price_basis_not_applied,
     warning_key,
 )
-from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
     SecondSamples,
     held_by,
@@ -248,7 +248,7 @@ def _entity_key(entity: ExtractedEntity) -> str:
 
 def _grounded(span: str, query: str) -> bool:
     """Whether `span` occurs in `query`, both casefolded."""
-    return bool(_all_normalized_text_ranges(span, _normalize(query)))
+    return bool(all_normalized_text_ranges(span, normalize(query)))
 
 
 def _balanced_parenthetical_extensions(query: str, span: str) -> list[str]:
@@ -279,10 +279,10 @@ def _balanced_parenthetical_extensions(query: str, span: str) -> list[str]:
 
 def _whole_word_ranges(words: str, text: str) -> list[tuple[int, int]]:
     """The character ranges of `text` where `words` occur, casefolded, as whole words
-    (`_all_normalized_text_ranges`), so "DAC2a" has no "DAC"."""
+    (`all_normalized_text_ranges`), so "DAC2a" has no "DAC"."""
     return [
         (start, end)
-        for start, end in _all_normalized_text_ranges(words, text)
+        for start, end in all_normalized_text_ranges(words, text)
         if not (start > 0 and text[start - 1].isalnum())
         and not (end < len(text) and text[end].isalnum())
     ]
@@ -328,7 +328,7 @@ async def _query_words_of(
     query and has none."""
     tokens = word_tokens(query)
     free = [
-        not any(_ranges_overlap((token.start, token.end), span) for span in owned)
+        not any(ranges_overlap((token.start, token.end), span) for span in owned)
         for token in tokens
     ]
     folded = [token.text.casefold() for token in tokens]
@@ -366,7 +366,7 @@ async def _query_words_of(
     ]
     texts = list(dict.fromkeys([name, text(start, end), *(text(i, j) for i, j in stretches)]))
     answers = dict(
-        zip(texts, await _await_bounded(resolver.resolve(texts), deadline=deadline), strict=True)
+        zip(texts, await await_bounded(resolver.resolve(texts), deadline=deadline), strict=True)
     )
     named = answers[name]
     if isinstance(named, Resolved):
@@ -420,7 +420,7 @@ async def _with_query_span(
         rivals={
             other.text.strip()
             for other in others
-            if _normalize(other.text) != _normalize(entity.text)
+            if normalize(other.text) != normalize(entity.text)
         },
         resolver=resolver,
         deadline=deadline,
@@ -459,7 +459,7 @@ async def _recover_entity_surfaces(
         else:
             surface = next(iter(_balanced_parenthetical_extensions(query, span)), None)
             if surface is None or any(
-                other is not entity and other.span and _normalize(other.span) == _normalize(surface)
+                other is not entity and other.span and normalize(other.span) == normalize(surface)
                 for other in entities
             ):
                 # A query can name bare Asia and Asia (DAC). The existing full span owns the
@@ -474,7 +474,7 @@ async def _recover_entity_surfaces(
             recovered.append(entity.model_copy(update={"text": surface, "span": surface}))
         elif "(" not in entity.text and await resolver.is_exact_registered_name(qualified_text):
             recovered.append(entity.model_copy(update={"text": qualified_text, "span": surface}))
-        elif _normalize(entity.text) == _normalize(surface):
+        elif normalize(entity.text) == normalize(surface):
             recovered.append(entity.model_copy(update={"span": surface}))
         else:
             recovered.append(entity)
@@ -498,7 +498,7 @@ async def _name_corrections(
         for name, surface in _entity_surfaces(entities, query=query).items()
         if name not in adjectives
     }
-    corrected = await _await_bounded(
+    corrected = await await_bounded(
         corrected_surfaces(surfaces, resolver=resolver), deadline=deadline
     )
     return tuple(NameCorrection(asked=surfaces[name], ref=ref) for name, ref in corrected.items())
@@ -511,7 +511,7 @@ def _without_absorbed(entities: list[ExtractedEntity], *, query: str) -> list[Ex
     when named elsewhere in the query. A mention must match whole words, so "DAC2a"
     names no DAC.
     """
-    normalized = _normalize(query)
+    normalized = normalize(query)
     qualified = [
         qualified_range
         for entity in entities
@@ -556,7 +556,7 @@ def _states_direction(entity: ExtractedEntity, *, folded_query: str) -> bool:
     words (its span and its name, each as whole words), the article "the" and a possessive
     marker or "of" (`_MEASURE_READING_CUES`). If the cue is absent from the query, read
     the role from the measure. Share `folded_query` across the request's entities
-    (`extracted._grounding_form`).
+    (`extracted.grounding_form`).
 
     "to", "funded by" and the case ending in "Norjasta" with the span "Norja" state it. A
     national adjective or an inflected name, whose cue is its span ("French aid",
@@ -621,7 +621,7 @@ def _entity_roles(
     An entity's party word (`ExtractedEntity.role`) gives its axis through the parsed
     door's lexicon (`role_text.role_axis_for_text`), so a creditor is the origin and a
     debtor the destination. `extract` keeps a role only when the model cites a cue for it
-    (`extracted._ground_roles`), so every role here has one, and `stated` records whether
+    (`extracted.ground_roles`), so every role here has one, and `stated` records whether
     `query` has the cue and it states the direction, or the role is read off the
     measure. `preceding` has the words before the occurrences of the place its cue ties
     it to, read beside the other roles of `entities`. An entity with no role is undirected.
@@ -695,7 +695,7 @@ async def _run_extract_phase(
 ) -> tuple[ExtractionResult, dict | None, int]:
     """Run extraction under the request deadline and return its timing."""
     t0 = now_ms()
-    extract_result, extract_usage = await _await_bounded(extract(query, llm=llm), deadline=deadline)
+    extract_result, extract_usage = await await_bounded(extract(query, llm=llm), deadline=deadline)
     timing_extract = now_ms() - t0
     return extract_result, extract_usage, timing_extract
 
@@ -797,7 +797,7 @@ async def _read_and_extract(
     )
     stands = False
     try:
-        read, read_usage, read_agreed = await _await_bounded(
+        read, read_usage, read_agreed = await await_bounded(
             read_exclusions(query, llm=llm, sources=sources), deadline=deadline
         )
         timing_read = now_ms() - t0
@@ -896,7 +896,7 @@ async def _confirmed_country(
     names = list(dict.fromkeys(name for e in entities if (name := e.text.strip())))
     if not names:
         return None
-    resolutions = await _await_bounded(resolver.resolve(names), deadline=deadline)
+    resolutions = await await_bounded(resolver.resolve(names), deadline=deadline)
     countries = {
         r.entity.dcid: r.entity
         for r in resolutions
@@ -1237,7 +1237,7 @@ class _ExtractionPrep:
         unapplied = [
             phrase
             for phrase in judged
-            if _normalize(phrase) not in region.admitted_qualifier_phrases
+            if normalize(phrase) not in region.admitted_qualifier_phrases
             and not (region.specs and all(_binds_value_named(phrase, s) for s in region.specs))
         ]
         warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
@@ -1557,7 +1557,7 @@ def _prepare_extraction(
     (`source_scan.SourceHit.contested`) gives its parts a reading with it as a party
     (`_party_readings`)."""
     date_request = dates_to_request(extraction.dates)
-    unique: list[str] = _dedupe_stripped(extraction.variables)
+    unique: list[str] = dedupe_stripped(extraction.variables)
 
     # The sources the query names, each attached to the variables it qualifies. An entity
     # whose every occurrence a source covers is that source, and no entity of the part.
@@ -1759,9 +1759,9 @@ def _prepare_extraction(
         for warning, phrase in zip(qualifier_warnings, dropped_qualifier_phrases, strict=True)
         if (fact := _dropped_phrase_fact(phrase)) is not None
     }
-    request_phrases = {_normalize(phrase) for phrase in dropped}
+    request_phrases = {normalize(phrase) for phrase in dropped}
     per_variable_measure_qualifiers = [
-        tuple(word for word in words if _normalize(word) not in request_phrases)
+        tuple(word for word in words if normalize(word) not in request_phrases)
         for words in narrowing
     ]
 
@@ -1888,7 +1888,7 @@ def _with_organisations(
 ) -> Extraction:
     """`extraction` with an entity for each organisation in `named` absent from the extraction,
     its words and the positions in `unique` of the measures it qualifies, its role grounded
-    as a returned entity's is (`extracted._ground_roles`): "Global Fund" in "Global Fund
+    as a returned entity's is (`extracted.ground_roles`): "Global Fund" in "Global Fund
     disbursements to Kenya" stands straight before a measure word, so it is the provider
     (origin). Each scopes the extraction's variables that are those measures, every one when
     it qualifies them all. An organisation whose words, normalised
@@ -1916,7 +1916,7 @@ def _with_organisations(
         )
         for words, targets in dict.fromkeys(named)
     ]
-    grounded = _ground_roles(query, added, extraction.variables, origin="named_organisation")
+    grounded = ground_roles(query, added, extraction.variables, origin="named_organisation")
     return extraction.model_copy(update={"entities": [*extraction.entities, *grounded]})
 
 
@@ -1934,18 +1934,18 @@ def _role_stated(extraction: Extraction, words: str, *, measure: str, query: str
     the part reading `measure`: an entity of the same words, normalised
     (`normalise_source_text`), that scopes the measure (`extracted.scoped_measures`), whose
     cue differs from the entity's span (`extracted.cue_is_its_span`), and that either keeps a
-    role, which `extracted._ground_roles` keeps only with a cue, or includes a cue present in the query
+    role, which `extracted.ground_roles` keeps only with a cue, or includes a cue present in the query
     (`extracted.cue_grounded_in_form`). Either signal is enough: a kept role states it
     though the model misquotes the cue ("owes" for "owe" in "what does Zambia owe the
     IMF"), and a cue found in the query states it with no role ("through" in "How much goes through the
     World Bank?").
 
     A cue that is the organisation's name reads its role off the measure, as
-    `_ground_roles` gives an organisation standing straight before a measure word ("World
+    `ground_roles` gives an organisation standing straight before a measure word ("World
     Bank external debt owed to China"), so it states none. An organisation listed with no
     cue, as the schema's null cue says, states none either."""
     key = normalise_source_text(words)
-    folded = _grounding_form(query)
+    folded = grounding_form(query)
     return any(
         normalise_source_text(entity.span or entity.text) == key
         and measure in scoped_measures(entity, extraction.variables)
@@ -2148,7 +2148,7 @@ def _leg_readings(
     part_positions = _part_positions(extracted, measures=unique, variables=variables)
     # Every part reads the same query, so the readings of the entities that include a role are
     # made once for the request, on the query folded once.
-    folded_query = _grounding_form(query)
+    folded_query = grounding_form(query)
     stated = [
         bool(entity.role) and _states_direction(entity, folded_query=folded_query)
         for entity in extracted
@@ -2260,7 +2260,7 @@ async def _catalogue_answer_events(
 
     Send buffered `step` events ahead of any `frame` or `shape` events, in order. Discard
     the other buffered events because they describe measures absent from the answer (`_FanOutResult.withheld`)."""
-    await _cancel_trailing_tasks(out.regions)
+    await cancel_trailing_tasks(out.regions)
     for ev in out.withheld:
         if isinstance(ev, StepEvent):
             yield ev

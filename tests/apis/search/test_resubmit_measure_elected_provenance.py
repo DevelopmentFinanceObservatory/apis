@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.families.values.measure_election import _expand_values
+from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -390,7 +390,7 @@ def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_childr
     members below a parent. Each posted parent is carried by a surviving member holding a
     descendant, so the answer binds both, where it refused `qualifier_not_bound` on both."""
     index = get_index()
-    below = {parent: set(_expand_values(index, [parent])) - {parent} for parent in _PARENT_PURPOSES}
+    below = {parent: set(expand_values(index, [parent])) - {parent} for parent in _PARENT_PURPOSES}
     member_rows = [
         row
         for row in index.statvars

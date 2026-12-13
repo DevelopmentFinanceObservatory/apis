@@ -20,7 +20,7 @@ from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,
 )
-from dfo_apis.search.reading.words.role_text import _ROLE_TEXT_TO_AXIS, DoorRole
+from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS, DoorRole
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.core import _quick_no_data
 from search.engine.envelope import now_ms
@@ -79,7 +79,7 @@ class TestDirectionalLegEchoesItsAxis:
         echoed = {e.text: e.role_text for e in part.restatement.entities or []}
         assert echoed == {"Asian Development Bank": "from", "Kenya": "to"}
         for role_text in echoed.values():
-            assert role_text in _ROLE_TEXT_TO_AXIS
+            assert role_text in ROLE_TEXT_TO_AXIS
         assert role_axis_for_text(echoed["Asian Development Bank"]) == "origin"
         assert role_axis_for_text(echoed["Kenya"]) == "destination"
 

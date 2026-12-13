@@ -18,7 +18,7 @@ import pytest
 
 from dfo_apis.search.models.spec.coverage import HeldBack
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import _requested_window_member
+from dfo_apis.search.models.spec.spec_id import requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
@@ -310,7 +310,7 @@ def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
 def test_an_identity_window_round_trips_its_opt_in(window, member):
     """A resubmitted range keeps its opt-in in the identity core's normal form, and one
     without an opt-in omits the `include` key."""
-    assert _requested_window_member(_requested_window_from_identity(window)) == member
+    assert requested_window_member(_requested_window_from_identity(window)) == member
 
 
 def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():

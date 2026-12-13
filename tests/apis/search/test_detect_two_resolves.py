@@ -19,7 +19,7 @@ import dfo_data_tools.datacommons.graph.reads.node_arcs as dc_graph_node_arcs
 from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.retrieval.clients import graph_client
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
-from dfo_apis.search.retrieval.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import UN_RESOLVE_WORKERS, LiveGraphClient
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -457,18 +457,18 @@ def test_un_resolves_past_the_pool_bound_queue_on_its_threads(monkeypatch, bind_
     client = _live(monkeypatch, resolves)
 
     detections = [
-        client.detect_svs(f"under-five mortality {n}") for n in range(_UN_RESOLVE_WORKERS + 4)
+        client.detect_svs(f"under-five mortality {n}") for n in range(UN_RESOLVE_WORKERS + 4)
     ]
-    for _ in range(_UN_RESOLVE_WORKERS):
+    for _ in range(UN_RESOLVE_WORKERS):
         assert un_started.acquire(timeout=5), "a worker never started its UN resolve"
     assert not un_started.acquire(timeout=0.05), "a UN resolve started past the pool bound"
     detect_threads = [t for t in threading.enumerate() if t.name.startswith("detect-un")]
-    assert len(detect_threads) <= _UN_RESOLVE_WORKERS
+    assert len(detect_threads) <= UN_RESOLVE_WORKERS
     release.set()
 
     for detection in detections:
         assert [c.dcid for c in detection.un.result(timeout=5) or ()] == [_UN_MORTALITY]
-    assert resolves.hosts().count(_UN_HOST) == _UN_RESOLVE_WORKERS + 4
+    assert resolves.hosts().count(_UN_HOST) == UN_RESOLVE_WORKERS + 4
 
 
 class _FrozenMonotonic:
@@ -517,8 +517,8 @@ def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
         un_resolve_timeout_s=0.3,
     )
 
-    running = [client.detect_svs(f"under-five mortality {n}") for n in range(_UN_RESOLVE_WORKERS)]
-    for _ in range(_UN_RESOLVE_WORKERS):
+    running = [client.detect_svs(f"under-five mortality {n}") for n in range(UN_RESOLVE_WORKERS)]
+    for _ in range(UN_RESOLVE_WORKERS):
         assert un_started.acquire(timeout=5), "a worker never started its UN resolve"
     queued = client.detect_svs("expires in the queue")
     clock.now += 0.4
@@ -528,7 +528,7 @@ def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
     assert "expires in the queue" not in un_queries
     for detection in running:
         assert [c.dcid for c in detection.un.result(timeout=5) or ()] == [_UN_MORTALITY]
-    assert len(un_queries) == _UN_RESOLVE_WORKERS
+    assert len(un_queries) == UN_RESOLVE_WORKERS
 
 
 def test_the_detect_cache_keys_on_the_catalogue(monkeypatch, bind_catalogue) -> None:

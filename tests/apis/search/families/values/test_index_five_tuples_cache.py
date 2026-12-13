@@ -7,8 +7,8 @@ import gc
 import pytest
 
 from dfo_apis.search.families.values.measure_families import (
-    _index_five_tuples,
-    _index_five_tuples_cache,
+    index_five_tuples,
+    index_five_tuples_cache,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -50,11 +50,11 @@ def _index(*dcids: str) -> CodeIndex:
 def test_collected_index_leaves_no_cache_entry_behind() -> None:
     """After collection, the index's cache key is absent and safe for address reuse."""
     index = _index("sv_a")
-    _index_five_tuples(index)
+    index_five_tuples(index)
     key = id(index)
-    assert key in _index_five_tuples_cache
+    assert key in index_five_tuples_cache
 
     del index
     gc.collect()
 
-    assert key not in _index_five_tuples_cache
+    assert key not in index_five_tuples_cache

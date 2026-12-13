@@ -16,7 +16,7 @@ from collections.abc import (
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, cast
 
-from dfo_apis.search.families.series.facts import FiveTuple, _dcids_for, read_slot_taxonomy
+from dfo_apis.search.families.series.facts import FiveTuple, dcids_for, read_slot_taxonomy
 from dfo_apis.search.families.series.member_facts import (
     ArcsMemberFacts,
     IndexMemberFacts,
@@ -77,16 +77,16 @@ logger = logging.getLogger(__name__)
 # Cache index five-tuples by object id. A weakref finaliser removes each entry
 # before Python can reuse its id. This O(1) check avoids a full index scan for
 # shapes the index does not include.
-_index_five_tuples_cache: dict[int, frozenset[FiveTuple]] = {}
+index_five_tuples_cache: dict[int, frozenset[FiveTuple]] = {}
 
 
-def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
+def index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
     key = id(index)
-    cached = _index_five_tuples_cache.get(key)
+    cached = index_five_tuples_cache.get(key)
     if cached is None:
         cached = frozenset(IndexMemberFacts(row=row).read_five_tuple() for row in index.statvars)
-        _index_five_tuples_cache[key] = cached
-        weakref.finalize(index, _index_five_tuples_cache.pop, key, None)
+        index_five_tuples_cache[key] = cached
+        weakref.finalize(index, index_five_tuples_cache.pop, key, None)
     return cached
 
 
@@ -95,7 +95,7 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 # row declares share one entry. One answer resolves its family as it is materialised,
 # counted, and finalised, and each resolution scans every index row. An election that
 # refuses raises each time, as its outcome is not kept. Oldest entries go first once the
-# memo has `_FAMILY_CACHE_SIZE` entries or `_FAMILY_CACHE_ROWS` row references in all.
+# memo has `_FAMILY_CACHE_SIZE` entries or `FAMILY_CACHE_ROWS` row references in all.
 # A key is a 32-byte digest of the deciding query (`family_query_digest`), so an entry costs its
 # rows plus a constant, whatever the query binds.
 # Each entry contains a tuple of references to rows the index owns, 8 bytes a row, so the row
@@ -107,7 +107,7 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 _FAMILY_CACHE_SIZE = 4096
 
 
-_FAMILY_CACHE_ROWS = 1 << 20
+FAMILY_CACHE_ROWS = 1 << 20
 
 
 @dataclass(slots=True)
@@ -118,37 +118,37 @@ class _FamilyMemo:
     rows: int = 0
 
 
-_index_family_cache: dict[int, _FamilyMemo] = {}
+index_family_cache: dict[int, _FamilyMemo] = {}
 
 
-_family_memo_lock = threading.Lock()
+family_memo_lock = threading.Lock()
 
 
 def _family_rows(family: DatasetFamily | None) -> int:
     return len(family.rows) if family is not None else 0
 
 
-def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
+def resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
     """`dfo_data_tools.indexes.code_index.views.members.index_family` for `query`, read once per index."""
     key = id(index)
     deciding = deciding_query(index, query)
     query_key = family_query_digest(deciding)
-    with _family_memo_lock:
-        memo = _index_family_cache.get(key)
+    with family_memo_lock:
+        memo = index_family_cache.get(key)
         if memo is None:
-            memo = _index_family_cache[key] = _FamilyMemo()
-            weakref.finalize(index, _index_family_cache.pop, key, None)
+            memo = index_family_cache[key] = _FamilyMemo()
+            weakref.finalize(index, index_family_cache.pop, key, None)
         if query_key in memo.families:
             return memo.families[query_key]
     # Resolve outside the lock: two threads may both resolve one family, and the later
     # one replaces the earlier's entry.
     family = index_family(index, deciding)
     rows = _family_rows(family)
-    if rows > _FAMILY_CACHE_ROWS:
+    if rows > FAMILY_CACHE_ROWS:
         return family
-    with _family_memo_lock:
+    with family_memo_lock:
         memo.rows -= _family_rows(memo.families.pop(query_key, None))
-        while len(memo.families) >= _FAMILY_CACHE_SIZE or memo.rows + rows > _FAMILY_CACHE_ROWS:
+        while len(memo.families) >= _FAMILY_CACHE_SIZE or memo.rows + rows > FAMILY_CACHE_ROWS:
             memo.rows -= _family_rows(memo.families.pop(next(iter(memo.families))))
         memo.families[query_key] = family
         memo.rows += rows
@@ -156,12 +156,12 @@ def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | No
 
 
 def clear_family_memo() -> None:
-    """Forget every family `_resolved_family` keeps, with each family's served rows and the
+    """Forget every family `resolved_family` keeps, with each family's served rows and the
     codes inferred from each member set's constraints."""
-    global _held_codes_memo
-    _index_family_cache.clear()
-    _served_cache.clear()
-    _held_codes_memo = _new_held_codes_memo()
+    global held_codes_memo
+    index_family_cache.clear()
+    served_cache.clear()
+    held_codes_memo = _new_held_codes_memo()
 
 
 # Which StatVarRow field, and the IdentityShapeSchema field of the same name, a
@@ -208,27 +208,27 @@ def label_for_partition(
 
 
 # Each index's cached code sets for member groups (`_members_held_codes`), the most
-# recently read `_HELD_CODES_SIZE` of them. A partition's members repeat across requests, and
+# recently read `HELD_CODES_SIZE` of them. A partition's members repeat across requests, and
 # a family's run to thousands of statistical variables, about 30 KiB of references a key.
-_HELD_CODES_SIZE = 64
+HELD_CODES_SIZE = 64
 
 
 def _new_held_codes_memo() -> Callable[
     [CodeIndex], LruMemo[tuple[str, ...], frozenset[tuple[str, str]]]
 ]:
     return per_index(
-        lambda _index: LruMemo[tuple[str, ...], frozenset[tuple[str, str]]](_HELD_CODES_SIZE)
+        lambda _index: LruMemo[tuple[str, ...], frozenset[tuple[str, str]]](HELD_CODES_SIZE)
     )
 
 
-_held_codes_memo = _new_held_codes_memo()
+held_codes_memo = _new_held_codes_memo()
 
 
 def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:
     """The codes inferred from constraints shared across `members`
     (`dfo_data_tools.indexes.code_index.views.labels.rows_held_codes`). If `index` lacks any member, return an empty set.
     Cache by member set and index."""
-    memo = _held_codes_memo(index)
+    memo = held_codes_memo(index)
     if (found := memo.get(members)) is not None:
         return found
     rows = [index.statvar_by_dcid(dcid) for dcid in members]
@@ -293,7 +293,7 @@ def elect_default_partition(
 # ShapeDraft's counterpart to MEASURE_AXIS_SHAPE_FIELDS above: the same
 # three axis names, read off ShapeDraft's five-tuple fields instead of
 # StatVarRow's.
-_MEASURE_AXIS_DRAFT_FIELDS = {
+MEASURE_AXIS_DRAFT_FIELDS = {
     "populationType": "pop_type_dcid",
     "measuredProperty": "meas_prop_dcid",
     "measurementQualifier": "meas_qual_dcid",
@@ -301,10 +301,10 @@ _MEASURE_AXIS_DRAFT_FIELDS = {
 
 
 # IdentityShapeSchema's counterpart to MEASURE_AXIS_SHAPE_FIELDS and
-# _MEASURE_AXIS_DRAFT_FIELDS above: the same three axis names, read off
+# MEASURE_AXIS_DRAFT_FIELDS above: the same three axis names, read off
 # `mint_sibling_identity`'s `elected.shape` five-tuple fields instead of
 # StatVarRow's or ShapeDraft's.
-_MEASURE_AXIS_ELECTED_SHAPE_FIELDS = {
+MEASURE_AXIS_ELECTED_SHAPE_FIELDS = {
     "populationType": "population_type",
     "measuredProperty": "measured_property",
     "measurementQualifier": "measurement_qualifier",
@@ -324,11 +324,11 @@ def _family_key(
         shape.meas_denom_unresolved,
         role_class(shape),
         shape.optional_roles,
-        tuple(getattr(shape, _MEASURE_AXIS_DRAFT_FIELDS[axis.axis]) for axis in basis_shape_axes),
+        tuple(getattr(shape, MEASURE_AXIS_DRAFT_FIELDS[axis.axis]) for axis in basis_shape_axes),
     )
 
 
-def _member_five_tuple(five_tuple: FiveTuple) -> MemberFiveTuple:
+def as_member_five_tuple(five_tuple: FiveTuple) -> MemberFiveTuple:
     """The `dfo_data_tools.indexes.statvar_members` spelling of a Search five-tuple, which the code index reads."""
     return MemberFiveTuple(
         population_type=five_tuple.pop_type_dcid or None,
@@ -354,7 +354,7 @@ def shape_five_tuple(shape: ShapeDraft) -> FiveTuple:
     )
 
 
-def _named_free_values(
+def named_free_values(
     named: Sequence[QualifierMatch], axes: Sequence[MeasureAxis]
 ) -> tuple[tuple[MeasureAxis, str], ...]:
     """Return one named value per free axis.
@@ -670,7 +670,7 @@ def collapse_measure_families(
         targets[i] = family.rows if family is not None else ()
         groups[_family_key(shape, basis_shape_axes, index)].append(i)
 
-    checks = _named_free_values(named, axes)
+    checks = named_free_values(named, axes)
     if basis is not None and all(axis.axis not in _BASIS_AXES for axis, _value in checks):
         checks = (*checks, *_basis_values(basis, axes))
 
@@ -678,7 +678,7 @@ def collapse_measure_families(
         partitions = tuple(
             MeasurePartition(
                 values=tuple(
-                    (axis.axis, getattr(shapes[i], _MEASURE_AXIS_DRAFT_FIELDS[axis.axis]))
+                    (axis.axis, getattr(shapes[i], MEASURE_AXIS_DRAFT_FIELDS[axis.axis]))
                     for axis in shape_axes
                 ),
                 members=(str(i),),
@@ -754,7 +754,7 @@ def _measure_family_free_fields(axes: Sequence[MeasureAxis]) -> frozenset[str]:
 
     Current declarations leave stat type and denominator fields fixed.
     """
-    named = {_MEASURE_AXIS_DRAFT_FIELDS[axis.axis] for axis in axes if axis.kind == "shape"}
+    named = {MEASURE_AXIS_DRAFT_FIELDS[axis.axis] for axis in axes if axis.kind == "shape"}
     return frozenset(FiveTuple._fields) - named
 
 
@@ -831,12 +831,12 @@ def _measure_family_rows(
             for row in elect_dataset(index, rows, replace(query, five_tuple=five_tuple)).rows
         }
     except SourceNotInFamily as exc:
-        _log_refused_election(exc)
+        log_refused_election(exc)
         return ()
     return tuple(row for row in matched if row.dcid in elected)
 
 
-def _log_refused_election(exc: SourceNotInFamily) -> None:
+def log_refused_election(exc: SourceNotInFamily) -> None:
     logger.warning("dataset election refused: %s (candidates %r)", exc, exc.candidates)
 
 
@@ -913,18 +913,18 @@ def measure_family_partitions(
     if cache is not None:
         key = measure_family_cache_key(shape, axes, query)
         if key not in cache:
-            cache[key] = _measure_family_partitions_uncached(shape, index, axes, query)
+            cache[key] = measure_family_partitions_uncached(shape, index, axes, query)
         return cache[key]
     memo = _index_measure_families(index)
     exact = _measure_family_memo_key(shape, index, axes, query)
     found = memo.get(exact)
     if found is None:
-        found = _measure_family_partitions_uncached(shape, index, axes, query)
+        found = measure_family_partitions_uncached(shape, index, axes, query)
         memo.put(exact, found)
     return found
 
 
-_MEASURE_FAMILY_MEMO_ENTRIES = 256
+MEASURE_FAMILY_MEMO_ENTRIES = 256
 """How many measure families `_index_measure_families` keeps per index, the most recently
 read. The fixture index's CRS family holds 12,771 rows, whose partitions name each once."""
 
@@ -934,7 +934,7 @@ def _index_measure_families(
     _index: CodeIndex,
 ) -> LruMemo[Hashable, tuple[MeasurePartition, ...]]:
     """The measure families `measure_family_partitions` read from one index."""
-    return LruMemo(_MEASURE_FAMILY_MEMO_ENTRIES)
+    return LruMemo(MEASURE_FAMILY_MEMO_ENTRIES)
 
 
 def _measure_family_memo_key(
@@ -958,7 +958,7 @@ def _measure_family_memo_key(
     )
 
 
-def _measure_family_partitions_uncached(
+def measure_family_partitions_uncached(
     shape: ShapeDraft,
     index: CodeIndex,
     axes: Sequence[MeasureAxis],
@@ -1009,7 +1009,7 @@ def observed_measure_values(
         constraints = member.read_constraints()
         return {
             axis.axis: (
-                getattr(five_tuple, _MEASURE_AXIS_DRAFT_FIELDS[axis.axis])
+                getattr(five_tuple, MEASURE_AXIS_DRAFT_FIELDS[axis.axis])
                 if axis.kind == "shape"
                 else constraints.get(axis.axis)
             )
@@ -1149,12 +1149,12 @@ def open_constraint_axes(
 
 
 # Each family's served rows and whether one of them is an `observationAbout` member
-# (`_family_served`), by the family object's id, dropped with the family. `_resolved_family`
+# (`_family_served`), by the family object's id, dropped with the family. `resolved_family`
 # keeps one object per family it remembers, and the antichain reduction reads every row of
 # the family. An entry contains references to rows owned by the index, 8 bytes a row, so the memo
 # stays within the family memo's size. A set of their dcids would cost about 60 bytes a
 # row more, so `served_members` builds it per read.
-_served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, bool]] = {}
+served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, bool]] = {}
 
 
 def shape_slot_properties(shape: ShapeDraft) -> frozenset[str]:
@@ -1185,15 +1185,15 @@ def shape_family(shape: ShapeDraft, index: CodeIndex | None = None) -> IndexFami
     A shape with no recalled member reads the family selected by its slot properties
     (`CodeIndex.family_of`)."""
     index = index or get_index()
-    member_five_tuple = _member_five_tuple(shape_five_tuple(shape))
+    member_five_tuple = as_member_five_tuple(shape_five_tuple(shape))
     if not shape.sv_arc_facts:
         return index.family_of(member_five_tuple, shape_slot_properties(shape))
     families = {
         id(family): family
         for dcid, arcs in shape.sv_arc_facts.items()
         if (
-            family := _row_family(dcid, member_five_tuple, index)
-            or _covering_family(member_five_tuple, _dcids_for(arcs, "constraintProperties"), index)
+            family := row_family(dcid, member_five_tuple, index)
+            or covering_family(member_five_tuple, dcids_for(arcs, "constraintProperties"), index)
         )
         is not None
     }
@@ -1208,7 +1208,7 @@ def shape_datasets(shape: ShapeDraft, index: CodeIndex | None = None) -> tuple[s
     return family.datasets if family is not None else ()
 
 
-def _row_family(
+def row_family(
     dcid: str, member_five_tuple: MemberFiveTuple, index: CodeIndex
 ) -> IndexFamily | None:
     """The family `member_family` reads for an index row of `member_five_tuple`."""
@@ -1216,7 +1216,7 @@ def _row_family(
     return family if family is not None and family.five_tuple == member_five_tuple else None
 
 
-def _covering_family(
+def covering_family(
     member_five_tuple: MemberFiveTuple, constraint_properties: Collection[str], index: CodeIndex
 ) -> IndexFamily | None:
     """The family `member_family` reads for a `StatVar` that is no index row of
@@ -1240,6 +1240,6 @@ def index_carries_shape(shape: ShapeDraft, index: CodeIndex | None = None) -> bo
     identity whose slot keys cover no index row.
     """
     index = index or get_index()
-    if shape_five_tuple(shape) not in _index_five_tuples(index):
+    if shape_five_tuple(shape) not in index_five_tuples(index):
         return False
     return not shape.sv_arc_facts or shape_family(shape, index) is not None

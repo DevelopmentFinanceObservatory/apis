@@ -47,12 +47,12 @@ from dfo_apis.search.render.heading import Byline, HeadingPlan, heading_for
 from dfo_apis.search.render.join import Owned, capitalised, join_headings, join_phrases, owned
 from dfo_apis.search.render.parts.assumptions import clause_tokens
 from dfo_apis.search.render.parts.no_data import composed_variable_outcome
-from dfo_apis.search.render.phrases.labels import _text_token
-from dfo_apis.search.render.phrases.what import _lower_first_word
+from dfo_apis.search.render.phrases.labels import text_token
+from dfo_apis.search.render.phrases.what import lower_first_word
 from dfo_apis.search.render.tokens import (
-    _SENTENCE_ENDS,
-    _capitalize_first_token,
+    SENTENCE_ENDS,
     byline_tokens,
+    capitalize_first_token,
     heading_tokens,
     plan_tokens,
     sentence_from_plan,
@@ -379,8 +379,8 @@ def _shared_refusals(contributing: list[tuple[int, Part]]) -> dict[int, list[Own
         if len(group) < 2:
             continue
         slots = [[(index, _variable_slot(part))] for index, part in group]
-        tokens: list[Owned] = [(None, _text_token(prefix))] if prefix else []
-        tokens.extend([*join_phrases(slots), (None, _text_token(suffix))])
+        tokens: list[Owned] = [(None, text_token(prefix))] if prefix else []
+        tokens.extend([*join_phrases(slots), (None, text_token(suffix))])
         (first, _), *others = group
         sentences[first] = capitalised(tokens)
         sentences.update((index, []) for index, _part in others)
@@ -402,27 +402,27 @@ def _unresolved_sentence(part: Part) -> list[SentenceToken]:
         if not variable_text or not plan:
             return plan
         first, *rest = plan
-        count = first.model_copy(update={"text": f" has {_lower_first_word(first.text)}"})
+        count = first.model_copy(update={"text": f" has {lower_first_word(first.text)}"})
         tokens = [_variable_slot(part), count, *rest]
-        _capitalize_first_token(tokens)
+        capitalize_first_token(tokens)
         return tokens
     if isinstance(part, NoDataPart):
         frame = composed_variable_outcome(part.no_data.reason) if variable_text else None
         if frame is None:
             return plan
         prefix, suffix = frame
-        tokens = [_text_token(prefix)] if prefix else []
-        tokens.extend([_variable_slot(part), _text_token(suffix), *plan[1:]])
-        _capitalize_first_token(tokens)
+        tokens = [text_token(prefix)] if prefix else []
+        tokens.extend([_variable_slot(part), text_token(suffix), *plan[1:]])
+        capitalize_first_token(tokens)
         return tokens
     assert isinstance(part, UnsupportedPart), f"unexpected unresolved part status: {part!r}"
     text = part.unsupported.detail.strip()
-    if not text.endswith(_SENTENCE_ENDS):
+    if not text.endswith(SENTENCE_ENDS):
         text += "."
     if not variable_text:
-        return [_text_token(text)]
-    tokens = [_variable_slot(part), _text_token(" " + _lower_first_word(text))]
-    _capitalize_first_token(tokens)
+        return [text_token(text)]
+    tokens = [_variable_slot(part), text_token(" " + lower_first_word(text))]
+    capitalize_first_token(tokens)
     return tokens
 
 
@@ -487,7 +487,7 @@ def _joined_sentences(
                 owner, token = chunk[0]
                 composed.append((owner, token.model_copy(update={"text": " "})))
         elif composed:
-            composed.append((None, _text_token(" ")))
+            composed.append((None, text_token(" ")))
         composed.extend(chunk)
     return composed
 

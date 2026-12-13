@@ -25,12 +25,12 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
-from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
+from dfo_apis.search.retrieval.clients.materialise_bridge import FACET_PROBE_MAX_PAIRS_PER_POST
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.standard_members import (
+    AdmittedStandardMembers,
     Candidates,
-    _admit_standard_members,
-    _AdmittedStandardMembers,
+    admit_standard_members,
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -177,13 +177,13 @@ def test_a_un_shape_holds_the_variables_recall_found(
     female = SlotBindingDraft(
         axis="how", property_dcid=SEX, kind="value", value_dcids=["undata/SEX-F"]
     )
-    admitted = _admit_standard_members(shape, [female], ())
+    admitted = admit_standard_members(shape, [female], ())
 
     assert list(shape.sv_arc_facts or {}) == [_HEADLINE]
     assert shape.slot_taxonomy == {f"how:{SEX}": ["undata/SEX-F"]}
     assert shape.held_family is not None
     assert shape.held_family.population_type == SERIES
-    assert isinstance(admitted, _AdmittedStandardMembers)
+    assert isinstance(admitted, AdmittedStandardMembers)
     assert admitted.family.members == (FEMALE,)
     assert admitted.exact
     assert sent == []
@@ -557,7 +557,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     """A family of 3,200 members recall did not return, across eight breakdowns, at 300
     named places, 960,000 pairs, cut to two breakdowns. The read asks for at most
     `region_max_members` members, taking from every breakdown, in requests of at most
-    `_FACET_PROBE_MAX_PAIRS_PER_POST` pairs each."""
+    `FACET_PROBE_MAX_PAIRS_PER_POST` pairs each."""
     monkeypatch.setattr(settings(), "max_candidates", 2)
     members = {frozenset({f"prop{b}"}): tuple(f"sv{b}_{i}" for i in range(400)) for b in range(8)}
     places = frozenset(f"country/P{i}" for i in range(300))
@@ -581,7 +581,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     asked = [sv for stat_vars, _places in graph.requests for sv in stat_vars]
     assert len(graph.requests) > 1
     assert all(
-        len(stat_vars) * len(at) <= _FACET_PROBE_MAX_PAIRS_PER_POST
+        len(stat_vars) * len(at) <= FACET_PROBE_MAX_PAIRS_PER_POST
         for stat_vars, at in graph.requests
     )
     assert len(asked) == len(set(asked)) == settings().region_max_members

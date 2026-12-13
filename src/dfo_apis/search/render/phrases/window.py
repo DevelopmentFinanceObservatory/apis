@@ -14,7 +14,7 @@ from dfo_apis.search.models.terms.statvar import DateRange
 _RESOLVED_DATE_FORMATS = ("%Y", "%Y-%m", "%Y-%m-%d")
 
 
-def _format_resolved_date(text: str) -> str:
+def format_resolved_date(text: str) -> str:
     """Format ISO year, month, or day precision as prose (for example, `2025`, `June 2025`,
     or `2 April 2006`). Month names use locale-independent `calendar.month_name`. Unknown
     formats pass through unchanged.
@@ -50,9 +50,9 @@ class Period:
     @property
     def text(self) -> str:
         """The period as a heading reads it: "in 2024", "1973 to 2024", "since 1973",
-        "until 2024", each bound through `_format_resolved_date`."""
-        start = _format_resolved_date(self.start) if self.start else ""
-        end = _format_resolved_date(self.end) if self.end else ""
+        "until 2024", each bound through `format_resolved_date`."""
+        start = format_resolved_date(self.start) if self.start else ""
+        end = format_resolved_date(self.end) if self.end else ""
         match self.kind:
             case "in":
                 return f"in {end}"

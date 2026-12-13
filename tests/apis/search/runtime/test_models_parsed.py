@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
-    _PARSED_MAX_PARTS,
+    PARSED_MAX_PARTS,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -112,7 +112,7 @@ class TestCapParity:
 
     def test_uncoded_parts_cap_matches_config(self):
         # The lower cap lives in a validator, not in the field's metadata.
-        assert _PARSED_MAX_PARTS == SEARCH_MAX_PARTS
+        assert PARSED_MAX_PARTS == SEARCH_MAX_PARTS
 
 
 class TestParsedInputParts:

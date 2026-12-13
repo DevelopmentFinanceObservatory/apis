@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
 from dfo_apis.search.families.series.facts import (
-    _dcids_for,
+    dcids_for,
     read_constraints,
     read_five_tuple,
     read_name,
@@ -130,10 +130,10 @@ def denominator_kind_from_arcs(arcs: dict | None) -> DenominatorKind:
     """
     if arcs is None:
         return "unknown"
-    measured = _dcids_for(arcs, "measuredProperty")
+    measured = dcids_for(arcs, "measuredProperty")
     if measured == ["area"]:
         return "area"
-    if measured == ["count"] and _dcids_for(arcs, "populationType") == ["Person"]:
+    if measured == ["count"] and dcids_for(arcs, "populationType") == ["Person"]:
         return "person"
     return "other"
 

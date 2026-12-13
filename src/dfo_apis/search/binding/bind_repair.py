@@ -32,9 +32,9 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.negation import (
-    _cut_at_interjection,
-    _prefix_negated,
+    cut_at_interjection,
     occurrence_negated,
+    prefix_negated,
 )
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -49,13 +49,13 @@ if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 
 
-def _label_named_in_text(label: str, text: str) -> bool:
+def label_named_in_text(label: str, text: str) -> bool:
     """Match case-insensitive whole words, keeping ``Male`` separate from ``female``."""
     pattern = r"\b" + re.escape(label) + r"\b"
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
-def _label_negated_in_text(label: str, text: str) -> bool:
+def label_negated_in_text(label: str, text: str) -> bool:
     """Treat the first whole-word match as evidence against a value in a negation or exclusion.
 
     Check negators and exclusion phrases within the preceding three words, plus a
@@ -67,10 +67,10 @@ def _label_negated_in_text(label: str, text: str) -> bool:
     match = re.search(pattern, text, re.IGNORECASE)
     if match is None:
         return False
-    return _prefix_negated(_cut_at_interjection(text[: match.start()]))
+    return prefix_negated(cut_at_interjection(text[: match.start()]))
 
 
-def _label_has_negated_occurrence(label: str, text: str) -> bool:
+def label_has_negated_occurrence(label: str, text: str) -> bool:
     """Whether any whole-word occurrence is negated, including mixed wording."""
     pattern = r"\b" + re.escape(label) + r"\b"
     return any(
@@ -83,10 +83,10 @@ def word_stated(word: str, texts: Sequence[str]) -> bool:
     """Whether `texts`, a part's variable and typed qualifier phrases, state the casefolded
     `word`, one word or words joined by single spaces, as a modifier of the measure
     (`_modifies_the_measure`), with no occurrence in them negated or excluded
-    (`_label_has_negated_occurrence`)."""
+    (`label_has_negated_occurrence`)."""
     if not any(_modifies_the_measure(word, text) for text in texts):
         return False
-    return not any(_label_has_negated_occurrence(word, text) for text in texts)
+    return not any(label_has_negated_occurrence(word, text) for text in texts)
 
 
 def _modifies_the_measure(word: str, text: str) -> bool:
@@ -199,7 +199,7 @@ def _some_binding_triggers_default(
     )
 
 
-def _names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
+def names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
     """Match a whole-word trigger outside negation or exclusion contexts.
 
     An empty list returns ``False``.
@@ -207,7 +207,7 @@ def _names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
     The ``non-aid`` prefix excludes ``aid`` as a trigger.
     """
     return any(
-        _label_named_in_text(word, text) and not _label_negated_in_text(word, text)
+        label_named_in_text(word, text) and not label_negated_in_text(word, text)
         for word in default_when_named
     )
 
@@ -223,7 +223,7 @@ def declared_default_words_named(text: str, *, index: CodeIndex) -> tuple[tuple[
         for code_system, declaration in index.declarations.items()
         for default in declaration.defaults
         for word in default.when_named
-        if _names_trigger_word((word,), text)
+        if names_trigger_word((word,), text)
     )
 
 
@@ -496,7 +496,7 @@ def _joined_default(
         if not _taxonomy_reads(shape_draft, system, default.code, index=index):
             continue
         if any(
-            _names_trigger_word((word,), text) and _named_beside_match(word, matched, text)
+            names_trigger_word((word,), text) and _named_beside_match(word, matched, text)
             for word in default.when_named
             for text in texts
             if text is not None
@@ -546,7 +546,7 @@ def _default_triggered(
     else ``when_open`` where it fires on every open slot. A named word comes
     first, since only it replaces a reply's value beside the default
     (`_beside_default_unnamed`)."""
-    if any(_names_trigger_word(default.when_named, text) for text in texts if text is not None):
+    if any(names_trigger_word(default.when_named, text) for text in texts if text is not None):
         return "when_named"
     scoping_dcids = frozenset(
         dcid for scope in default.when_bound_under for dcid in index.descendants(scope)

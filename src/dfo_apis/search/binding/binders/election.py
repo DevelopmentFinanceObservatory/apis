@@ -15,7 +15,7 @@ from dfo_apis.search.binding.bind import (
     reads_bound_values_alike,
     stated_reading,
 )
-from dfo_apis.search.binding.bind_repair import _label_named_in_text
+from dfo_apis.search.binding.bind_repair import label_named_in_text
 from dfo_apis.search.binding.binders.base import PolicyContractError
 from dfo_apis.search.families.values.measure_election import pair_datasets
 from dfo_apis.search.families.values.slot_drafts import (
@@ -185,7 +185,7 @@ def still_unplaced(unplaced: Sequence[str], admitted: Sequence[QualifierMatch]) 
     return [
         phrase
         for phrase in unplaced
-        if not any(_label_named_in_text(match.matched_text, phrase) for match in admitted)
+        if not any(label_named_in_text(match.matched_text, phrase) for match in admitted)
     ]
 
 

@@ -37,8 +37,8 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import (
-    _cancel_trailing_tasks,
-    _gather_cancelling_siblings,
+    cancel_trailing_tasks,
+    gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
@@ -416,7 +416,7 @@ async def resolve_candidates_entry(
                     exc, index=index, candidate_index=candidate_index
                 ) from exc
 
-    promoted = await _gather_cancelling_siblings(
+    promoted = await gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
     # Each promote states the official providers its dataset reads (`whole_totals.stating_wholes`).
@@ -519,7 +519,7 @@ async def resolve_parsed_entries(
 
     if out.timed_out:
         # Fan-out timeout leaves partial regions and live tasks. Cancel them before failing.
-        await _cancel_trailing_tasks(out.regions)
+        await cancel_trailing_tasks(out.regions)
         raise TimeoutError("dataset_resubmit: a parsed entry exceeded the pipeline deadline")
 
     regions: dict[int, RegionResult] = {}

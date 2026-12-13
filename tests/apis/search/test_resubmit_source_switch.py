@@ -324,7 +324,7 @@ def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFace
 
 class TestStandardPromoteSourceSlotRefusal:
     """A posted source slot reaches the identity as the provenance facet pin
-    (`spec_id._facets_member`), so the subject path's refusal judges it jointly with the
+    (`spec_id.facets_member`), so the subject path's refusal judges it jointly with the
     other pins."""
 
     def test_a_pin_served_only_under_another_source_is_refused(self):

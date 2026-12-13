@@ -538,7 +538,7 @@ def test_withheld_warning_reads_nothing_without_the_re_read():
 
 def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadline(monkeypatch):
     cut = _CutWhenStalled()
-    monkeypatch.setattr(withheld, "_await_bounded", cut)
+    monkeypatch.setattr(withheld, "await_bounded", cut)
     stall = threading.Event()
     graph = _WithheldGraph(stall=stall, on_stall=cut.stalled)
     result = _no_data([_subject("country/KEN")])
@@ -568,7 +568,7 @@ class _RecordingAwait:
 
     def __init__(self) -> None:
         self.deadlines: list[float] = []
-        self._await_bounded = withheld._await_bounded
+        self._await_bounded = withheld.await_bounded
 
     async def __call__(self, coro, *, deadline: float):
         self.deadlines.append(deadline)
@@ -582,7 +582,7 @@ def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
     """Both reads fail open, so each gets the budget from its own start, or the request
     deadline less the handoff reserve when that ends first."""
     awaited = _RecordingAwait()
-    monkeypatch.setattr(withheld, "_await_bounded", awaited)
+    monkeypatch.setattr(withheld, "await_bounded", awaited)
     graph = _WithheldGraph()
     result = _no_data([_subject("country/KEN")])
     requested = request_deadline(request_in_s)
@@ -601,7 +601,7 @@ def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
 
 def test_a_stalled_source_label_read_keeps_the_warning_without_its_sources(monkeypatch):
     cut = _CutWhenStalled()
-    monkeypatch.setattr(withheld, "_await_bounded", cut)
+    monkeypatch.setattr(withheld, "await_bounded", cut)
     label_stall = threading.Event()
     graph = _WithheldGraph(label_stall=label_stall, on_stall=cut.stalled)
     result = _no_data([_subject("country/KEN")])

@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
 
 
-def _bind_aware_order(
+def bind_aware_order(
     svs: list[str],
     member_facts: Mapping[str, MemberFacts],
     bound_values: dict[str, list[str]],

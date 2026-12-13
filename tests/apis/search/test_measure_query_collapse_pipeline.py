@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.measure_families import _named_free_values
+from dfo_apis.search.families.values.measure_families import named_free_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import TraceDefaultReading
@@ -378,7 +378,7 @@ def test_measure_query_matches_reports_a_synthetic_constraint_basis_axis_match()
     assert named == (match,)
     assert conflicts == frozenset()
     # Reported basis matches stay out of collapse input.
-    assert _named_free_values(named, axes) == ()
+    assert named_free_values(named, axes) == ()
 
 
 # A shape the index does not carry is judged on its own qualifier, read through

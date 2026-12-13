@@ -882,7 +882,7 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
         for sv, request in zip(declaring, requests[: len(declaring)], strict=True)
     }
     group = select_group_facets(requests, candidates, graph=graph)
-    plan = role_resolve._role_plan(
+    plan = role_resolve.role_plan(
         members,
         member_facts=dict.fromkeys(members, _dataset_member(_ONE_CLIMATE)),
         names={"destination": "debtor"},
@@ -941,7 +941,7 @@ def _method_plan(
         },
     )
     bound: BoundRoles = {"recipient": frozenset({KEN, NOR})}
-    plan = role_resolve._role_plan(
+    plan = role_resolve.role_plan(
         members,
         member_facts=dict.fromkeys(members, _dataset_member(_ONE_CLIMATE)),
         names={"destination": "debtor"},

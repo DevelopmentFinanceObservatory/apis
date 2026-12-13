@@ -123,7 +123,7 @@ class ShapeDraft:
     # The what and how slot properties a breakdown decision left out of slot_keys
     # (`phase_election._narrow_to_breakdown`). A member asserting one is no member of the
     # identity minted from the shape, so admission leaves it out
-    # (`standard_members._admit_standard_members`). Empty on a shape no decision narrowed.
+    # (`standard_members.admit_standard_members`). Empty on a shape no decision narrowed.
     omitted_slots: frozenset[str] = field(default=frozenset(), compare=False)
     # Per-shape bind taxonomy: "axis:property_dcid" -> a list of values a
     # member asserts (facts.read_slot_taxonomy).
@@ -300,7 +300,7 @@ def identity_shape_for(
     return shape
 
 
-def _declared_role_names(shape: ShapeDraft) -> tuple[str, ...]:
+def declared_role_names(shape: ShapeDraft) -> tuple[str, ...]:
     """Return declared non-subject roles, or () for subject-only or unbuilt drafts."""
     if shape.declared_roles in (None, ("observationAbout",)):
         return ()
@@ -309,7 +309,7 @@ def _declared_role_names(shape: ShapeDraft) -> tuple[str, ...]:
 
 def required_role_names(shape: ShapeDraft) -> tuple[str, ...]:
     """Return the non-subject roles every member declares, in declared order."""
-    return tuple(role for role in _declared_role_names(shape) if role not in shape.optional_roles)
+    return tuple(role for role in declared_role_names(shape) if role not in shape.optional_roles)
 
 
 def declares_shape_roles(shape: ShapeDraft, roles: Sequence[str]) -> bool:
@@ -327,14 +327,14 @@ def declares_shape_roles(shape: ShapeDraft, roles: Sequence[str]) -> bool:
 
 def is_role_bearing(shape: ShapeDraft) -> bool:
     """True when the group's members declare a non-subject entity role."""
-    return bool(_declared_role_names(shape))
+    return bool(declared_role_names(shape))
 
 
 def role_class(shape: ShapeDraft) -> frozenset[str]:
     """The non-subject roles the group's members declare, as a set: the form every
     role-class comparison and key reads, since `declared_roles` keeps arc order. Subject-only
     and unbuilt drafts give the empty set."""
-    return frozenset(_declared_role_names(shape))
+    return frozenset(declared_role_names(shape))
 
 
 def measures_count(shape: ShapeDraft) -> bool:
@@ -369,10 +369,10 @@ def role_names_by_axis(shape: ShapeDraft) -> dict[RoleAxis, str]:
     """Map declared flow axes to role names, optional roles included.
 
     Returns ``{}`` for subject-only shapes and for roles the axis vocabulary cannot
-    place. Use ``_declared_role_names`` to distinguish them. Raises ValueError when
+    place. Use ``declared_role_names`` to distinguish them. Raises ValueError when
     two roles name the same axis.
     """
-    return roles_by_axis(_declared_role_names(shape))
+    return roles_by_axis(declared_role_names(shape))
 
 
 def entities_by_role(
@@ -390,7 +390,7 @@ def entities_by_role(
     Raises RoleEntityUnplaced for an unassignable entity and
     ValueError when declared roles share an axis.
     """
-    declared = _declared_role_names(shape)
+    declared = declared_role_names(shape)
     if not declared:
         return {"observationAbout": list(subject)} if subject else {}
     if subject:

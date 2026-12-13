@@ -108,7 +108,7 @@ def _enable_replay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("K_REVISION", "dfo-dev-apis-00042-test")
     monkeypatch.setattr(
         config,
-        "_SETTINGS",
+        "SETTINGS",
         config.settings().model_copy(
             update={
                 "parser_replay_enabled": True,
@@ -301,7 +301,7 @@ def test_a_replay_passes_its_arms_extraction_client_and_no_cache(
     _enable_replay(monkeypatch)
     monkeypatch.setattr(
         config,
-        "_SETTINGS",
+        "SETTINGS",
         config.settings().model_copy(update={"mistral_api_key": SecretStr("mistral")}),
     )
     deps = _deps()
@@ -339,7 +339,7 @@ def test_each_arm_pins_its_model(monkeypatch: pytest.MonkeyPatch, arm: Arm):
     _enable_replay(monkeypatch)
     monkeypatch.setattr(
         config,
-        "_SETTINGS",
+        "SETTINGS",
         config.settings().model_copy(update={"mistral_api_key": SecretStr("mistral")}),
     )
 

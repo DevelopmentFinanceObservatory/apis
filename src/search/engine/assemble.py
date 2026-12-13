@@ -52,14 +52,14 @@ from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
 from dfo_apis.search.models.terms.vocab import (
-    _UNRESOLVED_NO_DATA_REASONS,
+    UNRESOLVED_NO_DATA_REASONS,
     DepartureCode,
     EntityRoleKey,
     NoDataGate,
     NoDataReason,
     Ordering,
 )
-from dfo_apis.search.reading.matches.qualifier_lookup import _normalize
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.heading import (
     HeadingPlan,
@@ -287,7 +287,7 @@ def unapplied_qualifier_warnings(
     return [
         warning
         for warning, phrase in zip(qualifier_warnings, phrases, strict=True)
-        if _normalize(phrase) not in admitted
+        if normalize(phrase) not in admitted
     ]
 
 
@@ -735,7 +735,7 @@ def build_no_data_part(
         ],
         operations=operations,
     )
-    if reason in _UNRESOLVED_NO_DATA_REASONS:
+    if reason in UNRESOLVED_NO_DATA_REASONS:
         # The request was never read into the graph, so no check ran to leave anything
         # out. Only what Search itself does not do departs, and no source limited it.
         facts = tuple(fact for fact in facts if fact.code in _SEARCH_DEPARTURE_CODES)

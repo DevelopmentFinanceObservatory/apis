@@ -145,13 +145,13 @@ class _KindLLM(FakeLLM):
 def _fresh_router(monkeypatch: pytest.MonkeyPatch):
     """A fresh memo and lane for every test."""
     studio_router.clear_memo()
-    monkeypatch.setattr(studio_router, "_LANE", studio_router.router_lane())
+    monkeypatch.setattr(studio_router, "LANE", studio_router.router_lane())
     yield
     studio_router.clear_memo()
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, ask: RouterAsk) -> RouterAsk:
-    monkeypatch.setattr(studio_router, "_ask", ask)
+    monkeypatch.setattr(studio_router, "ask", ask)
     return ask
 
 
@@ -248,7 +248,7 @@ def test_a_resolution_routes_on_the_studio_probability(
     ((state, model, lane),) = ask.calls
     assert state == studio_router.ROUTER_QUESTIONS.state(_QUERY)
     assert model == studio_router.ROUTER_QUESTIONS.model
-    assert lane is studio_router._LANE
+    assert lane is studio_router.LANE
     assert record.studio_route is not None
     assert record.studio_route.log_fields() == {
         "decision": expected.mode if expected is not None else "none",
@@ -373,7 +373,7 @@ def test_layer1_stores_no_route_decided_without_jevs_answer_unless_the_key_is_mi
         undecided = await _collect(_request(), cache=cache, record=first)
         if gate is not None:
             gate.set()
-            await asyncio.gather(*studio_router._BACKGROUND)
+            await asyncio.gather(*studio_router.BACKGROUND)
         ask.fail = None
         return undecided, await _collect(_request(), cache=cache, record=second)
 
@@ -521,7 +521,7 @@ def test_a_layer2_hit_carries_its_own_requests_route(monkeypatch):
     async def scenario() -> list[Event]:
         await _collect(_request(), cache=cache)
         gate.set()
-        await asyncio.gather(*studio_router._BACKGROUND)
+        await asyncio.gather(*studio_router.BACKGROUND)
         return await _collect(_request(), cache=cache, record=record)
 
     events = _run(scenario())

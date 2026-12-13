@@ -6,9 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
-    _PARSED_MAX_OPERATION_PHRASE_CHARS,
-    _PARSED_MAX_PART_OPERATIONS,
     MAX_FORECAST_TARGET_YEAR,
+    PARSED_MAX_OPERATION_PHRASE_CHARS,
+    PARSED_MAX_PART_OPERATIONS,
     Operation,
     ParsedEntity,
     ParsedInput,
@@ -124,7 +124,7 @@ def test_parts_that_differ_only_in_a_forecast_target_stay_distinct():
 
 def test_the_part_cap_admits_every_operation_extract_can_keep():
     """A raw-text part carries at most MAX_OPERATIONS, so its echo always posts back."""
-    assert _PARSED_MAX_PART_OPERATIONS >= MAX_OPERATIONS
+    assert PARSED_MAX_PART_OPERATIONS >= MAX_OPERATIONS
     operations = [_GROWTH] * MAX_OPERATIONS
     assert ParsedPart(variable_text="aid", operations=operations).operations == operations
 
@@ -137,25 +137,25 @@ def test_every_request_part_caps_its_operations(model):
     caps = [
         m.max_length for m in model.model_fields["operations"].metadata if hasattr(m, "max_length")
     ]
-    assert caps == [_PARSED_MAX_PART_OPERATIONS]
+    assert caps == [PARSED_MAX_PART_OPERATIONS]
 
 
 def test_a_part_over_the_operations_cap_refuses():
     with pytest.raises(ValidationError, match="operations"):
-        ParsedPart(variable_text="aid", operations=[_GROWTH] * (_PARSED_MAX_PART_OPERATIONS + 1))
+        ParsedPart(variable_text="aid", operations=[_GROWTH] * (PARSED_MAX_PART_OPERATIONS + 1))
 
 
 def test_the_phrase_cap_is_the_length_extract_echoes():
     """A raw-text part's echoed phrase posts back unrefused, and a posted phrase reaches
     bind at the length a dropped qualifier does."""
     default = SearchSettings.model_fields["max_dropped_qualifier_length"].default
-    assert default == _PARSED_MAX_OPERATION_PHRASE_CHARS
+    assert default == PARSED_MAX_OPERATION_PHRASE_CHARS
 
 
 def test_a_phrase_over_the_cap_refuses():
-    Operation(verb="rank", phrase="x" * _PARSED_MAX_OPERATION_PHRASE_CHARS)
+    Operation(verb="rank", phrase="x" * PARSED_MAX_OPERATION_PHRASE_CHARS)
     with pytest.raises(ValidationError, match="phrase"):
-        Operation(verb="rank", phrase="x" * (_PARSED_MAX_OPERATION_PHRASE_CHARS + 1))
+        Operation(verb="rank", phrase="x" * (PARSED_MAX_OPERATION_PHRASE_CHARS + 1))
 
 
 @pytest.mark.parametrize(

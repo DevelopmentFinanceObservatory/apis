@@ -1060,7 +1060,7 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
             return decide(*args, **kwargs)
 
     monkeypatch.setattr(phase_answer, "_decide_answer_scope", narrowed_decide)
-    held = composite._component_years
+    held = composite.pinned_component_years
 
     def narrowed(identity: Any, *, facts: Any) -> composite.YearCounts:
         years = held(identity, facts=facts)
@@ -1071,7 +1071,7 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
             return years
         return composite.YearCounts(counts={**years.counts, 2020: 0}, latest=years.latest)
 
-    monkeypatch.setattr(composite, "_component_years", narrowed)
+    monkeypatch.setattr(composite, "pinned_component_years", narrowed)
 
     previewed = dates(observed(stream_events(_fresh())).observations)
     (stated, state), *_ = kept

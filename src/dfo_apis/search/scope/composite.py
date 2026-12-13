@@ -168,10 +168,10 @@ def component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Yea
     (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), as a mint of it reads its rows. Read once per
     identity and source scope for one `facts`."""
     key = json.dumps(identity, sort_keys=True, separators=(",", ":"))
-    return facts.remembered(key, lambda: _component_years(identity, facts=facts))
+    return facts.remembered(key, lambda: pinned_component_years(identity, facts=facts))
 
 
-def _component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> YearCounts:
+def pinned_component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> YearCounts:
     with _pinned_reads(identity, facts.index):
         return _counted_years(identity, facts=facts)
 
@@ -648,10 +648,10 @@ class CompositeMint:
 
     def parties(self, axis: RoleAxis) -> list[str] | None:
         """Return the parties and residual members on `axis` across the components' served
-        years and bound places (`_served_parties`). Exclude totals as in `party_split`
+        years and bound places (`served_parties`). Exclude totals as in `party_split`
         and sort by ref, as in a table answer's scope. These are the members of the scope
         `open_axes` states. None where the snapshot cannot list some serving component's
-        parties (`_lists_parties`)."""
+        parties (`lists_parties`)."""
         split = self.party_split(axis)
         return None if split is None else sorted((*split.parties, *split.residuals))
 
@@ -693,7 +693,7 @@ class CompositeMint:
         coverage = self.facts.coverage.index
         with self._reading():
             unlisted = [
-                item for item in self.served if item.served and not _lists_parties(item, coverage)
+                item for item in self.served if item.served and not lists_parties(item, coverage)
             ]
             if unlisted:
                 logger.warning(
@@ -703,7 +703,7 @@ class CompositeMint:
                     ", ".join(item.component.recipe.dataset for item in unlisted),
                 )
                 return None
-            return _served_parties(self.served, coverage)
+            return served_parties(self.served, coverage)
 
     def open_axes(
         self, scope: ResolvedScope | None, facts: list[RoleAxisFact] | None
@@ -737,9 +737,9 @@ class CompositeMint:
         return scope.model_copy(update={"members": members}), counted
 
     def stat_vars(self, stated: ResolvedStatVars) -> ResolvedStatVars:
-        """`stated`, the table identity's `StatVar` counts, over every component (`_stat_vars`)."""
+        """`stated`, the table identity's `StatVar` counts, over every component (`stat_vars`)."""
         with self._reading():
-            return _stat_vars(self.served, stated, self.declaration, facts=self.facts)
+            return stat_vars(self.served, stated, self.declaration, facts=self.facts)
 
     def slots(self, stated: Sequence[Slot]) -> list[Slot]:
         """`stated` with the when slot bound to `window` (`_window_binding`), where some
@@ -849,17 +849,17 @@ class CompositeMint:
             yield
 
 
-def _lists_parties(item: ServedComponent, coverage: CoverageIndex) -> bool:
+def lists_parties(item: ServedComponent, coverage: CoverageIndex) -> bool:
     """Whether the snapshot lists the parties for `item`: its members are known and
     each has a snapshot row (`CoverageIndex.covers`), as required by `composite_download`."""
     return item.members is not None and all(coverage.covers(sv) for sv in item.members)
 
 
-def _served_parties(
+def served_parties(
     served: Sequence[ServedComponent], coverage: CoverageIndex
 ) -> dict[Role, frozenset[str]]:
     """Get the frame's providers and recipients from each component's served years
-    (`_served_series`) when the snapshot lists its parties (`_lists_parties`)."""
+    (`_served_series`) when the snapshot lists its parties (`lists_parties`)."""
     parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
     for item in served:
         if not item.served:
@@ -944,7 +944,7 @@ def _with_data(
     return frozenset(variable for variable, _, _ in series)
 
 
-def _stat_vars(
+def stat_vars(
     served: Sequence[ServedComponent],
     stated: ResolvedStatVars,
     declaration: CompositeDeclaration,

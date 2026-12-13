@@ -160,7 +160,7 @@ def scope_members(plan: ReadPlan, form: CoverageForm) -> list[str]:
     return list(dict.fromkeys(s.role_tuple[0][1] for s in plan.served))
 
 
-def _open_role_dim(
+def open_role_dim(
     label: str, members: Collection[str], *, role: CoverageRole, sv_dcids: Iterable[str]
 ) -> BreadthDim:
     """The breadth dimension of an open `role`: how many of its `members` a frame minted
@@ -245,7 +245,7 @@ def _pair_coverage(
             has_data=bool(served),
             window=window,
             dimensions=[
-                _open_role_dim(
+                open_role_dim(
                     label,
                     scope_members(plan, form),
                     role=role,
@@ -282,7 +282,7 @@ def _bulk_coverage(plan: BulkPlan, form: CoverageForm) -> CoverageExact | Covera
             has_data=plan.population > 0,
             window=window,
             dimensions=[
-                _open_role_dim(label, scope_members(plan, form), role=role, sv_dcids=served_svs),
+                open_role_dim(label, scope_members(plan, form), role=role, sv_dcids=served_svs),
                 facet_dim,
                 *variables,
             ],

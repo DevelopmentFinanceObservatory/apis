@@ -74,39 +74,39 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.role_kinds import entity_kind_of
 from dfo_apis.search.scope.axes.basis import identity_part_shape
 from dfo_apis.search.scope.axes.provider_options import (
-    _BILATERAL_SOURCES,
-    _COMPOSITE_SCOPES,
-    _DONOR_ORGANISATIONS,
-    _MULTILATERAL_WORD,
-    _PROVIDER_COMPOSITES,
-    _PROVIDER_DATASETS,
-    _PUBLISHED_DATASETS,
-    _SCOPE_RULES,
-    _SOURCE_COMPOSITES,
-    _SOURCES,
     BILATERAL,
+    BILATERAL_SOURCES_BY_CODE,
+    COMPOSITE_SCOPES,
     CONTRIBUTIONS,
+    DONOR_ORGANISATION_SET,
     INCLUSIVE,
     MULTILATERAL,
+    MULTILATERAL_WORD,
+    PROVIDER_COMPOSITES,
+    PROVIDER_DATASETS,
+    PUBLISHED_DATASETS,
+    SCOPE_RULES,
+    SOURCE_COMPOSITES,
+    SOURCES,
     DestinationRule,
     NotOfferedWhy,
     Withheld,
-    _basis_conflicts,
-    _bilateral_option,
-    _destinations,
-    _donor_years,
-    _inclusive_option,
-    _latest_sibling_option,
-    _not_offered_availability,
-    _option,
-    _published_inclusive,
-    _sibling_option,
-    _with_whole,
-    _without_provider_composite,
-    _year_counts,
+    basis_conflicts,
+    bilateral_option,
     destination_rule,
+    destinations,
+    inclusive_option,
     inclusive_reach,
+    latest_sibling_option,
     logger,
+    not_offered_availability,
+    provider_donor_years,
+    published_inclusive,
+    scope_option,
+    sibling_option,
+    with_whole,
+    without_provider_composite,
+    year_counts,
 )
 from dfo_apis.search.scope.axes.region import policy_members, policy_members_between
 from dfo_apis.search.scope.edits import (
@@ -180,28 +180,28 @@ def _table(base: BaseIdentity, facts: ScopeFacts) -> AxisTable | None:
         ref = composite_ref(base.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return None
-    if ref is not None and ref not in _SOURCE_COMPOSITES:
+    if ref is not None and ref not in SOURCE_COMPOSITES:
         return None
-    bilateral = _without_provider_composite(base, ref)
+    bilateral = without_provider_composite(base, ref)
     dataset = _dataset(bilateral, facts.index)
-    source = _SOURCES.get(dataset) if dataset not in _PUBLISHED_DATASETS else None
+    source = SOURCES.get(dataset) if dataset not in PUBLISHED_DATASETS else None
     if source is None or ref not in (None, source.composite):
         return None
     held = BILATERAL if ref is None else INCLUSIVE
     options = (
-        _option("bilateral"),
-        _inclusive_option(bilateral, source, facts, held=held == INCLUSIVE),
+        scope_option("bilateral"),
+        inclusive_option(bilateral, source, facts, held=held == INCLUSIVE),
     )
-    rules = {BILATERAL: _SCOPE_RULES["bilateral"], INCLUSIVE: _SCOPE_RULES["inclusive"]}
+    rules = {BILATERAL: SCOPE_RULES["bilateral"], INCLUSIVE: SCOPE_RULES["inclusive"]}
     table = AxisTable(
         axis="provider",
         options=options,
         preference=(held, BILATERAL if held == INCLUSIVE else INCLUSIVE),
         held=held,
         rules=rules,
-        conflicts=_basis_conflicts(source),
+        conflicts=basis_conflicts(source),
     )
-    return _with_whole(table, dataset)
+    return with_whole(table, dataset)
 
 
 def _published_table(
@@ -217,13 +217,13 @@ def _published_table(
     it reads the total that counts its scope: on DAC1's total ODA, bilateral flows bind
     bilateral ODA and core contributions alone multilateral ODA, and on bilateral ODA, core
     contributions bind total ODA. Such an option serves the years every provider with the
-    part's total in a year also has the sibling in (`_sibling_option`), or, on a part asking
-    for the latest year, the one year the pool's read elects (`_latest_sibling_option`).
+    part's total in a year also has the sibling in (`sibling_option`), or, on a part asking
+    for the latest year, the one year the pool's read elects (`latest_sibling_option`).
     Where `row`'s total declares a bilateral source, the bilateral option binds its composite
-    (`_bilateral_option`), and the destinations the part names are read by one rule
+    (`bilateral_option`), and the destinations the part names are read by one rule
     (`destination_rule`). Where the dataset declares an inclusive source, the inclusive option
-    is offered as on a part the CRS serves (`_inclusive_option`), with its basis conflicts,
-    and under the same rule (`_published_inclusive`). Otherwise it is unavailable with the
+    is offered as on a part the CRS serves (`inclusive_option`), with its basis conflicts,
+    and under the same rule (`published_inclusive`). Otherwise it is unavailable with the
     total's dataset: `contributions_counted` on a total counting core contributions, since it
     counts them in place of an imputed share of the multilaterals' spending, and
     `provider_not_offered` (why `dataset`) on any other. Each option names its row's rule,
@@ -238,12 +238,12 @@ def _published_table(
         for sibling in PUBLISHED_PROVIDER_SCOPES
         if (sibling.dataset, sibling.code_system) == (row.dataset, row.code_system)
     }
-    source = _SOURCES.get(row.dataset)
-    split = _BILATERAL_SOURCES.get((row.dataset, row.code_system, row.code))
+    source = SOURCES.get(row.dataset)
+    split = BILATERAL_SOURCES_BY_CODE.get((row.dataset, row.code_system, row.code))
     ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     inclusive_held = source is not None and ref == source.composite
     bilateral_held = split is not None and ref == split.composite
-    bilateral = _without_provider_composite(identity, ref)
+    bilateral = without_provider_composite(identity, ref)
     rule = destination_rule(bilateral, split, facts) if split is not None else None
     # Over bilateral-side destinations alone the total has no core contribution, so a
     # switch to it from a composite reads the same numbers under another label.
@@ -252,9 +252,9 @@ def _published_table(
     )
     options: list[Option] = []
     rules: dict[str, str] = {}
-    own = _donor_years(bilateral, facts)
+    own = provider_donor_years(bilateral, facts)
     own_year = (
-        elected_year(_year_counts(bilateral, facts))
+        elected_year(year_counts(bilateral, facts))
         if bilateral.requested_window.kind == "latest"
         else None
     )
@@ -263,33 +263,33 @@ def _published_table(
         option_id = provider_option_id(scope)
         if scope == "bilateral" and rule is not None:
             rules[option_id] = rule.source.rule
-            options.append(_bilateral_option(bilateral, rule, facts))
+            options.append(bilateral_option(bilateral, rule, facts))
             continue
         if sibling is None and scope != "inclusive":
             continue
-        rules[option_id] = sibling.rule if sibling is not None else _SCOPE_RULES[scope]
+        rules[option_id] = sibling.rule if sibling is not None else SCOPE_RULES[scope]
         if sibling is None:
             options.append(
-                _published_inclusive(row, source, bilateral, facts, held=inclusive_held, rule=rule)
+                published_inclusive(row, source, bilateral, facts, held=inclusive_held, rule=rule)
             )
             continue
         if sibling is row:
             label = split.total_label if split is not None else None
             availability = (
-                _not_offered_availability("destination_bilateral") if total_alike else None
+                not_offered_availability("destination_bilateral") if total_alike else None
             )
             options.append(
-                _option(scope, availability, binding=ProviderBinding(scope=scope), label=label)
+                scope_option(scope, availability, binding=ProviderBinding(scope=scope), label=label)
             )
             continue
         binding = SlotBinding(slot=sibling.code_system, state="value", refs=[sibling.code])
         switched = apply_binding(bilateral, binding, [])
-        sibling_years = _donor_years(switched, facts)
+        sibling_years = provider_donor_years(switched, facts)
         options.append(
-            _sibling_option(scope, binding, own, sibling_years)
+            sibling_option(scope, binding, own, sibling_years)
             if bilateral.requested_window.kind != "latest"
-            else _latest_sibling_option(
-                scope, binding, own, sibling_years, _year_counts(switched, facts), own_year
+            else latest_sibling_option(
+                scope, binding, own, sibling_years, year_counts(switched, facts), own_year
             )
         )
     held = (
@@ -306,14 +306,14 @@ def _published_table(
         held=held,
         rules=rules,
         published=True,
-        conflicts=_basis_conflicts(source) if source is not None else (),
+        conflicts=basis_conflicts(source) if source is not None else (),
     )
-    named = _destinations(bilateral)
+    named = destinations(bilateral)
     population = frozenset() if split is None else frozenset((split.rebound, split.spanning))
     # Below the population's total: countries and regions on the bilateral side. A part
     # naming a multilateral agency or the population's total takes the population's whole.
     below = bool(named) and rule is not None and rule.bilateral and not set(named) <= population
-    return _with_whole(table, row.dataset, below=below)
+    return with_whole(table, row.dataset, below=below)
 
 
 def with_bilateral_default(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdentity:
@@ -322,7 +322,7 @@ def with_bilateral_default(identity: BaseIdentity, facts: ScopeFacts) -> BaseIde
     `identity` binds the total's code as a value on a described shape, binds no source but a
     pin to the total's dataset, the index elects that dataset for it, it names no
     destination or only destinations on the bilateral side (`destination_rule`), and its
-    bilateral option is available (`_bilateral_option`), so the composite serves every year
+    bilateral option is available (`bilateral_option`), so the composite serves every year
     in its answer. A provider whose total ODA has no breakdown by recipient in those years
     keeps total ODA, and so does a part whose population is unavailable. The providers it names
     do not matter otherwise, so the rule applies whether or not the part has a provider axis,
@@ -349,12 +349,12 @@ def _default_bilateral_option(
     identity: BaseIdentity, facts: ScopeFacts
 ) -> tuple[BilateralSource, Option] | None:
     """The bilateral source of the published total `identity` counts and its bilateral
-    option (`_bilateral_option`), where the default reaches `identity`
+    option (`bilateral_option`), where the default reaches `identity`
     (`with_bilateral_default`) whether or not the option is available. None otherwise."""
     reached = _default_rule(identity, facts)
     if reached is None:
         return None
-    return reached.source, _bilateral_option(identity, reached, facts)
+    return reached.source, bilateral_option(identity, reached, facts)
 
 
 def counted_source(identity: BaseIdentity, index: CodeIndex) -> BilateralSource | None:
@@ -396,7 +396,7 @@ def bilateral_default_withheld(
     """Why a fresh reading of `identity` that the bilateral default reaches
     (`with_bilateral_default`) reads total ODA, where no provider axis states it
     (`provider_rule`) and no stated or included provider entry asks for total ODA: the
-    reason its unavailable bilateral option states (`_bilateral_option`, `_withheld`),
+    reason its unavailable bilateral option states (`bilateral_option`, `withheld`),
     `destination_unclassified` for an unavailable population, `slot_not_served` naming the
     slot where the composite cannot serve one `identity` binds, and `option_not_covered` where
     it does not cover every year in the answer. A part with a provider axis states the reason on its
@@ -414,10 +414,10 @@ def bilateral_default_withheld(
         return None
     if provider_rule(identity, None, facts) is not None:
         return None
-    return _withheld(availability)
+    return withheld(availability)
 
 
-def _withheld(availability: OptionAvailability) -> Withheld:
+def withheld(availability: OptionAvailability) -> Withheld:
     """The reason an unavailable or partial bilateral option states (`_read_bilateral_option`):
     `destination_unclassified` or `slot_not_served`, with its slot, from a
     `provider_not_offered` detail, and `option_not_covered` from that code. Any other state
@@ -474,7 +474,7 @@ def bilateral_default_reading(
 
 def not_offered_why(detail: Mapping[str, str]) -> NotOfferedWhy | None:
     """The `why` of an option's `provider_not_offered` availability detail, None where it
-    names none. Every `provider_not_offered` option is built by `_not_offered_availability`,
+    names none. Every `provider_not_offered` option is built by `not_offered_availability`,
     so the string read back from the wire-typed detail is a `NotOfferedWhy`."""
     return cast("NotOfferedWhy | None", detail.get("why"))
 
@@ -494,7 +494,7 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
     institutions' aid, and a switch from bilateral ODA would reach that total, so such a
     pool has no record: any recorded scope would double-count the aid or offer a switch to one that does. A pool of the EU
     institutions and a provider outside the EU counts no contribution twice. Membership is
-    read over the part's window (`_window_days`), so the United Kingdom counts as a member
+    read over the part's window (`window_days`), so the United Kingdom counts as a member
     over any window that includes a year before it left in 2020."""
     bound = {
         (slot.property, slot.binding.ref)
@@ -565,11 +565,11 @@ def without_uncounted_inclusive(
 
     The rule is the one a fresh search reads: the provider table of the identity's
     bilateral line (`provider_rule`) offers the inclusive option, so the providers it names
-    can take the imputed share (`_inclusive_option`, and on a published total
+    can take the imputed share (`inclusive_option`, and on a published total
     `_published_row`), and none of the composite's tables is excluded (`source_excluded`, an
     exclusion a resubmit echoes). Where it does not, as for a part naming no provider, or a
     provider whose total already counts the multilaterals' outflows, the identity is served its
-    bilateral line: the table the composite stacks on (`_without_provider_composite`), read
+    bilateral line: the table the composite stacks on (`without_provider_composite`), read
     as a fresh search reads it (`with_bilateral_default`), so DAC2a's total ODA reads the
     bilateral destinations alone. `provider:inclusive` joins its entries as a included entry
     from the posted identity's provider choice, unless they have a provider entry, so the
@@ -579,9 +579,9 @@ def without_uncounted_inclusive(
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return identity, entries
-    if ref not in _SOURCE_COMPOSITES:
+    if ref not in SOURCE_COMPOSITES:
         return identity, entries
-    bilateral = _without_provider_composite(identity, ref)
+    bilateral = without_provider_composite(identity, ref)
     table = provider_rule(bilateral, None, facts)
     option = table.option(INCLUSIVE) if table is not None else None
     if option is not None and option.availability.code not in (
@@ -607,7 +607,7 @@ def _counts_as_donor(party: str, index: CodeIndex) -> bool:
     `DONOR_ORGANISATIONS` declares, or a total of a group of countries alone
     (`_members`), as the G7 or the DAC countries. Any other organisation or total, the
     DAC's total of the multilaterals among them, counts multilateral outflows."""
-    if party in _DONOR_ORGANISATIONS:
+    if party in DONOR_ORGANISATION_SET:
         return True
     members = _members(party, index)
     return bool(members) and all(member.startswith(COUNTRY_PREFIX) for member in members)
@@ -627,12 +627,12 @@ def _members(party: str, index: CodeIndex) -> frozenset[str]:
 
 def _pools_funder(providers: Collection[str], window: IdentityWindow, index: CodeIndex) -> bool:
     """Whether `providers` pool a redistributed provider (`REDISTRIBUTED_PROVIDERS`) with a
-    member of the group that funds it on any day of `window` (`_window_days`), or a total
+    member of the group that funds it on any day of `window` (`window_days`), or a total
     that sums one (`_members`), such as the EU institutions with an EU member state or with
     the G7. A published total counts such a pool's core contributions to the provider twice. Where
     the policy has no members for the funding group, any pool with the provider counts as
     one."""
-    first, last = _window_days(window)
+    first, last = window_days(window)
     for row in REDISTRIBUTED_PROVIDERS:
         if row.provider not in providers:
             continue
@@ -643,7 +643,7 @@ def _pools_funder(providers: Collection[str], window: IdentityWindow, index: Cod
     return False
 
 
-def _window_days(window: IdentityWindow) -> tuple[date, date]:
+def window_days(window: IdentityWindow) -> tuple[date, date]:
     """The first and last days `window` reads: a range's years, open where it states no
     bound, every day for every year, and today for the latest year, which reads under
     today's memberships."""
@@ -687,11 +687,11 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return identity
-    if ref not in _PROVIDER_COMPOSITES:
+    if ref not in PROVIDER_COMPOSITES:
         return identity
     try:
         year = inclusive_reach(
-            _without_provider_composite(identity, ref), facts, composite=ref
+            without_provider_composite(identity, ref), facts, composite=ref
         ).latest
     except CompositeNotServable:
         return identity
@@ -753,7 +753,7 @@ def with_summed_provider(
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return state
-    if _dataset(_without_provider_composite(identity, ref), facts.index) in _SOURCES:
+    if _dataset(without_provider_composite(identity, ref), facts.index) in SOURCES:
         return state
     entries = tuple(
         entry.model_copy(update={"option_id": CONTRIBUTIONS})
@@ -815,7 +815,7 @@ def _binds_multilateral_party(identity: BaseIdentity, index: CodeIndex) -> bool:
         else None
     )
     ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
-    elected = _dataset(_without_provider_composite(identity, ref), index)
+    elected = _dataset(without_provider_composite(identity, ref), index)
     dataset = index.datasets.get(elected) if elected is not None else None
     if dataset is None:
         return False
@@ -826,7 +826,7 @@ def _binds_multilateral_party(identity: BaseIdentity, index: CodeIndex) -> bool:
             _parties_of_kind(identity, axis, kind, index) for axis, kind in declared.where.items()
         )
         for declared in dataset.party_words
-        if declared.word == _MULTILATERAL_WORD
+        if declared.word == MULTILATERAL_WORD
     )
 
 
@@ -860,14 +860,14 @@ def counts_providers(identity: BaseIdentity, facts: ScopeFacts) -> bool:
 def _counts_providers(identity: BaseIdentity, facts: ScopeFacts) -> bool:
     try:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
-        read = _without_provider_composite(identity, ref)
+        read = without_provider_composite(identity, ref)
         document = table_identity(
             facts.index, read.model_dump(mode="json", exclude_none=True)
         ).identity
     except CompositeNotServable:
         return False
     dataset = _dataset(BaseIdentity.model_validate(document), facts.index)
-    return dataset in _PROVIDER_DATASETS
+    return dataset in PROVIDER_DATASETS
 
 
 def _held_provider_options(identity: BaseIdentity) -> frozenset[str]:
@@ -882,8 +882,8 @@ def _held_provider_options(identity: BaseIdentity) -> frozenset[str]:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         ref = None
-    if ref is not None and ref in _COMPOSITE_SCOPES:
-        return frozenset({_COMPOSITE_SCOPES[ref]})
+    if ref is not None and ref in COMPOSITE_SCOPES:
+        return frozenset({COMPOSITE_SCOPES[ref]})
     bound = {
         (slot.property, code)
         for slot in identity.slots
@@ -990,21 +990,21 @@ def settle_provider(
     only the user's words or a switch accept fewer years than asked for. Otherwise the declared convention matching the part (`provider_convention`,
     with the request's total intent) settles its scope where the pass can serve it, else the
     scope in `identity`, else the bilateral scope, else the first available option
-    (`_settled`). Conventions apply only to CRS reads. A published total uses its declared
+    (`settled`). Conventions apply only to CRS reads. A published total uses its declared
     scope. The matched convention supplies its rule when that scope applies, and
     otherwise the selected option's rule (`AxisTable.rule_of`)."""
     table = provider_rule(identity, None, facts)
     if table is None:
         return None
     if table.published:
-        return _settled(table, state, None)
+        return settled(table, state, None)
     ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
-    bilateral = _without_provider_composite(identity, ref)
+    bilateral = without_provider_composite(identity, ref)
     convention = provider_convention(bilateral, facts, asks_total=state.total)
-    return _settled(table, state, convention)
+    return settled(table, state, convention)
 
 
-def _settled(
+def settled(
     table: AxisTable, state: ScopeState, convention: ProviderConvention | None
 ) -> AxisRecord:
     """The record of `table` under the matched `convention`: the first option an entry on
