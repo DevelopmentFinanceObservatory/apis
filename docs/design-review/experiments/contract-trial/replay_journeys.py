@@ -367,7 +367,23 @@ def journey_i(r: Replay) -> str | None:
         status == 429 and resp.headers.get("retry-after") and resp.json()["action"] == "retry",
         "the 21st answer in a minute without a token -> 429 rate_limited, Retry-After",
     )
-    return "503 capacity_exhausted and model_unavailable are not replayed: the mock has no load or model to fail"
+    # The mock has no load or model to fail, so it fails on request (X-Mock-Fault).
+    for code in ("capacity_exhausted", "model_unavailable"):
+        busy = r.call(
+            "POST",
+            "/v2/search/resolve",
+            json={"question": "ODA from Germany to Kenya in 2022"},
+            headers={"X-Mock-Fault": code},
+        )
+        body = busy.json()
+        r.check(
+            busy.status_code == 503
+            and body["code"] == code
+            and body["action"] == "retry"
+            and busy.headers.get("retry-after") == str(body["retry_after"]),
+            f"the answer under {code} -> 503, action retry, Retry-After",
+        )
+    return None
 
 
 JOURNEYS: list[tuple[str, Callable[[Replay], str | None]]] = [

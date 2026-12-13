@@ -341,6 +341,7 @@ Changed, with the same result by another route and the extra work named:
 - **Component data bundle with README and `codes.csv`.** It zipped a component's shown rows with a README and a code list. The website's "Download data" serves it. The component CSV of route 18 and the version bundle, which has `README.md` and `codes.csv`, are two downloads, and the all-members file goes.
 - **Component catalogue version (`catalog_version`).** It told a renderer which component schemas to expect. `ai`'s presentation server and harness and the website compare it. The contract version in `GET /v2` serves, because a component schema changes only by addition inside v2.
 - **Batch read of latest versions for up to 64 datasets (N-04).** It gave the stored head of up to 64 datasets in one call. Both SDKs' `stored_versions()` show it. Both SDKs keep `stored_versions()` and make one read per dataset, concurrently.
+- **Stated-scope reading without a base dataset.** The ai Studio planner reads every turn through it. It is a first-party operation of `api`, with today's behaviour and batch of 64, and not a public route. A caller outside the team edits by words with `POST /v2/search/resolve` and `base`, which uses a model once.
 - **Names in a data request (N-06).** Today's API takes ids, not names. `ai` and both SDKs resolve names first. They resolve through an answer or `GET /v2/graph/node?name=`, the same two steps as today.
 - **Observation rows in the answer stream.** It streamed chart rows before the answer. The website draws its preview chart from them. The website draws the preview from the version after the answer, which means a build for every definite answer it shows.
 - **Step progress in the answer stream.** It named every pipeline stage as it ran. The website's progress tracker shows them. The website counts part events.
@@ -353,7 +354,7 @@ Changed, with the same result by another route and the extra work named:
 - **HTTP routes for guides (skills).** It served agent guides over HTTP. `ai`'s data server reads all three routes. `ai` reads the guide files built into the image, and MCP callers use `get_skill`.
 - **Unkept versions expire after 30 days (F-22).** Today a version stays while its file survives, and a download renews it. The website's bundle links, the TypeScript SDK's `fileUrl` and the Python SDK's pin facts depend on that. A component keeps a version and a citation makes it permanent, and a link to an unkept version rebuilds after 30 days.
 - **Definition expires 12 months after last use (F-28).** Today every stored definition id resolves for ever. The website's shares and permalinks re-register their definitions. A caller stores the definition again with `POST /v2/datasets` and gets the same id, and a cited version's definition is permanent.
-- **47 problem codes retire.** Today's API has 140 problem codes. 30 of the 47 retiring codes appear in the website, the SDKs or `ai`. Appendix C maps every one to its v2 code, and every consumer match is remapped once.
+- **Retired problem codes.** Today's API has 140 problem codes, and 43 retire with their routes and fields. Many appear in the website, the SDKs or `ai`. Appendix C maps every one to its v2 code or to the route or field it went with, and every consumer match is remapped once.
 
 Later, on a trigger:
 

@@ -974,7 +974,6 @@ Every entry names something today's API offers, who reads it today, and why it g
 ### Gone
 
 - **Pivots on files (long to wide).** Turned a file from long to wide on one index column and one columns column. No reader found in the website, ai, the SDKs or spec-kit: the website and the Python SDK only recognise the option name in saved references. A wide table is client work.
-- **Column choice on files (columns).** Chose and dropped columns on the server. The website's download sheet posts ticked columns, and ai's `get_data` takes a column list. Every enrichment column is in the stored CSV and xlsx, so a reader removes what they do not want, and the download sheet loses its tick boxes.
 - **Preview of what a rolling period resolves to before a build.** Said which years a rolling period would resolve to, storing nothing. ai's analysis service calls it to pin rolling anchors before it runs a tree. It was scaffolding for a client that pinned anchors itself: the built version records `resolved_periods`, hashes them into a derived `cv_` and rebuilds as recorded.
 - **Equivalent readings in the answer.** Listed other readings that give the same data. No reader found in the website, ai, the SDKs or spec-kit.
 - **Answer confidence (part of I-27).** A confidence level on a resolved part. ai prints it in its text, and nothing acts on it. Doubt is `candidates`, and every assumption is stated.
@@ -992,6 +991,7 @@ Every entry names something today's API offers, who reads it today, and why it g
 ### Changed
 
 - **Field controls (F-56).** Today's API has none, and ai trims responses into model text itself. One shape per route, and the MCP adapter renders the compact text. No extra work.
+- **Column choice on files (columns).** Chose and dropped columns on the server. The website's download sheet posts ticked columns, and ai's `get_data` takes a column list. Every enrichment column is in the stored CSV and xlsx, and the download sheet loses its tick boxes. Extra work: a reader removes the columns they do not want.
 - **`group_by` on files (with levels and codes).** Summed a file to chosen axes, rolled a code hierarchy up to a level and kept listed codes. ai's `get_data` breakdown and the TypeScript SDK's references use it. The same rows come from an `aggregate` step with a role at a level and a `filter` with `in`. Extra work: one derive request before the version request. The importer maps stored `groupby` references.
 - **Pin routes (promote a file to the permanent tier).** Made a file permanent. The website pins every version a visitor downloads, and both SDKs have `pin`. A citation, `"cite": true` on a fixed, published `source` component, makes a version permanent, and the SDKs have `cite()`. Extra work: a signed-in caller. Whether the website cites the version of every bundle a visitor downloads is an open owner decision (`07-migration.md` section 14).
 - **Tier headers (`x-dfo-artifact-tier`).** Said whether a stored file was pinned. The website gateway caches pinned files longer. The version's `kept`, `permanent` and `expires_at` say the same. Extra work: none, the version request already returns them.

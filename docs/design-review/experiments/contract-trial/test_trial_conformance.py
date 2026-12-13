@@ -405,10 +405,16 @@ def test_a_revision_sends_the_etag_it_read():
     )
     assert not is_problem_text(revised.text), revised.text
     log = http_log(name)
-    paths = [(h["method"], h["path"].split("?")[0]) for h in log]
-    read = paths.index(("GET", f"/v2/components/{cid}"))
-    patch = paths.index(("PATCH", f"/v2/components/{cid}"))
-    assert read < patch
+    here = f"/v2/components/{cid}"
+    # the plain read of the component, not the image fetch that follows a draw
+    reads = [
+        i
+        for i, h in enumerate(log)
+        if h["method"] == "GET" and h["path"] == here and not h["query"]
+    ]
+    patch = next(i for i, h in enumerate(log) if h["method"] == "PATCH" and h["path"] == here)
+    assert reads and reads[-1] < patch, [(h["method"], h["path"]) for h in log]
+    read = reads[-1]
     etag = {k.lower(): v for k, v in log[read]["response_headers"].items()}["etag"]
     assert log[patch]["headers"]["if-match"] == etag
 
