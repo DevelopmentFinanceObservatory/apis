@@ -83,7 +83,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 40 decided and 11 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
+The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 43 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, and API keys verified by `api`. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
@@ -91,7 +91,8 @@ The one register of owner decisions, decided and open, is `07-migration.md` sect
 - **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
 - **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after it was last checked. A DFO dataset goes stale 7 days after it was last checked, which catches edits made to the graph without an import.
 - **The website draws its preview chart from the version**, after the answer. That means a build for every definite answer it shows.
-- **The work is built on a `v2` branch and merges into `dev` once, when it is done.** `08-implementation.md` gives the rules.
+- **The work is built on a `v2` branch and merges into `dev` once, when it is done.** The deletions and step 0's measurement land on `dev` as today. `08-implementation.md` gives the rules.
+- **A new definition leaves party totals out,** the website cites every bundle a visitor downloads, and the v2 environment runs on a full clone of production.
 
 The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
 

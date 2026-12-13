@@ -2189,7 +2189,7 @@ components:
     PartyTotals:
       type: string
       enum: [kept, left_out]
-      description: Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default for a new definition is an open owner decision (07-migration.md section 14), with left_out as the recommended start. An invalid value answers 400 request_invalid.
+      description: Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default is left_out. An invalid value answers 400 request_invalid.
 
     DefinitionShape:
       oneOf:
