@@ -134,7 +134,7 @@ period,provider,provider_id,recipient,recipient_id,measure,unit,value,source
 
 With `-d`, curl sends a `POST` and follows the `303` with a `GET`. Use `-d` alone, without `-X`. With `-X POST`, curl sends a `POST` again after the `303`, and the data link answers `405 method_not_allowed` with `Allow: GET`.
 
-The version is temporary. The version request's response gives `kept` and `expires_at`, and the version expires 30 days after it was built unless a component keeps it. To keep it for a citation, sign in on developmentfinance.org and create a `source` component on it (journey (h)). In Python the two calls are `dfo.ask("...").data()`, and `.keep()` creates the component, unpublished (`published: false`). Publishing it is a separate, explicit call. The SDK follows both redirects (`follow_redirects=True` on httpx) and resolves every path against the origin.
+The version is temporary. The version request's response gives `kept` and `expires_at`, and the version expires 30 days after it was built unless a component keeps it. To keep it for a citation, sign in on developmentfinance.org and create a `source` component on it (journey (h)). In Python the two calls are `dfo.search("...").data()`, and `.keep()` creates the component, unpublished (`published: false`). Publishing it is a separate, explicit call. The SDK follows both redirects (`follow_redirects=True` on httpx) and resolves every path against the origin.
 
 **An agent, first tool calls.** Connect an MCP client to `https://api.developmentfinance.org/v2/mcp`. No token is needed. `tools/list` returns seven tools, and the server instructions tell the model to load the `dfo` guide first.
 
@@ -282,13 +282,13 @@ The tool text below was tried by agents against a mock of these routes, and is t
 
 The two rebuild texts print when `rows_changed` is `true`. A derived dataset can come back under another id with `rows_changed` `false`, when an input moved and the rows stayed equal. Its text reads "The numbers match the version you asked for. An input changed, so this version has another id." Agents have yet to try that line.
 
-The paging line was tried together with the last sentence of the `get_data` description and with a one-value `series` printed alone. Four texts are untried: the rebuild of an expired version inside `get_data`, the text for a build that needs a token, the `chart` sentence on keeping, and the tool texts that say "component". Step 2's trial runs again on the final adapter with three added cases: a version whose `series_total` is 501, a job that finishes after the wait, and a citation rebuilt to a different version. The trial also tries the names `analyze` and `derive` against `run_steps`, and `create_component` against `chart`, before any of those names is changed. Until then the tools keep the names `get_skill`, `run_steps`, `chart`, `refine` and `describe`.
+The paging line was tried together with the last sentence of the `get_data` description and with a one-value `series` printed alone. The rebuild of an expired version inside `get_data` and the text for a build that needs a token are also untried. Step 2's trial runs again on the final adapter with three added cases: a version whose `series_total` is 501, a job that finishes after the wait, and a citation rebuilt to a different version. The trial also tries the names `analyze` and `derive` against `run_steps`, and `create_component` against `chart`, before any of those names is changed. Until then the tools keep the names `get_skill`, `run_steps`, `chart`, `refine` and `describe`.
 
 ## 5. Resources
 
 ### Answer
 
-An answer is a response, not a stored resource. Callers keep the dataset and version ids it names. A stored answer is served the same to every caller until its memo key changes, which happens when the release content the interpreter read, the answer version or a model changes. A fresh run may differ from an earlier one. The stream's `result` event equals the buffered body of the same request.
+An answer is a response, not a stored resource. Callers keep the dataset and version ids it names. A stored answer is served the same to every caller for up to 7 days, or until its memo key changes, which happens when the release content the interpreter read, the answer version or a model changes. A fresh run may differ from an earlier one. The stream's `result` event equals the buffered body of the same request.
 
 A part is `definite`, `candidates`, `no_data` or `unsupported` (I-27). Ambiguity, of a name or of a measure, is `candidates`: every candidate names its dataset, so choosing one does not cost a call. `no_data` means the data is absent. `unsupported` means DFO cannot express what was asked. A `definite` part has `dataset` and `sentence`. A `candidates` part has a non-empty `candidates` list and no `dataset`. A `no_data` or `unsupported` part has `refusal`. The answer takes the part status when all parts agree and `mixed` when they differ. A question that is not a data lookup is `declined`, with a `refusal` at answer level: `out_of_scope` (action `stop`), `requires_analysis` (action `fix`, `next` naming `run_steps` or the Studio handover, F-04) or `catalogue_question` (action `fix`, `next` naming `GET /v2`, which has the release, counts and examples).
 
@@ -530,12 +530,12 @@ data: { ...the whole answer, byte-equal to the buffered body... }
 
 Without `Accept: text/event-stream`, the same request returns the `result` payload as a JSON body with `200`. Both forms are `no-store`. Repeats are served from the answer memo. A client keeps the last `part` per index and the `result`, and closes the stream on `result`. Events do not have an `id`, and a dropped stream is recovered by repeating the request. `accepted` is sent before the request waits for an answer slot.
 
-| Step                                        | Mechanism                                                                    | Expected                                                      | Target p50 / p95 |
-| ------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
-| First event                                 | `accepted` flushed before any model call or queue wait                       | 0.1 to 0.3 s [E]                                              | 0.3 / 0.5 s      |
-| Interpretation shown (headline Q-01 metric) | Extraction                                                                   | 1.0 to 1.4 s [M, A18 §1]                                      | 1.3 / 2.5 s      |
-| Repeat wording, any instance                | Postgres memo read                                                           | 0.1 to 0.3 s [E]: memo read 2 to 10 ms [E]                    | 0.2 / 0.5 s      |
-| Complete, cold                              | Graph reads bounded at 2.5 s and hedged at 0.5 s, extra passes started early | p50 about 4.6 s [E, floor 2.6 to 4.3 s M], p95 under 10 s [E] | 4 / 10 s         |
+| Step                                        | Mechanism                                                                  | Expected                                                      | Target p50 / p95 |
+| ------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
+| First event                                 | `accepted` flushed before any model call or queue wait                     | 0.1 to 0.3 s [E]                                              | 0.3 / 0.5 s      |
+| Interpretation shown (headline Q-01 metric) | Extraction                                                                 | 1.0 to 1.4 s [M, A18 §1]                                      | 1.3 / 2.5 s      |
+| Repeat wording, any instance                | Postgres memo read                                                         | 0.1 to 0.3 s [E]: memo read 2 to 10 ms [E]                    | 0.2 / 0.5 s      |
+| Complete, cold                              | Graph reads bounded at 2.5 s and hedged at p90, extra passes started early | p50 about 4.6 s [E, floor 2.6 to 4.3 s M], p95 under 10 s [E] | 4 / 10 s         |
 
 Today's in-process cache answers a repeat in 1 to 4 ms of service time [M, A18 §2a]. The shared memo adds a Postgres read. How often the memo empties depends on how often the release content the interpreter reads changes, which step 0 measures. Today's engine p99 is 20.9 s [M, A15]. A 15 s answer deadline is adopted only after the eval corpus has run under it and the share of answers that change is known. Its guard objective keeps partial answers under 2%.
 
@@ -809,7 +809,7 @@ Anonymous callers are counted by an HMAC of the client address, with IPv6 addres
 
 ## 9. Decisions and the alternatives considered
 
-**Answers are responses with no stored id and no edge copy.** The alternative was a stored interpretation with an id, which makes a wrong answer durable and adds a lifecycle. Callers keep and cite the dataset and the version. Answers are `no-store` because an edge copy outlives a release and a relative date. Reverse when answers pass about 1,000 a day, by adding a cacheable `GET` for answers, keyed on the release.
+**Answers are responses with no stored id and no edge copy.** The alternative was a stored interpretation with an id, which makes a wrong answer durable and adds a lifecycle. Callers keep and cite the dataset and the version. Answers are `no-store` because an edge copy outlives a release and a relative date. Reverse when answers pass about 1,000 a day, by adding a cacheable `GET` for a stored answer, addressed by a hash of the question and the release.
 
 **A model call has one entry point, `POST /v2/search/resolve`.** The alternative was a `GET` with the question in the URL. It put question text in URLs and logs, and needed separate cross-site checks because a `GET` has no body whose `Content-Type` a browser must preflight.
 

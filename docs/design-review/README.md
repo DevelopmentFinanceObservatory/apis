@@ -15,7 +15,7 @@ The target keeps the engine and rewrites what callers see:
 - **Six concepts under `/v2`:** answer, dataset, version, job, node, component. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
 - **One call for data.** A version request returns stored facts in the reply, or a job to wait on. An agent's `get_data` becomes one call.
 - **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from.
-- **Temporary by default.** A built version lasts 30 days. Saving a component on it keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
+- **Temporary by default.** A built version lasts 30 days. A signed-in caller's component keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
@@ -91,7 +91,7 @@ The one register of owner decisions, decided and open, is `07-migration.md` sect
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
 - **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
 - **The edge serves cached routes to every caller,** with or without a token. A cached route returns the same body to everyone, and an edge hit is neither authenticated nor counted.
-- **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after a build. A DFO dataset goes stale after 7 days, which catches edits made to the graph without an import.
+- **Freshness windows.** A dataset from base Data Commons or UN System sources goes stale 24 hours after it was last checked. A DFO dataset goes stale 7 days after it was last checked, which catches edits made to the graph without an import.
 - **The website draws its preview chart from the version**, after the answer. That means a build for every definite answer it shows.
 
 The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
@@ -99,8 +99,8 @@ The open decisions, with what every one covers and when it is needed, are in the
 ## The first four weeks
 
 - **Week 1.** Run the day-one queries: keys by account, 30 days of requests by route and caller, slow graph reads. Delete the publish route and lift the FastAPI cap.
-- **Weeks 2 and 3.** The remaining deletions, apart from `graph_generation`, which goes with step 4's freshness work.
-- **Week 4.** Guides as files. Start step 0 with the per-call log line and the recording of a full model and data bank for the eval gate.
+- **Weeks 2 and 3.** The remaining deletions, apart from the guides and `graph_generation`. The nightly gate starts as a trend in week 2. Step 0 starts in week 3 with the per-call log line and the recording of a full model and data bank for the eval gate.
+- **Week 4.** Guides as files. `graph_generation` goes with step 4's freshness work.
 
 `07-migration.md` section 12 gives the split between two engineers.
 

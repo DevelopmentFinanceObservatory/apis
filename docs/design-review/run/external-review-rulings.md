@@ -113,7 +113,7 @@ Route numbers stay as they are. Route 3 is retired and its number is not reused,
 
 7.2 [05] MCP texts.
 
-- The multi-part line that names one `run_steps` call with a `compare` step is removed. A multi-part answer's text ends: "Read each part with get_data and its dataset id."
+- The multi-part line that names one `run_steps` call with a `compare` step is removed. A multi-part answer's text ends: "Read every part with get_data and its dataset id."
 - `get_data` description: "Pass a question, a dataset id (add `version` for one fixed version), or a job id to rejoin a build."
 - `chart` description: "Revise a card you own by passing its id." The text of a card made without a token says that it cannot be revised and gives the date its version expires.
 - For facts, `structuredContent` is the same page the text shows: five `series`, `series_total`, the page token, coverage, unit, citation, warnings, ids, file links and a `next` bound to the version. It leaves out `preview` and `trace`, which are at the facts link. A CI test renders the 44-series version and checks the text cap and a `structuredContent` cap of 6,000 characters [A]. For an answer, `structuredContent` is the answer.
