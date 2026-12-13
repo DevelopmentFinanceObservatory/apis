@@ -21,8 +21,6 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
-    _ObsProbeResult,
-    _OptionProbeResult,
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
@@ -39,6 +37,10 @@ from search.engine.events import (
     ObservationsEvent,
     PartSources,
     PlaceOptionsEvent,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
+    _OptionProbeResult,
 )
 from search.engine.region.result import (
     RegionResult,

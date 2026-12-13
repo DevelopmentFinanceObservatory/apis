@@ -33,7 +33,6 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
-    _ObsProbeResult,
 )
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
@@ -170,6 +169,9 @@ from search.engine.region.phase_shared import (
     withdraw_typed_unit,
 )
 from search.engine.region.place_roles import request_named_groups
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
+)
 from search.engine.region.reading import (
     ReadingDecision,
     ReadScope,

@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED, _ObsProbeResult
+from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -72,6 +72,7 @@ from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import (
     _build_observations,
 )
+from search.engine.region.probe_results import _ObsProbeResult
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
 

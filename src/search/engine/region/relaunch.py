@@ -10,7 +10,6 @@ from collections.abc import Mapping
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.parts.warning_codes import _OptionProbeResult
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.model_reads.extract import DateRequest
@@ -19,6 +18,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _launch_slot_options_task
+from search.engine.region.probe_results import _OptionProbeResult
 from search.engine.region.state import ResolveState
 
 

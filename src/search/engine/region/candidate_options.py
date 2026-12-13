@@ -7,7 +7,7 @@ import functools
 from collections.abc import Callable, Mapping
 
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
@@ -24,6 +24,7 @@ from search.engine.region.option_coverage import (
     _maybe_enrich_slot_options,
     _SlotOptionsProbe,
 )
+from search.engine.region.probe_results import _OptionProbeResult
 from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import member_labels

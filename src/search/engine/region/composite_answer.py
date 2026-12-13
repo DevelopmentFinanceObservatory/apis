@@ -63,7 +63,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
-    _ObsProbeResult,
 )
 from dfo_apis.search.models.spec.coverage import (
     HeldBack,
@@ -130,6 +129,9 @@ from search.engine.region.observations.dispatch import (
     PreviewReader,
     _attach_observations,
     _deflator_projected_warning,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import (

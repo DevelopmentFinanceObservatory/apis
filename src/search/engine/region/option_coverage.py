@@ -41,8 +41,6 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     OPTION_COVERAGE_PROBE_FAILED,
-    _OptionEvent,
-    _OptionProbeResult,
 )
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
@@ -132,6 +130,10 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
+from search.engine.region.probe_results import (
+    _OptionEvent,
+    _OptionProbeResult,
+)
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.spec_build import RoleAxisFactInput

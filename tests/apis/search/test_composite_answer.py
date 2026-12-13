@@ -35,7 +35,6 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERS_ABSENT_FROM_GRAPH,
-    _ObsProbeResult,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
@@ -95,6 +94,9 @@ from search.engine.region.composite_answer import (
     CompositeRelaunch,
     composite_served,
     read_composite_preview,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState

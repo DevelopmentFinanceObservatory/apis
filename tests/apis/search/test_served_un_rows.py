@@ -14,7 +14,6 @@ import httpx
 import pytest
 
 import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
-from dfo_apis.search.models.parts.warning_codes import _ObsProbeResult
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
@@ -28,6 +27,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.probe_results import _ObsProbeResult
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

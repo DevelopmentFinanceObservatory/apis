@@ -22,7 +22,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     ONLY_ALTERNATE_HAS_DATA,
     _elect_no_data_reason,
-    _ObsProbeResult,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -111,6 +110,9 @@ from search.engine.region.phase_shared import (
 from search.engine.region.place_context import (
     install_place_warnings,
     stamp_offered_place_warnings,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.related_read import (
     related_read_for,

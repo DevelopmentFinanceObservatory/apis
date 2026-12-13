@@ -5,14 +5,7 @@ This leaf module depends on ``search.engine.events`` and ``dfo_apis.search.model
 
 from __future__ import annotations
 
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.terms.vocab import NoDataReason, elect_no_data_reason
-from search.engine.events import (
-    EntityOptionsEvent,
-    FacetOptionsEvent,
-    ObservationsEvent,
-    SlotOptionsEvent,
-)
 
 RETRIEVAL_SCORE_WEAK = "retrieval_score_weak"
 # An alternate reading that passed the admission guards was not evaluated: the presence
@@ -197,15 +190,6 @@ UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
 # discloses a `year_unavailable` departure.
 DATE_COVERAGE_PARTIAL = "date_coverage_partial"
 
-
-# Events and warnings from one trailing option-coverage probe.
-_OptionEvent = SlotOptionsEvent | EntityOptionsEvent | FacetOptionsEvent
-_OptionProbeResult = tuple[tuple[_OptionEvent, ...], tuple[Warning, ...]]
-
-# One observation event and its warnings. The fetch always returns
-# SpecObservations. An omitted preview is recorded in its `omitted` field.
-# Its task relaunch rules differ from option coverage.
-_ObsProbeResult = tuple[tuple[ObservationsEvent, ...], tuple[Warning, ...]]
 
 # A grounded near-match Spec disproves entity- or variable-level failure for
 # the response, whether it is same-variable/place or alternate-variable.

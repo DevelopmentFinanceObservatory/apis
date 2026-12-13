@@ -44,8 +44,6 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     QUERY_QUALIFIER_DROPPED,
-    _ObsProbeResult,
-    _OptionProbeResult,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOptions,
@@ -91,6 +89,10 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
+    _OptionProbeResult,
+)
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
