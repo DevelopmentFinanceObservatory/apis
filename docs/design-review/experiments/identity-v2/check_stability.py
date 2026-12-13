@@ -98,8 +98,8 @@ def renamed(obj, old: str, new: str):
 
 
 def named_node(doc: dict) -> str:
-    """A node the document names: a bound ref, else a slot property, else the shape's
-    measured property or StatVar id."""
+    """A node the document names: a bound ref, else a slot property, else a node of the
+    shape."""
     for s in doc["slots"]:
         b = s["binding"]
         if isinstance(b.get("ref"), str):
@@ -108,7 +108,8 @@ def named_node(doc: dict) -> str:
             return b["refs"][0]
     if doc["slots"]:
         return doc["slots"][0]["property"]
-    return doc["shape"].get("measured_property") or doc["shape"]["id"]
+    shape = doc["shape"]
+    return next(v for k, v in shape.items() if k != "kind" and isinstance(v, str))
 
 
 def canonicalises_to(doc: dict, expected: dict, **kwargs) -> str:

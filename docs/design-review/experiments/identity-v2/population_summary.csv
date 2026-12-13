@@ -12,10 +12,10 @@ ai services/harness,not_in_taxonomy,49
 ai services/harness,not_mapped,6
 ai services/harness,pinned_stat_var,2
 ai services/harness,provenance,24
-apis tests (runtime),keys,1593
-apis tests (runtime),not_in_taxonomy,2171
+apis tests (runtime),keys,1604
+apis tests (runtime),not_in_taxonomy,2160
 apis tests (runtime),not_mapped,54
-apis tests (runtime),pinned_stat_var,95
+apis tests (runtime),pinned_stat_var,100
 apis tests (runtime),provenance,169
 apis tests (runtime),single,12
 apis tests/fixtures,keys,72

@@ -1,8 +1,8 @@
 {
  "population": {
-  "distinct_v1_documents": 5015,
+  "distinct_v1_documents": 5020,
   "by_origin_group": {
-   "apis tests (runtime)": 4094,
+   "apis tests (runtime)": 4099,
    "ai evals/src": 535,
    "ai services/harness": 350,
    "apis tests/fixtures": 145,
@@ -20,23 +20,23 @@
   "positive_vectors_distinct_v1_ids": 48,
   "negative_vectors": 79,
   "taxonomy_position": {
-   "not_in_taxonomy": 2452,
-   "pinned_stat_var": 97,
-   "in_taxonomy": 2391,
+   "not_in_taxonomy": 2441,
+   "pinned_stat_var": 102,
+   "in_taxonomy": 2402,
    "undecided": 75
   },
   "family_source": {
-   "not_in_taxonomy": 2452,
-   "pinned_stat_var": 97,
-   "keys": 2163,
+   "not_in_taxonomy": 2441,
+   "pinned_stat_var": 102,
+   "keys": 2174,
    "single": 13,
    "provenance": 215
   },
-  "documents_with_unbound_slots": 2843,
+  "documents_with_unbound_slots": 2846,
   "unbound_slots_per_document": {
-   "0": 2172,
-   "1": 1332,
-   "2": 637,
+   "0": 2174,
+   "1": 1333,
+   "2": 639,
    "3": 523,
    "4": 195,
    "5": 30,
@@ -52,30 +52,30 @@
    "43": 37
   },
   "top_measures": {
-   "amount": 3164,
-   "count": 338,
+   "amount": 3185,
+   "count": 339,
    "answerInvariantsAmount": 322,
    "attributedAmount": 151,
-   "stat_var:None": 147,
-   "grantEquivalent": 136,
+   "grantEquivalent": 137,
    "amountAlt": 133,
+   "stat_var:None": 124,
    "value": 83,
    "developmentFinanceFlow": 46,
    "fertilityRate": 44,
    "lifeExpectancy": 40,
    "valueAdded": 28,
-   "grantAmount": 19,
+   "stat_var:MalariaGrantDisbursements": 23,
    "testMeasuredProperty": 19,
-   "stat_var:MalariaGrantDisbursements": 15
+   "grantAmount": 19
   },
   "refused_while_harvesting": {
    "fixture:schema_violation": 1,
-   "test_runtime:reversed_range": 4,
-   "test_runtime:schema_violation": 48
+   "test_runtime:schema_violation": 48,
+   "test_runtime:reversed_range": 4
   }
  },
  "mapping": {
-  "mapped": 4940,
+  "mapped": 4945,
   "not_mapped": 75,
   "not_mapped_reasons": {
    "keys_in_no_family": 51,
@@ -85,31 +85,31 @@
    "bound properties ['crsPurpose', 'crsTypeOfFlow'] lie outside family OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|": 1,
    "bound properties ['dac1AidType'] lie outside family OECDCreditorReportingSystem@FinancialFlow|grantEquivalent|measuredValue|Nominal|": 1
   },
-  "distinct_v2_ids": 4621,
-  "merge_groups": 240,
-  "old_ids_in_merges": 559,
+  "distinct_v2_ids": 4624,
+  "merge_groups": 242,
+  "old_ids_in_merges": 563,
   "merge_differences": {
-   "unbound_slot_set": 240,
+   "unbound_slot_set": 242,
    "bound_slots": 18
   },
   "merge_data_check": {
-   "graph_walk_not_testable_here": 218,
+   "graph_walk_not_testable_here": 220,
    "same_rows_on_fixture_release": 22
   },
   "merge_unbound_relation": {
    "graph_walk_not_testable_here:crossing": 27,
-   "graph_walk_not_testable_here:nested": 191,
+   "graph_walk_not_testable_here:nested": 193,
    "same_rows_on_fixture_release:nested": 21,
    "same_rows_on_fixture_release:crossing": 1
   },
   "invariant_bindings_dropped": 66,
-  "documents_given_absent_slots": 203,
-  "documents_stating_family": 2391,
+  "documents_given_absent_slots": 213,
+  "documents_stating_family": 2402,
   "criterion_a_classes": {
-   "computable:family_from_taxonomy": 2188,
-   "computable:family_from_taxonomy:with_absent": 203,
-   "computable:pinned_stat_var": 97,
-   "needs_graph:five_tuple_not_in_code_taxonomy:data_commons_shape": 2362,
+   "computable:family_from_taxonomy": 2189,
+   "computable:family_from_taxonomy:with_absent": 213,
+   "computable:pinned_stat_var": 102,
+   "needs_graph:five_tuple_not_in_code_taxonomy:data_commons_shape": 2351,
    "needs_graph:five_tuple_not_in_code_taxonomy:synthetic_test_shape": 90,
    "needs_graph:keys_outside_code_taxonomy": 75
   },
@@ -176,11 +176,11 @@
  "served_id_differs_on_dev_index": {
   "documents": 22,
   "examples": [
-   "spec_83d76cdde4805bc165f7d4e5c59958f9",
-   "spec_1c15c4ecfc6090747acb35f30bffb002",
-   "spec_b9203a703b3ae73c2e377840b716bf28",
-   "spec_dc07ebe3f945b2ddb50e0753267c8151",
-   "spec_6ba5dc6f34cb17f6105e783110d84e01"
+   "spec_6ba5dc6f34cb17f6105e783110d84e01",
+   "spec_95160a821cec4f118948af1f094070f0",
+   "spec_8a7ad0d31add0eb0c7c6c2183e7cff17",
+   "spec_378093735dafe7e0305ce6277f355593",
+   "spec_99f1de8bca545c839eba8287d2ac330f"
   ]
  },
  "unbound_sensitivity_on_dev_index": {
@@ -188,59 +188,66 @@
   "taxonomy_reading_same": 2093,
   "no_unbound_reading_same": 939,
   "no_unbound_reading_differs": 1166,
-  "v1_not_index_decided": 286,
+  "v1_not_index_decided": 297,
   "taxonomy_reading_differs": 12
  },
  "unbound_sensitivity_examples": [
   {
-   "v1_id": "spec_9893bfbc98959999e4c97e5b50302d80",
+   "v1_id": "spec_24d21af777b7c553291254415ecb9744",
    "measure": "amount",
    "unbound_v1": [
-    "crsTypeOfFinance",
-    "crsTypeOfFlow"
+    "crsTypeOfFinance"
    ],
    "v1": [
     "provenance/OECDCreditorReportingSystem",
-    19
+    22
    ],
    "taxonomy_reading": [
     "index",
     "provenance/OECDCreditorReportingSystem",
-    137
+    257
    ]
   },
   {
-   "v1_id": "spec_cb80b956bf203918968c982011562721",
+   "v1_id": "spec_bea47b903c2443ac7bd66fbe2dba2df3",
    "measure": "amount",
-   "unbound_v1": [
-    "crsTypeOfFinance",
-    "crsTypeOfFlow"
-   ],
+   "unbound_v1": [],
    "v1": [
     "provenance/OECDCreditorReportingSystem",
-    19
+    1
    ],
    "taxonomy_reading": [
     "index",
     "provenance/OECDCreditorReportingSystem",
-    142
+    16
    ]
   },
   {
-   "v1_id": "spec_a9d93c49ade79c75ee1354fe1dbfebc4",
+   "v1_id": "spec_3b8bdb54a24fc502538f856beae828b9",
    "measure": "amount",
-   "unbound_v1": [
-    "crsTypeOfFinance",
-    "crsTypeOfFlow"
-   ],
+   "unbound_v1": [],
    "v1": [
     "provenance/OECDCreditorReportingSystem",
-    20
+    1
    ],
    "taxonomy_reading": [
     "index",
     "provenance/OECDCreditorReportingSystem",
-    136
+    16
+   ]
+  },
+  {
+   "v1_id": "spec_61768f703fb7d55b5c354c1167872519",
+   "measure": "amount",
+   "unbound_v1": [],
+   "v1": [
+    "provenance/OECDCreditorReportingSystem",
+    1
+   ],
+   "taxonomy_reading": [
+    "index",
+    "provenance/OECDCreditorReportingSystem",
+    16
    ]
   },
   {
@@ -286,39 +293,26 @@
    ]
   },
   {
-   "v1_id": "spec_32613aef42b3bedb5d62de44882a149e",
+   "v1_id": "spec_9893bfbc98959999e4c97e5b50302d80",
    "measure": "amount",
    "unbound_v1": [
-    "nettingBasis"
+    "crsTypeOfFinance",
+    "crsTypeOfFlow"
    ],
    "v1": [
     "provenance/OECDCreditorReportingSystem",
-    1
+    19
    ],
    "taxonomy_reading": [
     "index",
     "provenance/OECDCreditorReportingSystem",
-    3
-   ]
-  },
-  {
-   "v1_id": "spec_f65baf9502a983c23491a8e1869372df",
-   "measure": "amount",
-   "unbound_v1": [],
-   "v1": [
-    "provenance/OECDCreditorReportingSystem",
-    1
-   ],
-   "taxonomy_reading": [
-    "index",
-    "provenance/OECDCreditorReportingSystem",
-    2
+    137
    ]
   }
  ],
  "canonical_identity_in_tests": {
-  "calls": 49512,
-  "calls_that_changed_the_document": 172,
+  "calls": 49527,
+  "calls_that_changed_the_document": 146,
   "distinct_documents_changed": 47
  },
  "undecided_examples": {
