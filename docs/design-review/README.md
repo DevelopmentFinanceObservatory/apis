@@ -12,10 +12,10 @@ The API works and its domain rules are sound. It has three kinds of weight that 
 
 The target keeps the engine and rewrites what callers see:
 
-- **Six concepts under `/v2`:** answer, dataset, version, job, node, card. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
+- **Six concepts under `/v2`:** answer, dataset, version, job, node, component. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
 - **One call for data.** A version request returns stored facts in the reply, or a job to wait on. An agent's `get_data` becomes one call.
 - **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from.
-- **Temporary by default.** A built version lasts 30 days. Saving a card on it keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
+- **Temporary by default.** A built version lasts 30 days. Saving a component on it keeps it. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
@@ -27,7 +27,7 @@ The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirt
 | Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                                                      | 5 to 7                    |
 | Core programme | Durable memo, one repository for the contract, identity, the data path with retention starting from one journey end to end, the answer shape, clean-up, then a go or no-go on a public host | 50 to 72                  |
 
-Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the card store, generated SDKs, tracing, and a refactor of the Search internals.
+Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the component store, generated SDKs, tracing, and a refactor of the Search internals.
 
 ## The options
 
@@ -79,7 +79,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 **Claim check.** Every step and deletion in the plan was then checked against the code of `apis` and the four consumers. Most steps had dependants the plan had not named. Consumers release one at a time in the order their pins force, one deletion was deferred and one dropped. A cold read of the contract against its sibling documents removed thirteen contradictions. A threat model of the public surface found fifteen threats, and the design adopts its hardening list, a spend ceiling split by tier and guests on the anonymous tier (`reviews/threat-model.md`). The estimate rose from 40 to 62 engineer-weeks to 63 to 91.
 
-**Independent review.** An independent review of the design led to seven changes. They are the identity round-trip rule, the derived version id that hashes its inputs, shared recovery for inline builds, and a `hold` row for every live card. They are also withdrawal by reference, spend written before a model call, and the single `POST` entry point for answers, which leaves 19 routes.
+**Independent review.** An independent review of the design led to seven changes. They are the identity round-trip rule, the derived version id that hashes its inputs, shared recovery for inline builds, and a `hold` row for every live component. They are also withdrawal by reference, spend written before a model call, and the single `POST` entry point for answers, which leaves 19 routes.
 
 **What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what the design drops on purpose.
 
@@ -113,7 +113,7 @@ The open decisions, with what every one covers and when it is needed, are in the
 | Version     | The rows a dataset produced at one build, with stored facts                                     |
 | Job         | A build that outlived its request                                                               |
 | Node        | An entry in the knowledge graph: a place, source, indicator or grouping                         |
-| Card        | A saved chart, table, source citation or page. Saving one keeps the version it shows            |
+| Component   | A saved chart, table, source citation or page. Saving one keeps the version it shows            |
 | Core, later | In the first programme, or waiting for a named trigger                                          |
 | Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                          |
 | Memo        | Stored answers in Postgres, shared by every instance                                            |
