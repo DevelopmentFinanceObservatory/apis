@@ -57,11 +57,11 @@ from dfo_apis.search.binding.bind_repair import occurrence_negated
 from dfo_apis.search.models.spec.scope import Entry, TextOrigin
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.reading.words.time_bind import fold_accents, scan_named_years
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id, provider_option_id
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
-from search.engine.response_cache_keys import normalise_query
 
 # Words that, after a basis word, make it part of another measure ("net worth", "gross
 # national income", "net of debt relief") or a verb ("net the two"), so it states no basis.
@@ -349,7 +349,7 @@ def part_scope_intakes(
 
     A request of one part reads `message`, or the part's text when there is none; a
     request of several reads each part's text. The text is read normalised
-    (`response_cache_keys.normalise_query`), and every text origin of the part indexes it
+    (`normalise.normalise_query`), and every text origin of the part indexes it
     (`ScopeIntake.text`), so requests the response cache serves alike (layer 1 by the
     normalised query, layer 2 by a single part's whitespace-collapsed query or by each
     part's text) point at the same words. Every part also takes every `carried` entry,

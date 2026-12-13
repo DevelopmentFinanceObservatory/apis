@@ -34,9 +34,9 @@ from pydantic import ValidationError
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveInput
 from dfo_apis.search.models.doors.response import StudioRoute
+from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.clients import jev_client
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevLane, JevQuestion, JevResponse
-from search.engine.response_cache_keys import normalise_query
 
 if TYPE_CHECKING:
     from typesafe_sdk import JSONContent

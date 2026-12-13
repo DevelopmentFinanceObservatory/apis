@@ -45,6 +45,7 @@ from dfo_apis.search.reading.matches.source_scan import (
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes, scope_phrase_spans
 from dfo_apis.search.reading.model_reads.extract import _extract_version
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, NEGATION_CUE
+from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     AnyAgreement,
@@ -68,7 +69,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     names_a_geo_place,
     organisations_named,
 )
-from search.engine.response_cache_keys import normalise_query
 
 logger = logging.getLogger(__name__)
 
@@ -711,7 +711,7 @@ def _admit(
 ) -> QueryReading:
     """`query` with each stretch of `read` that passes admission blanked with ";", every
     occurrence of it. Each phrase is found in the query as layer 1 keys it
-    (`response_cache_keys.normalise_query`: NFKC, whitespace collapsed) and blanked at the
+    (`normalise.normalise_query`: NFKC, whitespace collapsed) and blanked at the
     query's characters; where NFKC cannot be mapped back, in the query's NFC text
     (`_base`). A stretch is admitted when:
 

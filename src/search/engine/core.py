@@ -52,6 +52,7 @@ from dfo_apis.search.reading.model_reads.studio_router import (
     asks_for_routing,
     routing_for,
 )
+from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
@@ -119,7 +120,6 @@ from search.engine.resolve_trace import (
     queue_resolve_trace,
 )
 from search.engine.response_cache_flow import CacheScope, PartMemoScope
-from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
 

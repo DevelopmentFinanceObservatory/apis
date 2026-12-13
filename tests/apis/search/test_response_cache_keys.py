@@ -28,13 +28,15 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
 from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.words.normalise import (
+    normalise_query,
+)
 from dfo_apis.search.runtime.config import settings
 from search.engine.response_cache_flow import compute_layer2_signals
 from search.engine.response_cache_keys import (
     KeyedExclusion,
     layer1_key,
     layer2_key,
-    normalise_query,
     parsed_key,
     scope_document,
 )

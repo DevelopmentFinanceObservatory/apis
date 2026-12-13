@@ -39,6 +39,7 @@ from dfo_apis.search.models.doors.response import (
     Unsupported,
     UnsupportedPart,
 )
+from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.telemetry.cloud_logging import TRACE_FIELD, JsonFormatter
@@ -67,7 +68,6 @@ from search.engine.events import (
 )
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
-from search.engine.response_cache_keys import normalise_query
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
