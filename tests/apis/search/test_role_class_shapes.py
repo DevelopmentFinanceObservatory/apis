@@ -30,29 +30,35 @@ from dfo_apis.search.families.shape import (
     required_role_names,
 )
 from dfo_apis.search.families.values.bound_values import (
-    MembershipAuthority,
-    MembershipResolution,
-    PartNotServed,
     RoleClassWalks,
-    RoleKeys,
-    bind_shared_values,
-    collapse_measure_families,
     elect_five_tuple_family,
     elected_role_class_shape,
-    entity_role_keys,
     five_tuple_member_facts,
     held_codes,
+    role_classes_tie,
+    shape_member_facts,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    PartNotServed,
+    RoleKeys,
+    entity_role_keys,
+    shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    collapse_measure_families,
     index_carries_shape,
     measure_family_cache_key,
     measure_family_partitions,
-    query_phrases_read,
-    role_classes_tie,
     shape_five_tuple,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    MembershipAuthority,
+    MembershipResolution,
+    bind_shared_values,
+    query_phrases_read,
+)
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,

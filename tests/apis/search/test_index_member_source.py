@@ -16,18 +16,25 @@ import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.bound_values import (
-    declaration_version,
     five_tuple_member_facts,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
     index_decides_membership,
-    measure_family_partitions,
-    shape_member_facts,
     shape_query,
     source_binding,
+)
+from dfo_apis.search.families.values.measure_families import (
+    measure_family_partitions,
     synthetic_shape_for_identity,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    declaration_version,
+)
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
@@ -682,6 +689,9 @@ def test_declaration_version_moves_with_a_dataset_declaration(monkeypatch: pytes
 
     packaged_version = declaration_version(bindings, identity)
     monkeypatch.setattr(bound_values_module, "get_index", lambda: edited)
+    monkeypatch.setattr(measure_election, "get_index", lambda: edited)
+    monkeypatch.setattr(measure_families, "get_index", lambda: edited)
+    monkeypatch.setattr(walked_members, "get_index", lambda: edited)
     edited_version = declaration_version(bindings, identity)
 
     assert packaged_version == get_index().stamp.content_hash
@@ -699,6 +709,9 @@ def test_a_plain_identity_the_index_resolves_carries_the_declaration_version(
 
     packaged_version = declaration_version([], identity)
     monkeypatch.setattr(bound_values_module, "get_index", _index_with_an_edited_dataset_declaration)
+    monkeypatch.setattr(measure_election, "get_index", _index_with_an_edited_dataset_declaration)
+    monkeypatch.setattr(measure_families, "get_index", _index_with_an_edited_dataset_declaration)
+    monkeypatch.setattr(walked_members, "get_index", _index_with_an_edited_dataset_declaration)
     edited_version = declaration_version([], identity)
 
     assert packaged_version == get_index().stamp.content_hash

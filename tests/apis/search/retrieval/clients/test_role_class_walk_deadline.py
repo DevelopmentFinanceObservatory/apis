@@ -18,10 +18,14 @@ import pytest
 
 import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
 from dfo_apis.search.families.values.bound_values import (
-    MembershipAuthority,
     RoleClassWalks,
     elected_role_class_shape,
+)
+from dfo_apis.search.families.values.measure_election import (
     shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
+    MembershipAuthority,
 )
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client

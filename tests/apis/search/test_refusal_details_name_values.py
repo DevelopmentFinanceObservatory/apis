@@ -13,7 +13,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.statvar_members.member_groups import (
@@ -117,7 +117,9 @@ def _resubmit_post(
         def refuse(_index, _query):
             raise SourceNotInFamily(source=source, candidates=source_candidates)
 
-        monkeypatch.setattr(bound_values, "index_family", refuse)
+        monkeypatch.setattr(measure_election, "index_family", refuse)
+        monkeypatch.setattr(measure_families, "index_family", refuse)
+        monkeypatch.setattr(walked_members, "index_family", refuse)
     nodes = {**GDP_PLACE_NODES, **{dcid: {"label": dcid, "type": "Country"} for dcid in places}}
     return make_client(graph=FakeGraph(nodes=nodes)).post(
         "/api/search/resolve",

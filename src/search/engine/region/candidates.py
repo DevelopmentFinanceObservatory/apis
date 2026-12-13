@@ -19,23 +19,27 @@ from dfo_apis.search.families.representative import shape_agreement_representati
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
-    PartNotServed,
     RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
-    canonical_pin_bindings,
     elected_role_class_shape,
-    entity_role_keys,
-    named_scope,
-    part_source,
     shape_for_part,
     shape_member_facts,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    PartNotServed,
+    RoleKeys,
+    entity_role_keys,
+    named_scope,
+    part_source,
     shape_query,
-    sole_shared_value,
     without_values,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    canonical_pin_bindings,
+    sole_shared_value,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -250,7 +254,7 @@ def walk_alternate(
 ) -> _Alternate | None:
     """Narrow an alternate bound as `bindings` to the role class its entities elect, or
     return `None` when the mint refuses its identity, when no table the part may answer the
-    alternate from has a row for those bindings (`bound_values.PartNotServed`), so an
+    alternate from has a row for those bindings (`measure_election.PartNotServed`), so an
     alternate is never served from a table outside the part's source scope or from a table
     of another family, or when no member of a role-bearing family it reads whole has the
     bindings together (`role_resolve.unrealisable_bound_values`). The alternate has no way
@@ -363,7 +367,7 @@ def _served_alternate(
 ) -> tuple[ShapeDraft, list[SlotBindingDraft]] | None:
     """`shape` naming the dataset the part is served from under `bindings`
     (`part_source`), with those bindings naming it, or `None` when no table serves them
-    (`bound_values.PartNotServed`)."""
+    (`measure_election.PartNotServed`)."""
     bindings = list(bindings)
     try:
         source = part_source(shape, bindings, lambda: role_keys, scope=scope)

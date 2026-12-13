@@ -45,7 +45,8 @@ from collections.abc import Callable, Sequence
 from datetime import date
 
 from dfo_apis.search.binding.whole_reading import identity_years, whole_reading
-from dfo_apis.search.families.values.bound_values import identity_dataset, served_members
+from dfo_apis.search.families.values.bound_values import served_members
+from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.spec.scope import (
     Option,
     OptionAvailability,

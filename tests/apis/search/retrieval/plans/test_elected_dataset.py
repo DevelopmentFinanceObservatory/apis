@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.retrieval.materialise import standard_members
 from dfo_apis.search.retrieval.plans.elected_dataset import check_elected_datasets, published
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -119,7 +120,6 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
     """An index family of `members`, each dcid to its constraints and the provenance of its
     one facet, electing `_P` at Kenya with gender unbound."""
     from dfo_apis.search.families.shape import ShapeDraft
-    from dfo_apis.search.families.values import bound_values
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.materialise.standard import standard_resolve
     from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
@@ -129,7 +129,9 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
         provenance=_P,
         rows=tuple(_population_row(sv, constraints) for sv, (constraints, _) in members.items()),
     )
-    monkeypatch.setattr(bound_values, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(measure_election, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(measure_families, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(walked_members, "index_family", lambda _index, _query: family)
     shape = ShapeDraft(
         shape_id="population",
         label="Population",

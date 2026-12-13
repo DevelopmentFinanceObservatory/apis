@@ -26,10 +26,16 @@ from dfo_apis.search.families.series.member_facts import (
 )
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
     _bound_value_filter_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
     observed_measure_values,
+)
+from dfo_apis.search.families.values.walked_members import (
     part_member_rows,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -252,7 +258,7 @@ def elected_measure_values(
 ) -> MeasurePartition | None:
     """The values the members of `shape`'s family `bindings` elect (`_elected_members`)
     share on the measure index's axes, such as flow type and netting basis
-    (`bound_values.observed_measure_values`). `None` when they elect no member or the
+    (`measure_families.observed_measure_values`). `None` when they elect no member or the
     members disagree."""
     members = list(_elected_members(shape, bindings).values())
     return observed_measure_values(get_measure_index().axes, members)

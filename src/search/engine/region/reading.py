@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.identity_edit import TableRead, composite_table_identity, open_within
 from dfo_apis.search.families.shape import entities_by_role, identity_shape_for
-from dfo_apis.search.families.values.bound_values import bound_source
+from dfo_apis.search.families.values.measure_election import bound_source
 from dfo_apis.search.models.doors.request import (
     Operation,
 )

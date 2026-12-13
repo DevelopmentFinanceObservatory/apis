@@ -15,7 +15,7 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import RoleKeys
+from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput

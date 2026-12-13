@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.binding.source_code import PartCode, SeriesCodeMembers
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import shape_datasets, shape_listed_rows
+from dfo_apis.search.families.values.measure_election import shape_listed_rows
+from dfo_apis.search.families.values.measure_families import shape_datasets
 from dfo_apis.search.models.doors.request import (
     SourceMention,
 )

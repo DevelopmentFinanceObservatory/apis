@@ -77,7 +77,7 @@ from typing import Literal, get_args
 
 from dfo_apis.search.binding.bind import stated_reading
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import shape_part_datasets
+from dfo_apis.search.families.values.measure_election import shape_part_datasets
 from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.reading.frame import Frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
@@ -139,7 +139,7 @@ class ShapeFacts:
 
     `netting` and `flow_types` are the shape's `nettingBasis` and `financialFlowType`
     taxonomies, `None` when it has no such slot. `datasets` are the provenances the part
-    may answer the shape from (`bound_values.shape_part_datasets`), in serving order, and
+    may answer the shape from (`measure_election.shape_part_datasets`), in serving order, and
     empty for a shape no declared dataset publishes. A shape fits a wanted dataset when the
     wanted provenance is among them. `available` says whether the shape
     has data at the named places, `None` when unknown or no place is named.

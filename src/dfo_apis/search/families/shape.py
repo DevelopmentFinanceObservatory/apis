@@ -101,7 +101,7 @@ class ShapeDraft:
     # on one narrowed to some of its members.
     held_family: FamilyKey | None = field(default=None, compare=False)
     # The family keys of the role classes of this shape's ratio family other than its base
-    # (`bound_values.ratio_twins_of`), stamped by derive_shapes on the group it merges over
+    # (`walked_members.ratio_twins_of`), stamped by derive_shapes on the group it merges over
     # the base. The shape stands for the members the catalogue lists for them too
     # (`bound_values.shape_population_arcs`), so a ratio and its by-creditor twin are one
     # shape, as a stock and its by-creditor twin are. Empty on every other shape and on one
@@ -117,7 +117,7 @@ class ShapeDraft:
     held_roles: frozenset[str] | None = field(default=None, compare=False)
     # The members of sv_arc_facts the mint's walk of this shape is seeded with
     # (`bound_values.elected_role_class_shape`): on a shape narrowed from the members it
-    # stood for (`bound_values.narrowed_to`), the former members, so a walk is seeded
+    # stood for (`walked_members.narrowed_to`), the former members, so a walk is seeded
     # with recalled members and never with a family's members. None seeds every member.
     walk_seeds: frozenset[str] | None = field(default=None, compare=False)
     # The what and how slot properties a breakdown decision left out of slot_keys
@@ -171,7 +171,7 @@ class ShapeDraft:
     # facets there report (`reading_coverage.observed_years`). A member with data at no probed
     # place maps to an empty mapping. None when the derive probe did not run or failed, and
     # for a role-bearing shape, whose observations the subject-facet probe cannot see. The
-    # default-reading collapse (`bound_values.collapse_measure_families`) reads it.
+    # default-reading collapse (`measure_families.collapse_measure_families`) reads it.
     member_coverage: Mapping[str, ReadingCoverage] | None = field(default=None, compare=False)
     # Labels for observed constraint-value dcids support query-word matching in
     # bind repair and qualifier detection. derive_shapes gets graph labels in a
@@ -219,7 +219,7 @@ class ShapeDraft:
     # The dataset the part names, stamped by shape candidacy beside `datasets`: the one the
     # part asks for, or the one opt-in dataset an unnamed part may answer the shape from;
     # None otherwise. Only an identity naming a dataset implies its invariants
-    # (`bound_values.shape_invariants`).
+    # (`walked_members.shape_invariants`).
     named_dataset: str | None = None
     # False for shapes rebuilt from a posted identity, which have no retrieval
     # score. Their place confidence uses data availability alone. Expansion-only

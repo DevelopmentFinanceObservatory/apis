@@ -8,9 +8,11 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
-from dfo_apis.search.families.values.bound_values import (
-    elect_default_partition,
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    elect_default_partition,
     measure_family_partitions,
 )
 from dfo_apis.search.models.doors.request import (

@@ -9,16 +9,20 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
     on_ratio_class,
     read_held_families,
     shape_population_arcs,
-    shape_ratio_twins,
+)
+from dfo_apis.search.families.values.measure_election import (
     slot_expansions,
-    spans_ratio_twins,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+    shape_ratio_twins,
+    spans_ratio_twins,
+)
 from dfo_apis.search.models.doors.response import (
     Unsupported,
 )
@@ -416,7 +420,7 @@ async def _elected_flagged_match(
     minted as none and the caller's refusal stands (`_flagged_scope`).
 
     A refusal before the role-class election, which resolves a shape spanning the classes of
-    a ratio family (`bound_values.spans_ratio_twins`), flags the shape on the family's base
+    a ratio family (`walked_members.spans_ratio_twins`), flags the shape on the family's base
     class (`bound_values.on_ratio_class`), the aggregate, so its identity names one
     denominator."""
     if spans_ratio_twins(state.shape_draft):

@@ -15,7 +15,7 @@ import pytest
 import search.engine.spec_build as spec_build_module
 import tests.apis.search.test_resubmit_promote_elected_unit_narrowing as narrowing
 from dfo_apis.search.binding.price_bases import served_prices
-from dfo_apis.search.families.values.bound_values import MeasurePartition
+from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

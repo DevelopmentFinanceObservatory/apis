@@ -12,7 +12,7 @@ from dfo_apis.search.families.series.member_facts import (
     IndexMemberFacts,
 )
 from dfo_apis.search.families.series.reading_coverage import observed_years
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
 )
 from dfo_apis.search.models.spec.options import SlotOption, SlotOptions

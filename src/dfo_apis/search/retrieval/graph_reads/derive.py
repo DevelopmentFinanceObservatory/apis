@@ -4,7 +4,7 @@ membership authority.
 A five-tuple's subject-only members and its role-bearing members are separate shapes,
 since no election orders one against the other. Members whose family the release's code
 index decides and members whose family the graph walk decides are separate shapes too
-(`bound_values.member_family`), so one authority determines membership for each
+(`walked_members.member_family`), so one authority determines membership for each
 shape. Members of distinct index families of one five-tuple, such as CRS and DAC1
 flows, also form separate shapes.
 
@@ -55,13 +55,15 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.families.values.bound_values import (
     _held_members,
-    five_tuple_families,
     five_tuple_member_facts,
+)
+from dfo_apis.search.families.values.group_ids import group_shape_id
+from dfo_apis.search.families.values.walked_members import (
+    five_tuple_families,
     member_family,
     ratio_twins_of,
     walked_family_label,
 )
-from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, force_full_facets, stand_in
 from dfo_apis.search.retrieval.graph_reads.topics import is_topic_candidate, topic_leaves
 from dfo_apis.search.runtime.config import settings
@@ -515,7 +517,7 @@ def _fetch_constraint_labels(
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Fetch property, value and population-type labels in one graph call, for the
     confirmed members, the catalogue-backed `families` and the index `rows` of the ratio families
-    groups merged (`bound_values.ratio_twins_of`).
+    groups merged (`walked_members.ratio_twins_of`).
 
     Return raw graph labels and value labels. For indexed values, use the
     code-index label without its code-system suffix so ordinary query wording
@@ -619,7 +621,7 @@ def member_group_class(
     dcid: str, five_tuple: FiveTuple, arcs: dict
 ) -> tuple[bool, IndexFamily | None]:
     """Return member `dcid`'s group class: whether it declares a role, and the release's code
-    index family it belongs to (`bound_values.member_family`), or None when the graph walk
+    index family it belongs to (`walked_members.member_family`), or None when the graph walk
     decides its family.
 
     Derive groups members by five-tuple and class, and a resubmit reads the class of the
@@ -684,7 +686,7 @@ def _build_group_shape(
     declares a role set: the shape declares the roles of the whole family
     (`facts.group_roles`), as the role-class election reads it, unless the family's roles
     have no single axis mapping, when it declares its confirmed members' roles.
-    `ratio` is the ratio family a merged group stands for (`bound_values.ratio_twins_of`):
+    `ratio` is the ratio family a merged group stands for (`walked_members.ratio_twins_of`):
     the shape declares the union of its classes' roles, and its slot keys and taxonomy read
     every row of every class first, so they are the same whatever recall returned.
 
@@ -1013,12 +1015,12 @@ def derive_shapes(
 
     Return one shape per group: the members of one five-tuple that are subject-only or
     role-bearing, and whose family the release's code index decides or does not
-    (`bound_values.member_family`). A role-bearing shape declares every role its
+    (`walked_members.member_family`). A role-bearing shape declares every role its
     members declare (`facts.group_roles`), and marks optional the roles some member does
     not declare. Its label, slot keys and family all come from that one group.
 
     A role-bearing member that no index family decides and whose five-tuple is a class of a
-    ratio family (`bound_values.ratio_twins_of`) groups on the base class's five-tuple, so a
+    ratio family (`walked_members.ratio_twins_of`) groups on the base class's five-tuple, so a
     ratio and its by-creditor twin, whose denominators are a stock and its by-creditor
     twin, derive one shape with the base's five-tuple, the union of the classes' roles and
     the extra roles optional, as a stock and its by-creditor twin do. The family alone

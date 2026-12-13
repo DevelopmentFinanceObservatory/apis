@@ -40,11 +40,13 @@ from concurrent.futures import wait as wait_futures
 from dataclasses import dataclass
 from typing import Any
 
-from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
+from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
-    observed_measure_family,
     shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    observed_measure_family,
 )
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import RequestedWindow
@@ -140,7 +142,7 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
 
 def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> MeasureFamily:
     """The measure family the elected shape's served members exhibit
-    (`bound_values.observed_measure_family`)."""
+    (`measure_families.observed_measure_family`)."""
     served_member_facts = mat_result.member_facts or {}
     role_keys = entity_role_keys(
         state.place.roles.resolved_entities,

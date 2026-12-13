@@ -94,7 +94,7 @@ SLOT_DEFAULT_NOT_APPLIED = "slot_default_not_applied"
 # answer. A resubmit posts the member and raises none.
 FAMILY_TOTAL_ABSENT = "family_total_absent"
 # A role-bearing answer reads the members Search recalled, because the mint's member
-# walk did not settle them (`bound_values.MembershipAuthority`): no walk ran, or it ran
+# walk did not settle them (`walked_members.MembershipAuthority`): no walk ran, or it ran
 # past its bound, a graph read failed, or it left candidates unread. The Datasets mint
 # may resolve other members for the same identity, so the response cache does not
 # store the answer.

@@ -5,12 +5,14 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
-    declaration_version,
     slot_expansions,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    declaration_version,
+)
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import Facet
@@ -240,7 +242,7 @@ def test_a_parent_code_crs_ask_returns_data_instead_of_no_data():
 
 def test_parent_code_without_expansion_would_be_a_binding_mismatch():
     """Without descendant expansion, the malaria-control leaf falls outside health's binding."""
-    from dfo_apis.search.families.values.bound_values import _collapse_bindings
+    from dfo_apis.search.families.values.measure_election import _collapse_bindings
 
     pre_expansion = _collapse_bindings([_binding("crsPurpose", [_HEALTH])])
     assert _MALARIA_CONTROL not in pre_expansion["crsPurpose"]

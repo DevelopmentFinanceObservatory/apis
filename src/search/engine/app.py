@@ -49,7 +49,7 @@ from pydantic import ValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
-from dfo_apis.search.families.values.bound_values import prepare_index_views
+from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
     OPTIONS_BODY,

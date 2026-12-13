@@ -3026,7 +3026,7 @@ class TestNamedMemberBinding:
     def test_the_named_member_binds_the_partition_slot_and_is_served_alone(self, roles):
         """dq-ids-047: "net transfers on external debt" is the name of one of two members
         that differ on what they net, and no member totals the two."""
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import (
             _served_under,
             bind_named_member_values,
@@ -3069,7 +3069,7 @@ class TestNamedMemberBinding:
         """dq-ids-062: extraction reads "net flows on external debt for Kenya" as "external
         debt net flows", which equals no member's name. The request writes the net flows
         name."""
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         bound, added = bind_named_member_values(
@@ -3085,7 +3085,7 @@ class TestNamedMemberBinding:
     def test_a_set_every_served_member_satisfies_reads_as_open(self):
         """A set naming both nettings narrows nothing, so the named member's value
         replaces it."""
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         spanning = _net_of("set", "ServicingPayment", "PrincipalRepayment")
@@ -3157,7 +3157,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_binds_nothing(self, members, bindings, variable):
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         shape = _named_shape(members)
@@ -3176,7 +3176,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_a_written_stretch_equal_to_no_name_binds_nothing(self, written):
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         bindings = [_net_of("unbound")]
@@ -3192,7 +3192,7 @@ class TestNamedMemberBinding:
     def test_a_slot_an_operation_opens_stays_open(self):
         """ "top 5 flow types" asks for every flow type, so the slot stays open under a
         phrase that names one member."""
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import _open_operation_slots
@@ -3236,7 +3236,7 @@ class TestNamedMemberBinding:
         for and stays under a phrase naming one member. An operation over the modality
         slot leaves the flow type to the name."""
         from dfo_apis.search.families.shape import SlotKeyDraft
-        from dfo_apis.search.families.values.bound_values import RoleKeys
+        from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import operation_slot_phrases

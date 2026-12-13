@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.families.values.bound_values import MeasurePartition
+from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.doors.response import (
     DefinitePart,
 )

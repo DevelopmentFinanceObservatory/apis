@@ -6,6 +6,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
@@ -894,6 +895,9 @@ class _TimingOutGraph(FakeGraph):
 def test_a_refresh_that_times_out_keeps_frozen_rows_and_reports_unverified(monkeypatch) -> None:
     """A refresh timeout keeps indexed rows and marks role declarations unverified."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(walked_members, "get_index", _index_carrying_the_shape)
     shape = _index_sourced_shape()
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -936,6 +940,9 @@ def test_the_refresh_opens_a_deadline_scope_matching_the_callers_own_deadline(
 ) -> None:
     """Declared-role refresh receives graph_confirm_resolve's absolute deadline."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_shape)
+    monkeypatch.setattr(walked_members, "get_index", _index_carrying_the_shape)
     shape = _index_sourced_shape()
     nodes = {
         _SV_INDEX: {
@@ -1036,6 +1043,9 @@ def test_an_open_creditor_elects_from_the_index_family_beyond_the_recalled_shape
     A by-creditor twin there displaces the total and the answer serves the creditor axis,
     and a family with no such twin answers the total and serves no open axis."""
     monkeypatch.setattr(bound_values_module, "get_index", lambda: _index_of(*rows))
+    monkeypatch.setattr(measure_election, "get_index", lambda: _index_of(*rows))
+    monkeypatch.setattr(measure_families, "get_index", lambda: _index_of(*rows))
+    monkeypatch.setattr(walked_members, "get_index", lambda: _index_of(*rows))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
         [
@@ -1132,6 +1142,9 @@ _NEAREST_REAL_BINDINGS = [
 def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monkeypatch) -> None:
     """Nearest-real refresh uses the caller's deadline of 777.5."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_nearest_real_shape)
+    monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_nearest_real_shape)
+    monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_nearest_real_shape)
+    monkeypatch.setattr(walked_members, "get_index", _index_carrying_the_nearest_real_shape)
     shape = _index_sourced_role_bearing_shape_with_binding()
     coverage = _patch_coverage_snapshot(
         monkeypatch,

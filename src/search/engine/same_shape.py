@@ -18,16 +18,20 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
+from dfo_apis.search.families.values.measure_election import (
     OptionServedFact,
     ServedSeriesRows,
     StatedMembers,
-    WalkedMembers,
     identity_query,
     union_served,
     walk_key,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    OpenAxisFact,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     DEFLATOR_PROJECTED,
@@ -272,7 +276,7 @@ def _union_slot_options(
 
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
     """Union each property's counting fact across regions, option by option, so an observation group
-    several members serve counts once, its year masks ORed (`bound_values.union_served`).
+    several members serve counts once, its year masks ORed (`measure_election.union_served`).
     A property some member has no fact for is left out: that member's menu was not
     counted, so the union cannot be."""
     shared = [

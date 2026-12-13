@@ -7,7 +7,8 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
-from dfo_apis.search.families.values.bound_values import MeasurePartition, mint_sibling_identity
+from dfo_apis.search.families.values.measure_election import mint_sibling_identity
+from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )

@@ -17,6 +17,10 @@ from typing import Literal, NamedTuple, get_args
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
+    query_members,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     OptionServedFact,
     RoleKeys,
     SeriesRows,
@@ -25,17 +29,19 @@ from dfo_apis.search.families.values.bound_values import (
     ServedSeriesRows,
     bound_values_from_bindings,
     entity_role_keys,
-    held_family_exact,
     identity_query,
     members_by_value,
-    query_members,
     served_rows,
-    shape_member_facts,
     shape_query,
-    synthetic_shape_for_identity,
     without_values,
 )
+from dfo_apis.search.families.values.measure_families import (
+    synthetic_shape_for_identity,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    held_family_exact,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -318,7 +324,7 @@ class RoleServedFilter:
     `bulk_read`, for an
     answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a
     pick whose members sit in more than one facet counts an upper bound
-    (`bound_values.served_rows`). `facets_pinned` marks every count an upper bound, for
+    (`measure_election.served_rows`). `facets_pinned` marks every count an upper bound, for
     an answer whose identity binds a facet value (a unit, a provenance or a method), which
     this test does not apply. A unit request instead keeps of each observation group the years its
     `conversion` keeps (`unit.conversion.CountedConversion`), and its counts are exact by

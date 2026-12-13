@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.values.bound_values import _expand_values
+from dfo_apis.search.families.values.measure_election import _expand_values
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms

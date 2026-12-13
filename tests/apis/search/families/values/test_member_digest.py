@@ -13,12 +13,14 @@ from dataclasses import replace
 import pytest
 import rfc8785
 
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
     StatedMembers,
-    WalkedMembers,
     identity_query,
-    stated_members,
     walk_key,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    stated_members,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery

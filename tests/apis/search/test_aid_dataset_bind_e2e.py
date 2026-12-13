@@ -33,7 +33,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev import assemble as jev_assemble
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.families.values.bound_values import identity_dataset, identity_query
+from dfo_apis.search.families.values.measure_election import identity_dataset, identity_query
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     Operation,

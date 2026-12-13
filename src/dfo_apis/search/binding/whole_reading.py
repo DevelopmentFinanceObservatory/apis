@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from dfo_apis.search.families.places.named_group import NamedGroup
-from dfo_apis.search.families.values.bound_values import identity_dataset
+from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.model_reads.extract import TrailingSpan
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -208,7 +208,7 @@ def _reading(
 
 def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
     """The group of each flow role whose entities the dataset elected for `identity`
-    (`bound_values.identity_dataset`) reads as the whole population of the role's side over
+    (`measure_election.identity_dataset`) reads as the whole population of the role's side over
     the identity's requested window (`whole_reading`), by role key: one whole total ("ODA to
     Ethiopia" binds `DACOfficialDonors`) or the members of one whole total set. Empty for an
     identity whose dataset the code index does not elect.

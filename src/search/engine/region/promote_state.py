@@ -12,13 +12,19 @@ from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+)
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+)
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     OpenAxisFact,
-    OptionServedFact,
-    RoleClassWalks,
-    WalkedMembers,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

@@ -15,7 +15,8 @@ import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
-from dfo_apis.search.families.values.bound_values import identity_query, shape_for_part, shape_query
+from dfo_apis.search.families.values.bound_values import shape_for_part
+from dfo_apis.search.families.values.measure_election import identity_query, shape_query
 from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,
 )

@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING, cast
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+)
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     OpenAxisFact,
-    OptionServedFact,
 )
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,

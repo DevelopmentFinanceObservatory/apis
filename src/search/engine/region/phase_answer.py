@@ -18,14 +18,18 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
+from dfo_apis.search.families.values.measure_election import (
     OptionServedFact,
-    apply_declaration_version,
-    apply_slot_expansions,
     served_open_axes,
     slot_expansions,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    OpenAxisFact,
+)
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,

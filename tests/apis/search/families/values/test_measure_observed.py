@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     measure_family_partitions,
     observed_measure_family,
     observed_measure_values,

@@ -13,7 +13,7 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.scope import sources as source_scope
@@ -84,7 +84,9 @@ def _electing(
         datasets=tuple(sorted(recorded)),
     )
     family = DatasetFamily(provenance=provenance, rows=(row,))
-    monkeypatch.setattr(bound_values, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(measure_election, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(measure_families, "index_family", lambda _index, _query: family)
+    monkeypatch.setattr(walked_members, "index_family", lambda _index, _query: family)
 
     real = get_index()
     absent = next(iter(real.datasets.values())).absent_observation

@@ -31,7 +31,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from dfo_apis.search.binding.bind import slot_label, sole_option_properties
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import without_values
+from dfo_apis.search.families.values.measure_election import without_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED

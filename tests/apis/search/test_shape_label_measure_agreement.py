@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     OpenAxisFact,
     measure_axis_value,

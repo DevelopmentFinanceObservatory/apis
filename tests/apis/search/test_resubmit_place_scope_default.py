@@ -10,7 +10,7 @@ import dataclasses
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.families.values.bound_values import synthetic_shape_for_identity
+from dfo_apis.search.families.values.measure_families import synthetic_shape_for_identity
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,

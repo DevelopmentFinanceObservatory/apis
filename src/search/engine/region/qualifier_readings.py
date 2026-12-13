@@ -12,7 +12,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dfo_apis.search.binding.bind_repair import _label_named_in_text
 from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     _MEASURE_AXIS_DRAFT_FIELDS,
     index_carries_shape,
     shape_carries_measure_value,

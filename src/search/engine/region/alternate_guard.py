@@ -45,14 +45,18 @@ from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_class
 from dfo_apis.search.families.values.bound_values import (
+    shape_member_facts,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
     applies_one_of,
     bound_values_from_bindings,
+    shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
     narrowed_to,
     serving_member_rows,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
     spans_ratio_twins,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
@@ -250,7 +254,7 @@ class QueryPins:
     (`requirements.stray_values`), by property, as drafted, whether or not the elected
     reading's members have the property at a fixed value. The request names them, so a
     member with a value that applies one of those drafted on a property
-    (`bound_values.applies_one_of`, the rule the ledger judges it by) is admitted on that
+    (`measure_election.applies_one_of`, the rule the ledger judges it by) is admitted on that
     property. Refuse a member with a different value or no value there, regardless of
     the elected reading's value or the alternate's family. `unread_price_basis` and
     `elected_has_data` gate the default operation. `denominator_kinds` classifies the

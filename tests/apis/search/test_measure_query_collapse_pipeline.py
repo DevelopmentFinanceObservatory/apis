@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import _named_free_values
+from dfo_apis.search.families.values.measure_families import _named_free_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import TraceDefaultReading

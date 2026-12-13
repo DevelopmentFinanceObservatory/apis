@@ -25,7 +25,7 @@ import dfo_apis.search.runtime.config as config  # module-attribute access: SEAR
 from dfo_apis.search.binding.binder_choice import configured_binder
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
-from dfo_apis.search.families.values.bound_values import held_family_memo
+from dfo_apis.search.families.values.walked_members import held_family_memo
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,

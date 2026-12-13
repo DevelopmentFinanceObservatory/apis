@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
     _expand_values,
     identity_query,
     members_by_value,

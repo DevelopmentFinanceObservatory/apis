@@ -9,14 +9,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
+import dfo_apis.search.families.values.measure_election as measure_election_module
+import dfo_apis.search.families.values.measure_families as measure_families_module
+import dfo_apis.search.families.values.walked_members as walked_members_module
 import search.engine.region.promote_reread as promote_reread_module
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
+from dfo_apis.search.families.values.measure_election import (
     slot_expansions,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -526,7 +531,13 @@ class TestResubmitDoorWiresSummable:
         edited = _index_carrying_the_fixture_family(member_crs_purpose=member_crs_purpose)
         # The identity names the fixture dataset's family, which the resubmit elects again
         # when it re-reads the members.
-        for module in (bound_values_module, promote_reread_module):
+        for module in (
+            bound_values_module,
+            measure_election_module,
+            measure_families_module,
+            walked_members_module,
+            promote_reread_module,
+        ):
             monkeypatch.setattr(module, "get_index", lambda: edited)
         resp = _resolve_response(
             monkeypatch,

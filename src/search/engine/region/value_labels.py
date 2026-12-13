@@ -10,7 +10,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
-from dfo_apis.search.families.values.bound_values import applies_value
+from dfo_apis.search.families.values.measure_election import applies_value
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, token_occurrences
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.config import settings
@@ -98,7 +98,7 @@ def named_values(
     settled: SettledMatches,
 ) -> tuple[str, ...]:
     """The `values` on `prop` the question names for one shape, in order: a value a match on
-    `prop` covers (`bound_values.applies_value`), among the qualifier matches the shape's
+    `prop` covers (`measure_election.applies_value`), among the qualifier matches the shape's
     separate settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
     (`_worded_values`). A menu choice names its code although no label of the code is a run

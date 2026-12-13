@@ -13,8 +13,10 @@ from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.facts import read_declared_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    bound_values_from_bindings,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    bound_values_from_bindings,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning

@@ -7,7 +7,7 @@ ambiguous all-code spans for a later election. Both read every code system;
 shape declares. `QualifierMatch.code_dcid` and `label` are graph text safe for
 prompts. `matched_text` is raw query text and stays out of prompts. The normalised
 form of `matched_text` is the phrase a match reads, which the five-tuple family
-election compares across tables (`bound_values.query_phrases_read`).
+election compares across tables (`walked_members.query_phrases_read`).
 
 Matching reads token sequences (`dfo_data_tools.indexes.code_index.tokens`): a span is a run of query words,
 and a separator between two of them must match the label's separator. Only an
@@ -93,7 +93,7 @@ class QualifierMatch:
     @property
     def phrase(self) -> str:
         """`matched_text` normalised: two tables whose codes match one span read the
-        same phrase, which `bound_values.query_phrases_read` compares across tables."""
+        same phrase, which `walked_members.query_phrases_read` compares across tables."""
         return _normalize(self.matched_text)
 
 
@@ -1122,7 +1122,7 @@ def bindable_codes(index: CodeIndex, *, datasets: Collection[str] = ()) -> froze
 
     A reader with one shape scopes by that shape's datasets. A reader comparing two shapes
     scopes both sides by the union of the two shapes' datasets
-    (`bound_values.pair_datasets`). The reading in every code system stays unscoped.
+    (`measure_election.pair_datasets`). The reading in every code system stays unscoped.
 
     If rows cover a code system but none includes a code, no shape binds that code. "population"
     (`CRSTypeOfFinance4`) is a type of finance no CRS row includes. "police",

@@ -3,7 +3,7 @@
 The mint's `trace.family_member_digest` hashes the family its member resolution admits,
 before antichain reduction, `trace.family_member_count` counts it, and
 `trace.resolved_stat_vars` lists the members it serves after it. Search states the same
-three facts (`bound_values.stated_members`) as `resolved.shape.member_digest`,
+three facts (`walked_members.stated_members`) as `resolved.shape.member_digest`,
 `resolved.shape.member_count` and `resolved.stat_vars.served_count`: from the same index rows
 for a family the code index decides, and from the same `MemberGroup` for a walked one
 (`MemberGroup.stated_family`). Both digests come from `dfo_data_tools.indexes.statvar_members.digest.member_digest`.
@@ -19,8 +19,11 @@ from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
     to_materialisation_request,
 )
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
     StatedMembers,
+)
+from dfo_apis.search.families.values.walked_members import (
     WalkedMembers,
     stated_members,
 )
@@ -156,6 +159,9 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
     alone."""
     index = _person_family_index()
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
+    monkeypatch.setattr(measure_families, "get_index", lambda: index)
+    monkeypatch.setattr(walked_members, "get_index", lambda: index)
     identity = _gender_family_identity()
 
     stated = stated_members(BaseIdentity.model_validate(identity), None)

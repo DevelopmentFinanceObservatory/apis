@@ -77,37 +77,43 @@ from dfo_apis.search.families.shape import (
     role_names_by_axis,
 )
 from dfo_apis.search.families.values.bound_values import (
-    DefaultReading,
+    bound_realizable_members,
+    elect_five_tuple_family,
+    five_tuple_member_facts,
+    read_held_families,
+    shape_for_part,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
     applies_one_of,
     applies_value,
-    bound_realizable_members,
     bound_values_from_bindings,
-    collapse_measure_families,
     declared_datasets,
-    elect_five_tuple_family,
-    five_tuple_families,
-    five_tuple_member_facts,
-    held_family_exact,
-    index_carries_shape,
     other_families_properties,
     part_datasets,
-    part_member_rows,
-    phrases_within,
+    shape_listed_rows,
+    shape_part_datasets,
+    vocabulary_datasets,
+)
+from dfo_apis.search.families.values.measure_families import (
+    DefaultReading,
+    collapse_measure_families,
+    index_carries_shape,
     price_basis_order,
-    query_phrases_read,
-    read_held_families,
-    shape_constraint_values,
     shape_datasets,
     shape_family,
     shape_five_tuple,
-    shape_for_part,
-    shape_listed_rows,
-    shape_part_datasets,
-    shape_population_arcs,
-    vocabulary_datasets,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    five_tuple_families,
+    held_family_exact,
+    part_member_rows,
+    phrases_within,
+    query_phrases_read,
+    shape_constraint_values,
 )
 from dfo_apis.search.models.doors.request import (
     Operation,
@@ -3652,7 +3658,7 @@ def _dataset_stated_words(
     """The words of the part that every dataset `shape` answers from states of the rows the
     part reads on it (`DatasetDeclaration.stated_words`). The datasets are those the shape
     names or candidacy stamped on it, and before candidacy, as in the family election, those
-    publishing its family (`bound_values.declared_datasets`), none for a shape the index
+    publishing its family (`measure_election.declared_datasets`), none for a shape the index
     does not include.
 
     A dataset states a word of the rows with one measured property, and where it names a
@@ -3701,7 +3707,7 @@ def dataset_noted_words(
     shape: ShapeDraft, index: CodeIndex, state: ResolveState
 ) -> tuple[NotedWord, ...]:
     """The noted words of the part that every dataset `shape` answers from declares
-    (`DatasetDeclaration.noted_words`, `bound_values.declared_datasets`), each dataset's
+    (`DatasetDeclaration.noted_words`, `measure_election.declared_datasets`), each dataset's
     declaration in turn. The part states a word as it states a dataset's stated word
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
@@ -3742,7 +3748,7 @@ def question_noted_words(state: ResolveState) -> tuple[str, ...]:
 
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
     """The casefolded words of each entry some dataset `shape` answers from notes that the
-    part states (`bound_values.declared_datasets`, `place_roles.part_states`), such as
+    part states (`measure_election.declared_datasets`, `place_roles.part_states`), such as
     "aid", and "official", "development" and "assistance" where the part states "official
     development assistance".
 

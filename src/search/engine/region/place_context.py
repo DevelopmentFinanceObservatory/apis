@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from dfo_apis.search.families.values.bound_values import shape_member_facts, shape_query
+from dfo_apis.search.families.values.bound_values import shape_member_facts
+from dfo_apis.search.families.values.measure_election import shape_query
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.terms.vocab import EntityRoleKey

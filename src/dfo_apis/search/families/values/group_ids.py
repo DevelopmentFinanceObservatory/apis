@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 
 from dfo_apis.search.families.series.facts import FiveTuple, standard_shape_id_for
-from dfo_apis.search.families.values.bound_values import five_tuple_families
+from dfo_apis.search.families.values.walked_members import five_tuple_families
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 
 # The id suffix of each group class that is not its five-tuple's primary class, by

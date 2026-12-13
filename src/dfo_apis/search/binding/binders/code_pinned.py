@@ -4,7 +4,7 @@ A part whose variable text names only its publisher code (`source_code.names_onl
 has its statistical variables fixed by the code (`ResolveState.source_code`). If the bind menu lists
 one shape and the code's members agree on every constraint value, the model has nothing
 to choose. The election is that shape, and every slot the members fix is bound to their
-value after the bind (`bound_values.bind_member_values`), over whatever the bind drafted.
+value after the bind (`walked_members.bind_member_values`), over whatever the bind drafted.
 `binds_on_code` checks those premises on the request, and `code_pinned_bind` drafts each
 listed slot from what fixes it before any reading of the phrase
 (`assembly.anchored_draft`): a fixed qualifier match bound, a one-member taxonomy bound as
@@ -26,10 +26,10 @@ from dfo_apis.search.binding.bind import (
 from dfo_apis.search.binding.binders.assembly import anchored_draft, elected_result
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
-from dfo_apis.search.families.values.bound_values import member_constraint_values
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
+from dfo_apis.search.families.values.walked_members import member_constraint_values
 
 CODE_PINNED_BINDER = "code"
 """The binder name a code-pinned bind states (`BindResult.binder`)."""
@@ -54,8 +54,8 @@ def binds_on_code(request: BindRequest, *, members: Collection[str]) -> bool:
 
 def members_agree(members: Collection[str]) -> bool:
     """Whether the code index has a row for each `StatVar` of `members` and every row
-    states the same constraint values (`bound_values.member_constraint_values`). Each slot
-    of the code's shape is then one the members fix, which `bound_values.bind_member_values`
+    states the same constraint values (`walked_members.member_constraint_values`). Each slot
+    of the code's shape is then one the members fix, which `walked_members.bind_member_values`
     binds to their value over any draft, or one every member leaves open, which the bind
     leaves unbound unless a qualifier match or a one-member taxonomy fixes it. The code covers variables across every value of an open slot. For example,
     DT.DOD.DECT.CD leaves the debtor type and maturity open."""

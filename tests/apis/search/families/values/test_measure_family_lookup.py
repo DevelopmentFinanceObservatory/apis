@@ -5,10 +5,12 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
+    shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
     measure_family_partitions,
     partition_for_values,
-    shape_query,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.apis.search.support._index_slots import crs_flow_slot_keys, index_slot_keys, query_for

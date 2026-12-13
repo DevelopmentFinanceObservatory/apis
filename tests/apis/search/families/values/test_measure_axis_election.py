@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import elect_measure_family
+from dfo_apis.search.families.values.measure_election import elect_measure_family
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureAxis, StatVarRow
 from tests.apis.search.support._index_slots import crs_flow_slot_keys, query_for

@@ -21,7 +21,7 @@ import pydantic
 import pytest
 
 import dfo_apis.search.families.places.place as place
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
@@ -515,7 +515,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
         FamilyKey("Person", "count", "measuredValue", None, None, False, False),
     )
     decode: Future[object] = Future()
-    monkeypatch.setitem(bound_values._held_flights, key, decode)
+    monkeypatch.setitem(walked_members._held_flights, key, decode)
     # The decode ends after 2 s, so a wait the scope does not bound still returns.
     ends = threading.Timer(2.0, decode.set_result, args=(None,))
     ends.start()
@@ -527,7 +527,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
             recording_degraded_reads() as lost,
             fail_open_reads("held family", budget_s=0.05),
         ):
-            bound_values._shared_held_members(key, cast(Catalogue, None))
+            walked_members._shared_held_members(key, cast(Catalogue, None))
         waited = time.monotonic() - started
     finally:
         ends.cancel()

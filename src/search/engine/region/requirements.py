@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import applies_value, shape_datasets
+from dfo_apis.search.families.values.measure_election import applies_value
+from dfo_apis.search.families.values.measure_families import shape_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -807,7 +808,7 @@ def meets_stray_values(
     value (`phase_rank_bind.judge_value_requirements`). The request identifies each such value,
     so it has every answer, the elected reading included. The values drafted on one slot
     are one requirement, met by membership as a set bound on a slot reads: by an answer
-    every member of which applies one of them (`bound_values.applies_one_of`), which is the
+    every member of which applies one of them (`measure_election.applies_one_of`), which is the
     alternate guard's rule for a member (`AlternateJudge._stray_refusal`)."""
     return not judge_value_requirements(_strays(requirements), shape, bindings)
 

@@ -11,9 +11,8 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
-    PartitionLabelMatch,
     collapse_measure_families,
     elect_default_partition,
     label_for_partition,
@@ -28,6 +27,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
+    PartitionLabelMatch,
     StatVarRow,
 )
 

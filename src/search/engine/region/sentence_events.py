@@ -14,10 +14,14 @@ import asyncio
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    shape_part_datasets,
-    shape_pins,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    shape_part_datasets,
     shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
+    shape_pins,
 )
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,

@@ -19,20 +19,27 @@ from dfo_apis.search.binding.bind import (
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.bound_values import (
-    RoleKeys,
-    bind_shared_values,
-    bound_source,
-    canonical_pin_bindings,
     five_tuple_member_facts,
-    shape_invariants,
-    shape_pins,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
+    bound_source,
     shape_query,
     source_binding,
+)
+from dfo_apis.search.families.values.measure_families import (
     synthetic_shape_for_identity,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    bind_shared_values,
+    canonical_pin_bindings,
+    shape_invariants,
+    shape_pins,
 )
 from dfo_apis.search.models.spec.spec_id import _facets_member, build_spec_identity, mint_identity
 from dfo_apis.search.models.terms.grammar import (
@@ -635,6 +642,9 @@ def two_publishers(monkeypatch) -> CodeIndex:
     """`_two_publisher_index` in place of the fixture index wherever Search reads it."""
     index = _two_publisher_index()
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
+    monkeypatch.setattr(measure_families, "get_index", lambda: index)
+    monkeypatch.setattr(walked_members, "get_index", lambda: index)
     monkeypatch.setattr(phase_rank_bind_module, "get_index", lambda: index)
     monkeypatch.setattr(bind_module, "get_index", lambda: index)
     monkeypatch.setattr(heading_pins_module, "get_index", lambda: index)

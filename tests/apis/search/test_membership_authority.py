@@ -24,13 +24,17 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    MembershipAuthority,
-    ResubmitWalk,
     RoleClassWalks,
-    RoleKeys,
     elected_role_class_shape,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
     entity_role_keys,
     shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
+    MembershipAuthority,
+    ResubmitWalk,
 )
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
@@ -324,7 +328,7 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
     request's walks degraded. One that truncates without proof or leaves a candidate
     undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
     naming its reason."""
-    caplog.set_level(logging.WARNING, logger="dfo_apis.search.families.values.bound_values")
+    caplog.set_level(logging.WARNING, logger="dfo_apis.search.families.values.measure_families")
     shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
     reader = (
         _WithholdingWalkReader(BY_CREDITOR) if walk == "undismissed" else UNSETTLED_WALKS[walk]()

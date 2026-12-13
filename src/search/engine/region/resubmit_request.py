@@ -16,7 +16,7 @@ from dfo_apis.search.families.axis import classify_axis
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.values.bound_values import identity_dataset
+from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

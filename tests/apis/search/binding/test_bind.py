@@ -522,7 +522,7 @@ def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
     out (`SlotBindingDraft.narrowed_out`). A value the reply
     drafted stays the reply's draft once grounded, and a slot the engine opens is the
     engine's."""
-    # The UN tables hold the under-five family whole (`bound_values.held_family_exact`).
+    # The UN tables hold the under-five family whole (`walked_members.held_family_exact`).
     monkeypatch.setattr(
         bind_module, "held_family_exact", lambda shape: shape.held_family == _UNDER5_FAMILY
     )

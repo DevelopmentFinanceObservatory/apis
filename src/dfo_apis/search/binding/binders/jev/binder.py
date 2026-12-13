@@ -56,9 +56,13 @@ from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
     held_family_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
     held_family_exact,
     index_member_rows,
-    shape_query,
 )
 from dfo_apis.search.runtime.budgets.deadline import call_ceiling
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevQuestion, JevResponse, ask
@@ -423,9 +427,9 @@ def member_population(shape: ShapeDraft) -> Population | None:
       the graph walk elects among them alone (`dfo_data_tools.indexes.code_index.views.members.listed_group`), as for
       World Bank IDS.
     - every row of the family the index includes for it, whatever dataset publishes the row
-      (`bound_values.index_member_rows`).
+      (`walked_members.index_member_rows`).
     - every member of the complete catalogue family
-      (`bound_values.held_family_exact`), of every role class
+      (`walked_members.held_family_exact`), of every role class
       (`bound_values.held_family_arcs`).
 
     A recalled sample or an extendable catalogue family is incomplete. A

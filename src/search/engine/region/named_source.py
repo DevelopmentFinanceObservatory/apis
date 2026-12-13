@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import shape_named_source, source_binding
+from dfo_apis.search.families.values.measure_election import shape_named_source, source_binding
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
 

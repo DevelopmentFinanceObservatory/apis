@@ -8,7 +8,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
-from dfo_apis.search.families.values.bound_values import identity_query, measure_family_partitions
+from dfo_apis.search.families.values.measure_election import identity_query
+from dfo_apis.search.families.values.measure_families import measure_family_partitions
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.clients.graph import Facet

@@ -18,7 +18,7 @@ import pytest
 from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import RoleKeys
+from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
@@ -221,7 +221,7 @@ _UNDER_FIVE = "undata/AGE-Y0T4"
 
 def _held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     """Read every held family as the whole family a walk can elect
-    (`bound_values.held_family_exact`), as the catalogue holds a UN family: what its
+    (`walked_members.held_family_exact`), as the catalogue holds a UN family: what its
     taxonomy lacks, the family lacks (`bind.narrows_at`)."""
     monkeypatch.setattr(
         bind_module, "held_family_exact", lambda shape: shape.held_family is not None

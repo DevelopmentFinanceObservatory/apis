@@ -13,7 +13,8 @@ from collections.abc import Iterator, Mapping
 import httpx
 import pytest
 
-from dfo_apis.search.families.values.bound_values import MembershipAuthority, RoleClassWalks
+from dfo_apis.search.families.values.bound_values import RoleClassWalks
+from dfo_apis.search.families.values.walked_members import MembershipAuthority
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, absent_readings
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot

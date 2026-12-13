@@ -2,7 +2,7 @@
 Datasets collapse of the same frame sums it.
 
 Search judges the filers of the read plan's StatVars under its bound roles
-(`bound_values.apply_slot_summability`, `CoverageIndex.filers`), and the collapse judges the
+(`walked_members.apply_slot_summability`, `CoverageIndex.filers`), and the collapse judges the
 filers of the series a short total lacks (`dfo_apis.datasets.frames.reporter_checks.ReporterCheck`). Each case
 builds the Ledger coverage and a frame of Kenya's rows, computes Search's flag for a plan
 bound to Kenya, and runs the real collapse.
@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.families.values.bound_values import apply_slot_summability
+from dfo_apis.search.families.values.walked_members import apply_slot_summability
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError

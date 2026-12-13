@@ -46,18 +46,22 @@ from dfo_apis.search.families.shape import (
     required_role_names,
     role_names_by_axis,
 )
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
     declared_datasets,
-    phrases_within,
     ratio_base_axis,
-    shape_datasets,
-    shape_family,
-    shape_five_tuple,
     shape_part_datasets,
     shape_vocabulary,
 )
+from dfo_apis.search.families.values.measure_families import (
+    shape_datasets,
+    shape_family,
+    shape_five_tuple,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    phrases_within,
+)
 from dfo_apis.search.models.doors.request import (
     MAX_DIRECTION_READINGS,
 )
@@ -165,7 +169,7 @@ class PlaceAssignment:
     @property
     def role_keys(self) -> RoleKeys:
         """The role keys an identity minted for the shape binds these sets under and the
-        axes it leaves open, as `bound_values.entity_role_keys` reads them off a binding."""
+        axes it leaves open, as `measure_election.entity_role_keys` reads them off a binding."""
         bound = frozenset(key for key, sets in self.sets.items() if sets)
         return RoleKeys(bound=bound, open=frozenset(self.open_axes) - bound)
 
@@ -211,7 +215,7 @@ class PlaceRoles:
     direction_words: Mapping[str, str] = field(default_factory=dict)
     # Unfilled flow axes requested in full. After election, keep only axes the elected
     # members declare (`PlaceContext.settled`). Role keys use these axes
-    # (`bound_values.entity_role_keys`). A family that declares no role on one elects
+    # (`measure_election.entity_role_keys`). A family that declares no role on one elects
     # as if the query omitted it. Empty for a subject-only shape.
     open_axes: frozenset[RoleAxis] = frozenset()
     # Each place the request named independently, as the role key it fills and its dcid. A
@@ -279,7 +283,7 @@ def _undirected_place_axis(
     data for Norway, so DAC2a's share of the recipient's GNI reads Norway on its provider side, the
     ratio's base is not Norway's, and DAC1's share of the provider's GNI answers. While the
     axis stays open, a ratio whose datasets declare the axis whose party's total it
-    divides by (`bound_values.ratio_base_axis`) reads the place, a group too, as that
+    divides by (`measure_election.ratio_base_axis`) reads the place, a group too, as that
     party. Apply these rules to the elected shape and every alternate. Otherwise an
     alternate takes the axis the elected shape (`state.shape_draft`) assigned the place
     to, when it declares a role on that axis: an alternate reads the variable another way,
@@ -442,7 +446,7 @@ def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
     subject-only variable whose declared side (`series_declarations.declared_side`) is not
     among the query's axes, such as climate finance provided for "climate
     finance to Bangladesh". A ratio whose datasets declare the axis whose party's total
-    it divides by (`bound_values.ratio_base_axis`) lacks the query's axes when that axis is
+    it divides by (`measure_election.ratio_base_axis`) lacks the query's axes when that axis is
     not among them, as DAC2a's ODA as a share of the recipient's GNI does for "ODA as a
     share of GNI from Norway", which asks for Norway's GNI. It could not place the query's places, or its
     answer could not run the operation, so admissibility refuses it `role_incompatible`
@@ -472,7 +476,7 @@ def without_unasked_axes(
     A shape's unasked axes are the flow axes it declares a role on (`_declares_axes`) beyond
     those the query needs (`query_role_axes`) or asks every member of (`state.open_axes`). A
     shape leaves when another declares a proper subset of its unasked axes and reads every
-    query phrase it reads (`phrases_read`, compared by `bound_values.phrases_within`). "Aid
+    query phrase it reads (`phrases_read`, compared by `walked_members.phrases_within`). "Aid
     from Japan" leaves DAC2a and CRS disbursements, which publish recipients, for DAC1's
     provider totals, since all three read "aid" alike, while "imputed multilateral ODA from
     Germany" keeps DAC2a's imputed table, whose "imputed" DAC1 does not read.
@@ -885,7 +889,7 @@ def _held_party_words(
     named places `assignment` gives it.
 
     A word names its party on a role-bearing shape when every dataset the shape answers from
-    (`bound_values.declared_datasets`) declares it for the shape's measured property, the
+    (`measure_election.declared_datasets`) declares it for the shape's measured property, the
     named places fill the axes of its `where` with parties of the kind it names
     (`_fills_with_kind`), intake read the party's place set (`ResolveState.party_sets`), and
     the shape declares the word's axis and no place fills it there, an undirected one
@@ -1167,7 +1171,7 @@ def _named_wholes(
     (`phase_intake._phase_check_entities`).
 
     A side that has one population alone reads it whole where every dataset the shape
-    answers from (`bound_values.declared_datasets`) marks it whole
+    answers from (`measure_election.declared_datasets`) marks it whole
     (`whole_reading.whole_population`), and the assignment includes that reading
     (`PlaceAssignment.whole`). It is a label: the side binds the same parties either way. The
     Spec reads it again over its window (`spec_build.answer_identity`), as a resubmit of
@@ -1285,7 +1289,7 @@ def whole_total_candidates(
 
     The candidates read no binding and no coverage, so the role keys each gives are fixed
     before any binding is settled under them. A side offers a total where every dataset the
-    shape answers from (`bound_values.declared_datasets`) reads its parties whole over the
+    shape answers from (`measure_election.declared_datasets`) reads its parties whole over the
     part's period (`whole_reading.whole_reading`), or serves it as the side's containing
     total (`whole_totals.containing_reading`: DAC1's DAC countries' total), the shape
     declares a role on that side, and `assignment` leaves it unnamed. Each side the part totals (`totalled_axes`) offers

@@ -14,7 +14,7 @@ import pytest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import RoleKeys
+from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission

@@ -100,9 +100,11 @@ from dfo_apis.search.families.identity_edit import (
     refuse_over_place_bound,
     validate_edited_identity,
 )
-from dfo_apis.search.families.values.bound_values import (
-    canonicalise_identity,
+from dfo_apis.search.families.values.measure_election import (
     refuse_source_outside_family,
+)
+from dfo_apis.search.families.values.walked_members import (
+    canonicalise_identity,
 )
 from dfo_apis.search.models.doors.options_door import (
     OptionsRequest,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dfo_apis.search.families.places.place import read_default_presence
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role, is_role_bearing
-from dfo_apis.search.families.values.bound_values import RoleKeys
+from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
 from dfo_data_tools.indexes.code_index.model.shared import get_index

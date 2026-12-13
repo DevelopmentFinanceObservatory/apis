@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.families.values.bound_values import _expand_values
+from dfo_apis.search.families.values.measure_election import _expand_values
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

@@ -18,10 +18,14 @@ from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
     elects_within,
-    held_family_memo,
+)
+from dfo_apis.search.families.values.measure_families import (
     shape_family,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    held_family_memo,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
     SourceMention,

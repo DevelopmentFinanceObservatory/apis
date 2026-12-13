@@ -17,8 +17,8 @@ import time
 import pytest
 
 from dfo_apis.search.families import identity_edit
-from dfo_apis.search.families.values import bound_values
-from dfo_apis.search.families.values.bound_values import identity_query
+from dfo_apis.search.families.values import measure_election
+from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,
@@ -388,7 +388,7 @@ def test_a_reader_of_a_composite_s_table_refuses_an_unavailable_population(
     """A reader of the table a composite reads, its pins or its family query, refuses an
     unavailable population as Search's doors refuse it, not as a server fault."""
     monkeypatch.setattr(pins, "table_identity", _unavailable(BILATERAL))
-    monkeypatch.setattr(bound_values, "table_identity", _unavailable(BILATERAL))
+    monkeypatch.setattr(measure_election, "table_identity", _unavailable(BILATERAL))
     read = identity_pinned_properties if reader == "pins" else identity_query
 
     with pytest.raises(EngineInputError) as refused:

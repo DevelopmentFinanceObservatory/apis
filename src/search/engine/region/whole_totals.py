@@ -38,9 +38,11 @@ from dfo_apis.search.binding.whole_reading import (
     whole_total_set_of,
 )
 from dfo_apis.search.families.values.bound_values import (
+    served_members,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_dataset,
     identity_variables,
-    served_members,
 )
 from dfo_apis.search.models.parts.departure import (
     role_ref,
@@ -316,7 +318,7 @@ def whole_total_unpublished_facts(
 
 def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
     """The providers whose rows of `spec`'s variables, under the member provenances of the dataset
-    elected for its identity (`bound_values.identity_variables`), the coverage build left out, since those variables
+    elected for its identity (`measure_election.identity_variables`), the coverage build left out, since those variables
     count official finance alone there (`CoverageIndex.withheld_donors`). Empty where it left
     none out, as on the CRS's ODA flows, where no private provider reports."""
     read = identity_variables(spec.definition.identity)
@@ -505,7 +507,7 @@ def whole_total_warnings(
 ) -> list[Warning]:
     """`whole_total_available` for each flow side `spec` lists member by member, opened by
         `open_roles` or defaulted (`ResolvedSpec.role_axis_facts`), where the dataset elected
-        for `identity`, the identity `spec`'s rows were read for (`bound_values.identity_dataset`),
+        for `identity`, the identity `spec`'s rows were read for (`measure_election.identity_dataset`),
         publishes the total of that side's whole population over the identity's requested years
         (`whole_reading`) and `coverage` has observations for the Spec's variables at that total
         beside the places its other side binds (`coverage_series.series_held`). A Spec minted as

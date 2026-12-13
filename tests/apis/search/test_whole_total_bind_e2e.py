@@ -31,7 +31,7 @@ from dfo_apis.search.binding.binders.base import BindRequest, BindResult
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.whole_reading import YearsAsked, whole_reading
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import declared_datasets
+from dfo_apis.search.families.values.measure_election import declared_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -3933,7 +3933,7 @@ def test_naming_the_served_dataset_leaves_the_declared_datasets_as_they_were():
     """Binding repair binds the query's places (`place_roles.bind_place_roles`) and offers
     whole totals (`place_roles.whole_total_candidates`) on the elected shape before it
     names the dataset the part is served from (`phase_election._served`), and both read
-    the shape's declared datasets (`bound_values.declared_datasets`). Naming picks one of
+    the shape's declared datasets (`measure_election.declared_datasets`). Naming picks one of
     the datasets publishing the shape's family, so it leaves them unchanged only while
     every family of the packaged index has one publisher."""
     families = [family for found in get_index().families_by_five_tuple.values() for family in found]

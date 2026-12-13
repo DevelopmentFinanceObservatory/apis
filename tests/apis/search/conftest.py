@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import walked_members
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
@@ -56,7 +56,7 @@ def _held_families_read_off_the_loop(monkeypatch: pytest.MonkeyPatch):
     on a thread running an event loop, where a family of 8,248 members holds the loop for
     about 200 ms. The phases read them off it first (`bound_values.read_held_families`). A
     read is recorded and failed at teardown, so no handler on the way out can swallow it."""
-    read = bound_values.mirrored_arcs
+    read = walked_members.mirrored_arcs
     on_loop: list[str] = []
 
     def guarded(dcid: str, *, catalogue: Any) -> dict | None:
@@ -68,7 +68,7 @@ def _held_families_read_off_the_loop(monkeypatch: pytest.MonkeyPatch):
             on_loop.append(dcid)
         return read(dcid, catalogue=catalogue)
 
-    monkeypatch.setattr(bound_values, "mirrored_arcs", guarded)
+    monkeypatch.setattr(walked_members, "mirrored_arcs", guarded)
     yield
     assert not on_loop, f"held family members read on the event loop: {on_loop[:5]}"
 

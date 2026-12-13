@@ -12,17 +12,23 @@ import pytest
 
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.values.bound_values import (
-    RoleKeys,
     five_tuple_member_facts,
-    index_carries_shape,
-    index_member_rows,
-    member_family,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
     part_datasets,
     part_source,
-    shape_family,
-    shape_member_facts,
     shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    index_carries_shape,
+    shape_family,
     shape_slot_properties,
+)
+from dfo_apis.search.families.values.walked_members import (
+    index_member_rows,
+    member_family,
 )
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model import shared as shared_module

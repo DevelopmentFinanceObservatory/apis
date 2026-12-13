@@ -19,17 +19,21 @@ from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, _declared_role_names, is_un_shape
 from dfo_apis.search.families.values.bound_values import (
-    applies_value,
     five_tuple_member_facts,
-    held_family_exact,
     holds_family_members,
     identity_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
+    applies_value,
     pair_datasets,
     ratio_base_axis,
-    shape_invariants,
     shape_partly_stated,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    held_family_exact,
+    shape_invariants,
+)
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.matches.qualifier_match import (
     _normalize,
@@ -65,7 +69,7 @@ def sole_option_properties(bindings: Iterable[SlotBindingDraft]) -> frozenset[st
     value, which a member conflicting on it refutes. A ``sole_option`` value the engine
     wrote does not make any such claim: a partition value (`standard_members.bind_partition_values`) sits
     on a slot the members differ on, and the shared values of a publisher's `source_code`
-    (`bound_values.bind_member_values`) are shared by that code's statistical variables alone. Those
+    (`walked_members.bind_member_values`) are shared by that code's statistical variables alone. Those
     give way as values the request named."""
     return frozenset(
         b.property_dcid
@@ -410,7 +414,7 @@ def menu_denominator(
     from a resolved shape sharing its dcid, and a `StatVar` denominator shows its dcid.
 
     `base_axis` names the flow end whose party's total the shape divides by
-    (`bound_values.ratio_base_axis`), and the text names that party after the base: DAC1's
+    (`measure_election.ratio_base_axis`), and the text names that party after the base: DAC1's
     ODA as a share of GNI shows "... of the provider", DAC2a's "... of the recipient", so
     the menu states the two ratios apart."""
     kind = schema_denominator_kind(denominator) if denominator is not None else None
@@ -1173,7 +1177,7 @@ def _narrowed_to_held(
     bindings: list[SlotBindingDraft], shape: ShapeDraft
 ) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
-    slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one is and not
+    slot's taxonomy on `shape` applies (`measure_election.applies_value`), where at least one is and not
     all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on
     the draft (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
     literacy rate" drafts Female and Male on a gender slot whose members have only Female, and
@@ -1287,7 +1291,7 @@ def _without_partly_stated_values(
 
     A dataset states a value partly on a five-tuple when it declares the value
     (`dfo_data_tools.indexes.code_index.model.types.PartlyStatedValue`) and one of its rows there states nothing on the
-    property (`bound_values.shape_partly_stated`). The rows that state the value and the
+    property (`measure_election.shape_partly_stated`). The rows that state the value and the
     rows that leave it unsaid have the same kind of thing, so no phrase names one side:
     the debt statistics state ``financingResource=DebtInstrument`` on the debt service
     owed to each named lender and on no debt service total, and a reply binding it answers

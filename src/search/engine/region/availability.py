@@ -40,9 +40,13 @@ from dfo_apis.search.families.series.reading_coverage import (
 )
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
-    index_carries_shape,
     role_classes_tie,
+)
+from dfo_apis.search.families.values.measure_election import (
     shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    index_carries_shape,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow

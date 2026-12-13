@@ -30,23 +30,27 @@ from dfo_apis.search.families.series.facts import (
     read_name,
 )
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import bound_values, walked_members
 from dfo_apis.search.families.values.bound_values import (
-    MembershipAuthority,
-    MembershipResolution,
     RoleClassWalks,
-    RoleKeys,
     _held_members,
     elected_role_class_shape,
     five_tuple_member_facts,
-    held_family_exact,
-    held_family_memo,
-    narrowed_to,
     read_held_families,
     shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
     shape_query,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    MembershipAuthority,
+    MembershipResolution,
+    held_family_exact,
+    held_family_memo,
+    narrowed_to,
+)
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
@@ -1330,7 +1334,7 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
     assert key is not None
     decoding, release = threading.Event(), threading.Event()
     decoded: list[str] = []
-    mirrored_arcs = bound_values.mirrored_arcs
+    mirrored_arcs = walked_members.mirrored_arcs
 
     def spy(dcid: str, *, catalogue: object) -> dict | None:
         decoded.append(dcid)
@@ -1339,9 +1343,9 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
             assert release.wait(timeout=10)
         return mirrored_arcs(dcid, catalogue=catalogue)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(bound_values, "mirrored_arcs", spy)
+    monkeypatch.setattr(walked_members, "mirrored_arcs", spy)
     # An earlier test's decode of this family can linger in uncollected garbage.
-    monkeypatch.setattr(bound_values, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
     held: dict[str, weakref.ref[object]] = {}
     both_hold, end = threading.Barrier(3, timeout=10), threading.Event()
 
@@ -1371,7 +1375,7 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
     assert shared
     assert sorted(decoded) == sorted(_DEBT)
     assert held["first"]() is None
-    assert not bound_values._held_decodes
+    assert not walked_members._held_decodes
 
 
 def _creditor(value: str) -> SlotBindingDraft:
@@ -1424,7 +1428,7 @@ def test_a_query_of_a_family_the_tables_hold_whole_is_elected_once(
         return group_of_arcs(*args, **kwargs)
 
     monkeypatch.setattr(bound_values, "group_of_arcs", spy)
-    monkeypatch.setattr(bound_values, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
     if fault == "member-cap":
         monkeypatch.setattr(
             bound_values, "shared_enumerator", lambda: SimpleNamespace(member_cap=0)
@@ -1466,7 +1470,7 @@ def test_a_refused_query_keeps_no_state_of_the_requests_that_read_it(
         raise MultiValuedConstraint(stat_var=_UN_BONDS, property="creditorType", values=("a",))
 
     monkeypatch.setattr(bound_values, "group_of_arcs", refuse)
-    monkeypatch.setattr(bound_values, "_held_decodes", weakref.WeakValueDictionary())
+    monkeypatch.setattr(walked_members, "_held_decodes", weakref.WeakValueDictionary())
 
     class _RequestState:
         pass
@@ -1506,13 +1510,13 @@ def test_a_request_reads_each_held_family_once_however_it_alternates(
     )[:2]
     sizes = [len(eval_catalogue.families.arcs[key].members) for key in (first, second)]
     decoded: list[str] = []
-    mirrored_arcs = bound_values.mirrored_arcs
+    mirrored_arcs = walked_members.mirrored_arcs
 
     def spy(dcid: str, *, catalogue: object) -> dict | None:
         decoded.append(dcid)
         return mirrored_arcs(dcid, catalogue=catalogue)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(bound_values, "mirrored_arcs", spy)
+    monkeypatch.setattr(walked_members, "mirrored_arcs", spy)
 
     with held_family_memo():
         read = [len(_held_members(key).arcs) for key in (first, second) * 3]

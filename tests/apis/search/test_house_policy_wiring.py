@@ -50,7 +50,7 @@ from dfo_apis.search.binding.binders.house_policy import shape_facts as policy_s
 from dfo_apis.search.binding.binders.jev import binder as jev_module
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import shape_vocabulary
+from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
@@ -428,7 +428,7 @@ def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape(
     written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
     The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
     the move binds both and narrows nothing out."""
-    # The old shape's family is held whole (`bound_values.held_family_exact`), so its
+    # The old shape's family is held whole (`walked_members.held_family_exact`), so its
     # taxonomy is the family's and grounding narrows a drafted set on it
     # (`bind.narrows_at`).
     monkeypatch.setattr(

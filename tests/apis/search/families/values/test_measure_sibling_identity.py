@@ -13,12 +13,15 @@ import rfc8785
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values import bound_values as bound_values_module
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
+    family_asserted_measure_axes,
+    mint_sibling_identity,
+)
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     elect_default_partition,
-    family_asserted_measure_axes,
     measure_axis_value,
-    mint_sibling_identity,
 )
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -223,6 +226,15 @@ def test_non_measure_slots_entities_and_window_are_byte_identical(monkeypatch) -
     monkeypatch.setattr(
         bound_values_module, "get_index", lambda: _index_with_sibling_row(material="Metal")
     )
+    monkeypatch.setattr(
+        measure_election, "get_index", lambda: _index_with_sibling_row(material="Metal")
+    )
+    monkeypatch.setattr(
+        measure_families, "get_index", lambda: _index_with_sibling_row(material="Metal")
+    )
+    monkeypatch.setattr(
+        walked_members, "get_index", lambda: _index_with_sibling_row(material="Metal")
+    )
 
     result = mint_sibling_identity(elected, _partition(material="Metal"), _AXES, ())
 
@@ -251,6 +263,21 @@ def test_sibling_mints_no_slot_for_an_axis_its_own_members_declare_that_elected_
     _, elected = _elected()
     monkeypatch.setattr(
         bound_values_module,
+        "get_index",
+        lambda: _index_with_sibling_row(material="Metal", gauge="Thin"),
+    )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index_with_sibling_row(material="Metal", gauge="Thin"),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index_with_sibling_row(material="Metal", gauge="Thin"),
+    )
+    monkeypatch.setattr(
+        walked_members,
         "get_index",
         lambda: _index_with_sibling_row(material="Metal", gauge="Thin"),
     )

@@ -27,16 +27,18 @@ from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER,
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     DefaultReading,
-    _HeldMembers,
     collapse_measure_families,
-    index_member_rows,
     price_basis_order,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingEvidence,
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    _HeldMembers,
+    index_member_rows,
 )
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution

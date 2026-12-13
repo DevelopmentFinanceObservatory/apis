@@ -12,7 +12,7 @@ from typing import Final, cast
 from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
-from dfo_apis.search.families.values.bound_values import declared_datasets
+from dfo_apis.search.families.values.measure_election import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.retrieval.clients.graph import (

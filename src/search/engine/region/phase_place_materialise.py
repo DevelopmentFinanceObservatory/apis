@@ -39,23 +39,27 @@ from dfo_apis.search.families.shape import (
     is_role_bearing,
 )
 from dfo_apis.search.families.values.bound_values import (
+    elected_role_class_shape,
+    on_elected_ratio_class,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
-    WalkedMembers,
     applies_value,
     bound_values_from_bindings,
-    canonical_pin_bindings,
-    elected_role_class_shape,
     entity_role_keys,
-    on_elected_ratio_class,
     shape_part_datasets,
-    shape_population_arcs,
     shape_query,
-    sole_shared_value,
-    spans_ratio_twins,
     without_values,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    canonical_pin_bindings,
+    sole_shared_value,
+    spans_ratio_twins,
 )
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
@@ -1801,7 +1805,7 @@ def _held_drafts(
     """Each reply or stray draft on a property `shape` declares, grounded on `shape`
     (`bind.grounded_drafts`), paired with values its taxonomy excludes: values grounding
     narrowed out of a set (`SlotBindingDraft.narrowed_out`), or all values of a draft that
-    no taxonomy value can apply to (`bound_values.applies_value`), leaving the slot to the
+    no taxonomy value can apply to (`measure_election.applies_value`), leaving the slot to the
     engine. These cases occur only where sets narrow during grounding (`bind.narrows_at`).
     Elsewhere, a population may lack a value without disproving it, so drafts stay as written
     and the alternate's walk decides."""
@@ -2525,7 +2529,7 @@ async def _unbind(
     """Unbind values of `unrealisable` (`unbind_unrealisable`) and settle the dataset the
     part is served from again under what remains, returning the refusal of a part no table
     then serves. The dataset is named from the bindings wherever the index decides the
-    part's membership (`bound_values.part_source`), and a query the index did not decide
+    part's membership (`measure_election.part_source`), and a query the index did not decide
     can be one it decides once a value on a property no index row declares is unbound.
     On a part a table serves, the query records no rating reads are read again over the
     bindings so settled (`_resettle_unbound_part`), as binding repair keeps them: "female"
@@ -2560,7 +2564,7 @@ def _narrowed_on_walked(
 ) -> tuple[list[SlotBindingDraft], WalkedMembers, dict[str, tuple[str, ...]]]:
     """`bindings` with each set of two or more values on a slot of `recalled`'s taxonomy
     narrowed to values present in the family settled by the walk
-    (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
+    (`walked_shape.sv_arc_facts`, `measure_election.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
     values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
     which on a shape whose sets narrow on the walk (`bind.narrows_at`) leaves a set

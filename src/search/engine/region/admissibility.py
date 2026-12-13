@@ -57,8 +57,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
-    shape_constraint_values,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.walked_members import (
+    shape_constraint_values,
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -223,7 +225,7 @@ def _unheld_pinned_codes(
 
     A shape the index includes has the codes of the rows its part may answer from, and any
     other shape the codes of its recalled members, the members bind and materialise read.
-    A measure axis's value is the measure election's (`bound_values.elect_measure_family`)
+    A measure axis's value is the measure election's (`measure_election.elect_measure_family`)
     and no pinned code."""
     vocabulary = shape_vocabulary(shape) - measure_axes
     return tuple(

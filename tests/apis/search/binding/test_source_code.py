@@ -43,16 +43,20 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import role_class
 from dfo_apis.search.families.values.bound_values import (
-    bind_member_values,
     on_ratio_class,
-    ratio_twins_of,
     served_members,
-    shape_five_tuple,
     shape_population_arcs,
-    shape_ratio_twins,
+)
+from dfo_apis.search.families.values.measure_families import (
+    shape_five_tuple,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    bind_member_values,
+    ratio_twins_of,
+    shape_ratio_twins,
 )
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -1754,7 +1758,7 @@ def test_a_ratio_family_elects_one_class_whatever_recall_and_the_catalogue_hold(
     recalled, held, bind_catalogue, monkeypatch
 ):
     """With the creditor open, DT.CUR.USDL.ZS elects the share by creditor over the index
-    rows of its ratio family (`bound_values._elected_ratio_class`), so the identity names
+    rows of its ratio family (`walked_members._elected_ratio_class`), so the identity names
     the by-creditor PPG stock and the mint serves the share by creditor whichever of the
     code's shares recall returned and whether or not the catalogue holds the by-creditor
     class's family."""
@@ -2064,7 +2068,7 @@ _DAC2A_SHARE = f"Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal_A
 
 def test_a_ratio_over_a_subject_only_denominator_keeps_its_own(bind_catalogue):
     """DAC2a's share of the recipient's GNI divides by a denominator that declares no
-    roles, so its share is of no ratio family (`bound_values.ratio_twins_of`): it derives
+    roles, so its share is of no ratio family (`walked_members.ratio_twins_of`): it derives
     its own shape over GNI with no twin families."""
     nodes = {
         _DAC2A_SHARE: {

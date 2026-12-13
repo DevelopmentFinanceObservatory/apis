@@ -27,7 +27,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
-from dfo_apis.search.families.values.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.families.values.measure_families import MEASURE_AXIS_SHAPE_FIELDS
 from dfo_apis.search.models.doors.request import (
     PartOrigin,
 )
@@ -378,7 +379,7 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
       the side of each whole population it named.
     - each side `spec` reads whole that it named nothing on, with the totals bound there
       (`whole_sides_of`), and the dataset the code index elects for `spec`'s family
-      (`bound_values.identity_dataset`).
+      (`measure_election.identity_dataset`).
     - each set the question named whose every member a role binds beside other places
       (`ResolvedSpec.named_sets`), with the members it named individually;
     - each whole population a text named, the place it named without a direction that the

@@ -320,12 +320,12 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_family_memo() -> Iterator[None]:
-    """Start each test with no index family memoised (`bound_values._resolved_family`), so a
+    """Start each test with no index family memoised (`measure_families._resolved_family`), so a
     test that replaces `index_family` reads its own families. A run that never imported the
     module holds no memo, and installs without the engine extras cannot import it."""
-    bound_values = sys.modules.get("dfo_apis.search.families.values.bound_values")
-    if bound_values is not None:
-        bound_values.clear_family_memo()
+    measure_families = sys.modules.get("dfo_apis.search.families.values.measure_families")
+    if measure_families is not None:
+        measure_families.clear_family_memo()
     yield
 
 

@@ -14,19 +14,23 @@ from typing import NamedTuple, cast
 
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import (
-    MeasureFamilyCacheKey,
-    MeasurePartition,
-    OpenAxisFact,
-    apply_declaration_version,
-    apply_slot_expansions,
+from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
-    observed_measure_family,
     served_open_axes,
     shape_query,
     slot_expansions,
 )
+from dfo_apis.search.families.values.measure_families import (
+    MeasureFamilyCacheKey,
+    MeasurePartition,
+    OpenAxisFact,
+    observed_measure_family,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )

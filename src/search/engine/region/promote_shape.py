@@ -16,7 +16,11 @@ from dfo_apis.search.families.series.facts import (
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.bound_values import (
     elected_role_class_shape,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
+)
+from dfo_apis.search.families.values.walked_members import (
     walked_family_label,
 )
 from dfo_apis.search.retrieval.graph_reads.derive import (

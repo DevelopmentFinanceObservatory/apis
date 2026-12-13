@@ -6,7 +6,7 @@ import gc
 
 import pytest
 
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     _index_five_tuples,
     _index_five_tuples_cache,
 )

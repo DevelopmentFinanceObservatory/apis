@@ -34,9 +34,13 @@ from typing import Literal, cast
 
 from dfo_apis.search.families.values.bound_values import (
     declared_role_signature,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
     index_decides_membership,
-    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_families import (
     synthetic_shape_for_identity,
 )
 from dfo_apis.search.models.terms.identity import (

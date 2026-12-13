@@ -68,7 +68,7 @@ from dfo_apis.search.binding.binders.jev.request import (
     word_positions,
 )
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.bound_values import bound_values_from_bindings
+from dfo_apis.search.families.values.measure_election import bound_values_from_bindings
 from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingEvidence,
     DraftBindingKind,
@@ -1016,7 +1016,7 @@ def _span_owned(
     phrase.
 
     A member has a slot when it asserts one of its kept values, widened as the engine
-    widens a bound value (`bound_values.bound_values_from_bindings`). A member silent on
+    widens a bound value (`measure_election.bound_values_from_bindings`). A member silent on
     the property contains none. `population` is None when the shape has no complete member
     population (`jev.member_population`): no claim then narrows nothing, since one dropped
     from a sample could match a member outside it.

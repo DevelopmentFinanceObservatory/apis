@@ -58,31 +58,37 @@ from dfo_apis.search.families.shape import (
     role_names_by_axis,
 )
 from dfo_apis.search.families.values.bound_values import (
+    elected_role_class_shape,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     PartNotServed,
     RoleKeys,
     SeriesRows,
-    bind_shared_values,
     bound_source,
     bound_values_from_bindings,
-    canonical_pin_bindings,
-    canonicalise_identity,
-    elected_role_class_shape,
     entity_role_keys,
     identity_dataset,
     identity_query,
-    index_member_rows,
     part_datasets,
     part_source,
     refuse_source_outside_family,
-    shape_datasets,
-    shape_invariants,
-    shape_member_facts,
     shape_query,
     source_binding,
-    stated_members,
+)
+from dfo_apis.search.families.values.measure_families import (
+    shape_datasets,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    bind_shared_values,
+    canonical_pin_bindings,
+    canonicalise_identity,
+    index_member_rows,
+    shape_invariants,
+    stated_members,
 )
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,

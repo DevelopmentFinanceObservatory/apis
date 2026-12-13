@@ -1362,11 +1362,13 @@ def test_a_narrowed_part_whose_walk_settles_another_query_raises(bind_catalogue)
     serves, so assembling the answer raises; a walk of the identity's own query passes."""
     from types import SimpleNamespace
 
-    from dfo_apis.search.families.values.bound_values import (
+    from dfo_apis.search.families.values.measure_election import (
         StatedMembers,
-        WalkedMembers,
         identity_query,
         walk_key,
+    )
+    from dfo_apis.search.families.values.walked_members import (
+        WalkedMembers,
     )
     from search.engine.region.grounding import check_breakdown_settled
 

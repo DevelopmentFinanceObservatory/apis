@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
-from dfo_apis.search.families.values.bound_values import OpenAxisFact, open_constraint_axes
+from dfo_apis.search.families.values.measure_families import OpenAxisFact, open_constraint_axes
 from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.plan import render_sentence

@@ -11,7 +11,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
-from dfo_apis.search.families.values.bound_values import MeasurePartition, measure_family_partitions
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    measure_family_partitions,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

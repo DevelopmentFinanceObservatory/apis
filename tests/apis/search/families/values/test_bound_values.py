@@ -10,10 +10,12 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.families.values import bound_values
-from dfo_apis.search.families.values.bound_values import (
-    _resolved_family,
+from dfo_apis.search.families.values import bound_values, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
+)
+from dfo_apis.search.families.values.measure_families import (
+    _resolved_family,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingEvidence,
@@ -218,7 +220,7 @@ def test_an_unbound_slot_no_row_declares_shares_the_familys_memo_entry():
 def test_the_family_memo_holds_at_most_its_row_bound(monkeypatch, headroom, between, kept):
     """With room for 15 rows the education family stays memoised. A bound below its size
     keeps it out, and a later one-row family evicts it."""
-    monkeypatch.setattr(bound_values, "_FAMILY_CACHE_ROWS", 15 + headroom)
+    monkeypatch.setattr(measure_families, "_FAMILY_CACHE_ROWS", 15 + headroom)
     index = get_index()
 
     first = _resolved_family(index, _EDU_ODA)
@@ -239,7 +241,7 @@ def test_a_memo_key_has_a_fixed_size_and_one_entry_per_query():
 
     first = _resolved_family(index, _EDU_ODA)
     second = _resolved_family(index, _EDU_ODA_PROJECTS)
-    memo = bound_values._index_family_cache[id(index)]
+    memo = measure_families._index_family_cache[id(index)]
 
     assert first is not second
     assert len(memo.families) == 2
@@ -290,11 +292,11 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     for cache in (
         members.five_tuple_rows_cache,
         members.five_tuple_facts_cache,
-        bound_values._index_five_tuples_cache,
+        measure_families._index_five_tuples_cache,
     ):
         cache.pop(id(index), None)
 
-    bound_values.prepare_index_views()
+    walked_members.prepare_index_views()
 
     def scan(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("a prepared view scanned the index")
@@ -302,8 +304,10 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     monkeypatch.setattr(members, "row_five_tuple", scan)
     monkeypatch.setattr(members, "role_class_facts", scan)
     monkeypatch.setattr(bound_values, "IndexMemberFacts", scan)
+    monkeypatch.setattr(measure_families, "IndexMemberFacts", scan)
+    monkeypatch.setattr(walked_members, "IndexMemberFacts", scan)
     five_tuples = list(members.five_tuple_row_index(index).rows)
     assert five_tuples
     for five_tuple in five_tuples:
         members.five_tuple_facts(index, five_tuple)
-    assert bound_values._index_five_tuples(index)
+    assert measure_families._index_five_tuples(index)

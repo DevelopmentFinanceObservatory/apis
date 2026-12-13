@@ -19,7 +19,7 @@ A question can also name the denominator itself ("debt to GDP"). The quantity re
 (`NamedDenominator`), and
 `check_denominator` checks the elected shape against it.
 
-A role class of a ratio family (`bound_values.ratio_twins_of`) divides by its family's
+A role class of a ratio family (`walked_members.ratio_twins_of`) divides by its family's
 base (`denominator_base`): the share by creditor of the by-creditor PPG debt stock and the
 share of the PPG debt stock are two classes of one family, so they divide by one base.
 `denominator_meaning`, the kinds lookup of `normalisation_class` and `check_denominator`
@@ -46,7 +46,8 @@ from dfo_apis.search.families.shape import (
     is_role_bearing,
     measures_count,
 )
-from dfo_apis.search.families.values.bound_values import ratio_twins_of, shape_five_tuple
+from dfo_apis.search.families.values.measure_families import shape_five_tuple
+from dfo_apis.search.families.values.walked_members import ratio_twins_of
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
@@ -89,7 +90,7 @@ def shape_denominator_kind(shape: ShapeDraft) -> DenominatorKind | None:
 
 def denominator_base(shape: ShapeDraft) -> str | None:
     """The denominator `shape` divides by as its ratio family's base: for a role-bearing
-    shape whose five-tuple is a class of a ratio family (`bound_values.ratio_twins_of`), the
+    shape whose five-tuple is a class of a ratio family (`walked_members.ratio_twins_of`), the
     base class's denominator, else the shape's arc. The share by creditor of the
     by-creditor PPG stock has the PPG stock as its base. When the index cannot validate
     a ratio family for a by-creditor stock, the shape uses its denominator."""

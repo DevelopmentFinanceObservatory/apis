@@ -14,13 +14,17 @@ from dfo_apis.search.families.series.member_facts import (
 from dfo_apis.search.families.series.member_order import _bind_aware_order
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
-    bound_values_from_bindings,
     declared_role_signature,
+    shape_member_facts,
+    undeclared_bound_roles,
+)
+from dfo_apis.search.families.values.measure_election import (
+    bound_values_from_bindings,
+    shape_query,
+)
+from dfo_apis.search.families.values.walked_members import (
     held_family_exact,
     index_open_role_keys,
-    shape_member_facts,
-    shape_query,
-    undeclared_bound_roles,
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong

@@ -16,9 +16,12 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values import bound_values as bound_values_module
-from dfo_apis.search.families.values.bound_values import (
-    elect_default_partition,
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    elect_default_partition,
     measure_family_partitions,
 )
 from dfo_apis.search.models.doors.request import (
@@ -434,6 +437,9 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     target_dcid = net_partition.members[0]
 
     monkeypatch.setattr(bound_values_module, "get_index", lambda: _augmented_index(target_dcid))
+    monkeypatch.setattr(measure_election, "get_index", lambda: _augmented_index(target_dcid))
+    monkeypatch.setattr(measure_families, "get_index", lambda: _augmented_index(target_dcid))
+    monkeypatch.setattr(walked_members, "get_index", lambda: _augmented_index(target_dcid))
 
     _, elected_identity = _elected_identity()
     alternatives, _ = _measure_alternatives(elected_identity, election.elected, election.siblings)

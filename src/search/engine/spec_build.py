@@ -30,21 +30,25 @@ from dfo_apis.search.families.shape import (
     identity_shape_for,
     is_ratio_backed_sv,
 )
-from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
+from dfo_apis.search.families.values.measure_election import (
     StatedMembers,
-    WalkedMembers,
-    apply_slot_summability,
     bound_source,
     identity_dataset,
-    label_for_partition,
     measure_without_price_basis,
     mint_sibling_identity,
     price_basis_sibling,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    label_for_partition,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    apply_slot_summability,
     spans_ratio_twins,
     stated_members,
 )
-from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
@@ -171,7 +175,8 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
-    from dfo_apis.search.families.values.bound_values import OpenAxisFact, ServedRows
+    from dfo_apis.search.families.values.measure_election import ServedRows
+    from dfo_apis.search.families.values.measure_families import OpenAxisFact
     from dfo_apis.search.models.spec.spec import (  # circular at runtime, safe under TYPE_CHECKING
         Spec,
         SpecAlternativeMeasure,
@@ -693,7 +698,7 @@ def build_shape_model(
 
     A shape for an answer (``members`` given) names one denominator: the role-class
     election resolves a shape spanning a ratio's denominator twins
-    (`bound_values.spans_ratio_twins`) to one before any identity is built from it.
+    (`walked_members.spans_ratio_twins`) to one before any identity is built from it.
     """
     assert members is None or not spans_ratio_twins(shape_draft), (
         f"shape {shape_draft.shape_id!r} spans ratio twins; no identity names one denominator"

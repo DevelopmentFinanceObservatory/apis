@@ -28,7 +28,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.search.families.values.bound_values import apply_slot_summability
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.walked_members import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars
 from dfo_apis.search.scope.composite import _stat_vars, served_components
@@ -208,6 +209,9 @@ def test_search_summable_equals_the_mints_sum_outcome(
         else get_index()
     )
     monkeypatch.setattr(bound_values_module, "get_index", lambda: code_index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: code_index)
+    monkeypatch.setattr(measure_families, "get_index", lambda: code_index)
+    monkeypatch.setattr(walked_members, "get_index", lambda: code_index)
 
     elected, members, summed = _mint_sum(identity, code_index=code_index)
     flags = _search_summable(identity)

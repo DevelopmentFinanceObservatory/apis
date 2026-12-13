@@ -128,7 +128,7 @@ class Materialised:
     # region pipeline surfaces the retained index roles as unverified.
     role_declaration_unverified: bool = False
     # Role path: the members are recalled ones the mint's member walk did not settle
-    # (`bound_values.MembershipAuthority`). Set on an alternate's result. The region
+    # (`walked_members.MembershipAuthority`). Set on an alternate's result. The region
     # pipeline surfaces it as a warning.
     membership_unverified: bool = False
     # Standard plural probes: each entity's confirmed facets, before facet

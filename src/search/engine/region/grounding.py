@@ -24,20 +24,26 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
-    WalkedMembers,
-    apply_declaration_version,
-    apply_slot_expansions,
     elected_role_class_shape,
-    entity_role_keys,
     five_tuple_member_facts,
-    identity_query,
-    index_carries_shape,
-    served_open_axes,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    entity_role_keys,
+    identity_query,
+    served_open_axes,
     shape_query,
     slot_expansions,
 )
+from dfo_apis.search.families.values.measure_families import (
+    index_carries_shape,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    apply_declaration_version,
+    apply_slot_expansions,
+)
 from dfo_apis.search.models.doors.request import (
     Operation,
 )
@@ -565,7 +571,7 @@ def check_breakdown_settled(shape: ShapeDraft, walked: WalkedMembers | None, spe
 
 def membership_unverified_warning() -> Warning:
     """Describe an answer that reads recalled members the mint's member walk did not settle
-    (`bound_values.MembershipAuthority`)."""
+    (`walked_members.MembershipAuthority`)."""
     return Warning(
         code=MEMBERSHIP_UNVERIFIED,
         severity="warn",

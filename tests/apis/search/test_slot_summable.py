@@ -9,13 +9,16 @@ import pytest
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import collapse_axes
-from dfo_apis.search.families.values.bound_values import (
-    apply_slot_expansions,
-    apply_slot_summability,
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
+from dfo_apis.search.families.values.measure_election import (
     identity_dataset,
     slot_expansions,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_slot_expansions,
+    apply_slot_summability,
+)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -193,6 +196,9 @@ class TestApplySlotSummability:
             ),
         )
         monkeypatch.setattr(bound_values_module, "get_index", lambda: edited)
+        monkeypatch.setattr(measure_election, "get_index", lambda: edited)
+        monkeypatch.setattr(measure_families, "get_index", lambda: edited)
+        monkeypatch.setattr(walked_members, "get_index", lambda: edited)
         imputed = imputed_education_aid_identity()
         crs = education_aid_identity()
 
@@ -262,6 +268,9 @@ class TestAgreesWithGroupby:
             ),
         )
         monkeypatch.setattr(bound_values_module, "get_index", lambda: edited)
+        monkeypatch.setattr(measure_election, "get_index", lambda: edited)
+        monkeypatch.setattr(measure_families, "get_index", lambda: edited)
+        monkeypatch.setattr(walked_members, "get_index", lambda: edited)
         declarations = edited.declarations
         document = education_aid_identity()
         document["slots"].append(

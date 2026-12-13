@@ -7,14 +7,18 @@ from typing import cast
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import is_role_bearing
-from dfo_apis.search.families.values.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
+from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
-    observed_measure_family,
     served_open_axes,
     shape_query,
     slot_expansions,
+)
+from dfo_apis.search.families.values.measure_families import (
+    observed_measure_family,
+)
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,

@@ -8,8 +8,8 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values import bound_values
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values import measure_families
+from dfo_apis.search.families.values.measure_families import (
     measure_family_cache_key,
     measure_family_partitions,
     observed_measure_family,
@@ -65,9 +65,9 @@ def test_without_a_cache_the_index_keeps_each_family_until_an_input_differs(monk
     axes = get_measure_index().axes
     shape = _crs_shape()
     reads: list[object] = []
-    uncached = bound_values._measure_family_partitions_uncached
+    uncached = measure_families._measure_family_partitions_uncached
     monkeypatch.setattr(
-        bound_values,
+        measure_families,
         "_measure_family_partitions_uncached",
         lambda *args: reads.append(args[3]) or uncached(*args),
     )
@@ -212,14 +212,14 @@ def test_disagreeing_members_publish_none_without_ever_populating_the_cache():
 
 def test_the_index_memo_keeps_the_most_recently_read_families(monkeypatch):
     """A family read again outlives one read once before it."""
-    monkeypatch.setattr(bound_values, "_MEASURE_FAMILY_MEMO_ENTRIES", 2)
+    monkeypatch.setattr(measure_families, "_MEASURE_FAMILY_MEMO_ENTRIES", 2)
     index = copy.copy(get_index())
     axes = get_measure_index().axes
     shape = _crs_shape()
     reads: list[object] = []
-    uncached = bound_values._measure_family_partitions_uncached
+    uncached = measure_families._measure_family_partitions_uncached
     monkeypatch.setattr(
-        bound_values,
+        measure_families,
         "_measure_family_partitions_uncached",
         lambda *args: reads.append(args[3]) or uncached(*args),
     )
@@ -241,15 +241,17 @@ def test_a_shape_of_index_rows_reads_no_members_constraint_properties(monkeypatc
     member's constraint properties only for a member that is no index row of its family."""
     index = get_index()
     shape = _crs_shape()
-    family = bound_values.shape_family(shape, index)
+    family = measure_families.shape_family(shape, index)
     assert family is not None
     members = dataclasses.replace(shape, sv_arc_facts={row.dcid: {} for row in family.rows[:500]})
     parsed: list[str] = []
-    dcids_for = bound_values._dcids_for
+    dcids_for = measure_families._dcids_for
     monkeypatch.setattr(
-        bound_values, "_dcids_for", lambda arcs, prop: parsed.append(prop) or dcids_for(arcs, prop)
+        measure_families,
+        "_dcids_for",
+        lambda arcs, prop: parsed.append(prop) or dcids_for(arcs, prop),
     )
 
-    assert bound_values.index_carries_shape(members, index)
-    assert bound_values.shape_family(members, index) is family
+    assert measure_families.index_carries_shape(members, index)
+    assert measure_families.shape_family(members, index) is family
     assert parsed == []

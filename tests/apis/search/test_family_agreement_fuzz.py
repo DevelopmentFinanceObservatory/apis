@@ -39,22 +39,28 @@ from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible, SpecNotExportable
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
-    ResubmitWalk,
     RoleClassWalks,
-    canonicalise_identity,
     elected_role_class_shape,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_dataset,
     identity_query,
     index_decides_membership,
-    measure_family_partitions,
     refuse_source_outside_family,
-    shape_member_facts,
     shape_query,
     source_binding,
-    stated_members,
+)
+from dfo_apis.search.families.values.measure_families import (
+    measure_family_partitions,
     synthetic_shape_for_identity,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    ResubmitWalk,
+    canonicalise_identity,
+    stated_members,
+)
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

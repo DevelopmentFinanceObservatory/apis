@@ -37,7 +37,7 @@ import rfc8785
 from pydantic import JsonValue
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.families.values.bound_values import identity_query
+from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
 from dfo_data_tools.indexes.binding.release import served_content_key

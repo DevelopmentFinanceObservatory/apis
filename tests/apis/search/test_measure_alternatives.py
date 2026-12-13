@@ -10,7 +10,7 @@ import pytest
 import search.engine.spec_build as spec_build_module
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.families.values.bound_values import (
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     measure_axis_value,
     sibling_partitions,

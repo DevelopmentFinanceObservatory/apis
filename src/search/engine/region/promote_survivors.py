@@ -5,7 +5,7 @@ survivor set from the elected members (region/resubmit_promote.py).
 from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.values.bound_values import members_by_value
+from dfo_apis.search.families.values.measure_election import members_by_value
 from search.engine.envelope import now_ms
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult

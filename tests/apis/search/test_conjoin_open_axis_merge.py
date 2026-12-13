@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.families.values.bound_values import OpenAxisFact
+from dfo_apis.search.families.values.measure_families import OpenAxisFact
 from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.same_shape import collapse_same_shape
 from tests.apis.search.support._conjoin_fixtures import region_result

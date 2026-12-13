@@ -100,7 +100,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
 from dfo_apis.search.families.identity_edit import composite_table_identity
-from dfo_apis.search.families.values.bound_values import identity_dataset
+from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,

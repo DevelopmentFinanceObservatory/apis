@@ -1,6 +1,6 @@
 """IDS flows share CRS's `FinancialFlow/amount/measuredValue/Nominal` five-tuple but are
 not code-index rows. The index decides a member only when its constraint keys cover an index
-row (`bound_values.member_family`), and an identity only when its slot keys do
+row (`walked_members.member_family`), and an identity only when its slot keys do
 (`index_covers_slot_keys`), so an IDS pool reads its own arcs: its taxonomy, its resubmit's
 walked members, its bind prompt, and its options population."""
 
@@ -17,17 +17,24 @@ from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.series.facts import FiveTuple as ShapeFiveTuple
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.bound_values import (
-    ResubmitWalk,
     RoleClassWalks,
-    collapse_measure_families,
     elect_five_tuple_family,
-    elect_measure_family,
     held_codes,
+)
+from dfo_apis.search.families.values.measure_election import (
+    elect_measure_family,
     identity_query,
-    index_carries_shape,
-    query_phrases_read,
     shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    collapse_measure_families,
+    index_carries_shape,
+)
+from dfo_apis.search.families.values.walked_members import (
+    ResubmitWalk,
+    query_phrases_read,
 )
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
@@ -565,12 +572,18 @@ def test_an_ids_identity_elects_its_listed_members_without_walking_the_graph(mon
     with bound_release(origin_release({})):
         listing = _index_listing(listed)
         monkeypatch.setattr(bound_values_module, "get_index", lambda: listing)
+        monkeypatch.setattr(measure_election, "get_index", lambda: listing)
+        monkeypatch.setattr(measure_families, "get_index", lambda: listing)
+        monkeypatch.setattr(walked_members, "get_index", lambda: listing)
         state = _promote_state(graph, slots)
         _phase_validate(state)
         assert _elected_members(state) == [_IDS_DEBT_SERVICE]
 
         unlisted = _index_listing()
         monkeypatch.setattr(bound_values_module, "get_index", lambda: unlisted)
+        monkeypatch.setattr(measure_election, "get_index", lambda: unlisted)
+        monkeypatch.setattr(measure_families, "get_index", lambda: unlisted)
+        monkeypatch.setattr(walked_members, "get_index", lambda: unlisted)
         walked = _promote_state(graph, slots)
         _phase_validate(walked)
         assert not isinstance(_elected_members(walked), list)

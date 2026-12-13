@@ -7,6 +7,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
@@ -356,6 +357,21 @@ def test_a_population_over_five_thousand_members_refreshes_its_roles(monkeypatch
         "get_index",
         lambda: _wide_index(members=members),
     )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _wide_index(members=members),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _wide_index(members=members),
+    )
+    monkeypatch.setattr(
+        walked_members,
+        "get_index",
+        lambda: _wide_index(members=members),
+    )
     shape = _wide_shape(members)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -477,6 +493,21 @@ def test_an_index_row_whose_live_roles_moved_on_is_dropped(monkeypatch) -> None:
         "get_index",
         lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
     )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        walked_members,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
     shape = _index_shape()
     sdmx = _sdmx(_SV_INDEX)
 
@@ -494,6 +525,21 @@ def test_an_index_row_whose_live_roles_still_declare_the_bound_role_survives(
     """A refreshed member declaring both bound roles confirms as verified."""
     monkeypatch.setattr(
         bound_values_module,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        walked_members,
         "get_index",
         lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
     )
@@ -522,6 +568,21 @@ def test_a_failed_refresh_keeps_the_row_and_reports_it_unverified(monkeypatch) -
     """A failed refresh keeps the frozen member and marks its roles unverified."""
     monkeypatch.setattr(
         bound_values_module,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        walked_members,
         "get_index",
         lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
     )
@@ -589,6 +650,21 @@ def test_the_refresh_reads_after_the_bound_value_filter_narrows_the_population(
     answer can actually serve."""
     monkeypatch.setattr(
         bound_values_module,
+        "get_index",
+        lambda: _index_with_purpose(),
+    )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index_with_purpose(),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index_with_purpose(),
+    )
+    monkeypatch.setattr(
+        walked_members,
         "get_index",
         lambda: _index_with_purpose(),
     )
@@ -737,6 +813,21 @@ def test_a_refreshed_members_new_alias_is_queried_under_it_and_survives(monkeypa
         "get_index",
         lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
     )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
+    monkeypatch.setattr(
+        walked_members,
+        "get_index",
+        lambda: _index(observation_properties=("financingProvider", "financingRecipient")),
+    )
     shape = _index_shape()
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -827,6 +918,30 @@ def test_refreshed_members_disagreeing_on_role_names_report_role_signature_incom
     matches."""
     monkeypatch.setattr(
         bound_values_module,
+        "get_index",
+        lambda: _two_member_index(
+            first=("financingProvider", "financingRecipient"),
+            second=("financingProvider", "financingRecipient"),
+        ),
+    )
+    monkeypatch.setattr(
+        measure_election,
+        "get_index",
+        lambda: _two_member_index(
+            first=("financingProvider", "financingRecipient"),
+            second=("financingProvider", "financingRecipient"),
+        ),
+    )
+    monkeypatch.setattr(
+        measure_families,
+        "get_index",
+        lambda: _two_member_index(
+            first=("financingProvider", "financingRecipient"),
+            second=("financingProvider", "financingRecipient"),
+        ),
+    )
+    monkeypatch.setattr(
+        walked_members,
         "get_index",
         lambda: _two_member_index(
             first=("financingProvider", "financingRecipient"),

@@ -29,28 +29,34 @@ from dfo_apis.search.binding.binders.house_policy import slot_values
 from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
+    identity_member_facts,
+    read_held_families,
+    shape_for_part,
+)
+from dfo_apis.search.families.values.measure_election import (
     PartNotServed,
     RoleKeys,
     _collapse_bindings,
-    bind_member_values,
-    bind_shared_values,
-    canonical_pin_bindings,
     elect_measure_family,
-    identity_member_facts,
     named_scope,
     part_source,
-    read_held_families,
-    shape_datasets,
-    shape_for_part,
-    shape_invariants,
     shape_part_datasets,
     shape_query,
-    sole_shared_value,
     without_values,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    shape_datasets,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    bind_member_values,
+    bind_shared_values,
+    canonical_pin_bindings,
+    shape_invariants,
+    sole_shared_value,
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
@@ -1345,13 +1351,13 @@ def _name_served_dataset(
 ) -> ShapeDraft:
     """`shape`, the elected shape, naming the dataset the part is served from under
     `bindings`, where it names none and its unnamed identity would resolve to another
-    dataset at the mint (`bound_values.part_source`): a part excluding the table that would
+    dataset at the mint (`measure_election.part_source`): a part excluding the table that would
     serve, or a shape whose slot keys select a different family. `role_keys` gives
     the query's role keys, read where several tables could serve. Otherwise `shape` as
     candidacy stamped it, and the part mints the plain question's identity. An alternate is
     named the same way under its bindings when it is settled (`settle_shape`).
 
-    Raises `bound_values.PartNotServed` when no table the part may answer the shape from,
+    Raises `measure_election.PartNotServed` when no table the part may answer the shape from,
     the one it names included, has a row matching `bindings` together.
     """
     source = part_source(shape, bindings, role_keys, scope=state.scope)
@@ -1377,7 +1383,7 @@ def _served(
 ) -> tuple[ShapeDraft, list[SlotBindingDraft]]:
     """The elected shape naming the dataset the part is served from under `bindings`
     (`_name_served_dataset`), with `bindings` in that dataset's canonical form where the
-    shape named none before (`canonical_pin_bindings`). Raises `bound_values.PartNotServed`
+    shape named none before (`canonical_pin_bindings`). Raises `measure_election.PartNotServed`
     as `_name_served_dataset` does."""
     served = _name_served_dataset(state, shape, bindings, lambda: role_keys)
     if shape.named_dataset is None and served.named_dataset is not None:
@@ -2073,7 +2079,7 @@ class _SettledBindings:
     shape: ShapeDraft
     # Whether a table of the part has a row for `bindings` together.
     served: bool
-    # The measure election (`bound_values.elect_measure_family`): the properties it forced,
+    # The measure election (`measure_election.elect_measure_family`): the properties it forced,
     # the open axes the elected measure's members do not declare, and the partition.
     measure_forced: frozenset[str]
     measure_dropped_axes: tuple[str, ...]

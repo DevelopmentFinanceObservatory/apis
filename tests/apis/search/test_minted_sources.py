@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
-from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values import measure_election, measure_families
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
@@ -685,16 +685,17 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The first menu builds each other dataset's rows once (`build_target_rows`), each
-    served family's antichain (`bound_values._family_served`) and each member set's held
-    codes (`bound_values._members_held_codes`); a second menu of the same release builds
+    served family's antichain (`measure_election._family_served`) and each member set's held
+    codes (`measure_families._members_held_codes`); a second menu of the same release builds
     none of them and mints the same rows."""
     origin = _ORIGINS["oda-to-kenya"]()
     monkeypatch.setattr(mint_module, "_TARGET_ROWS", weakref.WeakKeyDictionary())
-    monkeypatch.setattr(bound_values, "_served_cache", {})
+    monkeypatch.setattr(measure_families, "_served_cache", {})
+    monkeypatch.setattr(measure_election, "_served_cache", {})
     monkeypatch.setattr(
-        bound_values,
+        measure_families,
         "_held_codes_memo",
-        per_index(lambda _index: LruMemo(bound_values._HELD_CODES_SIZE)),
+        per_index(lambda _index: LruMemo(measure_families._HELD_CODES_SIZE)),
     )
     built: list[str] = []
 
@@ -708,8 +709,8 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
         monkeypatch.setattr(module, name, counted)
 
     counting(mint_module, "build_target_rows")
-    counting(bound_values, "antichain_minimal_rows")
-    counting(bound_values, "rows_held_codes")
+    counting(measure_election, "antichain_minimal_rows")
+    counting(measure_families, "rows_held_codes")
 
     first = _menu(origin)
     assert sorted(set(built)) == ["antichain_minimal_rows", "build_target_rows", "rows_held_codes"]
@@ -717,7 +718,7 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
     built.clear()
     assert _menu(origin) == first
     assert built == []
-    bound_values.clear_family_memo()
+    measure_families.clear_family_memo()
     assert _menu(origin) == first
     assert "rows_held_codes" in built
 

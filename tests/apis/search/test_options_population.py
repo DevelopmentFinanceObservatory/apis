@@ -9,6 +9,7 @@ import time
 import pytest
 
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -563,6 +564,9 @@ def ids_index(
 
 def use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
+    monkeypatch.setattr(measure_families, "get_index", lambda: index)
+    monkeypatch.setattr(walked_members, "get_index", lambda: index)
     monkeypatch.setattr(population_module, "get_index", lambda: index)
 
 

@@ -17,7 +17,7 @@ from dfo_apis.search.binding.bind import (
 )
 from dfo_apis.search.binding.bind_repair import _label_named_in_text
 from dfo_apis.search.binding.binders.base import PolicyContractError
-from dfo_apis.search.families.values.bound_values import pair_datasets
+from dfo_apis.search.families.values.measure_election import pair_datasets
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )

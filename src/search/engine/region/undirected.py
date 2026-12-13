@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from dfo_apis.search.families.values.bound_values import shape_part_datasets
+from dfo_apis.search.families.values.measure_election import shape_part_datasets
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading, UndirectedRule
 from dfo_apis.search.scope.axes.region import policy_members
 from dfo_data_tools.indexes.code_index.model.declarations import TOTAL_GROUPS

@@ -8,14 +8,18 @@ from typing import cast
 from dfo_apis.search.families.series.facts import _value_for, read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.group_ids import group_shape_id
+from dfo_apis.search.families.values.measure_election import (
     elect_measure_family,
     identity_names_measure_family,
     identity_query,
     index_decides_membership,
-    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_families import (
     synthetic_shape_for_identity,
 )
-from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
 from dfo_apis.search.models.terms.identity import IdentityShapeSchema

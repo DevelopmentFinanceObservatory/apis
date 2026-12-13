@@ -25,12 +25,16 @@ from typing import Literal, cast, get_args
 from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.families.values.bound_values import (
+    served_members,
+)
+from dfo_apis.search.families.values.measure_election import (
+    identity_dataset,
+)
+from dfo_apis.search.families.values.measure_families import (
     MEASURE_AXIS_SHAPE_FIELDS,
     MeasurePartition,
     elect_default_partition,
-    identity_dataset,
     measure_axis_value,
-    served_members,
 )
 from dfo_apis.search.models.doors.request import (
     MAX_ORIGIN_OFFERS,

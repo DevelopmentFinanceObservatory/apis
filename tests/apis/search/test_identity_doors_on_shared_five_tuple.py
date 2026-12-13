@@ -17,9 +17,14 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.values import bound_values as bound_values_module
-from dfo_apis.search.families.values.bound_values import (
-    canonicalise_identity,
+from dfo_apis.search.families.values import measure_election as measure_election_module
+from dfo_apis.search.families.values import measure_families as measure_families_module
+from dfo_apis.search.families.values import walked_members as walked_members_module
+from dfo_apis.search.families.values.measure_election import (
     refuse_source_outside_family,
+)
+from dfo_apis.search.families.values.walked_members import (
+    canonicalise_identity,
 )
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_apis.search.models.spec.spec_id import mint_identity
@@ -147,7 +152,13 @@ _RESUBMIT_POINTER = "/input/identity/facets/provenance"
 def index(monkeypatch) -> CodeIndex:
     """`_index` wherever the options door and the resubmit read the fixture index."""
     index = _index()
-    for module in (bound_values_module, population_module):
+    for module in (
+        bound_values_module,
+        measure_election_module,
+        measure_families_module,
+        walked_members_module,
+        population_module,
+    ):
         monkeypatch.setattr(module, "get_index", lambda: index)
     return index
 

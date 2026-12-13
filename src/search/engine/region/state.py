@@ -27,21 +27,27 @@ from dfo_apis.search.families.places.place import ConsultedPresence, read_defaul
 from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
-    MeasurePartition,
     RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
     held_codes,
-    identity_query,
-    index_decides_membership,
-    query_bound_values,
     query_members,
     shape_member_facts,
     shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
+    identity_query,
+    index_decides_membership,
     shape_query,
     shape_vocabulary,
 )
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    query_bound_values,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+)
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,
@@ -231,7 +237,7 @@ __all__ = [
 ]
 
 
-# A served measure partition and its sibling partitions (`bound_values.observed_measure_family`).
+# A served measure partition and its sibling partitions (`measure_families.observed_measure_family`).
 type MeasureFamily = tuple[MeasurePartition | None, tuple[MeasurePartition, ...]]
 
 
@@ -1517,10 +1523,10 @@ class ResolveState:
     # Open constraint axes the elected measure's members do not declare. Added to
     # `inapplicable_slots` because they are absent from the shape's slot keys.
     measure_dropped_axes: tuple[str, ...] = ()
-    # The bind-time measure election (`bound_values.elect_measure_family`). The
+    # The bind-time measure election (`measure_election.elect_measure_family`). The
     # materialised rows elect the served partition independently.
     measure_elected_partition: MeasurePartition | None = None
-    # The served partition and its siblings (`bound_values.observed_measure_family`), read
+    # The served partition and its siblings (`measure_families.observed_measure_family`), read
     # once grounding starts. `None` before that.
     measure_family: MeasureFamily | None = None
     # The related-measures reads started once materialisation names the elected shape's
