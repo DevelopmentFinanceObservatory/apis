@@ -31,6 +31,7 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.refusing_departures import REFUSING_DEPARTURES
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
@@ -98,27 +99,6 @@ read as a party to the flow, a check covered only some values, a multilateral ag
 as a recipient was read as total ODA to it, a question naming no dataset was answered from
 the dataset that publishes its years, a bound parent code's figures were stated as the
 children they add. An example may carry them."""
-
-REFUSING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
-    {
-        "closest_match",
-        "measure_not_applied",
-        "operation_not_applied",
-        "breakdown_not_applied",
-        "entity_unavailable",
-        "member_unavailable",
-        "year_unavailable",
-        "direction_discarded",
-        "organisation_read_as_source",
-    }
-)
-"""Departures that say the answer is for a different question than the
-sentence asked: another measure, no operation, no breakdown, a place, variable or
-year without values, a dropped direction, an organisation named as a party read as the
-source. An answer carrying one fails the example
-(`departed`). Together with `DATA_DESCRIBING_DEPARTURES` this is every
-`DepartureCode`, so a code added to the vocabulary fails a test until it is
-put on a side."""
 
 INFRA_FAILURES: Final[frozenset[RunFailure]] = frozenset(
     {"engine_error", "timed_out", "preview_failed"}
@@ -279,7 +259,6 @@ __all__ = [
     "DATA_DESCRIBING_DEPARTURES",
     "EMPTY_PREVIEW_REASONS",
     "INFRA_FAILURES",
-    "REFUSING_DEPARTURES",
     "ROLE_KEYS",
     "TEST_PLACES",
     "FailedRun",

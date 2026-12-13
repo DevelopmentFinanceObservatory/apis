@@ -11,6 +11,9 @@ from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.refusing_departures import (
+    REFUSING_DEPARTURES,
+)
 from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     ObservationsOmissionReason,
@@ -20,7 +23,6 @@ from search.catalogue.check import (
     DATA_DESCRIBING_DEPARTURES,
     EMPTY_PREVIEW_REASONS,
     INFRA_FAILURES,
-    REFUSING_DEPARTURES,
     ROLE_KEYS,
     FailedRun,
     RunFailure,

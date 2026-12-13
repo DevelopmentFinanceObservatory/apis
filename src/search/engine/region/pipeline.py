@@ -31,6 +31,7 @@ from dfo_apis.search.models.parts.asked import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.models.parts.refusing_departures import REFUSING_DEPARTURES
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     STATED_CHOICE_NOT_APPLIED,
@@ -113,7 +114,6 @@ from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.envelope import now_ms
 from search.engine.events import Event, EventSink
