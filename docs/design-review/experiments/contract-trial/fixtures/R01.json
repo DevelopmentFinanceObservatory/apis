@@ -20,7 +20,10 @@
   "changed_new": "cv_0892616f30b8891e77489132c02e4036",
   "unknown_dataset": "spec_b23a6a8439c0dde5515893e7c90c1e32",
   "unknown_old": "cv_a517f0e643b1af8e3b60c175bb7cff8d",
-  "unknown_new": "cv_0cd14c721b9b475f8fe0ffb1b530b0c6"
+  "unknown_new": "cv_0cd14c721b9b475f8fe0ffb1b530b0c6",
+  "inline_dataset": "spec_995cf20a9c45daaf0a2cc31e85c29003",
+  "inline_old": "cv_6afdcd7fffe810db6870c963a9a19d41",
+  "inline_new": "cv_9742e6f43c8c2813b587b471a9f75072"
  },
  "answers": [
   {
@@ -34,6 +37,53 @@
     "parts": [
      {
       "index": 0,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "measure",
@@ -212,6 +262,53 @@
     "parts": [
      {
       "index": 0,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "nearest",
@@ -290,6 +387,53 @@
     "parts": [
      {
       "index": 0,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "measure",
@@ -297,7 +441,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_84ebe4819431e453c498dc8adb1292ba"
+         "id": "spec_84ebe4819431e453c498dc8adb1292ba",
+         "href": "/v2/datasets/spec_84ebe4819431e453c498dc8adb1292ba"
         },
         "rows": 20,
         "rows_exact": true
@@ -308,7 +453,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_e09f7bd54a8cb08f0ca7eec8831b02ad"
+         "id": "spec_e09f7bd54a8cb08f0ca7eec8831b02ad",
+         "href": "/v2/datasets/spec_e09f7bd54a8cb08f0ca7eec8831b02ad"
         },
         "rows": 21,
         "rows_exact": true
@@ -319,7 +465,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_b70dd20b75b963d240d012cd85a5bec1"
+         "id": "spec_b70dd20b75b963d240d012cd85a5bec1",
+         "href": "/v2/datasets/spec_b70dd20b75b963d240d012cd85a5bec1"
         },
         "rows": 22,
         "rows_exact": true
@@ -330,7 +477,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_f27963468bf28796b47aa66ba9ed2588"
+         "id": "spec_f27963468bf28796b47aa66ba9ed2588",
+         "href": "/v2/datasets/spec_f27963468bf28796b47aa66ba9ed2588"
         }
        },
        {
@@ -339,7 +487,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_de5d9b5d0f2e88dadd07be13e0df78a4"
+         "id": "spec_de5d9b5d0f2e88dadd07be13e0df78a4",
+         "href": "/v2/datasets/spec_de5d9b5d0f2e88dadd07be13e0df78a4"
         }
        },
        {
@@ -348,7 +497,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_6393d154e0b74e831f15b1648b456f03"
+         "id": "spec_6393d154e0b74e831f15b1648b456f03",
+         "href": "/v2/datasets/spec_6393d154e0b74e831f15b1648b456f03"
         }
        },
        {
@@ -417,7 +567,8 @@
       "alternatives_truncated": false,
       "status": "definite",
       "dataset": {
-       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
+       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+       "href": "/v2/datasets/spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
       },
       "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
       "licence": {
@@ -444,6 +595,53 @@
      },
      {
       "index": 1,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "measure",
@@ -451,7 +649,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_bc318f660b06928338012a4df9bc2860"
+         "id": "spec_bc318f660b06928338012a4df9bc2860",
+         "href": "/v2/datasets/spec_bc318f660b06928338012a4df9bc2860"
         },
         "rows": 20,
         "rows_exact": true
@@ -462,7 +661,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_cd01a78646c52f88ac8010587c2d7e7d"
+         "id": "spec_cd01a78646c52f88ac8010587c2d7e7d",
+         "href": "/v2/datasets/spec_cd01a78646c52f88ac8010587c2d7e7d"
         },
         "rows": 21,
         "rows_exact": true
@@ -473,7 +673,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_d8d113addb28f95c7dfc4a2105e47020"
+         "id": "spec_d8d113addb28f95c7dfc4a2105e47020",
+         "href": "/v2/datasets/spec_d8d113addb28f95c7dfc4a2105e47020"
         },
         "rows": 22,
         "rows_exact": true
@@ -484,7 +685,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_ecd9d607d137022b6d2b0f930834edb2"
+         "id": "spec_ecd9d607d137022b6d2b0f930834edb2",
+         "href": "/v2/datasets/spec_ecd9d607d137022b6d2b0f930834edb2"
         }
        },
        {
@@ -493,7 +695,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_045b323ac6e4605d33cdc940bf4aa72c"
+         "id": "spec_045b323ac6e4605d33cdc940bf4aa72c",
+         "href": "/v2/datasets/spec_045b323ac6e4605d33cdc940bf4aa72c"
         }
        },
        {
@@ -502,7 +705,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_948f55572ad4302425eb0753feb4db24"
+         "id": "spec_948f55572ad4302425eb0753feb4db24",
+         "href": "/v2/datasets/spec_948f55572ad4302425eb0753feb4db24"
         }
        },
        {
@@ -571,7 +775,8 @@
       "alternatives_truncated": false,
       "status": "definite",
       "dataset": {
-       "id": "spec_d811d71be13e90fc7792391fcaa87fa3"
+       "id": "spec_d811d71be13e90fc7792391fcaa87fa3",
+       "href": "/v2/datasets/spec_d811d71be13e90fc7792391fcaa87fa3"
       },
       "sentence": "Aid from Germany to country 1, 2022, in current US dollars, from OECD CRS.",
       "licence": {
@@ -598,6 +803,53 @@
      },
      {
       "index": 2,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "measure",
@@ -605,7 +857,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_7f0a0cbd26b15ea1a60789513f2b6de2"
+         "id": "spec_7f0a0cbd26b15ea1a60789513f2b6de2",
+         "href": "/v2/datasets/spec_7f0a0cbd26b15ea1a60789513f2b6de2"
         },
         "rows": 20,
         "rows_exact": true
@@ -616,7 +869,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_74d7ff957bf9745b35999642d08ac665"
+         "id": "spec_74d7ff957bf9745b35999642d08ac665",
+         "href": "/v2/datasets/spec_74d7ff957bf9745b35999642d08ac665"
         },
         "rows": 21,
         "rows_exact": true
@@ -627,7 +881,8 @@
         "axis": "measure",
         "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_d7a340c96170f66fd0f3f0ccb4e307a7"
+         "id": "spec_d7a340c96170f66fd0f3f0ccb4e307a7",
+         "href": "/v2/datasets/spec_d7a340c96170f66fd0f3f0ccb4e307a7"
         },
         "rows": 22,
         "rows_exact": true
@@ -638,7 +893,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_a10dcd73d7542b878e1b01265e8d3383"
+         "id": "spec_a10dcd73d7542b878e1b01265e8d3383",
+         "href": "/v2/datasets/spec_a10dcd73d7542b878e1b01265e8d3383"
         }
        },
        {
@@ -647,7 +903,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_2bdf6200eeed99f024f3ebb44619c834"
+         "id": "spec_2bdf6200eeed99f024f3ebb44619c834",
+         "href": "/v2/datasets/spec_2bdf6200eeed99f024f3ebb44619c834"
         }
        },
        {
@@ -656,7 +913,8 @@
         "reason": "ODA measures",
         "about": "A member of the same group of measures.",
         "dataset": {
-         "id": "spec_fed9fbdfca4ef6b7da8ad583a5ca6de6"
+         "id": "spec_fed9fbdfca4ef6b7da8ad583a5ca6de6",
+         "href": "/v2/datasets/spec_fed9fbdfca4ef6b7da8ad583a5ca6de6"
         }
        },
        {
@@ -725,7 +983,8 @@
       "alternatives_truncated": false,
       "status": "definite",
       "dataset": {
-       "id": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e"
+       "id": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+       "href": "/v2/datasets/spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e"
       },
       "sentence": "Aid from Germany to country 2, 2022, in current US dollars, from OECD CRS.",
       "licence": {
@@ -752,6 +1011,53 @@
      },
      {
       "index": 3,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "nearest",
@@ -759,7 +1065,8 @@
         "sentence": "The nearest reading 0 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_90903d901f4466b57a34ad045c1f927f"
+         "id": "spec_90903d901f4466b57a34ad045c1f927f",
+         "href": "/v2/datasets/spec_90903d901f4466b57a34ad045c1f927f"
         }
        },
        {
@@ -768,7 +1075,8 @@
         "sentence": "The nearest reading 1 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_e760fdd1f92f487b2ff0e24e99084730"
+         "id": "spec_e760fdd1f92f487b2ff0e24e99084730",
+         "href": "/v2/datasets/spec_e760fdd1f92f487b2ff0e24e99084730"
         }
        },
        {
@@ -777,7 +1085,8 @@
         "sentence": "The one other reading that has data.",
         "reason": "only_alternate_has_data",
         "dataset": {
-         "id": "spec_743f7b9fdf5c90aca898f9a167a59215"
+         "id": "spec_743f7b9fdf5c90aca898f9a167a59215",
+         "href": "/v2/datasets/spec_743f7b9fdf5c90aca898f9a167a59215"
         }
        }
       ],
@@ -811,6 +1120,53 @@
      },
      {
       "index": 4,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "nearest",
@@ -818,7 +1174,8 @@
         "sentence": "The nearest reading 0 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_1de40ff4f4e4bb89bb0c696994fe3621"
+         "id": "spec_1de40ff4f4e4bb89bb0c696994fe3621",
+         "href": "/v2/datasets/spec_1de40ff4f4e4bb89bb0c696994fe3621"
         }
        },
        {
@@ -827,7 +1184,8 @@
         "sentence": "The nearest reading 1 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_c025d3f4869cf0cca734f68a3fee236f"
+         "id": "spec_c025d3f4869cf0cca734f68a3fee236f",
+         "href": "/v2/datasets/spec_c025d3f4869cf0cca734f68a3fee236f"
         }
        },
        {
@@ -836,7 +1194,8 @@
         "sentence": "The one other reading that has data.",
         "reason": "only_alternate_has_data",
         "dataset": {
-         "id": "spec_258c970d1a05ac71a5114d7f6ab37589"
+         "id": "spec_258c970d1a05ac71a5114d7f6ab37589",
+         "href": "/v2/datasets/spec_258c970d1a05ac71a5114d7f6ab37589"
         }
        }
       ],
@@ -870,6 +1229,53 @@
      },
      {
       "index": 5,
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_88a151985345cb47f811a56e28248cf3",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010
+          }
+         }
+        }
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "edit": {
+         "base": "spec_88a151985345cb47f811a56e28248cf3",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "departures": [
+       {
+        "code": "binding_folded",
+        "about": "sector",
+        "asked": "education",
+        "served": "Education, level unspecified",
+        "detail": "The sector you named is one code in this source.",
+        "edit": {
+         "base": "spec_88a151985345cb47f811a56e28248cf3",
+         "clear": [
+          "roles.sector"
+         ]
+        }
+       }
+      ],
       "alternatives": [
        {
         "relation": "nearest",
@@ -877,7 +1283,8 @@
         "sentence": "The nearest reading 0 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_c292347b07cb90d727f902257a6fb3fb"
+         "id": "spec_c292347b07cb90d727f902257a6fb3fb",
+         "href": "/v2/datasets/spec_c292347b07cb90d727f902257a6fb3fb"
         }
        },
        {
@@ -886,7 +1293,8 @@
         "sentence": "The nearest reading 1 that has data.",
         "axis": "window",
         "dataset": {
-         "id": "spec_aa10858213e6fa773fc741ee1f2dfed9"
+         "id": "spec_aa10858213e6fa773fc741ee1f2dfed9",
+         "href": "/v2/datasets/spec_aa10858213e6fa773fc741ee1f2dfed9"
         }
        },
        {
@@ -895,7 +1303,8 @@
         "sentence": "The one other reading that has data.",
         "reason": "only_alternate_has_data",
         "dataset": {
-         "id": "spec_5f3ead87c088ae106f065298ab89527f"
+         "id": "spec_5f3ead87c088ae106f065298ab89527f",
+         "href": "/v2/datasets/spec_5f3ead87c088ae106f065298ab89527f"
         }
        }
       ],
@@ -1185,6 +1594,46 @@
     "finish_on_read": 2,
     "version": "cv_0cd14c721b9b475f8fe0ffb1b530b0c6",
     "retry_after": 3
+   },
+   "rows_estimated": 1000
+  },
+  "spec_995cf20a9c45daaf0a2cc31e85c29003": {
+   "sentence": "Aid to Kenya, 2022, from OECD DAC2a (inline).",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": null,
+   "versions": [
+    "cv_6afdcd7fffe810db6870c963a9a19d41",
+    "cv_9742e6f43c8c2813b587b471a9f75072"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "build",
+    "version": "cv_9742e6f43c8c2813b587b471a9f75072"
    },
    "rows_estimated": 1000
   }
@@ -6337,6 +6786,57 @@
   "cv_0cd14c721b9b475f8fe0ffb1b530b0c6": {
    "dataset": "spec_b23a6a8439c0dde5515893e7c90c1e32",
    "sentence": "Aid to Kenya, 2022, from OECD DAC2a (unknown).",
+   "points": {
+    "Kenya": [
+     [
+      "2022",
+      110
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-12T11:59:00Z",
+   "expires_at": "2027-01-11T11:59:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet"
+   ],
+   "changed": [
+    "source_revision"
+   ]
+  },
+  "cv_6afdcd7fffe810db6870c963a9a19d41": {
+   "dataset": "spec_995cf20a9c45daaf0a2cc31e85c29003",
+   "sentence": "Aid to Kenya, 2022, from OECD DAC2a (inline).",
+   "points": {
+    "Kenya": [
+     [
+      "2022",
+      100
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-10-20T03:10:00Z",
+   "expires_at": "2026-11-19T03:10:00Z",
+   "state": "expired",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet"
+   ]
+  },
+  "cv_9742e6f43c8c2813b587b471a9f75072": {
+   "dataset": "spec_995cf20a9c45daaf0a2cc31e85c29003",
+   "sentence": "Aid to Kenya, 2022, from OECD DAC2a (inline).",
    "points": {
     "Kenya": [
      [

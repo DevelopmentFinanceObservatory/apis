@@ -10,7 +10,7 @@ fenced in «», absolute file links. The structuredContent is never printed. For
 the same page the text shows (05 section 4): five series, `series_total`, no `preview` or
 `trace`, at most 6,000 characters. For an answer it is the MCP page: in a part the first
 alternative of every relation and the active option of every scope axis, no `about` or `rows` on
-those, no `open_axes`. Every call is appended to runs/<world>/tools.jsonl with the
+those, no `open_axes`, cut to 6,000 characters in the order of `mcp_page`. Every call is appended to runs/<world>/tools.jsonl with the
 HTTP calls it made.
 
 Waits are simulated: a long poll that would hold for N seconds returns at once and adds N
@@ -50,6 +50,7 @@ REGISTRY = {
 REGISTRY.setdefault("share_of_key_unmatched", {"status": 422, "action": "fix"})
 REGISTRY.setdefault("mock_miss", {"status": 501, "action": "stop"})
 LIMIT = 2000
+STRUCTURED_LIMIT = 6000  # the structuredContent cap [A], 05 section 4
 BUDGET_S = 45  # EXTERNAL_CALL_LIMIT_S, 05 section 4
 VERSION_WAIT_S = 25
 OPTIONS_PAGE = 20
@@ -309,7 +310,8 @@ def departure_line(d: dict, detail: bool) -> str:
     return line + (f". {d['detail']}" if detail and d.get("detail") else "")
 
 
-def part_lines(api: Api, p: dict, step: int) -> list[str]:
+def part_lines(api: Api, p: dict, step: int, shown_part: dict) -> list[str]:
+    """The lines of one part. `shown_part` is the part as the MCP page has it."""
     detail = step < 2
     sentence = p.get("sentence") or ""
     if step >= 5 and len(sentence) > 160:
@@ -343,7 +345,7 @@ def part_lines(api: Api, p: dict, step: int) -> list[str]:
     if total > 3:
         lines.append(f"  - and {total - 3} more candidates ({total} in all)")
     if p.get("alternatives"):
-        shown = len(mcp_page({"parts": [p]})["parts"][0].get("alternatives", []))
+        shown = len(shown_part.get("alternatives", []))
         lines.append(
             f"  - alternatives: {shown} shown in structuredContent"
             + (
@@ -351,7 +353,11 @@ def part_lines(api: Api, p: dict, step: int) -> list[str]:
                 if len(p["alternatives"]) > shown
                 else ""
             )
-            + ("; a cap cut the list" if p.get("alternatives_truncated") else "")
+            + (
+                "; a cap cut the list"
+                if p.get("alternatives_truncated") or shown_part.get("alternatives_truncated")
+                else ""
+            )
         )
     if r := p.get("refusal"):
         lines.append(
@@ -367,14 +373,19 @@ def part_lines(api: Api, p: dict, step: int) -> list[str]:
     return lines
 
 
-def render_answer(api: Api, ans: dict, step: int, choose: bool, closing: str = "") -> str:
+def render_answer(
+    api: Api, ans: dict, page: dict, step: int, choose: bool, closing: str = ""
+) -> str:
     lines = [LEGEND, f"Answer ({ans['status']}), {len(ans.get('parts', []))} part(s)."]
     if r := ans.get("refusal"):
         lines.append(
             f"Declined: {r['code']} (action {r['action']}): {r.get('detail', '')}".rstrip()
         )
         lines += [f"Next: {next_call(api, n)}" for n in r.get("next") or []]
-    blocks = [part_lines(api, p, step) for p in ans.get("parts", [])]
+    blocks = [
+        part_lines(api, p, step, shown)
+        for p, shown in zip(ans.get("parts", []), page.get("parts", []), strict=True)
+    ]
     tail = [
         f"Warning {w['code']}" + (f": {w.get('detail')}" if step < 1 and w.get("detail") else "")
         for w in ans.get("warnings") or []
@@ -411,11 +422,12 @@ def render_answer(api: Api, ans: dict, step: int, choose: bool, closing: str = "
 
 def answer_text(api: Api, ans: dict, *, choose: bool, closing: str = "") -> tuple[str, dict | None]:
     """The answer under the cut rule. Returns the text and a cut record (None when not cut)."""
-    full = render_answer(api, ans, 0, choose, closing)
+    page = mcp_page(ans)
+    full = render_answer(api, ans, page, 0, choose, closing)
     if len(full) <= LIMIT:
         return full, None
     for step in range(1, len(CUT_STEPS)):
-        text = render_answer(api, ans, step, choose, closing)
+        text = render_answer(api, ans, page, step, choose, closing)
         if len(text) <= LIMIT:
             break
     if len(text) > LIMIT:  # even the last step can leave one part over the cap
@@ -428,11 +440,50 @@ def answer_text(api: Api, ans: dict, *, choose: bool, closing: str = "") -> tupl
     }
 
 
+def page_size(obj: Any) -> int:
+    """Characters of compact JSON, the measure of the structuredContent cap."""
+    return len(compact(obj))
+
+
 def mcp_page(ans: dict) -> dict:
-    """The MCP page of an answer, as structuredContent (05 section 4, MCP tools). In a part it
-    keeps the first alternative of every relation and, of the `scope` relation, the active option
-    of every axis. It leaves out `about` and `rows` on the alternatives it keeps, and `open_axes`.
-    The full answer is the HTTP body of route 4."""
+    """The MCP page of an answer, as structuredContent (05 section 4, MCP tools), cut to the
+    6,000-character cap. The cut order: assumption and departure `detail`, then the alternatives
+    of later parts, last part first, setting `alternatives_truncated` on each, then later parts
+    reduced to status, dataset id and sentence, last part first. The first part is never
+    reduced."""
+    page = page_of(ans)
+    if page_size(page) <= STRUCTURED_LIMIT:
+        return page
+    for part in page.get("parts", []):
+        for key in ("assumptions", "departures"):
+            for item in part.get(key) or []:
+                item.pop("detail", None)
+    later = page.get("parts", [])[1:]
+    for part in reversed(later):
+        if page_size(page) <= STRUCTURED_LIMIT:
+            return page
+        if part.pop("alternatives", None):
+            part["alternatives_truncated"] = True
+    for i in reversed(range(1, len(page.get("parts", [])))):
+        if page_size(page) <= STRUCTURED_LIMIT:
+            return page
+        part = page["parts"][i]
+        reduced = {"index": part["index"], "status": part["status"]}
+        if part.get("dataset"):
+            reduced["dataset"] = {"id": part["dataset"]["id"]}
+        if part.get("sentence"):
+            reduced["sentence"] = part["sentence"]
+        if part.get("alternatives_truncated"):
+            reduced["alternatives_truncated"] = True
+        page["parts"][i] = reduced
+    return page
+
+
+def page_of(ans: dict) -> dict:
+    """The MCP page before the cut. In a part it keeps the first alternative of every relation
+    and, of the `scope` relation, the active option of every axis. It leaves out `about` and
+    `rows` on the alternatives it keeps, and `open_axes`. The full answer is the HTTP body of
+    route 4."""
     out = copy.deepcopy(ans)
     for part in out.get("parts", []):
         part.pop("open_axes", None)
@@ -519,7 +570,15 @@ def series_on_page(api: Api, facts: dict, page: int) -> list[dict]:
 
 
 def facts_page(api: Api, facts: dict, page: int) -> dict:
-    """The one facts page of a version. The text and the structuredContent render from it."""
+    """The one facts page of a version. The text and the structuredContent render from it. A
+    page past the last answers request_invalid at /page (05 section 4, tool arguments)."""
+    pages = max(1, -(-facts["series_total"] // SERIES_PAGE))
+    if page > pages:
+        raise ToolError(
+            "request_invalid",
+            f"The version has {facts['series_total']} series, {pages} page(s) of five.",
+            pointer="/page",
+        )
     body = {k: facts[k] for k in PAGE_MEMBERS if k in facts}
     body["series"] = series_on_page(api, facts, page)
     body["series_total"] = facts["series_total"]

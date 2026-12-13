@@ -104,6 +104,11 @@ def canonical(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def digest_tag(content: bytes) -> str:
+    """A component's ETag: the quoted hex digest of the response body (05 section 5)."""
+    return f'"{hashlib.sha256(content).hexdigest()}"'
+
+
 def ulid(prefix: str, seed: str) -> str:
     digest = int(sha(seed), 16)
     tail = "".join(CROCKFORD[(digest >> (5 * i)) & 31] for i in range(22))
@@ -253,9 +258,13 @@ class Ctx:
         cache: str = "no-store",
         headers: dict | None = None,
         etag: str | None = None,
+        digest: bool = False,
     ) -> Response:
+        """`digest` sets the ETag to the digest of the body sent, as a component read has it."""
         content = json.dumps(self.rewrite(body), ensure_ascii=False).encode()
         extra = dict(headers or {})
+        if digest:
+            etag = digest_tag(content)
         if cache in ("stored", "short"):
             tag = etag or f'"{hashlib.sha256(content).hexdigest()[:20]}"'
             extra["ETag"] = tag
@@ -1522,7 +1531,7 @@ def post_components(ctx: Ctx) -> Response:
     key = canonical({"owner": owner, "body": data})
     for component in ctx.world.components.values():
         if component["key"] == key and not component.get("withdrawn"):
-            return ctx.json(component_view(component), etag=f'"r{component["revision"]}"')
+            return ctx.json(component_view(component), digest=True)
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
             "allowance_exhausted",
@@ -1571,7 +1580,7 @@ def post_components(ctx: Ctx) -> Response:
         component_view(component),
         status=201,
         headers={"Location": f"/v2/components/{cid}"},
-        etag='"r1"',
+        digest=True,
     )
     if (
         ctx.world.fixture.get("components", {}).get("conflict_once")
@@ -1608,19 +1617,22 @@ def get_component(ctx: Ctx, id: str) -> Response:
     if not published and not (ctx.token and component["owner"]):
         return ctx.problem("not_found", f"No component has the id {id}.")
     cache = "no-store" if not published else ("stored" if revision else "short")
-    etag = f'"r{body["revision"]}"'
     if ctx.query.get("format") == "png":
-        headers = ctx.headers(cache, {"ETag": etag})
-        return Response(
-            tiny_png(f"{id}/{body['revision']}"), media_type="image/png", headers=headers
-        )
+        image = tiny_png(f"{id}/{body['revision']}")
+        headers = ctx.headers(cache, {"ETag": digest_tag(image)})
+        return Response(image, media_type="image/png", headers=headers)
     if ctx.query.get("expand") == "items" and body.get("items"):
         body["items"] = [
             component_view(ctx.world.components[i])
             for i in body["items"]
             if i in ctx.world.components
         ]
-    return ctx.json(body, cache=cache, etag=etag)
+    return ctx.json(body, cache=cache, digest=True)
+
+
+def plain_etag(ctx: Ctx, component: dict) -> str:
+    """The ETag of the plain JSON read of a component, the one If-Match takes."""
+    return digest_tag(json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode())
 
 
 def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
@@ -1640,7 +1652,7 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "precondition_required", "Send If-Match with the ETag of the revision you change."
         )
-    current = f'"r{component["revision"]}"'
+    current = plain_etag(ctx, component)
     if match != current:
         return None, ctx.problem(
             "edit_conflict",
@@ -1665,6 +1677,10 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             pointer=pointer,
         )
     body = copy.deepcopy(component["revs"][-1])
+    if data.get("kind", body["kind"]) != body["kind"]:
+        return ctx.problem(
+            "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
+        )
     if data.pop("fix", None) and body.get("source") and body.get("drawn_on"):
         # A live component becomes a fixed one on the version it draws.
         body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
@@ -1691,7 +1707,7 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         ctx.world.cited.add(body["drawn_on"]["version"])
     component["revs"].append(body)
     component["revision"] = body["revision"]
-    return ctx.json(component_view(component), etag=f'"r{component["revision"]}"')
+    return ctx.json(component_view(component), digest=True)
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:

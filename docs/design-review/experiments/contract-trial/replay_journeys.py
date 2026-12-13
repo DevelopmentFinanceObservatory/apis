@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -301,20 +302,22 @@ def journey_g(r: Replay) -> str | None:
             "select": {"series": "sector", "limit": 10},
         },
     )
+    made = c.headers.get("etag", "")
     r.check(
-        c.status_code == 201 and c.headers.get("etag") == '"r1"',
-        'create component -> 201, ETag "r1"',
+        c.status_code == 201 and re.fullmatch(r'"[0-9a-f]{64}"', made) is not None,
+        "create component -> 201, ETag a digest of the body",
     )
     cid = c.json()["id"]
     p = r.call(
         "PATCH",
         f"/v2/components/{cid}",
-        headers={**TOKEN, "If-Match": '"r1"', "Content-Type": "application/merge-patch+json"},
+        headers={**TOKEN, "If-Match": made, "Content-Type": "application/merge-patch+json"},
         content=json.dumps({"title": "German aid by sector"}).encode(),
     )
+    now = r.call("GET", f"/v2/components/{cid}", headers=TOKEN).headers.get("etag")
     r.check(
-        p.status_code == 412 and p.json().get("current") == '"r2"',
-        'PATCH If-Match "r1" -> 412, current "r2"',
+        p.status_code == 412 and p.json().get("current") == now and now != made,
+        "PATCH with the ETag of revision 1 -> 412, current the ETag of revision 2",
     )
     n = r.call("PATCH", f"/v2/components/{cid}", headers=TOKEN, json={"title": "x"})
     r.check(n.status_code == 428, "PATCH without If-Match -> 428 precondition_required")

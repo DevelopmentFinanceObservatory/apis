@@ -1432,7 +1432,10 @@ T11_TOPICS = [
         (49.0, 82.0),
     ),
 ]
-T11_ANS_DETAIL = "Read from the question's words."
+T11_ANS_DETAIL = (
+    "Read from the question's words. Change it with the edit if the user meant something else; the change "
+    "builds a new dataset."
+)
 t11_parts, t11_part_answers, t11_datasets, t11_versions, t11_ids = [], [], {}, {}, {}
 for i, (key, words, status, body, unit, source, ends) in enumerate(T11_TOPICS):
     if status == "definite":
@@ -1449,6 +1452,14 @@ for i, (key, words, status, body, unit, source, ends) in enumerate(T11_TOPICS):
                     "years",
                     "2010 to the latest year with data",
                     {"window": {"kind": "range", "from": 2010, "to": None}},
+                    T11_ANS_DETAIL,
+                ),
+                assumption(
+                    sid,
+                    "unit_default",
+                    "unit",
+                    unit,
+                    {"unit": {"currency": "EUR", "prices": "current"}},
                     T11_ANS_DETAIL,
                 ),
             ],

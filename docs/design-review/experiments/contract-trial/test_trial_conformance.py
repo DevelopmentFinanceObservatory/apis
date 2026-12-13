@@ -5,12 +5,15 @@ Run: /home/user/apis/.venv/bin/python -m pytest -q test_trial_conformance.py
 
 The tests start their own mock (with --capture-bodies) on a free port and drive dfo_tool.py in
 process. They use no pytest feature, so the file also runs as a script. One test per case of
-R3-5 item 9, and a few more for the rules of items 5, 7 and 8 and for the ETag a revision sends.
+R3-5 item 9, and a few more for the rules of items 5, 7 and 8, for the ETag a revision sends,
+for the cut of the MCP page of an answer, and for the two cases of 05 section 4 on a page past the
+end and an expired version rebuilt to another version.
 """
 
 from __future__ import annotations
 
 import atexit
+import hashlib
 import itertools
 import json
 import socket
@@ -23,6 +26,9 @@ from types import SimpleNamespace
 
 import dfo_tool
 import httpx
+import jsonschema
+import yaml
+from referencing import Registry, Resource
 
 HERE = Path(__file__).resolve().parent
 PY = "/home/user/apis/.venv/bin/python"
@@ -30,6 +36,11 @@ R01 = json.loads((HERE / "fixtures" / "R01.json").read_text())["ids"]
 J = json.loads((HERE / "fixtures" / "J.json").read_text())["ids"]
 T12_DATASET = "spec_d4c0cce3f42df47252d075ed70343170"
 STRUCTURED_CHARS = 6000
+SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
+SCHEMAS = Registry().with_resource(
+    "urn:dfo",
+    Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
+)
 
 _server: dict = {}
 _worlds = itertools.count(1)
@@ -80,6 +91,17 @@ def http_log(name: str) -> list[dict]:
 
 def compact_size(obj: object) -> int:
     return len(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+
+
+def schema_errors(instance: object, name: str) -> list[str]:
+    """The errors of `instance` against the OpenAPI schema `name`, empty when it is valid."""
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": f"urn:dfo#/components/schemas/{name}"}, registry=SCHEMAS
+    )
+    return [
+        f"/{'/'.join(map(str, e.absolute_path))} {e.message[:160]}"
+        for e in validator.iter_errors(instance)
+    ]
 
 
 def is_problem_text(text: str) -> bool:
@@ -313,6 +335,28 @@ def test_page_101_of_a_version_with_501_series():
     assert "next_page_token" not in r.structured
 
 
+def test_a_page_past_the_end_is_refused():
+    name = world("R01")
+    args = {"dataset": R01["big"], "version": R01["big_cv"], "page": 102}
+    r = run("get_data", args, name)
+    assert is_problem_text(r.text), r.text
+    assert r.structured["code"] == "request_invalid" and r.structured["pointer"] == "/page"
+    assert r.structured["status"] == 400 and r.structured["action"] == "fix"
+
+
+def test_an_expired_version_rebuilt_to_another_version():
+    name = world("R01")
+    old, new = R01["inline_old"], R01["inline_new"]
+    r = run("get_data", {"dataset": R01["inline_dataset"], "version": old}, name)
+    # the version_expired line, then the facts of the new version
+    assert f"version {new}" in r.text, r.text
+    assert r.text.index("Problem version_expired") < r.text.index(f"version {new}"), r.text
+    assert r.structured["id"] == new and r.structured["requested"] == old
+    assert r.structured["rows_changed"] is True
+    assert r.structured["changed"] == ["source_revision"]
+    assert "source_revision" in r.text, r.text
+
+
 def test_paging_line_binds_the_version():
     name = world("R01")
     first = run("get_data", {"dataset": R01["big"]}, name)
@@ -419,13 +463,39 @@ def test_a_revision_sends_the_etag_it_read():
     assert log[patch]["headers"]["if-match"] == etag
 
 
+def test_a_component_etag_is_a_digest_of_the_body():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    read = httpx.get(f"{base()}/{name}/v2/components/{made.structured['id']}")
+    digest = hashlib.sha256(read.content).hexdigest()
+    assert read.headers["etag"] == f'"{digest}"', read.headers["etag"]
+
+
+def test_a_revise_cannot_change_kind():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    etag = httpx.get(here).headers["etag"]
+    headers = {
+        "Authorization": "Bearer trial-signed-in-user",
+        "If-Match": etag,
+        "Content-Type": "application/merge-patch+json",
+    }
+    changed = httpx.patch(here, content=json.dumps({"kind": "bar"}), headers=headers)
+    assert changed.status_code == 400, changed.text
+    assert changed.json()["code"] == "request_invalid" and changed.json()["pointer"] == "/kind"
+    same = httpx.patch(here, content=json.dumps({"kind": "line", "title": "x"}), headers=headers)
+    assert same.status_code == 200, same.text
+
+
 def test_a_stale_revision_is_refused_with_the_current_etag():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     cid = made.structured["id"]
     run("chart", {"component": cid, "revision": 1, "title": "First"}, name, token=True)
     r = run("chart", {"component": cid, "revision": 1, "title": "Second"}, name, token=True)
-    assert "edit_conflict" in r.text and "Current: revision 2." in r.text, r.text
+    current = httpx.get(f"{base()}/{name}/v2/components/{cid}").headers["etag"]
+    assert "edit_conflict" in r.text and f"Current: {current}." in r.text, r.text
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
 
 
@@ -466,27 +536,35 @@ def test_the_generator_check_fails_on_a_changed_file():
 # ------------------------------------------------------------------ the answer page
 
 
-def test_a_six_part_answer_page_keeps_one_alternative_per_relation():
-    r = run("search", {"question": "six parts"}, world("R01"))
+def test_a_six_part_answer_page_is_cut_to_the_cap():
+    """The six-part answer with alternatives of every relation in every part is over the cap
+    before the cut. The cut keeps it within 6,000 characters, the first part keeps its
+    alternatives, and a part whose alternatives were cut has `alternatives_truncated`."""
+    name = world("R01")
+    r = run("search", {"question": "six parts"}, name)
+    full = next(
+        h["body"] for h in http_log(name) if h["path"].endswith("/search/resolve") and "body" in h
+    )
+    assert all(p.get("alternatives") for p in full["parts"]), "a part has no alternatives"
+    assert compact_size(dfo_tool.page_of(full)) > STRUCTURED_CHARS  # the cut has work to do
     assert len(r.structured["parts"]) == 6
     assert compact_size(r.structured) <= STRUCTURED_CHARS, compact_size(r.structured)
     assert len(r.text) <= 2000
     assert "open_axes" not in r.structured
-    assert "alternatives: " in r.text and "shown in structuredContent" in r.text, r.text
-    kept = 0
-    for part in r.structured["parts"]:
-        relations = [a["relation"] for a in part.get("alternatives", [])]
-        singles = [x for x in relations if x != "scope"]
-        assert len(singles) == len(set(singles)), relations
-        for alt in part.get("alternatives", []):
-            assert "about" not in alt and "rows" not in alt, alt
-            if alt["relation"] == "scope":
-                assert alt["active"] is True, alt
-        kept += len(relations)
-    assert kept, "no part kept an alternative"
-    definite = next(p for p in r.structured["parts"] if p["status"] == "definite")
-    relations = {a["relation"] for a in definite["alternatives"]}
-    assert {"measure", "related", "scope"} <= relations, relations
+    assert not schema_errors(r.structured, "McpAnswer"), schema_errors(r.structured, "McpAnswer")
+    first = r.structured["parts"][0]
+    relations = [a["relation"] for a in first["alternatives"]]
+    assert {"measure", "related", "scope"} <= set(relations), relations
+    singles = [x for x in relations if x != "scope"]
+    assert len(singles) == len(set(singles)), relations
+    for alt in first["alternatives"]:
+        assert "about" not in alt and "rows" not in alt, alt
+        if alt["relation"] == "scope":
+            assert alt["active"] is True, alt
+    assert all("detail" not in a for a in first.get("assumptions", [])), first
+    cut = [p for p in r.structured["parts"][1:] if "alternatives" not in p]
+    assert cut and all(p["alternatives_truncated"] is True for p in cut), r.structured["parts"]
+    assert "a cap cut the list" in r.text, r.text
 
 
 def test_a_part_with_every_relation_keeps_the_active_scope_option_of_each_axis():

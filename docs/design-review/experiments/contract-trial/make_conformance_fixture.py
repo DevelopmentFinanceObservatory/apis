@@ -2,10 +2,10 @@
 
 Run: /home/user/apis/.venv/bin/python make_conformance_fixture.py
 
-R01 holds four datasets, each for one case of 05 section 4 that the task worlds T01 to T16 do not
+R01 holds five datasets, each for one case of 05 section 4 that the task worlds T01 to T16 do not
 reach: an edit that is applied for real (roles merge by key, `clear`), a rebuild that ends as a
 job whose `result` carries `requested`, `rows_changed` and `changed`, the same with the old
-digest unknown, and a version of 501 series. It also holds a permanent version (a citation made it
+digest unknown, the same ending within the request, and a version of 501 series. It also holds a permanent version (a citation made it
 so) and three answers for the MCP page of an answer: one definite part with alternatives, open
 axes and a licence, one `no_data` part with `nearest` and `alternate` alternatives, and the six-part
 answer of 05 section 4 with alternatives of every relation in every part.
@@ -53,8 +53,11 @@ def version(sid: str, sentence: str, points: dict, **members) -> dict:
     }
 
 
-def rebuilt_dataset(name: str, old_points: dict | None) -> tuple[str, dict, dict]:
-    """A dataset whose rebuild of an expired version ends as a job, and its two versions."""
+def rebuilt_dataset(
+    name: str, old_points: dict | None, *, inline: bool = False
+) -> tuple[str, dict, dict]:
+    """A dataset whose rebuild of an expired version ends as a job, or within the request when
+    `inline`, and its two versions."""
     sid, old, new = ident("spec_", name), ident("cv_", f"{name}/old"), ident("cv_", f"{name}/new")
     sentence = f"Aid to Kenya, 2022, from OECD DAC2a ({name})."
     expired = version(
@@ -81,22 +84,25 @@ def rebuilt_dataset(name: str, old_points: dict | None) -> tuple[str, dict, dict
         "newest": None,
         "versions": [old, new],
         "stale": False,
-        "request": {"kind": "job", "finish_on_read": 2, "version": new, "retry_after": 3},
+        "request": (
+            {"kind": "build", "version": new}
+            if inline
+            else {"kind": "job", "finish_on_read": 2, "version": new, "retry_after": 3}
+        ),
         "rows_estimated": 1000,
     }
     return sid, dataset, {old: expired, new: current}
 
 
-def dataset_ref(name: str, *, href: bool = True) -> dict:
+def dataset_ref(name: str) -> dict:
     sid = ident("spec_", name)
-    return {"id": sid, "href": f"/v2/datasets/{sid}"} if href else {"id": sid}
+    return {"id": sid, "href": f"/v2/datasets/{sid}"}
 
 
-def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
+def alternatives_of(name: str, status: str) -> list[dict]:
     """The alternatives of a part, with more than one of a relation so the MCP page has a cut to
     make. A definite part has `measure` and `related` readings and scope options on two axes, one of
-    them active on each. A `no_data` part has `nearest` and `alternate` readings (05 section 5).
-    `href` False names a dataset by its id alone, as the abridged examples of 05 do."""
+    them active on each. A `no_data` part has `nearest` and `alternate` readings (05 section 5)."""
     if status == "no_data":
         out: list[dict] = [
             {
@@ -104,7 +110,7 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
                 "label": f"Nearest {n}",
                 "sentence": f"The nearest reading {n} that has data.",
                 "axis": "window",
-                "dataset": dataset_ref(f"{name}/nearest{n}", href=href),
+                "dataset": dataset_ref(f"{name}/nearest{n}"),
             }
             for n in range(2)
         ]
@@ -114,7 +120,7 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
                 "label": "Alternate reading",
                 "sentence": "The one other reading that has data.",
                 "reason": "only_alternate_has_data",
-                "dataset": dataset_ref(f"{name}/alternate", href=href),
+                "dataset": dataset_ref(f"{name}/alternate"),
             }
         )
         return out
@@ -124,7 +130,7 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
             "label": f"Measure {n}",
             "axis": "measure",
             "about": "Another measure of the same subject, with its definition text.",
-            "dataset": dataset_ref(f"{name}/measure{n}", href=href),
+            "dataset": dataset_ref(f"{name}/measure{n}"),
             "rows": 20 + n,
             "rows_exact": True,
         }
@@ -136,7 +142,7 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
             "label": f"Related {n}",
             "reason": "ODA measures",
             "about": "A member of the same group of measures.",
-            "dataset": dataset_ref(f"{name}/related{n}", href=href),
+            "dataset": dataset_ref(f"{name}/related{n}"),
         }
         for n in range(3)
     ]
@@ -168,23 +174,55 @@ def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
     return out
 
 
-def corpus_part(index: int, *, href: bool = False) -> dict:
-    """A part of the six-part answer: definite for the first three, `no_data` for the rest.
-    Datasets are named by id alone unless `href`, which keeps the six parts within the 6,000
-    characters of the MCP page. 05 asks for every relation in every part. A part of that kind has
-    about 1,100 characters on the page, so six of them do not fit 6,000."""
+ASSUMPTION_DETAIL = (
+    "Read from the question's words. Change it with the edit if the user meant something else; "
+    "the change builds a new dataset."
+)
+
+
+def corpus_part(index: int) -> dict:
+    """A part of the six-part answer: definite for the first three, `no_data` for the rest, each
+    with alternatives of every relation its status has, assumptions with their detail and a
+    departure. Its MCP page is over the 6,000-character cap before the cut (05 section 4)."""
     name = f"corpus/{index}"
+    sid = ident("spec_", name)
     status = "definite" if index < 3 else "no_data"
     base = {
         "index": index,
-        "alternatives": alternatives_of(name, status, href=href),
+        "assumptions": [
+            {
+                "code": "window_default",
+                "about": "years",
+                "value": "2010 to the latest year with data",
+                "detail": ASSUMPTION_DETAIL,
+                "edit": {"base": sid, "set": {"window": {"kind": "range", "from": 2010}}},
+            },
+            {
+                "code": "unit_default",
+                "about": "unit",
+                "value": "USD current",
+                "detail": ASSUMPTION_DETAIL,
+                "edit": {"base": sid, "set": {"unit": {"currency": "EUR", "prices": "current"}}},
+            },
+        ],
+        "departures": [
+            {
+                "code": "binding_folded",
+                "about": "sector",
+                "asked": "education",
+                "served": "Education, level unspecified",
+                "detail": "The sector you named is one code in this source.",
+                "edit": {"base": sid, "clear": ["roles.sector"]},
+            }
+        ],
+        "alternatives": alternatives_of(name, status),
         "alternatives_truncated": False,
     }
     if index < 3:
         return {
             **base,
             "status": "definite",
-            "dataset": dataset_ref(name, href=href),
+            "dataset": dataset_ref(name),
             "sentence": f"Aid from Germany to country {index}, 2022, in current US dollars, "
             "from OECD CRS.",
             "licence": {"label": "OECD terms", "url": "https://www.oecd.org/terms"},
@@ -218,9 +256,9 @@ def corpus_part(index: int, *, href: bool = False) -> dict:
 
 
 def answers() -> list[dict]:
-    one = {**corpus_part(0, href=True), "alternatives": alternatives_of("one", "definite")}
+    one = {**corpus_part(0), "alternatives": alternatives_of("one", "definite")}
     nodata = {
-        **corpus_part(3, href=True),
+        **corpus_part(3),
         "index": 0,
         "alternatives": alternatives_of("nodata", "no_data"),
     }
@@ -329,8 +367,12 @@ def build() -> dict:
         ),
     }
     names = {}
-    for name, old in (("changed", {"Kenya": [["2022", 100]]}), ("unknown", None)):
-        sid, dataset, pair = rebuilt_dataset(name, old)
+    for name, old, inline in (
+        ("changed", {"Kenya": [["2022", 100]]}, False),
+        ("unknown", None, False),
+        ("inline", {"Kenya": [["2022", 100]]}, True),
+    ):
+        sid, dataset, pair = rebuilt_dataset(name, old, inline=inline)
         datasets[sid] = dataset
         versions.update(pair)
         names[name] = {"dataset": sid, "old": dataset["versions"][0], "new": dataset["versions"][1]}

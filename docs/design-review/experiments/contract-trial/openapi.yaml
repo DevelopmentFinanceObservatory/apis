@@ -1468,8 +1468,8 @@ components:
       description: Strong ETag.
       schema: { type: string, pattern: '^"' }
     ComponentETag:
-      description: A strong validator computed from the representation, a digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
-      schema: { type: string, pattern: '^"[0-9A-Za-z._-]+"$' }
+      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
+      schema: { type: string, pattern: '^"[0-9a-f]+"$' }
     Location:
       schema: { type: string }
     RetryAfter:
@@ -3039,9 +3039,11 @@ components:
     ComponentPatch:
       type: object
       additionalProperties: false
-      description: A merge patch of a revision's editing state, with fix. listed is changed only by a first-party token. Whether a patch may change kind is not said, and a revision's editing state names it, so it is allowed here. The chart tool sends no kind.
+      description: A merge patch of a revision's editing state, with fix. listed is changed only by a first-party token. A revise cannot change kind, and a patch that sends a different kind answers 400 request_invalid at /kind. The chart tool sends no kind.
       properties:
-        kind: { $ref: "#/components/schemas/ComponentKind" }
+        kind:
+          $ref: "#/components/schemas/ComponentKind"
+          description: The component's own kind only. A different kind answers 400 request_invalid.
         title: { type: string, maxLength: 120 }
         text: { type: ["string", "null"], maxLength: 1000 }
         source: { $ref: "#/components/schemas/ComponentSource" }
@@ -3181,43 +3183,88 @@ components:
         - $ref: "#/components/schemas/Job"
 
     McpAnswer:
-      description: The MCP page of an answer (05 section 4, MCP tools), the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A CI test checks a cap of 6,000 characters [A].
+      description: The MCP page of an answer (05 section 4, MCP tools), the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters [A] is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
+      type: object
+      additionalProperties: false
+      required: [release, question, status, parts]
+      properties:
+        release: { $ref: "#/components/schemas/Answer/properties/release" }
+        question: { $ref: "#/components/schemas/Answer/properties/question" }
+        status: { $ref: "#/components/schemas/Answer/properties/status" }
+        sentence: { $ref: "#/components/schemas/Answer/properties/sentence" }
+        parts:
+          type: array
+          maxItems: 6
+          prefixItems: [{ $ref: "#/components/schemas/McpPart" }]
+          items:
+            anyOf:
+              - $ref: "#/components/schemas/McpPart"
+              - $ref: "#/components/schemas/McpReducedPart"
+        refusal: { $ref: "#/components/schemas/Answer/properties/refusal" }
+        warnings: { $ref: "#/components/schemas/Answer/properties/warnings" }
+        guides: { $ref: "#/components/schemas/Answer/properties/guides" }
+        next: { $ref: "#/components/schemas/Answer/properties/next" }
+        as_of: { $ref: "#/components/schemas/Answer/properties/as_of" }
+        route: { $ref: "#/components/schemas/Answer/properties/route" }
       allOf:
-        - $ref: "#/components/schemas/Answer"
-        - properties:
-            parts:
-              items:
-                not: { required: [open_axes] }
-                properties:
-                  alternatives:
-                    allOf:
-                      - items:
-                          not:
-                            anyOf:
-                              - required: [about]
-                              - required: [rows]
-                      - items:
-                          if:
-                            properties: { relation: { const: scope } }
-                            required: [relation]
-                          then:
-                            required: [active]
-                            properties: { active: { const: true } }
-                      - contains: { properties: { relation: { const: measure } }, required: [relation] }
-                        minContains: 0
-                        maxContains: 1
-                      - contains: { properties: { relation: { const: related } }, required: [relation] }
-                        minContains: 0
-                        maxContains: 1
-                      - contains: { properties: { relation: { const: nearest } }, required: [relation] }
-                        minContains: 0
-                        maxContains: 1
-                      - contains: { properties: { relation: { const: alternate } }, required: [relation] }
-                        minContains: 0
-                        maxContains: 1
-                      - contains: { properties: { relation: { const: edit } }, required: [relation] }
-                        minContains: 0
-                        maxContains: 1
+        - if:
+            properties: { status: { const: declined } }
+            required: [status]
+          then:
+            required: [refusal]
+
+    McpPart:
+      description: A part on the MCP page of an answer, with one alternative of every relation and the active scope option of every axis. A part whose alternatives the cut removed has alternatives_truncated true.
+      allOf:
+        - $ref: "#/components/schemas/Part"
+        - not: { required: [open_axes] }
+          properties:
+            alternatives:
+              allOf:
+                - items:
+                    not:
+                      anyOf:
+                        - required: [about]
+                        - required: [rows]
+                - items:
+                    if:
+                      properties: { relation: { const: scope } }
+                      required: [relation]
+                    then:
+                      required: [active]
+                      properties: { active: { const: true } }
+                - contains: { properties: { relation: { const: measure } }, required: [relation] }
+                  minContains: 0
+                  maxContains: 1
+                - contains: { properties: { relation: { const: related } }, required: [relation] }
+                  minContains: 0
+                  maxContains: 1
+                - contains: { properties: { relation: { const: nearest } }, required: [relation] }
+                  minContains: 0
+                  maxContains: 1
+                - contains: { properties: { relation: { const: alternate } }, required: [relation] }
+                  minContains: 0
+                  maxContains: 1
+                - contains: { properties: { relation: { const: edit } }, required: [relation] }
+                  minContains: 0
+                  maxContains: 1
+
+    McpReducedPart:
+      description: A later part the cut reduced to status, dataset id and sentence, keeping alternatives_truncated. Never the first part.
+      type: object
+      additionalProperties: false
+      required: [index, status]
+      properties:
+        index: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/Part/properties/status" }
+        dataset:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { $ref: "#/components/schemas/SpecId" }
+        sentence: { type: string }
+        alternatives_truncated: { const: true }
 
     McpFacts:
       description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. A CI test checks a cap of 6,000 characters [A].
