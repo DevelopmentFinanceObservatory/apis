@@ -16,8 +16,9 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec

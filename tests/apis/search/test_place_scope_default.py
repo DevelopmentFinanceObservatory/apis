@@ -17,8 +17,8 @@ import pytest
 
 import search.engine.region.candidate_collapse as candidate_collapse
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
@@ -587,7 +587,7 @@ class _BindFemaleLLM:
         if schema is QuantityOutput:
             return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
-        from dfo_apis.search.binding.bind import SlotBindingDraft
+        from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
         return elected_reply(
             0,
@@ -613,7 +613,7 @@ class _BindFemaleOldLLM:
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
-        from dfo_apis.search.binding.bind import SlotBindingDraft
+        from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
         return elected_reply(
             0,

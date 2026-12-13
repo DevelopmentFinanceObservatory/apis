@@ -10,11 +10,15 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.binding.bind import DraftBindingEvidence, DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.families.values.bound_values import (
     _resolved_family,
     bound_values_from_bindings,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members

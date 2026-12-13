@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import ApplyPolicies, BindRequest
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
 from dfo_apis.search.binding.binders.jev.assemble import (
@@ -38,6 +38,7 @@ from dfo_apis.search.binding.binders.jev.request import (
     span_id,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, StatedBy, door_frame

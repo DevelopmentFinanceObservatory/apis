@@ -14,7 +14,6 @@ import pytest
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -28,6 +27,7 @@ from dfo_apis.search.families.values.bound_values import (
     source_binding,
     synthetic_shape_for_identity,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.retrieval.materialise.results import Materialised, materialise

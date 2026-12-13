@@ -27,12 +27,12 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.models.terms.scope_window as scope_window_module
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.whole_reading import YearsAsked, whole_reading
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import declared_datasets
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,

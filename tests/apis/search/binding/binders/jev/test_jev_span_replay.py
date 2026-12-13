@@ -24,7 +24,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _QualifierMenu
+from dfo_apis.search.binding.bind import _QualifierMenu
 from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.binding.binders.jev.assemble import (
     Confidence,
@@ -34,6 +34,7 @@ from dfo_apis.search.binding.binders.jev.assemble import (
 )
 from dfo_apis.search.binding.binders.jev.menu import JevMenu, Prop
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from tests.apis.search.support._binders import keep_the_pick

@@ -10,11 +10,11 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders.election import mentioned_drafts
 from dfo_apis.search.families.series.equivalent_series import shared_cluster
 from dfo_apis.search.families.series.reading_coverage import covers
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.coverage import CoverageBreadth

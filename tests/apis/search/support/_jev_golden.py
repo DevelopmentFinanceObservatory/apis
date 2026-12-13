@@ -36,7 +36,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     _UniversalBindOutput,
     split_stray_bindings,
 )
@@ -51,6 +50,9 @@ from dfo_apis.search.binding.binders.jev.assemble import (
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import bind_request, quantity_request
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient

@@ -31,8 +31,9 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft
+from dfo_apis.search.binding.bind import ShapeRating
 from dfo_apis.search.families.values.bound_values import _expand_values
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,

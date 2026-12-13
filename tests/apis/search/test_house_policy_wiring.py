@@ -25,7 +25,6 @@ from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.binding.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     ShapeRating,
-    SlotBindingDraft,
     _UniversalBindOutput,
     bind_schema,
     bind_universal,
@@ -52,6 +51,9 @@ from dfo_apis.search.binding.binders.jev import binder as jev_module
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import shape_vocabulary
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, declared_measures_named

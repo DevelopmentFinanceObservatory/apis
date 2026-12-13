@@ -12,8 +12,9 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.binding.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
+from dfo_apis.search.binding.bind import claim_needs_walk
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -39,7 +39,7 @@ from typing import Literal
 import httpx
 import pytest
 
-from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import ShapeRating, _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
 from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
@@ -47,6 +47,7 @@ from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, Dec
 from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall, JevFailure
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import bind_request
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import sum_usage

@@ -7,8 +7,8 @@ from __future__ import annotations
 from dfo_spec_kit.identity import spec_id_from_value
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.values.bound_values import bound_values_from_bindings
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder, BindResult
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
@@ -41,6 +41,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     shape_vocabulary,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     UnitAlternative,

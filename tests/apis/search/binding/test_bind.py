@@ -14,7 +14,6 @@ from pydantic import ValidationError
 
 from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     _build_universal_bind_prompt,
     _UniversalBindOutput,
     bind_universal,
@@ -26,6 +25,9 @@ from dfo_apis.search.binding.bind import (
 from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.frame import door_frame, with_recall

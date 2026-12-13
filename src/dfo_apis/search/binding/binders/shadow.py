@@ -53,10 +53,11 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+    from dfo_apis.search.binding.bind import _UniversalBindOutput
     from dfo_apis.search.binding.binders.base import Binder
     from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
 

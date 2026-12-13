@@ -15,11 +15,12 @@ from typing import Literal, cast
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.binding.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.models.doors.outcomes import NoData
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare

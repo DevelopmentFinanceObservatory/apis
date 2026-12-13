@@ -46,7 +46,6 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
@@ -57,6 +56,7 @@ from dfo_apis.search.families.values.bound_values import (
     source_binding,
     stated_members,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole

@@ -12,7 +12,7 @@ import string
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders import configured_binder, routes_to_jev
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
@@ -53,6 +53,7 @@ from dfo_apis.search.binding.binders.jev.request import (
 from dfo_apis.search.binding.binders.part_log import DirectBinder
 from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResubmitPlaceholderEntry,

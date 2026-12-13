@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, slot_label
+from dfo_apis.search.binding.bind import slot_label
 from dfo_apis.search.binding.source_code import stands_for_code
 from dfo_apis.search.binding.whole_reading import (
     total_label,
@@ -44,6 +44,7 @@ from dfo_apis.search.families.values.bound_values import (
     spans_ratio_twins,
     stated_members,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,

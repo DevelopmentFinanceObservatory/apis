@@ -94,7 +94,7 @@ from search.engine.region.facet_probe import FacetProbe
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.plans.coverage import CoverageForm
     from dfo_apis.search.retrieval.plans.read_plan import ReadPlan
     from search.engine.region.observations.dispatch import PreviewRead

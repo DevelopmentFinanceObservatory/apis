@@ -18,7 +18,6 @@ from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
     CandidateMenu,
-    SlotBindingDraft,
     _slot_name,
     _UniversalBindOutput,
     grounded_drafts,
@@ -106,6 +105,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_part_datasets,
     shape_population_arcs,
     vocabulary_datasets,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.request import (
     Operation,

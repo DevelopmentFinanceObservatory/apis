@@ -14,11 +14,13 @@ from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.binding.bind import (
-    DraftBindingEvidence,
-    SlotBindingDraft,
     _UniversalBindOutput,
 )
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    SlotBindingDraft,
+)
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool

@@ -20,7 +20,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput, restricting
@@ -52,6 +52,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_population_arcs,
     shape_query,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,

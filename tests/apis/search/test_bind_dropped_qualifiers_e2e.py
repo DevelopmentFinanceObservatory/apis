@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import UNIT_REF
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction

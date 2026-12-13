@@ -117,9 +117,9 @@ def _population_arcs(constraints: dict[str, str]) -> dict:
 def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], str]]):
     """An index family of `members`, each dcid to its constraints and the provenance of its
     one facet, electing `_P` at Kenya with gender unbound."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values import bound_values
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.materialise.standard import standard_resolve
     from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
     from tests.fixtures import FakeGraph

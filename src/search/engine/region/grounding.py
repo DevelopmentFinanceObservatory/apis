@@ -13,7 +13,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, sole_option_properties
+from dfo_apis.search.binding.bind import sole_option_properties
 from dfo_apis.search.families.series.facts import read_slot_taxonomy
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import (
@@ -37,6 +37,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     slot_expansions,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     Operation,
 )

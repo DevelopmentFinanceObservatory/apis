@@ -9,14 +9,16 @@ import logging
 import pytest
 
 from dfo_apis.search.binding.bind import (
-    DraftBindingEvidence,
-    DraftBindingKind,
-    SlotBindingDraft,
     _UniversalBindOutput,
 )
 from dfo_apis.search.binding.bind_repair import apply_shape_slot_defaults
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     SLOT_DEFAULT_NOT_APPLIED,

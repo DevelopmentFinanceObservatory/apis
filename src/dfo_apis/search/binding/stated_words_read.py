@@ -26,8 +26,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
 
 class StatedWord(BaseModel):

@@ -19,8 +19,8 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import Coverage, Headline
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet

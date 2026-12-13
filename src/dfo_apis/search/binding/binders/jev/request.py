@@ -35,7 +35,7 @@ from collections.abc import Mapping, Sequence
 
 from typesafe_sdk import ChoiceModel, JSONContent, NoulCriteria, NoulModel
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, stated_reading
+from dfo_apis.search.binding.bind import stated_reading
 from dfo_apis.search.binding.binders.jev.menu import (
     JevMenu,
     Prop,
@@ -45,6 +45,7 @@ from dfo_apis.search.binding.binders.jev.menu import (
     prop_id,
 )
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 

@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, pin_binding
@@ -22,6 +21,7 @@ from dfo_apis.search.families.values.bound_values import (
     held_family_memo,
     shape_family,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     Operation,
     SourceMention,

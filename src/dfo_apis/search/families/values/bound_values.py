@@ -190,7 +190,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.named import cut, named_capped
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.models.terms.grammar import Slot, TimeWindow
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
@@ -1807,7 +1807,7 @@ def without_values(
     bindings: Sequence[SlotBindingDraft], properties: Collection[str]
 ) -> list[SlotBindingDraft]:
     """`bindings` with the slot of each property in `properties` left unbound, in order."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     return [
         SlotBindingDraft(axis=b.axis, property_dcid=b.property_dcid, kind="unbound")
@@ -1980,7 +1980,7 @@ def shape_named_source(shape: ShapeDraft) -> str | None:
 def source_binding(source: str) -> SlotBindingDraft:
     """The binding that names the dataset `source`: a source-axis value binding. It is the
     one carrier of a named dataset in a bindings list, and `shape_query` reads it."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     return SlotBindingDraft(axis="source", property_dcid=None, kind="value", value_dcids=[source])
 
@@ -4329,7 +4329,7 @@ def _bind_sole_options(
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
     """`bindings` with each what or how slot of `shape` that `values` names bound to its
     value as a `sole_option` draft, and the drafts added, in slot-key order."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     added = [
         SlotBindingDraft(

@@ -9,7 +9,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,

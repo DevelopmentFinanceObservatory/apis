@@ -10,11 +10,11 @@ import functools
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import RoleClassWalks
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     ENTITY_LABEL_UNRESOLVED,
     OPTION_COVERAGE_PROBE_FAILED,

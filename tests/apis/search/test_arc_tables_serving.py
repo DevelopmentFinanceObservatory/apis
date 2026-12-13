@@ -21,7 +21,7 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
-from dfo_apis.search.binding.bind import PopulationKind, SlotBindingDraft, population_kind
+from dfo_apis.search.binding.bind import PopulationKind, population_kind
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.representative import _shape_disagreement_props
 from dfo_apis.search.families.series.facts import (
@@ -46,6 +46,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_member_facts,
     shape_query,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement

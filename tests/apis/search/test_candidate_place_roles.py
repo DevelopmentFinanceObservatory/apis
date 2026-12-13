@@ -31,8 +31,8 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.options_door import (
     OptionsFor,
     OptionsRequest,

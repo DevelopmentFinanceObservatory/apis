@@ -14,7 +14,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.representative import shape_agreement_representative
 from dfo_apis.search.families.series.facts import read_constraints
@@ -36,6 +35,7 @@ from dfo_apis.search.families.values.bound_values import (
     sole_shared_value,
     without_values,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     Operation,
 )

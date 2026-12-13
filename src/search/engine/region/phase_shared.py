@@ -7,7 +7,6 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
     apply_declaration_version,
@@ -19,6 +18,7 @@ from dfo_apis.search.families.values.bound_values import (
     slot_expansions,
     spans_ratio_twins,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.response import (
     Unsupported,
 )

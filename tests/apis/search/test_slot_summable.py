@@ -9,13 +9,13 @@ import pytest
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import collapse_axes
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.values.bound_values import (
     apply_slot_expansions,
     apply_slot_summability,
     identity_dataset,
     slot_expansions,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )

@@ -12,7 +12,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -27,6 +26,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     slot_expansions,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )

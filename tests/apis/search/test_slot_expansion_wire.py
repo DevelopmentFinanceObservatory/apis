@@ -10,13 +10,13 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.families.values.bound_values as bound_values_module
 import search.engine.region.promote_reread as promote_reread_module
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
     apply_declaration_version,
     apply_slot_expansions,
     slot_expansions,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

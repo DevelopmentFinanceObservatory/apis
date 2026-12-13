@@ -47,7 +47,7 @@ from search.engine.region.place_roles import (
 from search.engine.region.place_set import PlaceNode
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 # Where a context's probe places come from: the shape's bound places, the members a

@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, slot_label
+from dfo_apis.search.binding.bind import slot_label
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.facts import read_declared_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft
@@ -16,6 +16,7 @@ from dfo_apis.search.families.values.bound_values import (
     bound_values_from_bindings,
     shape_population_arcs,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.spec.spec import Spec

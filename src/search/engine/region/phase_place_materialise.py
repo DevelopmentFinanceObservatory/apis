@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     grounded_drafts,
     left_to_the_engine,
     narrows_at,
@@ -54,6 +53,9 @@ from dfo_apis.search.families.values.bound_values import (
     sole_shared_value,
     spans_ratio_twins,
     without_values,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,

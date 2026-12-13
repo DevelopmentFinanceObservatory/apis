@@ -82,8 +82,8 @@ from search.engine.region.qualifier_readings import reading_for_shape
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery

@@ -30,7 +30,6 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.bind_repair import word_stated
 from dfo_apis.search.binding.whole_reading import (
     WholeReading,
@@ -58,6 +57,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_part_datasets,
     shape_vocabulary,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     MAX_DIRECTION_READINGS,
 )

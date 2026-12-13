@@ -8,13 +8,13 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role
 from dfo_apis.search.families.values.bound_values import (
     MeasurePartition,
     RoleClassWalks,
     entity_role_keys,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )

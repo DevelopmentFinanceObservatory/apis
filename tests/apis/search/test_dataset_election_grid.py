@@ -46,7 +46,6 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     _build_universal_bind_prompt,
     _UniversalBindOutput,
 )
@@ -81,6 +80,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     source_binding,
     stated_members,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,

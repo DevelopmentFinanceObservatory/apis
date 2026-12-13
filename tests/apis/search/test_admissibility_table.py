@@ -20,8 +20,6 @@ from typing import Literal, NamedTuple, cast
 import pytest
 
 from dfo_apis.search.binding.bind import (
-    DraftBindingEvidence,
-    SlotBindingDraft,
     _UniversalBindOutput,
 )
 from dfo_apis.search.binding.binders.base import Binder
@@ -35,6 +33,10 @@ from dfo_apis.search.families.values.bound_values import (
     collapse_measure_families,
     index_member_rows,
     price_basis_order,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution

@@ -20,7 +20,6 @@ import pytest
 
 from dfo_apis.search.binding.bind import (
     CandidateMenu,
-    SlotBindingDraft,
     _build_universal_bind_prompt,
 )
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
@@ -29,6 +28,9 @@ from dfo_apis.search.families.values.bound_values import (
     held_codes,
     shape_for_part,
     vocabulary_datasets,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED

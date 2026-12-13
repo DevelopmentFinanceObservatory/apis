@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 from dfo_apis.search.binding.bind import (
     _MAX_TAXONOMY_VALUES_SHOWN,
-    SlotBindingDraft,
     _display_taxonomy_values,
     _listed_slots,
     _qualifier_menu,
@@ -30,6 +29,9 @@ from dfo_apis.search.binding.stated_words_read import (
     serves_beyond_label,
 )
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

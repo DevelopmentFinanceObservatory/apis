@@ -169,7 +169,7 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
     )
 
     # Bind A to A1 and B to B1.
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bindings = [
         SlotBindingDraft(axis="what", property_dcid=PROP_A, kind="value", value_dcids=["A1"]),

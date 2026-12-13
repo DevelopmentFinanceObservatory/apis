@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import BindResult, StatedWordsRequest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
@@ -21,6 +21,7 @@ from dfo_apis.search.binding.stated_words_read import (
     word_ratings,
 )
 from dfo_apis.search.families.shape import SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError

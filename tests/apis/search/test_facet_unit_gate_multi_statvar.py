@@ -13,8 +13,8 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_CLIENTS_UNAVAILABLE,

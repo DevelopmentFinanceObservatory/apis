@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft, materialise
 from dfo_apis.search.runtime.errors import GraphInfraError

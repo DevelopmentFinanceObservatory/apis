@@ -13,9 +13,9 @@ from typing import ClassVar, cast
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.reading_coverage import observed_years
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,

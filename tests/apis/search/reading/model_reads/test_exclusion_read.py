@@ -17,9 +17,9 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.runtime.clients.llm as llm_module
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.binding.bind_repair import apply_named_exclusions
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
 from dfo_apis.search.reading.model_reads.exclusion_read import (

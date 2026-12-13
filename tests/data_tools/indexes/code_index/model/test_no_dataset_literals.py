@@ -72,6 +72,7 @@ _MOVED_ENGINE_FILES = tuple(
         "families/series_declarations.py",
         "families/shape.py",
         "families/values/bound_values.py",
+        "families/values/slot_drafts.py",
         "models/doors/openapi_examples.py",
         "models/doors/schema.py",
         "models/parts/refusing_departures.py",

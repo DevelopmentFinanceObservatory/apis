@@ -70,7 +70,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_apis.search.retrieval.materialise.results import (

@@ -11,11 +11,6 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.binding.bind import (
-    DraftBindingEvidence,
-    DraftBindingKind,
-    SlotBindingDraft,
-)
 from dfo_apis.search.binding.bind_repair import (
     FiredDefault,
     _label_named_in_text,
@@ -27,6 +22,11 @@ from dfo_apis.search.binding.bind_repair import (
     defaulted_slots_named,
 )
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
+)
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
 from dfo_apis.search.reading.model_reads.exclusion_read import (
     ExcludedItem,

@@ -27,9 +27,6 @@ from dataclasses import dataclass, field, replace
 from typing import get_args
 
 from dfo_apis.search.binding.bind import (
-    DraftBindingEvidence,
-    DraftBindingKind,
-    SlotBindingDraft,
     _UniversalBindOutput,
     ground_bind_output,
     stated_reading,
@@ -72,6 +69,11 @@ from dfo_apis.search.binding.binders.jev.request import (
 )
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import bound_values_from_bindings
+from dfo_apis.search.families.values.slot_drafts import (
+    DraftBindingEvidence,
+    DraftBindingKind,
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.frame import Frame

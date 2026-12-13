@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft, validate_requested_all_bindings
+from dfo_apis.search.binding.bind import validate_requested_all_bindings
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
 from search.engine.region.phase_rank_bind import _open_operation_slots
 

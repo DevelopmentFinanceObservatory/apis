@@ -20,7 +20,6 @@ from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.binding.bind import (
     CandidateMenu,
     ShapeRating,
-    SlotBindingDraft,
     _UniversalBindOutput,
 )
 from dfo_apis.search.binding.binders.base import Binder, BindRequest, BindResult
@@ -51,6 +50,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_five_tuple,
     shape_population_arcs,
     shape_ratio_twins,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,

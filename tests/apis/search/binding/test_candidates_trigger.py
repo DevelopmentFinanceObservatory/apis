@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import ShapeRating, _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,

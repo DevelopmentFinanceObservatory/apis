@@ -15,7 +15,6 @@ import pytest
 
 from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     _build_universal_bind_prompt,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
@@ -31,6 +30,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     source_binding,
     synthetic_shape_for_identity,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.spec.spec_id import _facets_member, build_spec_identity, mint_identity
 from dfo_apis.search.models.terms.grammar import (

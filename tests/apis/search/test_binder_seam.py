@@ -14,7 +14,6 @@ import pytest
 
 from dfo_apis.search.binding.bind import (
     ShapeRating,
-    SlotBindingDraft,
     _UniversalBindOutput,
     bind_schema,
     bind_universal,
@@ -28,6 +27,9 @@ from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef

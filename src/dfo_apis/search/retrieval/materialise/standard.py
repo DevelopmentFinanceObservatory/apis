@@ -70,9 +70,9 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
     from dfo_apis.search.retrieval.materialise.results import (
@@ -653,7 +653,8 @@ def bind_named_member_values(
     Returns the bindings with each such slot bound as a `mentioned` value, since the
     phrase named the member that states it, and the bindings added, in the order they
     bound."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft, normalised_key
+    from dfo_apis.search.binding.bind import normalised_key
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bound = list(bindings)
     added: list[SlotBindingDraft] = []
@@ -726,7 +727,7 @@ def bind_partition_values(
 
     Returns the bindings with each such slot bound as a `sole_option` value, and the
     bindings added, in the order they bound."""
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bound = list(bindings)
     added: list[SlotBindingDraft] = []

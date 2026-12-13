@@ -65,7 +65,7 @@ OBSERVATIONS_NO_MATCHING_SOURCE = "observations_no_matching_source"
 # never dropped, since the catalogue gives every taxonomy whole.
 REDUNDANT_BINDING_DROPPED = "redundant_binding_dropped"
 # The bind response named a value or set binding with no dcids, which its schema refuses at
-# parse (`bind.SlotBindingDraft`), so the part refuses `variable_not_resolved`. Raised by
+# parse (`slot_drafts.SlotBindingDraft`), so the part refuses `variable_not_resolved`. Raised by
 # the bind phase (`phase_rank_bind._phase_bind`).
 DEGENERATE_BINDING_DETECTED = "degenerate_binding_detected"
 # A resolved role has no ->name label. Keep its dcid as the fallback label.

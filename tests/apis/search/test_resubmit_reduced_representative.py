@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )

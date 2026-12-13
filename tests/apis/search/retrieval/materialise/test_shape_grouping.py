@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.representative import (
     shape_agreement_representative,
     shape_bare_representative,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from tests.apis.search.support._builders import (
     bound_place_context,

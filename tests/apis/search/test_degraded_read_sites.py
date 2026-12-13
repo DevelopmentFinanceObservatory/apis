@@ -21,8 +21,8 @@ import pydantic
 import pytest
 
 import dfo_apis.search.families.places.place as place
-from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.values import bound_values
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
 from dfo_apis.search.models.spec.observations import omitted_observations

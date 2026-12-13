@@ -87,8 +87,8 @@ from search.engine.region.scope_decision import (
 from search.engine.region.state import MintedComposite
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
     from dfo_apis.search.retrieval.materialise.standard import FacetBatch
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

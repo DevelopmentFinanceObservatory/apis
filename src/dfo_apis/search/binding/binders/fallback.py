@@ -59,9 +59,9 @@ from dfo_apis.search.runtime.clients.llm import note_spent_usage, sum_usage
 from dfo_apis.search.runtime.errors import LLMInfraError
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.binding.binders.base import Binder
     from dfo_apis.search.binding.binders.jev.binder import JevBinder
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
 

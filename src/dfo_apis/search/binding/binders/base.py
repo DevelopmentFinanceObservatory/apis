@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import CandidateMenu, SlotBindingDraft, _UniversalBindOutput
+    from dfo_apis.search.binding.bind import CandidateMenu, _UniversalBindOutput
     from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyName, PolicyPool
     from dfo_apis.search.families.shape import Pool, ShapeDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.models.terms.grammar import GraphRef
     from dfo_apis.search.reading.frame import Frame
     from dfo_apis.search.reading.interpretation import Interpretation

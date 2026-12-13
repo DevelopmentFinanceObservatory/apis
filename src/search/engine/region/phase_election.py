@@ -12,7 +12,6 @@ from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
-    SlotBindingDraft,
     claim_needs_walk,
     validate_requested_all_bindings,
 )
@@ -49,6 +48,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     sole_shared_value,
     without_values,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (

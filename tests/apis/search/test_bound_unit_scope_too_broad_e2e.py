@@ -12,7 +12,7 @@ import asyncio
 import httpx
 import pytest
 
-from dfo_apis.search.binding.bind import SlotBindingDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,

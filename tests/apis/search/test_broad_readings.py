@@ -13,11 +13,12 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from dfo_apis.search.binding.bind import ShapeRating, _UniversalBindOutput
 from dfo_apis.search.binding.bind_repair import apply_broad_readings
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.bound_values import served_members
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,

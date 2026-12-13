@@ -41,7 +41,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.region.place_set import PlaceSet
 
 if TYPE_CHECKING:
-    from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.region.state import ResolveState
