@@ -96,7 +96,9 @@ second must be the SHA-256 digest of a reviewed tar.gz archive containing
 only the four entries listed above at its root. Keep the resolver cache,
 checkpoints and logs out. Never put a signed URL in these settings.
 
-The digest enables the check. Once set, a failed download, checksum
+The digest enables the check. While configured, CI ignores earlier
+passing trees because the bank can change independently of Git.
+Once set, a failed download, checksum
 mismatch, pilot manifest, missing read or changed answer fails the shard.
 Keep the digest unset until distribution is approved. The prompt and
 schema checks run even without a distributed bank.

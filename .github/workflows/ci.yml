@@ -75,6 +75,9 @@ jobs:
   # lookup run whether or not it failed, because every shard needs the
   # durations artifact they upload.
   passed-tree:
+    # An external bank can change without changing the commit tree.
+    env:
+      SEARCH_BANK_SHA256: ${{ vars.SEARCH_BANK_SHA256 }}
     # The jobs this one gates skip on a draft.
     continue-on-error: true
     if: >-

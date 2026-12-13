@@ -180,9 +180,9 @@ jobs:
 
       # The eval writer cannot read the bucket. Keep only the corpus digest,
       # schedule, nightly ids and per-case outcomes between scheduled runs.
-      # Eviction restarts the baseline. A manual run never contributes to it.
+      # Eviction restarts the baseline. Manual runs and retries never contribute to it.
       - name: Restore recent nightly verdicts
-        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/dev' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
@@ -191,7 +191,7 @@ jobs:
 
       - name: Compare nightly pass rates
         id: trend
-        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/dev' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
         env:
           ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
           SCHEDULE: ${{ github.event.schedule }}
@@ -214,7 +214,7 @@ jobs:
           exit "$rc"
 
       - name: Save recent nightly verdicts
-        if: ${{ !cancelled() && steps.trend.outputs.written == 'true' }}
+        if: ${{ !cancelled() && github.run_attempt == 1 && steps.trend.outputs.written == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json

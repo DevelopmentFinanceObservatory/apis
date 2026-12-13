@@ -243,6 +243,8 @@ def data_reads(bank: Bank) -> Generator[None]:
     expose an unread stream to the client.
     """
     from dfo_data_tools.datacommons.graph.client import GraphClient
+    from dfo_data_tools.datacommons.graph.reads import node_arcs
+    from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
     # Shared caches turn a batch into a race-dependent subset of its items.
     # Cache identical whole requests in the bank instead, in both modes.
@@ -252,6 +254,12 @@ def data_reads(bank: Bank) -> Generator[None]:
         options.update(label_cache_size=0, type_cache_size=0, arcs_cache_size=0, obs_cache_size=0)
         init(client, **options)
 
+    def direct_properties(**options: Any) -> SingleFlightCache:
+        # NodeArcReads clamps capacity to one before constructing its flight.
+        # Let the bank own whole batches even when callers overlap on one id.
+        options["maxsize"] = 0
+        return SingleFlightCache(**options)
+
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -260,5 +268,6 @@ def data_reads(bank: Bank) -> Generator[None]:
     with (
         patch.object(httpx.HTTPTransport, "handle_request", handle),
         patch.object(GraphClient, "__init__", uncached),
+        patch.object(node_arcs, "SingleFlightCache", direct_properties),
     ):
         yield
