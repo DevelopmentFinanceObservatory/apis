@@ -129,7 +129,7 @@ def make_app(
     settings are validated again (`settings_with`), so settings the service refuses are refused
     here too. `catalogue` replaces the process-wide catalogue service the request scope binds,
     and `release` the process-wide release service.
-    `deps_cell` and `running_analyses` are shared with a live share slot check (`presentation_api.newest_frames`) as `dfo_apis.app`
+    `deps_cell` and `running_analyses` are shared with a live share slot check (`dfo_apis.presentation.reads.newest_frames`) as `dfo_apis.app`
     shares them.
     """
     resolved = settings if settings is not None else DatasetsBuildSettings.from_env()

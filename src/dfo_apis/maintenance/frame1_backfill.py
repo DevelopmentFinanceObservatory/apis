@@ -61,7 +61,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
-    from presentation_store.frame_store import RowsPastBound
+    from dfo_apis.presentation.frames.admission import RowsPastBound
 
 
 def _frame1_only_versions(store: DatasetStore) -> list[tuple[str, str]]:
@@ -413,7 +413,7 @@ def _emit_unconvertible(
 
 def card_load_frame1_max_bytes() -> int:
     """The frame1 decode cap Presentation's card load reads a frame1 document within
-    (`presentation_api.config.PresentationSettings`), read from the environment."""
+    (`dfo_apis.presentation.config.PresentationSettings`), read from the environment."""
     return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
 
 
@@ -423,11 +423,11 @@ def _unpresentable(
     """Why Presentation's card load would refuse a canonical copy of `rows` rows of the frame1
     document at `location` while it reads the document itself, or `None` when it would not: the
     load prefers a canonical copy, so linking that copy would turn a card that loads into one
-    that does not (`presentation_store.frame_store.frame_refusal`). A document the load refuses
+    that does not (`dfo_apis.presentation.frames.admission.frame_refusal`). A document the load refuses
     on its `frame1_max_bytes` gains nothing from staying unconverted, and `None` rows judge
     nothing."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store.frame_store import RowsPastBound, frame_refusal
+    from dfo_apis.presentation.frames.admission import RowsPastBound, frame_refusal
 
     if rows is None:
         return None

@@ -219,7 +219,7 @@ def summarise(
 
 class VariableArcs:
     """One variable's `->*` arc rows grouped by property, read as this module's docstring
-    reads a five-tuple. `dfo_data_tools.indexes.origin_catalogue.tables.families` and `graph_api.origin_usage` share it, so
+    reads a five-tuple. `dfo_data_tools.indexes.origin_catalogue.tables.families` and `dfo_apis.graph.schema.origin_usage` share it, so
     a family key and a usage pattern read a variable the same way."""
 
     __slots__ = ("_by_property",)

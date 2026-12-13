@@ -583,7 +583,7 @@ def test_write_reply_carries_no_affordance_field():
     """The assembler pipeline is door-agnostic. `WriteReply` names no
     door's verb names, so it carries no `affordance` field. Each door
     renders its own affordance line over the reply's `component_id` (the
-    REST door's own line lives in `presentation_api.reply`)."""
+    REST door's own line lives in `dfo_apis.presentation.wire.reply`)."""
     assert "affordance" not in {field.name for field in dataclasses.fields(WriteReply)}
 
 

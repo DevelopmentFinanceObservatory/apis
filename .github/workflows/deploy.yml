@@ -312,11 +312,11 @@ jobs:
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
       # them onto each new image. `dfo_apis.stores.database.migrate` and
-      # `presentation_store.migrate` (the jobs' entrypoints) apply only the
+      # `dfo_apis.presentation.store.migrate` (the jobs' entrypoints) apply only the
       # migrations not already recorded and exit 0 reporting nothing to do
       # when there are none, so running the job on every deploy is safe
-      # whether or not this image carries a new migration. The update also
-      # sets the job's args to its migrate module, so the image and the
+      # whether or not this image carries a new migration. Each job's update
+      # also sets its args to its migrate module, so the image and the
       # module it runs move together.
       - name: Point the datasets migration job at the new image
         if: steps.decide.outputs.deploy == 'true'
@@ -344,6 +344,7 @@ jobs:
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
             --image="${{ steps.image.outputs.image }}" \
+            --args=-m,dfo_apis.presentation.store.migrate,up \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet

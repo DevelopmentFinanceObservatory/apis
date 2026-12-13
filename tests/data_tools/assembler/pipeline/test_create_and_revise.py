@@ -16,6 +16,7 @@ from typing import cast
 import jsonschema
 import pytest
 
+from dfo_apis.presentation.wire.refusals import binding_invalid_spec
 from dfo_data_tools.assembler.core.errors import BindingInvalid, ReleaseMismatch, SchemaInvalid
 from dfo_data_tools.assembler.intents.reply import format_value
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
@@ -35,7 +36,6 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_rows,
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from presentation_api.refusals import binding_invalid_spec
 from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 # -- create / envelope validity -----------------------------------------------

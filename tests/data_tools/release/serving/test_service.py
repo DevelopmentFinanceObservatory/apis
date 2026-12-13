@@ -37,6 +37,8 @@ from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
+from dfo_apis.graph.app import graph_surface
+from dfo_apis.presentation.app import presentation_surface
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -72,8 +74,6 @@ from dfo_data_tools.release.serving.service import (
     get_release_service,
 )
 from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
-from graph_api.app import graph_surface
-from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore

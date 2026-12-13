@@ -3,7 +3,7 @@
 Every new pinned copy a caller asks for spends here, over a claim (`allowance.CopyClaim`, whose
 module has the state table): `copy_to_pinned` for the pin door's named artefact and each frame
 and derived root a share's create, replace or snapshot conversion pins
-(`presentation_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
+(`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
 an export's file (`exports`), under the claim keyed by its export id. The serving-frame copies a
 pin makes (`doors.pin`) and the canonical frames `maintenance` renders again copy without it and spend
 nothing. A copy spends one unit of the day's pin budget (`AllowanceKind.pin_budget`,

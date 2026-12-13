@@ -744,7 +744,7 @@ class TestGenerationLifespanWiring:
         """Neither `DFO_GRAPH_GENERATION` nor `DFO_GRAPH_GENERATION_SERVICE`
         set (the common case before the `infra` repository's own grant lands) must never
         fail a request. The real, unmocked shared provider degrades to
-        "unknown" and the surface serves normally, mirroring graph_api.app's
+        "unknown" and the surface serves normally, mirroring dfo_apis.graph.app's
         own identical test for the resolve door.
         """
         for var in ("DFO_GRAPH_GENERATION", "DFO_GRAPH_GENERATION_SERVICE"):

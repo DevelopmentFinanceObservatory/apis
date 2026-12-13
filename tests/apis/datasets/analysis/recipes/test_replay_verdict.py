@@ -65,7 +65,7 @@ from tests.apis.datasets._verdict_cases import (
     stored_code,
 )
 from tests.apis.datasets.doors.computed.test_analysis_door import _client
-from tests.presentation_store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore
 
 _PATH = "/api/datasets/analysis"
 # Before every row the doubles record, so no row reads as a data-mcp row from before the count.

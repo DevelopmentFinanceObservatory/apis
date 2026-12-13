@@ -186,7 +186,7 @@ def _validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
 class BaseConnectionSettings(BaseSettings):
     """Everything `connect()` needs, read once from the environment.
     Shared by `dfo_apis.stores.database.connection.ConnectionSettings` and
-    `presentation_store.connection.PresentationStoreSettings`, which each
+    `dfo_apis.presentation.store.connection.PresentationStoreSettings`, which each
     set their own `env_prefix` (`DATASET_STORE_`/`PRESENTATION_STORE_`)
     and their own `database`/`pool_size` default. `user_var`/`password_var`
     (`from_env`'s own parameters) let each entrypoint point at its own
