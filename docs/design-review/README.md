@@ -98,7 +98,7 @@ The open decisions, with what every one covers and when it is needed, are in the
 ## The first four weeks
 
 - **Week 1.** Run the day-one queries: keys by account, 30 days of requests by route and caller, slow graph reads. Delete the publish route and lift the FastAPI cap.
-- **Weeks 2 and 3.** The remaining deletions, apart from the guides and `graph_generation`. The nightly gate starts as a trend in week 2. Step 0 starts in week 3 with the thin rehearsal, the per-call log line and the recording of a full model and data bank for the eval gate.
+- **Weeks 2 and 3.** The remaining deletions, apart from the guides and `graph_generation`. In week 2 the nightly eval's records become step 0's trend. Step 0 starts in week 3 with the thin rehearsal, the per-call log line and the recording of a full model and data bank for the eval gate.
 - **Week 4.** Guides as files. `graph_generation` goes with step 4's freshness work.
 
 `07-migration.md` section 12 gives the split between two engineers.
@@ -116,4 +116,4 @@ The open decisions, with what every one covers and when it is needed, are in the
 | Core, later | In the first programme, or waiting for a named trigger                                                                                         |
 | Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                                                                         |
 | Memo        | Stored answers in Postgres, shared by every instance                                                                                           |
-| Eval gate   | The corpus of 671 questions that checks Search behaviour before a merge                                                                        |
+| Eval gate   | The corpus of questions (671 at commit `5ec3231f`) that checks Search behaviour before a merge                                                 |

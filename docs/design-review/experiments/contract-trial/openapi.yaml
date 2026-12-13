@@ -2039,6 +2039,7 @@ components:
           properties:
             question: { type: string, maxLength: 2000 }
             route: { $ref: "#/components/schemas/RouteRequest" }
+            skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
         - type: object
           additionalProperties: false
           required: [parts]
@@ -2067,6 +2068,7 @@ components:
                       type: array
                       items: { $ref: "#/components/schemas/NodeId" }
             route: { $ref: "#/components/schemas/RouteRequest" }
+            skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
         - type: object
           additionalProperties: false
           required: [base, text]
@@ -2074,10 +2076,16 @@ components:
             base: { $ref: "#/components/schemas/SpecId" }
             text: { type: string }
             route: { $ref: "#/components/schemas/RouteRequest" }
+            skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
 
     RouteRequest:
       type: boolean
       description: true asks for the Studio offer. The answer then has route, and so has the interpretation event. A router that calls a model reserves its spend as every model call does.
+
+    SkipCacheRequest:
+      type: boolean
+      description: true asks for an answer computed afresh, without the memo or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.
+      x-caller: first-party
 
     SseAccepted:
       type: object

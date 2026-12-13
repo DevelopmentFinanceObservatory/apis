@@ -640,6 +640,9 @@ def post_answers(ctx: Ctx) -> Response:
         return ctx.problem(
             "request_invalid", "The body does not match the answer request schema.", pointer=pointer
         )
+    # `skip_cache` is for first-party callers, and v2 refuses it from any other caller with
+    # 403 forbidden. The mock knows only whether a token was sent, not the caller's tier, and
+    # serves fixed answers with no cache, so it accepts the flag and ignores it.
     if "base" in data:
         if not ctx.world.dataset(data["base"]):
             return dataset_unknown(ctx, data["base"])

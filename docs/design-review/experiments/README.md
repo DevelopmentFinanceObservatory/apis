@@ -56,4 +56,38 @@ These need access that the experiments did not have.
 
 ## Running them again
 
+The scripts ran against commit `5ec3231f`. Dev has since moved almost every module they import, so they run again on a checkout of that commit. `rebuild-determinism/e2_plugin.py` stops with an error that names the commit when the modules it patches are missing. The modules map onto `dev` as follows.
+
+| Module at `5ec3231f`   | On `dev` at `426aaf5a`                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `search`               | `search`, in place until the fourth pull request                                                                    |
+| `dfo_apis`             | `dfo_apis.app`                                                                                                      |
+| `datasets_api`         | `dfo_apis.datasets`, and `dfo_apis.maintenance` for `maintenance.py`                                                |
+| `dataset_store`        | `dfo_apis.stores.database` and `dfo_apis.stores.dataset_records`                                                    |
+| `artifact_store`       | `dfo_apis.stores.artifacts`                                                                                         |
+| `spec_registry`        | `dfo_apis.stores.specs`                                                                                             |
+| `graph_api`            | `dfo_apis.graph`                                                                                                    |
+| `skills_api`           | `dfo_apis.skills`                                                                                                   |
+| `presentation_api`     | `dfo_apis.presentation`                                                                                             |
+| `presentation_store`   | `dfo_apis.presentation.store` and `dfo_apis.presentation.frames`                                                    |
+| `dfo_platform`         | `dfo_data_tools.platform`                                                                                           |
+| `graph_generation`     | `dfo_data_tools.platform.generation`                                                                                |
+| `artifact_publication` | `dfo_data_tools.platform.publication`                                                                               |
+| `dc_graph`             | `dfo_data_tools.datacommons.graph`                                                                                  |
+| `dc_sdmx`              | `dfo_data_tools.datacommons.sdmx`                                                                                   |
+| `graph_release`        | `dfo_data_tools.release`                                                                                            |
+| `materialise`          | `dfo_data_tools.materialise`, and four of its rule modules in `dfo_data_tools.indexes.source_facts`                 |
+| `code_index`           | `dfo_data_tools.indexes.code_index`                                                                                 |
+| `statvar_members`      | `dfo_data_tools.indexes.statvar_members`                                                                            |
+| `entity_resolution`    | `dfo_data_tools.indexes.entity_resolution`                                                                          |
+| `series_coverage`      | `dfo_data_tools.indexes.series_coverage`                                                                            |
+| `origin_catalogue`     | `dfo_data_tools.indexes.origin_catalogue`                                                                           |
+| `skills_index`         | `dfo_data_tools.indexes.skills_index`                                                                               |
+| `unit_words`           | `dfo_data_tools.indexes.unit_words`                                                                                 |
+| `assembler`            | `dfo_data_tools.assembler`                                                                                          |
+| `description`          | `dfo_data_tools.description`                                                                                        |
+| `dfo_analysis_engine`  | `dfo_analysis_engine`, regrouped into `verbs`, `paired_verbs`, `kernel`, `spec`, `vocabulary`, `run` and `identity` |
+
+`dfo_apis` is `src/dfo_apis`, `dfo_data_tools` is `packages/dfo-data-tools/src/dfo_data_tools`, and `dfo_analysis_engine` is `packages/dfo-analysis-engine/src/dfo_analysis_engine`. Tests of the moved code are under `tests/apis` and `tests/data_tools`.
+
 Every directory has a `report.md` with its method, results and limits, and the scripts and result files behind every number. The scripts read the repository and its test fixtures, and none needs a credential. `contract-trial` has two reports. `report.md` covers the OpenAPI document and `trial-report.md` the agent runs. Its mock server and tool wrapper run locally. `tool-schemas.json` is the schema set the agents used. The contract adds `page` to `refine`, component ids to `describe`, and the `growth` and `share` arguments to `run_steps`.

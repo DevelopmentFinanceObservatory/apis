@@ -2,6 +2,40 @@
 
 Scope: the five surfaces of the `apis` service (Search, Datasets, Graph, Presentation, Skills), the shared packages, and the consumers in `sdk`, `ai`, `website` and `spec-kit`. Paths are relative to the `apis` repo unless they start with a consumer name. `P/` means `packages/dfo-data-tools/src/dfo_platform`. Evidence ids (A1 to A16) name files in `evidence/`. Needs (N-), quality scenarios (Q-), invariants (I-, IW-) and constraints (K-) follow `drafts/02-needs.md`, `stage-b-skeleton.md` and A16. Two evidence claims are not used. The first is A11's claim that polls after the first have no pacing (`src/datasets_api/doors/meta.py:344,550` sends `retry_after_ms` and `Retry-After` on every poll). The second is A12's claim that the browser cannot pin. A18 (performance) was not in `evidence/` when this was written, so P-03 rests on A15, the `evidence/perf/` probes and the code-level counts in A3a and A3b.
 
+This document describes the code at commit `5ec3231f`. On `dev` since then, pull requests #727, #799 and #802 have moved almost every module, and a fourth will move Search. Module names map onto `dev` at `426aaf5a` as follows.
+
+| Module at `5ec3231f`   | On `dev` at `426aaf5a`                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `search`               | `search`, in place until the fourth pull request                                                                    |
+| `dfo_apis`             | `dfo_apis.app`                                                                                                      |
+| `datasets_api`         | `dfo_apis.datasets`, and `dfo_apis.maintenance` for `maintenance.py`                                                |
+| `dataset_store`        | `dfo_apis.stores.database` and `dfo_apis.stores.dataset_records`                                                    |
+| `artifact_store`       | `dfo_apis.stores.artifacts`                                                                                         |
+| `spec_registry`        | `dfo_apis.stores.specs`                                                                                             |
+| `graph_api`            | `dfo_apis.graph`                                                                                                    |
+| `skills_api`           | `dfo_apis.skills`                                                                                                   |
+| `presentation_api`     | `dfo_apis.presentation`                                                                                             |
+| `presentation_store`   | `dfo_apis.presentation.store` and `dfo_apis.presentation.frames`                                                    |
+| `dfo_platform`         | `dfo_data_tools.platform`                                                                                           |
+| `graph_generation`     | `dfo_data_tools.platform.generation`                                                                                |
+| `artifact_publication` | `dfo_data_tools.platform.publication`                                                                               |
+| `dc_graph`             | `dfo_data_tools.datacommons.graph`                                                                                  |
+| `dc_sdmx`              | `dfo_data_tools.datacommons.sdmx`                                                                                   |
+| `graph_release`        | `dfo_data_tools.release`                                                                                            |
+| `materialise`          | `dfo_data_tools.materialise`, and four of its rule modules in `dfo_data_tools.indexes.source_facts`                 |
+| `code_index`           | `dfo_data_tools.indexes.code_index`                                                                                 |
+| `statvar_members`      | `dfo_data_tools.indexes.statvar_members`                                                                            |
+| `entity_resolution`    | `dfo_data_tools.indexes.entity_resolution`                                                                          |
+| `series_coverage`      | `dfo_data_tools.indexes.series_coverage`                                                                            |
+| `origin_catalogue`     | `dfo_data_tools.indexes.origin_catalogue`                                                                           |
+| `skills_index`         | `dfo_data_tools.indexes.skills_index`                                                                               |
+| `unit_words`           | `dfo_data_tools.indexes.unit_words`                                                                                 |
+| `assembler`            | `dfo_data_tools.assembler`                                                                                          |
+| `description`          | `dfo_data_tools.description`                                                                                        |
+| `dfo_analysis_engine`  | `dfo_analysis_engine`, regrouped into `verbs`, `paired_verbs`, `kernel`, `spec`, `vocabulary`, `run` and `identity` |
+
+`dfo_apis` is `src/dfo_apis`, `dfo_data_tools` is `packages/dfo-data-tools/src/dfo_data_tools`, and `dfo_analysis_engine` is `packages/dfo-analysis-engine/src/dfo_analysis_engine`. Tests of the moved code are under `tests/apis` and `tests/data_tools`.
+
 ## 1. Diagnosis in one page
 
 The service grew one consumer need at a time. Every need was met where the pain showed: a new door, a new header, a new retry loop in a client, a new copy of a rule. The team guarded domain correctness hard, with 488 conformance clauses, 67 domain invariants, a 671-case eval gate and invariant grids. Nobody decided which resources the API exposes, who owns its contract, or what the platform owns. So the essential core (identity, facet election, units, refusals) is careful, and most of what surrounds it is accidental. The Search engine's working state became the wire, a stateless resolve pushed state and orchestration into every client, every surface rebuilt its plumbing, and public policy settled in the website. Tests and comments that say "mirrors" guard correctness, and structure does not. That is why fixes outnumber features 3.5 to 1 (A9) and why one wire change touches four repos (A10, A13).
@@ -67,7 +101,7 @@ Symptoms:
 - A13 W4: the identity grammar is validated three ways (spec-kit `core.py`, `src/search/models/identity.py:523`, vectors).
 - A11 5.6b: `ai` mirrors apis models by hand "since this service and apis do not share a schema package" (`ai: services/data-mcp/src/data_mcp/upstream/operations.py:6-8`).
 - A4 #1: `docs/reference.md` lists 11 of 33 Datasets operations.
-- A9 §1: schema names leak module paths (`datasets_api__capabilities__Capabilities`).
+- A9 §1: schema names leak module paths (`datasets_api__capabilities__Capabilities`). On `dev` since #799 the 18 component classes have surface-prefixed names, and these keys have no module path.
 
 About 25 further symptoms. Section 4 lists every doc and code disagreement.
 
@@ -323,7 +357,7 @@ Symptoms:
 - A3a: `_run_variables_streaming` takes 56 parameters (`fanout.py:1134`), `build_spec` 47, `resolve_variable` 37 (`pipeline.py:229`).
 - A3b P3: `ResolveState` has 207 fields and 367 mutation sites (`state.py:1012-2322`).
 - A3a: 13 ContextVars. An 84-module strongly connected component with lazy imports.
-- A5 P1: a 61-module cycle in Datasets (`recipe_store.py:1372` imports maintenance).
+- A5 P1: a 61-module cycle in Datasets (`recipe_store.py:1372` imports maintenance). On `dev` since #799 the cycle is gone, because `normalised_record` moved out of maintenance.
 - A3b P4, A5 P2: `phase_rank_bind.py` 8,043 lines, `maintenance` 7,930, `analysis` 5,797.
 - A9 §4: 265 functions above CC 20 (158 in Search); 115 modules over 1,000 lines.
 - A3a: 354 private-name imports across 82 modules.
@@ -346,10 +380,10 @@ Packages and surfaces were cut by history, not by who owns a concept. Datasets h
 Symptoms:
 
 - A7: 36 `datasets_api` imports in Presentation. Presentation writes `datasets.artifact_reference`.
-- A9 §3: `datasets_api`, `presentation_api` and `presentation_store` form one strongly connected component.
+- A9 §3: `datasets_api`, `presentation_api` and `presentation_store` form one strongly connected component. On `dev` since #799 and #802 they form no cycle, and `.importlinter` keeps the Presentation store from importing Datasets.
 - A5 P6: Datasets hosts minting, analysis and Presentation administration.
 - A2, A5 P19: Datasets imports Search rules.
-- A8 P1, P7: a 12-package cycle. Search imports `materialise` facets 33 times.
+- A8 P1, P7: a 12-package cycle. Search imports `materialise` facets 33 times. On `dev` since #727 the 12 packages are subpackages of `dfo_data_tools` with no cycle between them.
 - A1, A7: Skills needs Search mounted first and depends on its index.
 - A8 P2, P14, P17: 16 packages with no boundary rule. Build code ships in serving packages. The distribution is named `search`.
 
@@ -470,7 +504,7 @@ Every row is a place where docs and code disagree. Most rows point to P-14 (pros
 | spec-kit registry README:64: `/options` is write-free                           | advances the head (`definition.py:1250-1259`)    | A4 #3, checked | P-01       |
 | reference.md:37: a file answers 302                                             | the public contract is a 200 through the gateway | A12 P5         | P-07       |
 | reference.md: `.env` loads for every surface                                    | only Search (`config.py:42-58`)                  | A1             | P-11       |
-| reference.md: about 45 env vars, `.env.example` 67                               | 289                                              | A1, A9         | P-14       |
+| reference.md: about 45 env vars, `.env.example` 67                              | 289                                              | A1, A9         | P-14       |
 | `src/dfo_apis/README.md:40`: `ARTIFACT_STORE_BUCKET`                            | `DATASETS_ARTIFACT_BUCKET_WORKING` and `_PINNED` | A1, checked    | P-14       |
 | reference.md:133: no wildcard origins                                           | `public_paths` answer `*`                        | A1             | P-07       |
 | `docs/guide/conventions.md:3`: three APIs                                       | five surfaces                                    | A1             | P-11       |
@@ -510,7 +544,7 @@ Every row is a place where docs and code disagree. Most rows point to P-14 (pros
 10. Remove `SCHEMA_ROUTE_LIVE`, `confidence`, `door_not_implemented`, the four unemitted warnings and the two codes with no raise site (A1, A2).
 11. Fix Graph `capabilities`: `live` is always true and `recipe_classes` always empty (A6).
 12. Make the bundle default agree between exports (`exports.py:213`) and mint (`mint_models.py:574`) (A4 #10).
-13. Name schemas without module paths (`datasets_api__capabilities__Capabilities`, A9 §1).
+13. Name schemas without module paths (`datasets_api__capabilities__Capabilities`, A9 §1). Done on `dev` since #799 for the keys A9 lists, and a regenerated document shows whether any other key keeps a module path.
 14. Generate the route tables in `docs/reference.md` from the OpenAPI (A4 #1, A7).
 15. Correct the `SEARCH_ENGINE_MODEL` default and the 596 and 599 constants (A2, A6).
 

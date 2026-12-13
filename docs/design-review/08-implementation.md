@@ -16,13 +16,13 @@ Work lands in three places.
 
 - `apis`, `ai`, `website` and `sdk` have a `v2` branch apiece, cut from the default branch: `dev` for `apis`, `ai` and `website`, and `main` for `sdk`. It is protected like `dev`, with the same required checks. Every piece of work is a short branch with one pull request into `v2`. Nobody pushes to `v2` directly.
 - `infra` works on `dev` as today. Its apply workflow runs only on `dev` and `main` and the Terraform state is shared, so the v2 environment is an additive stack on `infra`'s `dev`.
-- `spec-kit` stays on `dev` and is frozen there once step 2 starts, because step 2 folds it into `apis` on `v2`. Archiving it is a release after the merge.
+- `spec-kit` stays on `dev` and is frozen there once step 2 starts, because step 2 folds it into `apis` on `v2`. Archiving it is a release after the merge. A change to `spec-kit` that an open pull request on `dev` needs, such as the declaration #764 waits on, lands before the freeze.
 - The SDK's release workflow publishes on any release tag from any branch. Release tags are made on the SDK's `main` only. The website's `v2` branch vendors a tarball built from the SDK's `v2` branch.
-- In `apis`, `ci.yml` (push), `migrations.yml` and `eval-gate.yml` gain `v2` in their branch filters, and a `deploy-v2.yml` calls `deploy.yml` for the v2 environment as `deploy-dev.yml` does for dev. The consumers' CI gains `v2` in the same way.
+- In `apis`, `ci.yml` (push), `migrations.yml` and `eval-request.yml` gain `v2` in their branch filters, so a pull request into `v2` can ask for a live eval run. `eval-gate.yml` follows the filter `dev` has: it gains `v2` while that filter lists `dev`. A `deploy-v2.yml` calls `deploy.yml` for the v2 environment as `deploy-dev.yml` does for dev. The consumers' CI gains `v2` in the same way.
 - `dev` is merged into `v2` at least weekly, and after any `dev` change to a module v2 touches. The update is a pull request with a merge commit, so the history of both branches stays. Rebasing `v2` is forbidden.
 - A fix to today's behaviour lands on `dev` first and reaches `v2` through that merge.
 - When a weekly merge leaves the recorded eval bank in conflict, the bank is recorded again on `v2` from the merged tree. Bank files are left out of hand merges.
-- The in-flight reorganisation moves a file in a module v2 is changing only on `v2`. Its other moves land on `dev`.
+- `apis` cuts `v2` from `dev` after the fourth reorganisation pull request, the Search move, has merged, so no file v2 changes moves under it (`07-migration.md` section 8).
 - A pull request into `dev` that adds or changes a v1 route, field, header or credential adds its line to `appendix-a-disposition.md` in the same pull request. API keys shipped during the design and were missing from that appendix, which is the case this rule covers.
 
 ## 3. Two kinds of change
@@ -50,9 +50,9 @@ The table grows with the work. A pull request that adds a production-changing se
 
 ## 4. Migrations
 
-`src/dataset_store/migrate.py` and `src/presentation_store/migrate.py` take the file name as the version and apply any file not yet applied. Two branches that add a file apiece give the environments different orders, and nothing reports it. Four rules close that gap.
+`src/dfo_apis/stores/database/migrate.py` and `src/dfo_apis/presentation/store/migrate.py` take the file name as the version and apply any file not yet applied. Two branches that add a file apiece give the environments different orders, and nothing reports it. Four rules close that gap.
 
-- v2 migrations take a reserved block from `1000` in both stores, `src/dataset_store/migrations` and `src/presentation_store/migrations`. The highest files on `dev` are `0065` and `0021`.
+- v2 migrations take a reserved block from `1000` in both stores, `src/dfo_apis/stores/database/migrations` and `src/dfo_apis/presentation/store/migrations`. The highest files on `dev` at `426aaf5a` are `0065` and `0021`.
 - v2 migrations are additive only.
 - A CI test fails on a duplicate four-digit prefix, and on a new file numbered below the base branch's highest in the same block. The weekly merge brings `dev`'s files below `1000` into `v2`, and the block rule lets it.
 - After the merge, numbering on `dev` continues from the highest file, so the first file after the merge follows the v2 block.

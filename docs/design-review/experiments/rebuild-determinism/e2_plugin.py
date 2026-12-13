@@ -96,22 +96,38 @@ def _strip(value: Any) -> Any:
     return value
 
 
+# The experiment ran against apis commit 5ec3231f. Later commits moved these modules.
+RAN_AGAINST = "5ec3231f"
+CLOCK_PREFIXES = ("datasets_api", "dataset_store", "artifact_store", "materialise", "spec_registry")
+_LAYOUT_MISMATCH = (
+    "E2_CLOCK found no {what}. This plugin ran against apis commit "
+    + RAN_AGAINST
+    + " and names that commit's modules. Check that commit out to run it again."
+)
+
+
 def _patch_clock() -> None:
     raw = os.environ.get("E2_CLOCK")
     if not raw:
         return
     day = _dt.date.fromisoformat(raw)
     fixed = _dt.datetime(day.year, day.month, day.day, 12, tzinfo=_dt.UTC)
-    import materialise.window as window
+    try:
+        import materialise.window as window
+    except ImportError as error:
+        raise RuntimeError(_LAYOUT_MISMATCH.format(what="materialise.window")) from error
 
     window.current_year = lambda: day.year
+    patched = 0
     for name, module in list(sys.modules.items()):
-        if module is None or not name.startswith(
-            ("datasets_api", "dataset_store", "artifact_store", "materialise", "spec_registry")
-        ):
+        if module is None or not name.startswith(CLOCK_PREFIXES):
             continue
         if callable(getattr(module, "utc_now", None)):
             module.utc_now = lambda: fixed
+            patched += 1
+    if not patched:
+        # A clock patch that reaches nothing would report a determinism result that is not one.
+        raise RuntimeError(_LAYOUT_MISMATCH.format(what=f"a utc_now under {CLOCK_PREFIXES}"))
 
 
 def _patch_upstream(module: Any) -> None:
