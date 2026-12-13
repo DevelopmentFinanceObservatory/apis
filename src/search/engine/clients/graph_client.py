@@ -57,7 +57,7 @@ from dfo_data_tools.platform.generation.stamp import (
     GenerationStamp,
     ttu_from_stamp_key,
 )
-from dfo_data_tools.platform.runtime.request_deadline import submit_detached
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, submit_detached
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -598,12 +598,14 @@ class LiveGraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
+        # Standard retrieval requires these facets. It passes the request
+        # budget through context, and a short default would refuse the answer.
         return self._client.observation_facets_batch(
             stat_vars,
             entities,
             needs_dates or _force_full_facets.get(),
             max_bytes=max_bytes,
-            deadline=deadline,
+            deadline=bounded_deadline(deadline),
         )
 
     def observation_read_groups(

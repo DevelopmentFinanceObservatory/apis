@@ -126,7 +126,7 @@ class GraphGeneration:
 
     def refresh_for_swap(self, *, timeout_s: float = 1.0) -> bool:
         """Force or join a poll on a swap thread. A retained token after a
-        failed or timed-out poll cannot authorize seeding new documents."""
+        failed or timed-out poll cannot authorise seeding new documents."""
         future = self._maybe_start_refresh(now=self._clock(), force=True)
         if future is None:
             return False

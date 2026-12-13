@@ -698,8 +698,8 @@ def _with_confirmed_sets(
     """`inp` with each of its recorded sets, `posted` in entry order (`_posted_sets`), as the
     graph or the membership registry confirms it, and any other dropped
     (`resubmit_request.confirmed_named_sets`), in one read for the whole request."""
-    # Confirmation precedes per-region read records. Carry a lost membership
-    # to each affected entry so both buffered and streamed answers report it.
+    # Confirmation precedes per-region read records. Mark each affected entry
+    # when a membership read fails so both buffered and streamed answers report it.
     cut_members: set[str] = set()
     degraded: set[int] = set()
     confirmed = iter(

@@ -64,7 +64,7 @@ UN terms, and variables before serving and before release or catalogue swaps.
    Each schema and usage cache entry includes the bound catalogue build in
    its key. A catalogue swap preserves the prepared entries. A mixer
    revision change clears them.
-4. Before holding an older release, verify it has a document for the current
+4. Before pinning an older release, verify it has a document for the current
    catalogue or disable warm startup first. To back out, restore the previous probe and revision, then disable
    `graph_publish_documents` on both jobs. The published files leave release ids intact.
 

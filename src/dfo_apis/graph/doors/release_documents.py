@@ -13,11 +13,10 @@ import gzip
 import hashlib
 import json
 import logging
-import os
 import sys
 import time
 from collections.abc import Callable, Generator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -148,7 +147,7 @@ def _build(catalogue: CatalogueSnapshot, *, allow_cold_un: bool) -> Documents:
                     deadline=time.monotonic() + SCHEMA_FLIGHT_TIMEOUT_SECONDS,
                 )
             except (GraphReadError, TimeoutError):
-                # The catalogue may carry forward its UN stage during an outage.
+                # The catalogue may reuse its previous UN stage during an outage.
                 # Omit only the terms cache. Its reader retries on demand.
                 if not allow_cold_un:
                     raise
@@ -207,7 +206,11 @@ def _prepare(
 
 @contextmanager
 def prepare_catalogue(
-    build: EncodedBuild, *, graph_base_url: str, ttl_seconds: float
+    build: EncodedBuild,
+    *,
+    graph_base_url: str,
+    ttl_seconds: float,
+    datacommons_service: str | None = None,
 ) -> Generator[Callable[[], None]]:
     """Serialize both producers so each publishes documents for the pair it creates."""
     root = release_uri()
@@ -228,10 +231,7 @@ def prepare_catalogue(
     if pointer is None and read_uri_bytes_and_generation(join_uri(root, LEASE_FILE)):
         raise busy()
 
-    with (
-        TemporaryDirectory() as directory,
-        closing(CloudRunAdmin(service=os.environ["DATACOMMONS_SERVICE_NAME"])) as admin,
-    ):
+    with TemporaryDirectory() as directory, ExitStack() as stack:
         try:
             loaded = open_release(root, local_dir=Path(directory))
         except FileNotFoundError as exc:
@@ -240,6 +240,9 @@ def prepare_catalogue(
                     "release_pointer_missing", "Wait for a published Graph release"
                 ) from exc
             raise
+        if not datacommons_service:
+            raise ValueError("Graph publication requires DATACOMMONS_SERVICE_NAME")
+        admin = stack.enter_context(closing(CloudRunAdmin(service=datacommons_service)))
         revision = loaded.manifest.dc_serving_revision
         if admin.serving().token != revision:
             raise CataloguePublishDeferred(
@@ -250,7 +253,7 @@ def prepare_catalogue(
         )
         write = _prepare(root, loaded, catalogue, True)
 
-        # Only the pair publication and catalogue CAS need serialization.
+        # Serialise only the pair publication and catalogue pointer update.
         # Reserve two 180s GCS operations and 60s of clock skew.
         write_by = time.monotonic() + ttl_seconds - 420
         lease = acquire_lease(root, build_id=build.manifest.build_id, ttl_seconds=ttl_seconds)

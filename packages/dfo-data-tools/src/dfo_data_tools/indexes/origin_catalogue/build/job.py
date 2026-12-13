@@ -116,6 +116,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -130,7 +131,6 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )
@@ -292,6 +292,7 @@ from dfo_data_tools.platform.publication.jobs import (
     tracked_stamp,
     unpublished_seconds,
 )
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes_and_generation
 
 logger = logging.getLogger(__name__)
@@ -308,6 +309,7 @@ class JobSettings(AliasOnlySettings):
     model_config = SettingsConfigDict(frozen=True)
 
     publish_documents: bool = Field(False, alias="DFO_PUBLISH_DOCUMENTS")
+    datacommons_service: str | None = Field(None, alias="DATACOMMONS_SERVICE_NAME")
     artifact_uri: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_URI")
     bq_connection: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_BQ_CONNECTION")
     bq_project: str = Field(default="", alias="ORIGIN_CATALOGUE_BQ_PROJECT")
@@ -332,6 +334,21 @@ class JobSettings(AliasOnlySettings):
     @classmethod
     def _empty_token_to_none(cls, value: object) -> object:
         return value or None
+
+    @model_validator(mode="after")
+    def _validate_document_service(self) -> Self:
+        # File-backed builds can inject a local publication provider. The CLI
+        # only supports Graph document publication to cloud storage.
+        if not self.publish_documents or self.artifact_uri.startswith("file:"):
+            return self
+        if not re.fullmatch(
+            r"projects/[^/\s]+/locations/[^/\s]+/services/[^/\s]+", self.datacommons_service or ""
+        ):
+            raise ValueError(
+                "DFO_PUBLISH_DOCUMENTS requires DATACOMMONS_SERVICE_NAME in the form "
+                "projects/PROJECT/locations/REGION/services/SERVICE"
+            )
+        return self
 
     @model_validator(mode="after")
     def _default_bq_project(self) -> Self:
@@ -1452,7 +1469,10 @@ def _publish(
     staged = build if isinstance(build, StagedBuild) else stage_build(uri, build)
     (provider,) = entry_points(group="dfo.catalogue", name="prepare")
     with provider.load()(
-        staged.build, graph_base_url=settings.graph_base_url, ttl_seconds=PUBLISH_RESERVE_SECONDS
+        staged.build,
+        graph_base_url=settings.graph_base_url,
+        ttl_seconds=PUBLISH_RESERVE_SECONDS,
+        datacommons_service=settings.datacommons_service,
     ) as check_release:
         # Preparation reads the live mixer on each attempt. Recheck ingestion
         # after those reads and before the final release and deadline checks.
@@ -1492,8 +1512,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     overrides = {"artifact_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
-    if args.local_dir and settings.publish_documents:
-        parser.error("--local-dir requires DFO_PUBLISH_DOCUMENTS=false")
+    if settings.artifact_uri.startswith("file:") and settings.publish_documents:
+        parser.error("Local catalogue builds require DFO_PUBLISH_DOCUMENTS=false")
 
     bq = LiveBigQuery(project=settings.bq_project)
     graph = GraphClient(

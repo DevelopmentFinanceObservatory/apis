@@ -230,7 +230,7 @@ class ReadBudget:
         ends, since checking later could classify an earlier failure as a cut. An error after
         the request deadline is not a budget timeout."""
         # A transport cap can fire inside a longer scope. Its marker survives
-        # hand-off to a caller joining the read after its own deadline.
+        # hand-off to a caller joining the read after its deadline.
         if graph_read_cut(exc):
             return True
         if not isinstance(exc, TimeoutError | GraphDeadlineExceededError):

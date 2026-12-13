@@ -24,7 +24,6 @@ from dfo_data_tools.datacommons.graph.read_policy import (
 )
 from dfo_data_tools.datacommons.graph.read_tally import note_answered, note_sent
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import count
 
 logger = logging.getLogger(__name__)
@@ -311,7 +310,7 @@ class GraphTransport:
         reread is retried only while attempts remain."""
         return self._policy.for_request().run(
             self._origin + path,
-            bounded_deadline(deadline),
+            deadline,
             lambda end: self._request(
                 method,
                 path,
@@ -422,7 +421,7 @@ class GraphTransport:
         """
         return self._policy.for_request().run(
             self._origin + path,
-            bounded_deadline(deadline),
+            deadline,
             lambda end: self._request_capped(
                 method,
                 path,

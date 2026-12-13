@@ -1,4 +1,4 @@
-"""Content-addressed inputs for the Search app eval. No serialized Python objects."""
+"""Content-addressed inputs for the Search app eval. The bank excludes serialised Python objects."""
 
 from __future__ import annotations
 
@@ -268,7 +268,7 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     def direct_properties(**options: Any) -> SingleFlightCache:
         # NodeArcReads clamps capacity to one before constructing its flight.
-        # Let the bank own whole batches even when callers overlap on one id.
+        # Record whole batches even when callers overlap on one id.
         options["maxsize"] = 0
         return SingleFlightCache(**options)
 

@@ -71,8 +71,8 @@ def main() -> int:
         )
         return NO_URI
     try:
-        # A hold can waive the builder input check, but cannot change which
-        # pointer paths the candidate image actually reads.
+        # Pinning a release can waive the builder input check. The candidate
+        # must still read the pointer paths selected by the stack.
         check_reader_formats()
         pointer = read_pointer(uri)
         if pointer is None:

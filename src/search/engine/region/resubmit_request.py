@@ -846,7 +846,7 @@ def confirmed_named_sets(
     `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
     under the request's deadline, and a lost read drops the sets it covers. Each dropped set
     is logged at info. `cut_members` collects the node ids a transport cut dropped
-    before the entry's own read record starts."""
+    before the entry's read record starts."""
     confirmed: list[AskedSet | None] = [None] * len(recorded)
     by_ref: dict[str, list[int]] = {}
     for index, item in enumerate(recorded):

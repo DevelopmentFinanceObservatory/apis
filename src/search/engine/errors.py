@@ -228,7 +228,7 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 
     @classmethod
     def from_cut(cls, exc: graph_errors.GraphDeadlineExceededError) -> GraphDeadlineFailure:
-        """Carry a data-tools read cut into the Search infrastructure failure path."""
+        """Report a data-tools read cut as a Search infrastructure failure."""
         if isinstance(exc, cls):
             return exc
         failure = cls(str(exc), upstream_status=exc.upstream_status)
@@ -238,7 +238,7 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 
 
 def graph_read_cut(exc: BaseException) -> TypeGuard[graph_errors.GraphDeadlineExceededError]:
-    """Whether the transport cut the read before the caller's own deadline."""
+    """Whether the transport cut the read before the caller's deadline."""
     return isinstance(exc, graph_errors.GraphDeadlineExceededError) and exc.read_budget_exhausted
 
 

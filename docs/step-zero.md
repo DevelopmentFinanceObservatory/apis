@@ -8,7 +8,7 @@ to the prior revision to back out. No database migration is needed.
    in the linked Log Analytics dataset (EU in production). Where the
    dev link is absent, use Logs Explorer for a separate dev sample.
    Check omitted reads and `p90_samples` before using a percentile.
-   Only eligible foreground Search reads contribute to hedge sizing. The line holds up to 1,000 reads and counts any excess.
+   Only eligible foreground Search reads contribute to hedge sizing. The log records up to 1,000 reads and counts any excess.
    The instance clock starts when the telemetry module loads. It excludes
    container provisioning. Stream times measure the server, including sending
    the first and last bytes to ASGI. Client rendering needs a separate sample.
@@ -16,9 +16,11 @@ to the prior revision to back out. No database migration is needed.
    They estimate an upper bound because options can differ.
 2. Compare `eligible_over_2s`, `eligible_over_25s`, `eligible_cuts` and the
    nightly degraded share before and after
-   `DFO_GRAPH_BOUND_READS`. Each foreground Search graph read gets 2.5 seconds
-   after admission, including retries, or the remaining caller budget if
-   shorter. Each client has its own slots. Datasets, Graph, startup, and
+   `DFO_GRAPH_BOUND_READS`. Foreground Search reads without an explicit deadline
+   get 2.5 seconds after admission, including retries. Explicit deadlines
+   take precedence. The request deadline always applies. Large membership
+   reads and required observation batches can use the request budget.
+   Each client has separate slots. Datasets, Graph, startup, and
    background index builds keep their existing deadlines. Set `DFO_GRAPH_HEDGE_P90_MS`
    to a JSON object mapping measured endpoint names to milliseconds. The
    Terraform inputs are `graph_bound_reads` and `graph_hedge_p90_ms`.
@@ -27,7 +29,7 @@ to the prior revision to back out. No database migration is needed.
    A definitive error ends the hedge. An optional cut skips cache storage.
    A transport cut that drops a group or set during resubmission marks
    the answer degraded and prevents memo storage. The shorter optional
-   metadata timeout keeps its existing quiet, uncached behavior.
+   metadata timeout keeps its existing quiet, uncached behaviour.
    A required read can still refuse the request. Check the 503 rate
    alongside degraded answers and hedge volume before moving traffic.
 3. Follow [Graph warm startup](../src/dfo_apis/graph/README.md#warm-startup).
@@ -43,7 +45,7 @@ to the prior revision to back out. No database migration is needed.
    young-instance share above 1%.
 4. Verify website and SDK compatibility before `SEARCH_STREAM_ACCEPTED`
    (`search_stream_accepted`). On validated SSE requests the first frame
-   carries kind, trace id and the bound release id if available. A refresh
+   includes kind, trace id and the bound release id if available. A refresh
    failure after acceptance ends the stream with an error. Buffered replies
    keep the same body.
 5. [Record and replay the eval](eval-bank.md). Read nightly results with
@@ -58,7 +60,7 @@ to the prior revision to back out. No database migration is needed.
 The weekly query counts newly materialised head versions and follows the
 oldest day's cohort for six days. A 302 for an xlsx or bundle counts as
 demand. A version can be requested later. Extend the observation window
-before using these figures for a lifetime estimate. Use
+before using these data for a lifetime estimate. Use
 [the registry query](../scripts/step_zero_pins.sql) on a read-only snapshot
 to separate actively referenced versions from all objects in pinned storage.
 

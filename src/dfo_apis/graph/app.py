@@ -200,7 +200,7 @@ _CARD_DETACHED_TIMEOUT_SECONDS = 30.0
 # Each facts driver has one DCP-read worker at a time, so two leave the rest for requests.
 _CARD_DRIVERS = 2
 
-# Also cap this wait when the skills build consumed very little time.
+# Also cap this wait when the skills build finished quickly.
 _DOCUMENT_STARTUP_SECONDS = 45.0
 
 

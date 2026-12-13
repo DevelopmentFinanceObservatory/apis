@@ -577,7 +577,7 @@ async def _variables(bound: _Bound) -> Variables:
 
 
 def publish_variables() -> tuple[bytes, Mapping[str, str]]:
-    """The public Parquet payload and the filter refusals it does not carry."""
+    """The public Parquet payload and the filter refusals it omits."""
     from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
     variables = build(_bind(get_coverage_service()))

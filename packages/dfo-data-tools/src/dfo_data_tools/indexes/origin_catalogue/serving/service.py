@@ -147,7 +147,7 @@ class CatalogueService:
     def hold_for_release_swap(self) -> Generator[None]:
         """Keep the local catalogue fixed until the release pointer flips.
 
-        A release guard can already hold the Datasets ledger. Never wait here
+        A release guard may already have locked the Datasets ledger. Never wait here
         for a catalogue load that might be blocked on remote I/O.
         """
         if not self._load_lock.acquire(blocking=False):

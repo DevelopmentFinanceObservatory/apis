@@ -62,7 +62,7 @@ the recording.
 In a credential-free checkout with the same dependencies, set `bank` to the
 directory containing those four entries. Run the command twice with different
 hash seeds to check for ordering differences. Replay gets the graph address
-and concurrency from the manifest. It needs no cloud credentials or graph
+and concurrency from the manifest. It does not need cloud credentials or graph
 environment variables. Override `--concurrency` to test a different limit.
 
 ```sh

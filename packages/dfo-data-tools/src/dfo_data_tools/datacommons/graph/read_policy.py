@@ -15,6 +15,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
     ReadErrorFactory,
 )
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _DUPLICATES = ThreadPoolExecutor(max_workers=8, thread_name_prefix="graph-hedge")
@@ -105,6 +106,10 @@ class ReadPolicy(BaseSettings):
         *,
         admission_timeout: float = 30,
     ) -> T:
+        # Preserve the distinction before applying the ambient request limit.
+        # Large membership and observation reads specify explicit deadlines.
+        use_default = deadline is None
+        deadline = bounded_deadline(deadline)
         metrics = current_metrics.get()
         if not self.bound_reads and metrics is None:
             return read(deadline)
@@ -126,8 +131,8 @@ class ReadPolicy(BaseSettings):
             self._acquire(timeout, error)
             start = monotonic()
             cap = start + 2.5
-            end = cap if deadline is None else min(deadline, cap)
-            limited = end == cap
+            limited = use_default and (deadline is None or cap < deadline)
+            end = cap if limited or deadline is None else deadline
             finished = Event()
 
             def attempt(duplicate: bool) -> T:
