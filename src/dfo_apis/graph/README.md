@@ -55,6 +55,11 @@ UN terms, and variables before serving and before release or catalogue swaps.
    requests return `schema_building` 503s. Inspect the warnings before
    accepting a rehearsal.
 
+   The bundle identifies the source registry packaged in the publisher
+   image. An absent or different digest forces a cold rebuild of source
+   filters. Backfilling the same immutable pair cannot replace that bundle.
+   Publish the new catalogue with the matching registry before rehearsing.
+
    A release swap refreshes the catalogue and mixer, downloads the bundle
    and decodes the variables table before draining Datasets requests.
    The guarded phase builds the release views and validates the staged

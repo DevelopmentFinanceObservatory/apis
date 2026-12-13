@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -60,6 +61,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     get_catalogue_service,
     release_catalogue_service,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import packaged_registry, registry_hash
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
@@ -83,6 +85,7 @@ class Documents(BaseModel):
     model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64", extra="forbid")
     release_id: str
     catalogue_id: str
+    registry_digest: str | None = None
     model: Schema
     usage: DatasetUsage
     origins: dict[UsageOrigin, DatasetUsage]
@@ -90,6 +93,12 @@ class Documents(BaseModel):
     un_stamp: str | None
     variables: bytes
     split_entries: dict[str, str]
+
+
+@cache
+def _registry_digest() -> str:
+    """The source filters depend on the registry in this image, even when the catalogue stays fixed."""
+    return registry_hash(packaged_registry().read_bytes())
 
 
 def _uri(root: str, *, manifest: Manifest | None = None) -> str:
@@ -161,6 +170,7 @@ def _build(catalogue: CatalogueSnapshot, *, allow_cold_un: bool) -> Documents:
     return Documents(
         release_id=release.release_id,
         catalogue_id=catalogue.build_id,
+        registry_digest=_registry_digest(),
         model=model,
         usage=build_usage(code_index=index, coverage=release.views.coverage, nodes=nodes),
         origins=origins,
@@ -354,6 +364,10 @@ def stage(deps: GraphDeps, manifest: Manifest) -> StagedDocuments:
         bundle = _read(root, manifest=manifest)
     except FileNotFoundError as exc:
         raise MissingPair(str(exc)) from exc
+    # A previous image may have published this immutable pair. It remains
+    # valid for that image, but this process must rebuild its source filters.
+    if bundle.registry_digest != _registry_digest():
+        raise PairMismatch("Graph documents use a different source registry")
     try:
         return StagedDocuments(bundle, decode_variables(bundle.variables, bundle.split_entries))
     except VariablesMismatch as exc:
