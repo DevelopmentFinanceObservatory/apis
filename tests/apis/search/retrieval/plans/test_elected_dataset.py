@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.materialise import standard_members
 from dfo_apis.search.retrieval.plans.elected_dataset import check_elected_datasets, published
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
@@ -194,9 +195,8 @@ def test_a_member_the_mint_serves_is_checked(monkeypatch):
 def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
     """With no total the mint serves both members, so the male member is checked although
     the female member, read first under one StatVar per read, is elected."""
-    from dfo_apis.search.retrieval.materialise import standard
 
-    monkeypatch.setattr(standard, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
+    monkeypatch.setattr(standard_members, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
     with pytest.raises(DatasetDisagreementError) as raised:
         _resolve_population(
             monkeypatch,

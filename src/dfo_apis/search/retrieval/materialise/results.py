@@ -84,7 +84,7 @@ class FamilyTotalAbsent:
     place dcids, empty when no probe ran. ``in_years_asked`` is true when the plan
     read a year range, so the total can contain data at the places in other years.
     ``breakdown`` names the slots a result on a family with no total shows every member
-    by, its one breakdown signature (`standard.Narrow.lone_signature`); ``shown`` is then
+    by, its one breakdown signature (`standard_members.Narrow.lone_signature`); ``shown`` is then
     its first member. Empty when the result identifies one member.
     """
 

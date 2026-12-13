@@ -71,7 +71,7 @@ from dfo_apis.search.reading.model_reads.extract import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.standard import (
+from dfo_apis.search.retrieval.materialise.standard_members import (
     BreakdownDecision,
     Narrow,
     bind_named_member_values,
@@ -1389,7 +1389,7 @@ def _narrow_to_breakdown(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> tuple[BreakdownDecision, ShapeDraft]:
     """Decide which what and how slots the identity of the elected `shape` includes under
-    its settled `bindings` and the query's `role_keys` (`standard.breakdown_decision`), and
+    its settled `bindings` and the query's `role_keys` (`standard_members.breakdown_decision`), and
     return the decision with the shape it leaves.
 
     A `Narrow` decision leaves every other what or how slot out of the shape's slot keys
@@ -1642,7 +1642,7 @@ def _settle_repair(
     (`assign_places`), and the steps that read their role keys settle the bindings under
     them (`_settle_query_places`): the measure election, the shape's slot defaults, the
     named-member and partition binds, the canonical pins, the slots the identity includes
-    (`standard.breakdown_decision`), and the dataset the part is served from, where a part
+    (`standard_members.breakdown_decision`), and the dataset the part is served from, where a part
     no table serves refuses ``qualifier_not_bound``.
 
     Every rule up to the slots the identity includes reads each claim a recall sample alone

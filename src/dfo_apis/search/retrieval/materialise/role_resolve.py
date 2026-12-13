@@ -11,6 +11,7 @@ from dfo_apis.search.families.series.member_facts import (
     IndexMemberFacts,
     MemberFacts,
 )
+from dfo_apis.search.families.series.member_order import _bind_aware_order
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
     bound_values_from_bindings,
@@ -37,7 +38,6 @@ from dfo_apis.search.retrieval.materialise.role_scope import (
     role_index_for_named_entities,
     scope_too_broad,
 )
-from dfo_apis.search.retrieval.materialise.standard import _bind_aware_order
 from dfo_apis.search.retrieval.plans.coverage import (
     CoverageForm,
     answer_coverage,

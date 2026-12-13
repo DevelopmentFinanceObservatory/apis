@@ -123,7 +123,7 @@ class ShapeDraft:
     # The what and how slot properties a breakdown decision left out of slot_keys
     # (`phase_election._narrow_to_breakdown`). A member asserting one is no member of the
     # identity minted from the shape, so admission leaves it out
-    # (`standard._admit_standard_members`). Empty on a shape no decision narrowed.
+    # (`standard_members._admit_standard_members`). Empty on a shape no decision narrowed.
     omitted_slots: frozenset[str] = field(default=frozenset(), compare=False)
     # Per-shape bind taxonomy: "axis:property_dcid" -> a list of values a
     # member asserts (facts.read_slot_taxonomy).

@@ -42,7 +42,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
-from dfo_apis.search.retrieval.materialise.standard import Narrow
+from dfo_apis.search.retrieval.materialise.standard_members import Narrow
 from dfo_apis.search.retrieval.plans.coverage import served_rows
 from dfo_apis.search.retrieval.plans.read_plan import (
     BulkPlan,
@@ -375,7 +375,7 @@ def _serves_within(
 
 def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
     """Record that a family with no total answers by one breakdown, narrower than asked
-    (`standard.Narrow.lone_signature`), when `spec`, the lone survivor, is the elected
+    (`standard_members.Narrow.lone_signature`), when `spec`, the lone survivor, is the elected
     breakdown or one offered beside it (`ResolveState.breakdown_rivals`). The survivor then
     includes the `family_total_absent` fact naming that breakdown (`lone_breakdown_absent`)
     unless its fact names its single member."""

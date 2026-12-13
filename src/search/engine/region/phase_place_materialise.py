@@ -119,7 +119,8 @@ from dfo_apis.search.retrieval.materialise.results import (
     UnsupportedDraft,
 )
 from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
-from dfo_apis.search.retrieval.materialise.standard import Candidates, FacetBatch, Narrow
+from dfo_apis.search.retrieval.materialise.standard import FacetBatch
+from dfo_apis.search.retrieval.materialise.standard_members import Candidates, Narrow
 from dfo_apis.search.retrieval.units.base_year import declared_base_year
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import direction_inferred
@@ -443,7 +444,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     # (`unbind_unrealisable`) and the family is settled again under what remains, so the
     # members every later step reads are the family of the bindings the answer states. The
     # conflicts are the mint's (`role_resolve._mint_conflicts`), which the role path reads
-    # by. A standard part relaxes at its read (`standard._admit_standard_members`).
+    # by. A standard part relaxes at its read (`standard_members._admit_standard_members`).
     relaxed = False
     while (
         resolution.no_member
@@ -605,14 +606,14 @@ def _settle_direction(
 
 async def _settle_breakdown(state: ResolveState) -> None:
     """The elected shape's breakdown when its family has no total and the question names
-    none that serves a member (`standard.Candidates`): one copy of the shape per breakdown
+    none that serves a member (`standard_members.Candidates`): one copy of the shape per breakdown
     signature, each narrowed to the bound properties and that signature
     (`phase_election.narrowed_to_breakdown`) and bound with the signature's slots open
     (`_breakdown_bindings`). The copies are ordered by `_breakdown_rank` and capped at
     `max_candidates`, a cut the candidate set states (`ResolveState.breakdown_truncated`,
     `CandidateSet.truncated`). The first is installed as the elected shape. Each other is
     offered beside it as a `breakdown` candidate (`ResolveState.breakdown_rivals`). A lone
-    copy answers alone, narrower than asked (`standard.Narrow.lone_signature`)."""
+    copy answers alone, narrower than asked (`standard_members.Narrow.lone_signature`)."""
     decision = state.breakdown
     if not isinstance(decision, Candidates):
         return

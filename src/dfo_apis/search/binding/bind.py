@@ -63,7 +63,7 @@ def sole_option_properties(bindings: Iterable[SlotBindingDraft]) -> frozenset[st
     other (`SlotBindingDraft.evidence` ``sole_option``, `drafted_by` the reply): the
     request's words name none of them, and each claims that every member asserts its
     value, which a member conflicting on it refutes. A ``sole_option`` value the engine
-    wrote does not make any such claim: a partition value (`standard.bind_partition_values`) sits
+    wrote does not make any such claim: a partition value (`standard_members.bind_partition_values`) sits
     on a slot the members differ on, and the shared values of a publisher's `source_code`
     (`bound_values.bind_member_values`) are shared by that code's statistical variables alone. Those
     give way as values the request named."""

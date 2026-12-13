@@ -56,7 +56,7 @@ from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
-from dfo_apis.search.retrieval.materialise.standard import (
+from dfo_apis.search.retrieval.materialise.standard_members import (
     _admit_standard_members,
     _AdmittedStandardMembers,
     default_scope_members,

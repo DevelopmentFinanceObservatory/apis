@@ -18,7 +18,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.search.retrieval.materialise import standard
+from dfo_apis.search.retrieval.materialise import standard_members
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region.pipeline import resolve_variable
@@ -127,7 +127,7 @@ def _stat_vars(spec) -> list[str]:
 def status_reads_not_declared(monkeypatch):
     """An absent fixtureStatus keeps a member asserting it in the family beside its total."""
     monkeypatch.setattr(
-        standard, "absent_readings", lambda _index: {"fixtureStatus": "not_declared"}
+        standard_members, "absent_readings", lambda _index: {"fixtureStatus": "not_declared"}
     )
 
 

@@ -133,7 +133,7 @@ from dfo_apis.search.retrieval.materialise.results import (
     UnsupportedDraft,
 )
 from dfo_apis.search.retrieval.materialise.role_resolve import role_members_served
-from dfo_apis.search.retrieval.materialise.standard import (
+from dfo_apis.search.retrieval.materialise.standard_members import (
     BreakdownDecision,
     Keep,
     default_scope_members,
@@ -392,7 +392,7 @@ def served_stat_vars(
     its places bound under `role_keys`, in member order.
 
     A subject-only shape's are the members `standard_resolve` reads at their default
-    place scope (`standard.default_scope_members`), the family the mint keeps and the
+    place scope (`standard_members.default_scope_members`), the family the mint keeps and the
     members the resolve answers through. A role-bearing shape's are `_served_members` over
     `shape_query`."""
     if not is_role_bearing(shape):
@@ -1508,7 +1508,7 @@ class ResolveState:
     # One only the model read departs instead (`Requirement.refuses`).
     stray_requirements: tuple[Requirement, ...] = ()
     # Which what and how slots the elected shape's identity includes, decided once its
-    # bindings settle (`standard.breakdown_decision`, `phase_election._narrow_to_breakdown`).
+    # bindings settle (`standard_members.breakdown_decision`, `phase_election._narrow_to_breakdown`).
     # A `Narrow` decision has narrowed the elected shape's slot keys to its properties.
     breakdown: BreakdownDecision = field(default_factory=Keep)
     # The elected shape the decision read, with every slot key: the shape itself unless a

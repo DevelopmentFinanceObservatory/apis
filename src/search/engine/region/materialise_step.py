@@ -38,8 +38,10 @@ from dfo_apis.search.retrieval.materialise.results import (
     UnsupportedDraft,
 )
 from dfo_apis.search.retrieval.materialise.standard import (
-    BreakdownDecision,
     FacetBatch,
+)
+from dfo_apis.search.retrieval.materialise.standard_members import (
+    BreakdownDecision,
     Keep,
     Narrow,
 )
@@ -163,8 +165,8 @@ def lone_breakdown_absent(
 ) -> FamilyTotalAbsent | None:
     """The `family_total_absent` fact of an answer over `shape` that shows a family with no
     total by a breakdown the request did not name: its one breakdown signature
-    (`standard.Narrow.lone_signature`), or the unopened properties of a family whose opened
-    slots no signature matches together (`standard.Keep.unopened`) that a `served` member
+    (`standard_members.Narrow.lone_signature`), or the unopened properties of a family whose opened
+    slots no signature matches together (`standard_members.Keep.unopened`) that a `served` member
     asserts, read over every member `shape` stands for (`shape_population_arcs`). The fact
     names the labels of those slots that `bindings` bind to no value (`slot_label`), in
     slot order, shown by `served[0]`, the answer's first member. `None` for any other

@@ -27,7 +27,7 @@ from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admi
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from dfo_apis.search.retrieval.materialise.standard import (
+from dfo_apis.search.retrieval.materialise.standard_members import (
     Candidates,
     _admit_standard_members,
     _AdmittedStandardMembers,
@@ -1054,7 +1054,7 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     labels: tuple[str, ...], bound: tuple[str, ...], message: str
 ) -> None:
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-    from dfo_apis.search.retrieval.materialise.standard import Narrow
+    from dfo_apis.search.retrieval.materialise.standard_members import Narrow
     from search.engine.region.materialise_step import (
         lone_breakdown_absent,
         resubmit_family_total_absent_departure,

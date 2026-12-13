@@ -32,7 +32,7 @@ from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.standard import (
+from dfo_apis.search.retrieval.materialise.standard_members import (
     _admit_standard_members,
     _AdmittedStandardMembers,
     _elect_family,
