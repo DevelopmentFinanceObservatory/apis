@@ -109,6 +109,9 @@ from search.scope.provider import (
 from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
+from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.scope._axes import carried, explicit, switch
+from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -119,9 +122,6 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph
-from tests.scope import test_basis as basis
-from tests.scope._axes import carried, explicit, switch
-from tests.scope.test_basis import _crs_member, _graph, _PickingLLM
 
 _USA = "country/USA"
 _KEN = "country/KEN"

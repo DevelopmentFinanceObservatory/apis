@@ -27,8 +27,8 @@ from dfo_apis.search.models.terms.identity import (
 )
 from search.scope.build import served_scope
 from search.scope.compile import Compiled, compile
+from tests.apis.search.scope import _axes
 from tests.conftest import base_response, minimal_spec
-from tests.scope import _axes
 
 
 class TestSlotExpansionRoundtrip:
@@ -358,7 +358,7 @@ def _scoped_spec(scope: dict | None) -> dict:
 
 
 def _part_scope() -> dict:
-    """A scope over the synthetic tables of `tests.scope._axes`, one axis asked for and a carried entry dropped."""
+    """A scope over the synthetic tables of `tests.apis.search.scope._axes`, one axis asked for and a carried entry dropped."""
     compiled = compile(
         _axes.BASE,
         (_axes.explicit(_axes.GRANT_EQUIVALENT), _axes.carried(_axes.REGION_ALL)),

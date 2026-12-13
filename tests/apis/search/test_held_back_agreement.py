@@ -68,6 +68,7 @@ from tests.apis.datasets.runtime import test_composite_download as composite_dow
 from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse
 from tests.apis.search import test_facet_election_agreement as agreement
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
+from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -83,7 +84,6 @@ from tests.data_tools.indexes.source_facts import test_held_back as sources
 from tests.data_tools.materialise import _weo_recorded as weo
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph
-from tests.scope import test_basis as basis
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

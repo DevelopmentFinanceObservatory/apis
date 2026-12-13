@@ -99,13 +99,13 @@ from search.engine.response_cache_memo import PartMemo
 from search.engine.unit.conversion import ConversionPeriod
 from search.scope import composite
 from search.scope.composite import ServedComponent, compose_observations
+from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.scope.test_basis import _graph, _PickingLLM
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events, offline_resolve
-from tests.scope import test_basis as basis
-from tests.scope import test_provider as provider
-from tests.scope.test_basis import _graph, _PickingLLM
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

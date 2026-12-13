@@ -42,6 +42,7 @@ from search.scope.composite import (
     served_components,
     table_document,
 )
+from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
@@ -49,7 +50,6 @@ from tests.apis.search.support._harness import (
     materialise_double_from_obs,
 )
 from tests.fixtures import FakeGraph
-from tests.scope import test_provider as provider
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

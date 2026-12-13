@@ -27,8 +27,7 @@ from search.scope.vocabulary import (
     option_axis,
     sector_option_id,
 )
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.scope._axes import (
+from tests.apis.search.scope._axes import (
     BASE,
     CONFLICTS,
     GRANT_EQUIVALENT,
@@ -41,6 +40,7 @@ from tests.scope._axes import (
     switch,
     tables,
 )
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 _FACTS = ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
 

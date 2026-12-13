@@ -4,7 +4,7 @@ the text the binders, qualifier matching and the dropped-qualifier warnings read
 
 A binder that reads "including imputed multilateral" as a qualifier of the measure refuses
 `qualifier_not_bound` on a part the inclusive scope serves, so no bind prompt may hold it.
-The parts resolve over `tests.scope.test_provider`'s fixture: CRS health members from the
+The parts resolve over `tests.apis.search.scope.test_provider`'s fixture: CRS health members from the
 United States to Kenya, with imputed multilateral health series beside them.
 """
 
@@ -25,11 +25,18 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from search.engine.extract import ExtractedEntity, Extraction
+from tests.apis.search.scope.test_basis import _member_node, _PickingLLM
+from tests.apis.search.scope.test_provider import (
+    _ALL_YEARS,
+    _CRS_MEMBERS,
+    _KEN,
+    _USA,
+    _cover,
+    _provider,
+)
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
-from tests.scope.test_basis import _member_node, _PickingLLM
-from tests.scope.test_provider import _ALL_YEARS, _CRS_MEMBERS, _KEN, _USA, _cover, _provider
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

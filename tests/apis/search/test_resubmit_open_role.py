@@ -12,7 +12,7 @@ countries for a recipient whole. On DAC1 it binds the containing total its decla
 series there, and the group lists the DAC members the membership registry holds, so a caller
 can tell whether the part's donor sits inside the total.
 
-The parts resolve through the parsed door over the fixture graph of `tests.scope.test_basis`
+The parts resolve through the parsed door over the fixture graph of `tests.apis.search.scope.test_basis`
 (the United States, Kenya, DAC1's donor totals of ODA and CRS health members) with DAC
 countries' total beside them, and coverage that adds France as a second donor, Eastern
 Africa's unallocated residual as a second recipient, and the group totals DAC1 and the CRS
@@ -60,11 +60,11 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
+from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
-from tests.scope import test_basis as basis
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

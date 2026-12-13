@@ -46,11 +46,11 @@ from search.scope.rules import AXIS_RULES, AxisRule
 from search.scope.side import AGENCIES_COUNTED_TWICE
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole
+from tests.apis.search.scope import test_provider as provider_fixture
+from tests.apis.search.scope import test_region as region_fixture
+from tests.apis.search.scope._axes import explicit, switch
+from tests.apis.search.scope._axes import tables as axes_tables
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.scope import test_provider as provider_fixture
-from tests.scope import test_region as region_fixture
-from tests.scope._axes import explicit, switch
-from tests.scope._axes import tables as axes_tables
 
 _TOTAL = provider_fixture._DAC1_TOTAL_ODA
 _BILATERAL = provider_fixture._DAC1_BILATERAL_ODA

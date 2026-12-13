@@ -5,7 +5,7 @@ those contributions.
 
 Each bound party states its kind and class (`multilaterals.party_facts`) beside the marker.
 
-The parts resolve through the parsed door over the fixture graph of `tests.scope.test_basis`
+The parts resolve through the parsed door over the fixture graph of `tests.apis.search.scope.test_basis`
 with the International Development Association, Bloomberg Philanthropies, Africa's unallocated
 residual and DAC countries' total beside it, and coverage holding CRS health series from the
 United States, France and IDA to Kenya, from the United States to the residual, Bloomberg
@@ -41,11 +41,11 @@ from dfo_data_tools.indexes.code_index.model.multilaterals import (
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
-from tests.scope import test_basis as basis
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -25,8 +25,8 @@ from search.scope.build import build_part_scope
 from search.scope.compile import Refusal
 from search.scope.region import is_residual, published_residuals, without_residuals
 from search.scope.tables import PartFacts, ScopeFacts
+from tests.apis.search.scope._axes import explicit, switch
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.scope._axes import explicit, switch
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _DONOR_TABLE = "provenance/DonorTable"

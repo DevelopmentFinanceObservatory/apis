@@ -11,11 +11,11 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.scope.rules import AXIS_RULES
 from search.scope.tables import ScopeFacts
+from tests.apis.search.scope.test_region import _LISTED, _RANK, _SUMMED
+from tests.apis.search.scope.test_region import _facts as _region_facts
+from tests.apis.search.scope.test_sector import _HEALTH, _base
+from tests.apis.search.scope.test_sector import _facts as _sector_facts
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.scope.test_region import _LISTED, _RANK, _SUMMED
-from tests.scope.test_region import _facts as _region_facts
-from tests.scope.test_sector import _HEALTH, _base
-from tests.scope.test_sector import _facts as _sector_facts
 
 # A donor's DAC1 total ODA in grant equivalents, as the parsed door resolves it.
 _DAC1_TOTAL = BaseIdentity.model_validate(

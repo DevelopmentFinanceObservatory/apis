@@ -1,6 +1,6 @@
 """The scope rules `compile` holds to, checked over every selection of a synthetic table.
 
-Each axis of `tests.scope._axes` takes no entry, or one explicit, carried or switch entry
+Each axis of `tests.apis.search.scope._axes` takes no entry, or one explicit, carried or switch entry
 on each of its options, under both availabilities of grant equivalents: 980 selections.
 Every compiled selection is then switched to each option of each axis.
 """
@@ -28,12 +28,7 @@ from dfo_apis.search.models.terms.vocab import (
 from search.scope.compile import Compiled, Refusal, compile
 from search.scope.edits import ScopeTableError, apply_binding
 from search.scope.tables import AxisTable, CompileFacts
-from tests.data_tools.indexes.code_index.aid_identity import (
-    AID_TYPE,
-    IMPUTED_PROVENANCE,
-    imputed_education_aid_identity,
-)
-from tests.scope._axes import (
+from tests.apis.search.scope._axes import (
     BASE,
     CONFLICTS,
     GRANT_EQUIVALENT,
@@ -49,6 +44,11 @@ from tests.scope._axes import (
     facts,
     switch,
     tables,
+)
+from tests.data_tools.indexes.code_index.aid_identity import (
+    AID_TYPE,
+    IMPUTED_PROVENANCE,
+    imputed_education_aid_identity,
 )
 
 _REASON_CODES = frozenset(get_args(ScopeReasonCode))

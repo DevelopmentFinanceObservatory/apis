@@ -30,6 +30,7 @@ from dfo_apis.search.models.parts.asked import (
 from search.engine.asked import named_measure_values
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.scope.state import ScopeState
+from tests.apis.search.scope._axes import carried
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_iati_dataset import (
@@ -42,7 +43,6 @@ from tests.apis.search.test_iati_dataset import (
     listing,  # noqa: F401  # fixture
     resolve,
 )
-from tests.scope._axes import carried
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

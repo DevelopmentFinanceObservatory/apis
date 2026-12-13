@@ -61,6 +61,7 @@ from search.engine.region.result import (
 from search.engine.region.scope_decision import _withheld_warning
 from search.engine.region.state import ResolveState
 from search.scope.provider import Withheld
+from tests.apis.search.scope._axes import carried
 from tests.apis.search.support._builders import raise_answer_warnings, slow_related_reads
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -97,7 +98,6 @@ from tests.apis.search.test_whole_total_bind_e2e import (
     VARIABLE,
     whole_total_graph,
 )
-from tests.scope._axes import carried
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
