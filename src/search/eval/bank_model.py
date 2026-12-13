@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from functools import cache
@@ -14,7 +15,7 @@ from search.engine.bind import _MEASURING_BIND_SYSTEM_PROMPT, _UniversalBindOutp
 from search.engine.binders.gemini_decision import DecisionAnswers, decide, decision_body
 from search.engine.binders.jev_client import JevQuestion
 from search.engine.binders.jev_request import move_questions
-from search.engine.clients.llm import LLM, schema_digest
+from search.engine.clients.llm import LLM, SecondSamples, schema_digest
 from search.engine.config import SearchSettings
 from search.engine.exclusion_read import EXCLUSION_READ_SYSTEM_PROMPT, ExclusionRead
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
@@ -115,4 +116,35 @@ def decision_reads(bank: Bank) -> Generator[None]:
         return DecisionAnswers(nouls=saved[0], input_tokens=saved[1], ms=0)
 
     with patch("search.engine.region.phase_rank_bind.decide", read):
+        yield
+
+
+@contextmanager
+def finish_samples() -> Generator[None]:
+    """Join model work in the isolated bank process before request cleanup."""
+    from search.engine.entry.raw_text import _discarded_usage
+
+    close = SecondSamples.aclose
+
+    async def settle(holder: SecondSamples) -> None:
+        # A second sample waits for its first to supply a judge. Only join
+        # pairs whose first succeeded, leaving abandoned pairs to cleanup.
+        try:
+            # Inspect the isolated holder here to keep the live engine API unchanged.
+            tasks = [pair.task for pair in holder._started if pair._judge.done()]  # noqa: SLF001
+            if tasks:
+                await asyncio.wait(tasks)
+        finally:
+            await close(holder)
+
+    async def finish_extraction(task: asyncio.Task, samples: SecondSamples | None) -> dict | None:
+        # An exclusion can replace the speculative extraction. Its usage
+        # still enters the answer, so finish the first sample before discard.
+        await asyncio.wait([task])
+        return await _discarded_usage(task, samples)
+
+    with (
+        patch.object(SecondSamples, "aclose", settle),
+        patch("search.engine.entry.raw_text._discarded_usage", finish_extraction),
+    ):
         yield

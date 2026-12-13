@@ -70,6 +70,12 @@ PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 PYTHONHASHSEED=987654 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 ```
 
+Recording and replay wait for each second model sample once its first
+sample has supplied the judge. They also wait for a speculative extraction
+before discarding it when the exclusion read rewrites the question. This
+keeps both seeds and the discarded call's usage in the bank. Normal live
+requests retain their cancellation behaviour.
+
 The runner uses a ten-minute watchdog per request. Auxiliary waits exceed the
 watchdog so a slow machine fails the run instead of changing an answer.
 Replay compares the HTTP status, degraded flag and buffered answer, excluding

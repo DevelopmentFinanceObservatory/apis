@@ -287,7 +287,7 @@ def run(
             release_release_service,
         )
         from search.engine.unit.conversion_catalogue import ConversionCatalogueService
-        from search.eval.bank_model import decision_reads, stage_versions
+        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
 
         async def wait_for_rates(service: ConversionCatalogueService) -> None:
             if not await asyncio.to_thread(service.wait_first_load, 600):
@@ -297,6 +297,7 @@ def run(
             patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
         )
         stack.enter_context(decision_reads(bank))
+        stack.enter_context(finish_samples())
 
         versions = stage_versions()
         if not recording and metadata["stages"] != versions:
