@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.retrieval.derive import derive_shapes
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

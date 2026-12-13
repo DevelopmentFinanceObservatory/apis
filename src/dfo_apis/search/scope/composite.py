@@ -1083,7 +1083,7 @@ def _shared_licence(served: Sequence[ServedComponent]) -> DownloadLicence | None
     or None when they name different ones or one names none."""
     # download.py imports the unit conversion catalogue, which imports the graph client,
     # which imports scope.basis, which imports this module.
-    from search.engine.retrieval.download import provenance_licence
+    from dfo_apis.search.retrieval.download import provenance_licence
 
     licences = [provenance_licence(item.component.recipe.dataset) for item in served]
     first = licences[0] if licences else None

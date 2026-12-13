@@ -7,9 +7,9 @@ import time
 import pytest
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.apis.search.support._fail_open_deadline import assert_fail_open_deadline
 from tests.fixtures import FakeGraph

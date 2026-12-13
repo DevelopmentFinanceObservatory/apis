@@ -61,6 +61,9 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.read_plan import ReadPlan, plan_probes
+from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.selection import FacetSelection
@@ -142,9 +145,6 @@ from search.engine.region.scope import (
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import MintedComposite, ResolveState
 from search.engine.region.trailing import settle_trailing
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import ReadPlan, plan_probes
-from search.engine.retrieval.retrieve import Materialised, MemberPopulation
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,

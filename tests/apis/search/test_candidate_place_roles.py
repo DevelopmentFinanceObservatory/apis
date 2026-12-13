@@ -50,6 +50,8 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.read_plan import PairPlan, ReadPlan
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -96,8 +98,6 @@ from search.engine.region.place_roles import (
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.state import ResolveState
 from search.engine.region.undirected import settle_undirected_axis
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.read_plan import PairPlan, ReadPlan
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._builders import place_sets, settled_place_roles

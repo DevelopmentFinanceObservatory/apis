@@ -13,9 +13,9 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

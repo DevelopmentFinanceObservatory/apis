@@ -8,10 +8,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.retrieval.retrieve import materialise
+from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.clients.graph import Facet
 from search.engine.region.availability import read_menu_availability
-from search.engine.retrieval.retrieve import materialise
-from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
@@ -127,7 +127,7 @@ class TestGraphConfirmResolveDeclarationPerturbation:
             within=None,
         )
 
-        from search.engine.retrieval.retrieve import Materialised
+        from dfo_apis.search.retrieval.retrieve import Materialised
 
         assert isinstance(result, Materialised)
 
@@ -149,6 +149,6 @@ class TestGraphConfirmResolveDeclarationPerturbation:
             within=None,
         )
 
-        from search.engine.retrieval.retrieve import Materialised
+        from dfo_apis.search.retrieval.retrieve import Materialised
 
         assert isinstance(result, Materialised)

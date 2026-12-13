@@ -90,6 +90,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
+from dfo_apis.search.retrieval.held_back import window_held_back
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
     create_owned_task,
@@ -137,7 +138,6 @@ from search.engine.region.result import (
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
-from search.engine.retrieval.held_back import window_held_back
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -34,6 +34,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
+from dfo_apis.search.retrieval.coverage import citable_source_ids
+from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan, facets_served
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -41,8 +43,6 @@ from search.engine.clients.graph import Facet
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.coverage import citable_source_ids
-from search.engine.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan, facets_served
 from tests.apis.search import test_parsed_pipeline as parsed
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

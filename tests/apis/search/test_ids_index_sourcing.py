@@ -44,6 +44,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.retrieval.derive import derive_shapes, member_group_class
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -65,7 +66,6 @@ from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.derive import derive_shapes, member_group_class
 from search.eval.cases import load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._fake_coverage import (

@@ -30,6 +30,7 @@ from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.retrieve import Materialised
 from search.engine.region import (
     candidate_admission,
     candidate_collapse,
@@ -38,7 +39,6 @@ from search.engine.region import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.retrieve import Materialised
 
 type Answer = ResolveResponse | RegionResult
 """What a question's run returns: a response of one part, or the part's region result."""

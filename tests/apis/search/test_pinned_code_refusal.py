@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.retrieve import BoundValuesUnrealisable, Materialised, MemberConflict
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -56,7 +57,6 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, MemberConflict
 from search.engine.unit.conversion import bound_prices, served_prices
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.conftest import minimal_spec

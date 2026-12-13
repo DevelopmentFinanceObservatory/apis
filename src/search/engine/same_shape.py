@@ -57,6 +57,10 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.coverage import answer_coverage, answer_headline
+from dfo_apis.search.retrieval.held_back import merged_held_back
+from dfo_apis.search.retrieval.merged_plan import merged_read_plan
+from dfo_apis.search.retrieval.read_plan import opted_in
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
@@ -74,10 +78,6 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.coverage import answer_coverage, answer_headline
-from search.engine.retrieval.held_back import merged_held_back
-from search.engine.retrieval.merged_plan import merged_read_plan
-from search.engine.retrieval.read_plan import opted_in
 from search.engine.spec_build import (
     RoleAxisFactInput,
     answer_identity,
@@ -121,6 +121,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (
@@ -135,7 +136,6 @@ if TYPE_CHECKING:
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.result import RegionResult
     from search.engine.region.scope_decision import ScopeDecision
-    from search.engine.retrieval.read_plan import ReadPlan
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and

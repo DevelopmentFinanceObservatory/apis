@@ -25,6 +25,8 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.standard import FacetBatch
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
@@ -43,8 +45,6 @@ from search.engine.region.place_roles import (
     where_binding,
 )
 from search.engine.region.place_set import PlaceNode
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import FacetBatch
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft

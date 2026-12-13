@@ -14,8 +14,8 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.retrieve import MemberPopulation
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.same_shape import collapse_same_shape
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result

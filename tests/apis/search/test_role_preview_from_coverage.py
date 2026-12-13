@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-import search.engine.retrieval.read_plan as read_plan
+import dfo_apis.search.retrieval.read_plan as read_plan
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -13,10 +13,10 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
 )
 from dfo_apis.search.render.observations import observation_settings
+from dfo_apis.search.retrieval.read_plan import minimal_constraint_svs
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.read_plan import minimal_constraint_svs
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,

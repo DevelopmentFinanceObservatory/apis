@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -40,7 +41,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader

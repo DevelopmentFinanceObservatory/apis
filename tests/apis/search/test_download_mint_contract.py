@@ -26,14 +26,14 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import RequestedWindow, TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.download import download_facts
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import PlanSeries, plan_pairs, plan_years, role_years
+from dfo_apis.search.retrieval.role_resolve import _role_plan
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.download import download_facts
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import PlanSeries, plan_pairs, plan_years, role_years
-from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion import CountedConversion
 from search.engine.unit.conversion_catalogue import RecipeTables
 from tests.apis.search.support._fake_coverage import build_coverage_index

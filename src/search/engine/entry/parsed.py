@@ -40,6 +40,7 @@ from dfo_apis.search.reading.words.role_text import (
     role_axis_for_text,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.retrieval.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import settings
@@ -90,7 +91,6 @@ from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import RegionResult, any_degraded, with_entity_words
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
-from search.engine.retrieval.read_plan import current_year
 from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)

@@ -10,6 +10,8 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.retrieval import derive
+from dfo_apis.search.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -28,8 +30,6 @@ from search.engine.region.phase_rank_bind import (
 from search.engine.region.pipeline import _un_pass_skip
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.retrieval import derive
-from search.engine.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

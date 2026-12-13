@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from tests.apis.search.support._builders import bound_place_context, flow_place_roles
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

@@ -15,8 +15,8 @@ from dfo_apis.search.families.series.facts import (
 )
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,

@@ -51,9 +51,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, NoReturn
 
 from dfo_apis.search.render.observations import observation_settings
-from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
-from search.engine.retrieval.facet_election import RoleBulkCandidate
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.facet_election import RoleBulkCandidate
+from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
     PairPlan,
     PlanRoles,
@@ -65,13 +64,14 @@ from search.engine.retrieval.read_plan import (
     role_election,
     series_probes,
 )
-from search.engine.retrieval.role_scope import member_probes, pair_series
+from dfo_apis.search.retrieval.role_scope import member_probes, pair_series
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.facet_policy import DeclaredPolicies
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.materialise.facets.candidates import MemberProbe
-    from search.engine.retrieval.facet_policy import DeclaredPolicies
 
 
 def merged_read_plan(

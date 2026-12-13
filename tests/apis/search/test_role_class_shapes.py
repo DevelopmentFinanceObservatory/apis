@@ -74,6 +74,8 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.runtime.errors import (
     EngineInputError,
     FamilyNotResolvableError,
@@ -127,8 +129,6 @@ from search.engine.region.resubmit import (
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.retrieve import Materialised
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply

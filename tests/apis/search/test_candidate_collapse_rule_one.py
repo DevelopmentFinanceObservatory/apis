@@ -16,6 +16,7 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import CandidateBasis
+from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
 from dfo_apis.search.scope.tables import ScopeFacts
 from search.engine.region import candidate_collapse
 from search.engine.region.candidate_admission import _AlternatesAdmission
@@ -25,7 +26,6 @@ from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from tests.apis.search.support._assemble_fixtures import make_spec, standard_shape_draft
 from tests.apis.search.test_candidate_grounding_thread import no_elected_state
 

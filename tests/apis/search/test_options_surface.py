@@ -37,6 +37,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowRange,
 )
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -52,7 +53,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_v
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,

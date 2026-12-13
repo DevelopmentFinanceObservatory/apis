@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageBare
-from search.engine.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.retrieve import Materialised
 from tests.apis.search.support._harness import make_request, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(

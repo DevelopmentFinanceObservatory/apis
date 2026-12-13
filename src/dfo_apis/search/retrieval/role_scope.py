@@ -23,33 +23,26 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_data_tools.indexes.code_index.model.shared import dataset_of
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
-from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe
-from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis, axis_for_role
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
-from search.engine.retrieval.coverage import (
+from dfo_apis.search.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
     answer_headline,
     plan_election,
     scope_members,
 )
-from search.engine.retrieval.elected_dataset import (
+from dfo_apis.search.retrieval.elected_dataset import (
     check_elected_datasets,
     elected_datasets,
     published,
     published_by_stat_var,
 )
-from search.engine.retrieval.facet_election import (
+from dfo_apis.search.retrieval.facet_election import (
     RoleBulkCandidate,
     merge_role_candidates,
     with_declared_lifetime,
 )
-from search.engine.retrieval.facet_policy import DeclaredPolicies
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.facet_policy import DeclaredPolicies
+from dfo_apis.search.retrieval.read_plan import (
     NoYearsToRead,
     PlanRoles,
     PlanSeries,
@@ -62,10 +55,18 @@ from search.engine.retrieval.read_plan import (
     role_years,
     window_gap,
 )
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe
+from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis, axis_for_role
+from search.engine.clients.graph import Facet
+from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -75,7 +76,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.clients.sdmx import RoleTuple
-    from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +180,7 @@ def scope_too_broad(*, axis: RoleAxis, detail: str) -> UnsupportedDraft:
     """The role routes' window refusal: a requested window whose year list passes
     `scope_max_window_years` (`dfo_apis.search.models.terms.scope_window.WindowTooLong`), reported before any coverage
     lookup runs."""
-    from search.engine.retrieval.retrieve import UnsupportedDraft
+    from dfo_apis.search.retrieval.retrieve import UnsupportedDraft
 
     return UnsupportedDraft(
         code="scope_too_broad",
@@ -737,7 +737,7 @@ def _no_point_in_years(
     `_read_scope` on every year). None for a latest or dateless request, or when no member
     contains data in any year. The population states `admitted_dcids`, as `discover_role_scope`
     does."""
-    from search.engine.retrieval.retrieve import Materialised, MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 
     years = asked_years(date_request)
     if years is None:
@@ -845,7 +845,7 @@ def discover_role_scope(
     SV has at least one candidate. The returned scope preserves the caller's
     member facts and role-verification status.
     """
-    from search.engine.retrieval.retrieve import (
+    from dfo_apis.search.retrieval.retrieve import (
         Materialised,
         MemberPopulation,
         NoDataDraft,

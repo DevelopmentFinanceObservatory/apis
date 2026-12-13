@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.elected_dataset import check_elected_datasets, published
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from search.engine.retrieval.elected_dataset import check_elected_datasets, published
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -120,8 +120,8 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values import bound_values
+    from dfo_apis.search.retrieval.standard import standard_resolve
     from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
-    from search.engine.retrieval.standard import standard_resolve
     from tests.fixtures import FakeGraph
 
     family = DatasetFamily(
@@ -174,7 +174,7 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
 def test_a_member_the_mint_does_not_serve_is_not_checked(monkeypatch, female_provenance):
     """Gender is unbound, so the total dominates the female member and the mint serves the
     total alone. The female member is not checked, whichever dataset publishes it."""
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.retrieve import Materialised
 
     result = _resolve_population(
         monkeypatch, {_TOTAL: ({}, _P), _FEMALE: ({"gender": "Female"}, female_provenance)}
@@ -194,7 +194,7 @@ def test_a_member_the_mint_serves_is_checked(monkeypatch):
 def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
     """With no total the mint serves both members, so the male member is checked although
     the female member, read first under one StatVar per read, is elected."""
-    from search.engine.retrieval import standard
+    from dfo_apis.search.retrieval import standard
 
     monkeypatch.setattr(standard, "_FACET_PROBE_MAX_PAIRS_PER_POST", 1)
     with pytest.raises(DatasetDisagreementError) as raised:
@@ -211,8 +211,8 @@ def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypat
     mint's walk refuses is; the other alternate is materialised and the call returns."""
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
+    from dfo_apis.search.retrieval.retrieve import Materialised
     from search.engine.region import candidates as candidates_module
-    from search.engine.retrieval.retrieve import Materialised
     from tests.apis.search.support._builders import (
         bound_place_context,
         materialise_alternates,

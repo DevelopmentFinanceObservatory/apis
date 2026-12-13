@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries
 from search.engine.clients.graph import Facet
 from search.engine.region.bound_unit_gate import (
     UnitEvidence,
     bound_unit_gate_reason,
     plan_unit_evidence,
 )
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import PairPlan, PlanSeries
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

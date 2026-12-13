@@ -130,6 +130,15 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import PairPlan
+from dfo_apis.search.retrieval.retrieve import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MemberConflict,
+    NoDataDraft,
+)
+from dfo_apis.search.retrieval.role_resolve import _admit_population, _AdmittedPopulation
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -223,15 +232,6 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import PairPlan
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MemberConflict,
-    NoDataDraft,
-)
-from search.engine.retrieval.role_resolve import _admit_population, _AdmittedPopulation
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

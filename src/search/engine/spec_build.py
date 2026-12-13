@@ -126,6 +126,23 @@ from dfo_apis.search.models.terms.vocab import (
     QuantityForm,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.derive import upstream_source
+from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
+from dfo_apis.search.retrieval.held_back import held_back, plan_runs
+from dfo_apis.search.retrieval.rate_years import request_rate_years
+from dfo_apis.search.retrieval.read_plan import (
+    NoYearsToRead,
+    data_years,
+    plan_years,
+    read_in_years,
+    role_years,
+    served_dates,
+    served_provenances,
+    serves_continuation,
+    stat_vars_with_points,
+    unserved_entities,
+    unserved_members,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
@@ -148,23 +165,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.departures import members_left_out
-from search.engine.retrieval.derive import upstream_source
-from search.engine.retrieval.download import answer_years, download_facts, window_free
-from search.engine.retrieval.held_back import held_back, plan_runs
-from search.engine.retrieval.rate_years import request_rate_years
-from search.engine.retrieval.read_plan import (
-    NoYearsToRead,
-    data_years,
-    plan_years,
-    read_in_years,
-    role_years,
-    served_dates,
-    served_provenances,
-    serves_continuation,
-    stat_vars_with_points,
-    unserved_entities,
-    unserved_members,
-)
 from search.engine.unit.conversion import counted_conversion
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
@@ -179,13 +179,13 @@ if TYPE_CHECKING:
         BindingKind,
         BindingProvenance,
     )
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.retrieval.read_plan import ReadPlan
 
 
 def pair_slot_drafts(

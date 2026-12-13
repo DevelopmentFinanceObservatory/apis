@@ -34,9 +34,9 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.standard import standard_option_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
-from search.engine.retrieval.standard import standard_option_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     PINNED_DATE,

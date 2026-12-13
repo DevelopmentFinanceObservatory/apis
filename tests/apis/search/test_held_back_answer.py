@@ -601,8 +601,8 @@ def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, sear
 
 def _counting_runs(monkeypatch) -> list[object]:
     """Every plan whose runs are read (`held_back.held_runs`), wherever they are read."""
+    import dfo_apis.search.retrieval.held_back as held_back_module
     import search.engine.region.facets as facets_module
-    import search.engine.retrieval.held_back as held_back_module
 
     calls: list[object] = []
     read = held_back_module.held_runs

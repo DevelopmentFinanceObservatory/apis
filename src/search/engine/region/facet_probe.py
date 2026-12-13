@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.elected_dataset import ElectedDatasets
-    from search.engine.retrieval.read_plan import PlanYears
+    from dfo_apis.search.retrieval.elected_dataset import ElectedDatasets
+    from dfo_apis.search.retrieval.read_plan import PlanYears
 
 
 @dataclass(frozen=True)

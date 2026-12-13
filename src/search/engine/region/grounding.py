@@ -81,6 +81,13 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import provenance_refs
+from dfo_apis.search.retrieval.coverage import citable_source_ids
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.standard import (
+    FacetBatch,
+    standard_option_coverage,
+    standard_resolve,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_apis.search.runtime.errors import (
@@ -117,13 +124,6 @@ from search.engine.region.refs import (
     _where_slot_refs,
     provenance_labels,
 )
-from search.engine.retrieval.coverage import citable_source_ids
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.standard import (
-    FacetBatch,
-    standard_option_coverage,
-    standard_resolve,
-)
 from search.engine.spec_build import (
     NamedGroup,
     answer_identity,
@@ -139,14 +139,14 @@ from search.engine.unit.refs import unit_currency, unit_prices
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.role_scope import DiscoveredScope
     from dfo_apis.search.scope.sources import SourceScope
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
     from search.engine.region.reading import ElectionFacts, ReadBinding
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.retrieval.role_scope import DiscoveredScope
 
 logger = logging.getLogger(__name__)
 
@@ -1350,6 +1350,8 @@ def _relaxed_binding_suggestion(
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
+    from dfo_apis.search.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
     from search.engine.region.place_context import settle_sets, settled_shape, with_where
     from search.engine.region.reading import (
         ElectedReads,
@@ -1357,8 +1359,6 @@ def _relaxed_binding_suggestion(
         named_entity_data,
         roles_read,
     )
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.retrieval.role_resolve import graph_confirm_resolve
 
     ground_warnings: list[Warning] | None = None
     probe_warning: Warning | None = None

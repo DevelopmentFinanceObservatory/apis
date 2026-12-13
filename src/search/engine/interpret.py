@@ -28,6 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     read_by_vocabulary,
 )
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
+from dfo_apis.search.retrieval.topics import is_topic_candidate
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -46,7 +47,6 @@ from search.engine.clients.graph import (
     stand_in,
     with_reading_families,
 )
-from search.engine.retrieval.topics import is_topic_candidate
 
 logger = logging.getLogger(__name__)
 

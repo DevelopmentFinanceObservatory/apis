@@ -101,6 +101,15 @@ from dfo_apis.search.reading.words.unit_text import (
     bind_unit_text,
 )
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.retrieval.retrieve import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.standard import Candidates, FacetBatch, Narrow
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
@@ -257,15 +266,6 @@ from search.engine.region.status_rule import (
 )
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.region.value_labels import held_value_labels, named_values
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-)
-from search.engine.retrieval.role_resolve import unrealisable_bound_values
-from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
 from search.engine.unit.base_year import declared_base_year
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies

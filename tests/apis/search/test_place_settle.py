@@ -34,6 +34,9 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.standard import FacetBatch, standard_resolve
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
@@ -65,9 +68,6 @@ from search.engine.region.place_roles import (
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import named_whole_label
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 

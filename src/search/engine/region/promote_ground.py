@@ -43,6 +43,9 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets, published
+from dfo_apis.search.retrieval.read_plan import plan_probes, serves_nothing
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -130,9 +133,6 @@ from search.engine.region.scope import (
 )
 from search.engine.region.state import _elected_stat_vars
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.elected_dataset import elected_datasets, published
-from search.engine.retrieval.read_plan import plan_probes, serves_nothing
-from search.engine.retrieval.retrieve import Materialised
 from search.engine.spec_build import (
     bind_when_slot,
     build_shape_model,

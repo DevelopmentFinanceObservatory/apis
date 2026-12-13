@@ -7,8 +7,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.retrieval.derive import derive_shapes
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 

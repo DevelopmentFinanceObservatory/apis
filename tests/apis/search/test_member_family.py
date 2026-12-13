@@ -24,9 +24,9 @@ from dfo_apis.search.families.values.bound_values import (
     shape_query,
     shape_slot_properties,
 )
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     PLAIN,

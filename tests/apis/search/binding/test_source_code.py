@@ -78,6 +78,8 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
 from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_denominator
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -107,8 +109,6 @@ from search.engine.region import phase_place_materialise, phase_rank_bind, pipel
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -2906,9 +2906,9 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
     detail is the one place the conditions are stated. `held` are the members holding a
     facet in the read."""
+    from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+    from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries
     from search.engine.region.facets import national_currency_unservable
-    from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-    from search.engine.retrieval.read_plan import PairPlan, PlanSeries
 
     plan = PairPlan(
         members=members,

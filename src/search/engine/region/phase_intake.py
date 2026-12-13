@@ -15,6 +15,7 @@ from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     carry,
@@ -73,7 +74,6 @@ from search.engine.region.whole_totals import (
     population_totals,
     side_classes,
 )
-from search.engine.retrieval.derive import derive_shapes
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL
-from search.engine.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.derive import derive_shapes
 from tests.apis.search.support._discover_fixtures import (
     MEAS_DENOM_DCID,
     MEAS_PROP_DCID,

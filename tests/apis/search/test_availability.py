@@ -25,6 +25,8 @@ from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLA
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.standard import standard_resolve
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
@@ -41,8 +43,6 @@ from search.engine.region.availability import (
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import standard_resolve
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fail_open_deadline import (

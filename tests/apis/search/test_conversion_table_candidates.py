@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.derive import CONVERSION_TABLE_STAT_VARS, derive_shapes
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from search.engine.retrieval.derive import CONVERSION_TABLE_STAT_VARS, derive_shapes
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 

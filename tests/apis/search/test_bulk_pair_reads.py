@@ -26,6 +26,14 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import (
+    PairPlan,
+    PlanRoles,
+    PlanSeries,
+    plan_pairs,
+    read_in_years,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
@@ -35,14 +43,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.fetch import _build_observations
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import (
-    PairPlan,
-    PlanRoles,
-    PlanSeries,
-    plan_pairs,
-    read_in_years,
-)
 from tests._json_fields import json_fields
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import (

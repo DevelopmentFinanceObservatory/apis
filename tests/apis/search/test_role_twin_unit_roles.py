@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.retrieve import Materialised, materialise
 from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
@@ -40,7 +41,6 @@ from search.engine.region.place_context import PlaceContext, place_context
 from search.engine.region.promote_ground import _decide_unit_convertibility
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.retrieve import Materialised, materialise
 from tests.apis.search.support._builders import flow_place_roles, place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -19,7 +19,7 @@ from dfo_apis.search.render.observations import as_entity_role_key
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.retrieve import Materialised
 
 logger = logging.getLogger(__name__)
 

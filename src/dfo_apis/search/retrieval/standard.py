@@ -30,6 +30,31 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.spec.options import SlotOption, SlotOptions
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.retrieval.elected_dataset import (
+    NO_DATASETS,
+    ElectedDatasets,
+    check_elected_datasets,
+    elected_datasets,
+    published,
+)
+from dfo_apis.search.retrieval.facet_policy import (
+    NO_DECLARED_POLICIES,
+    DeclaredPolicies,
+    read_declared_policies,
+)
+from dfo_apis.search.retrieval.read_plan import (
+    PairPlan,
+    PlanYears,
+    asked_years,
+    confirming_years,
+    has_points,
+    in_elected_datasets,
+    plan_standard,
+    plan_years,
+    reads_dates,
+    serves_nothing,
+    window_gap,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -43,46 +68,21 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 )
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
-from search.engine.retrieval.elected_dataset import (
-    NO_DATASETS,
-    ElectedDatasets,
-    check_elected_datasets,
-    elected_datasets,
-    published,
-)
-from search.engine.retrieval.facet_policy import (
-    NO_DECLARED_POLICIES,
-    DeclaredPolicies,
-    read_declared_policies,
-)
-from search.engine.retrieval.read_plan import (
-    PairPlan,
-    PlanYears,
-    asked_years,
-    confirming_years,
-    has_points,
-    in_elected_datasets,
-    plan_standard,
-    plan_years,
-    reads_dates,
-    serves_nothing,
-    window_gap,
-)
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
-    from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.clients.graph import EngineGraphClient, Facet
-    from search.engine.retrieval.retrieve import (
+    from dfo_apis.search.retrieval.retrieve import (
         FamilyTotalAbsent,
         Materialised,
         MaterialisedCandidates,
         MemberPopulation,
         NoDataDraft,
     )
+    from dfo_data_tools.materialise.reads.graph import GraphReader
+    from search.engine.clients.graph import EngineGraphClient, Facet
 
 # SV, its facets, and positive probe entities (None for single-entity probes).
 type _ConfirmedMember = tuple[str, list[Facet], set[str] | None]
@@ -126,7 +126,7 @@ class _Family:
     ) -> FamilyTotalAbsent | None:
         """Return the fact a result includes when ``shown`` is not the family's total.
         ``years`` is the read plan's window, in which the total has no point."""
-        from search.engine.retrieval.retrieve import FamilyTotalAbsent
+        from dfo_apis.search.retrieval.retrieve import FamilyTotalAbsent
 
         if shown in self.totals:
             return None
@@ -437,7 +437,7 @@ def _admit_standard_members(
     (``_elect_family``), or the bind-aware first member when none does.
     """
     # Local imports avoid the retrieve/role_resolve cycle.
-    from search.engine.retrieval.retrieve import (
+    from dfo_apis.search.retrieval.retrieve import (
         BoundValuesUnrealisable,
         MemberConflict,
         NoDataDraft,
@@ -566,7 +566,7 @@ def _served_under(
     serves from the family `_admit_standard_members` admits. Empty for a role-bearing
     population the code index decides, whose rows have no name, and for bindings that
     admit no family."""
-    from search.engine.retrieval.role_resolve import role_members_served
+    from dfo_apis.search.retrieval.role_resolve import role_members_served
 
     if not is_role_bearing(shape):
         admitted = _admit_standard_members(shape, bindings, role_keys.bound)
@@ -897,7 +897,7 @@ def _default_scope_short_circuit(
     ``["Earth"]`` proceeds to the probe.
     """
     from dfo_apis.search.models.spec.coverage import CoverageBare
-    from search.engine.retrieval.retrieve import Materialised, MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 
     active = place_dcid is None and place_dcids is not None
     if not active:
@@ -962,7 +962,7 @@ def _no_entity_disambiguation(
     Explicit windows are echoed, while latest requests leave the window unset.
     """
     from dfo_apis.search.models.spec.coverage import CoverageBare
-    from search.engine.retrieval.retrieve import Materialised, MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 
     no_entity_window = date_request.window if date_request is not None else None
     if not family.members:
@@ -1321,7 +1321,7 @@ def _no_data_at_place(
     not its family's total.
     """
     from dfo_apis.search.models.spec.coverage import CoverageBare
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.retrieve import Materialised
 
     return Materialised(
         sv_dcids=[representative_sv],
@@ -1390,7 +1390,7 @@ def _no_data_in_years(
     flagged-unavailable carrier (`_no_data_at_place`).
     ``family_total_absent`` is set when `member` is not its family's total."""
     from dfo_apis.search.models.spec.coverage import CoverageBare
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.retrieve import Materialised
 
     sv, facets, _entities = member
     years = asked_years(date_request)
@@ -1474,8 +1474,8 @@ def _materialise_collected(
     emitted member at its places (`places_of`). This standard subject probe does not
     confirm a directional destination.
     """
-    from search.engine.retrieval.coverage import CoverageForm, answer_coverage, scope_members
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage, scope_members
+    from dfo_apis.search.retrieval.retrieve import Materialised
 
     collected_svs = [sv for sv, _, _ in collected]
     plan = _standard_plan(
@@ -1575,7 +1575,7 @@ def standard_resolve(
     every member return its ``BoundValuesUnrealisable`` form. Shape-level candidate selection
     belongs to the caller. This function resolves one shape.
     """
-    from search.engine.retrieval.retrieve import MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import MemberPopulation
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 
@@ -1860,11 +1860,11 @@ def standard_option_coverage(
     uncounted. Without `pick_members` an option is probed over every member including its
     value, and includes coverage alone.
     """
+    from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
+    from dfo_apis.search.retrieval.download import pair_extent
     from search.engine.clients.materialise_bridge import (
         observation_facets_via_materialise,
     )
-    from search.engine.retrieval.coverage import CoverageForm, answer_coverage
-    from search.engine.retrieval.download import pair_extent
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 

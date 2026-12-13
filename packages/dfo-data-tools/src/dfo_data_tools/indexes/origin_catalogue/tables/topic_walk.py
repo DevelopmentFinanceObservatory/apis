@@ -1,7 +1,7 @@
 """The walk from Topic roots to their member variables.
 
 Search expands a recalled topic with this walk at query time
-(`search.engine.retrieval.topics.expand_topics`), and the catalogue job runs
+(`dfo_apis.search.retrieval.topics.expand_topics`), and the catalogue job runs
 it over every topic to build the topic table, so both see the same members.
 """
 

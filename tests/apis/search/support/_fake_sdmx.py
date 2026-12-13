@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from dfo_apis.search.retrieval.read_plan import BulkPlan
 from dfo_data_tools.datacommons.sdmx.query import ContainedIn, EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.clients.graph import Facet
@@ -25,7 +26,6 @@ from search.engine.clients.sdmx import (
     _validate_role_series_params,
     assert_no_un_variables,
 )
-from search.engine.retrieval.read_plan import BulkPlan
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 
 _ObsResult = dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]]

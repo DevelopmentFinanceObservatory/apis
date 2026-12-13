@@ -51,6 +51,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.retrieval import role_resolve
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider
@@ -80,7 +81,6 @@ from search.engine.region.result import (
     RegionResult,
 )
 from search.engine.region.state import ResolveState
-from search.engine.retrieval import role_resolve
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (

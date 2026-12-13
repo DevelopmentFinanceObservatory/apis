@@ -45,6 +45,7 @@ from dfo_apis.search.models.terms.vocab import (
     elect_no_data_reason,
 )
 from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -89,7 +90,6 @@ from search.engine.region.reading import (
 from search.engine.region.requirements import refusal_terms, settle_answer, settle_flagged
 from search.engine.region.result import RegionResult
 from search.engine.region.state import MintedComposite, ResolveState
-from search.engine.retrieval.retrieve import Materialised
 from search.engine.spec_build import (
     AnswerIdentity,
     answer_identity,
@@ -102,9 +102,9 @@ from search.engine.spec_build import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
-    from search.engine.retrieval.read_plan import ReadPlan
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:

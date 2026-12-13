@@ -34,6 +34,7 @@ from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
 from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
+from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
@@ -57,11 +58,10 @@ from search.engine.region.observations.bulk_conversion import (
     left_out_warning,
 )
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.read_plan import PairPlan
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.retrieve import Materialised
     from search.engine.region.place_context import PlaceContext
-    from search.engine.retrieval.retrieve import Materialised
 
 logger = logging.getLogger(__name__)
 

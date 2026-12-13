@@ -12,20 +12,16 @@ from dfo_apis.search.models.spec.coverage import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate
-from search.engine.retrieval.coverage import (
+from dfo_apis.search.retrieval.coverage import (
     MEMBER_VARIABLES_LABEL,
     CoverageForm,
     answer_coverage,
     citable_source_ids,
     headline_from_coverage_index,
 )
-from search.engine.retrieval.facet_election import merge_role_candidates
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.facet_election import merge_role_candidates
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
     PairPlan,
     PlanSeries,
@@ -33,6 +29,10 @@ from search.engine.retrieval.read_plan import (
     plan_years,
     role_election,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from search.engine.clients.graph import Facet
+from search.engine.clients.sdmx import RoleFacetCandidate
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import dimensions_of
 from tests.apis.search.support._role_candidates import role_candidate

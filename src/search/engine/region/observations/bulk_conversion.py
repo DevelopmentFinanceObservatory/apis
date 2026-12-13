@@ -47,6 +47,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     currency_unit_ref,
 )
+from dfo_apis.search.retrieval.elected_dataset import provenance_axis
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
@@ -70,7 +71,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.sdmx import RoleTuple
-from search.engine.retrieval.elected_dataset import provenance_axis
 
 logger = logging.getLogger(__name__)
 

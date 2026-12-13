@@ -74,6 +74,7 @@ from dfo_apis.search.reading.words.role_text import every_member_axis, every_mem
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.retrieve import MemberPopulation
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -90,17 +91,16 @@ from search.engine.departures import (
 )
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
-from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
+    from dfo_apis.search.retrieval.coverage import CoverageForm
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch
     from search.engine.region.scope_decision import ScopeDecision
-    from search.engine.retrieval.coverage import CoverageForm
-    from search.engine.retrieval.read_plan import ReadPlan
 
 FacetPredicate = Callable[[Facet], bool]
 """Test whether a facet passes one axis's filter, including computed filters.

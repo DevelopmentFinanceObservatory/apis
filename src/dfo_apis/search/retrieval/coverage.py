@@ -46,20 +46,8 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
-from dfo_data_tools.indexes.series_coverage.coverage_types import (
-    COVERAGE_ROLE_AXES,
-    SeriesSelection,
-)
-from dfo_data_tools.indexes.series_coverage.schema import (
-    DONOR_COLUMN,
-    RECIPIENT_COLUMN,
-    VARIABLE_COLUMN,
-)
-from search.engine.clients.graph import Facet
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
     Election,
     PairPlan,
@@ -72,6 +60,18 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     year_of,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
+from dfo_data_tools.indexes.series_coverage.coverage_types import (
+    COVERAGE_ROLE_AXES,
+    SeriesSelection,
+)
+from dfo_data_tools.indexes.series_coverage.schema import (
+    DONOR_COLUMN,
+    RECIPIENT_COLUMN,
+    VARIABLE_COLUMN,
+)
+from search.engine.clients.graph import Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.extract import DateRequest

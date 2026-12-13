@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.facet_election import merge_role_candidates
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import BulkPlan
 from search.engine.clients.graph import Facet
 from search.engine.region.facets import (
     FacetAdmission,
     FacetsBySvRequiredError,
     narrow_by_elected_unit,
 )
-from search.engine.retrieval.facet_election import merge_role_candidates
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import BulkPlan
 from tests.apis.search.support._harness import lead_selected
 from tests.apis.search.support._role_candidates import role_candidate
 

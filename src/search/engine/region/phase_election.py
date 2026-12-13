@@ -68,6 +68,16 @@ from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 from dfo_apis.search.reading.model_reads.extract import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.standard import (
+    BreakdownDecision,
+    Narrow,
+    bind_named_member_values,
+    bind_partition_values,
+    breakdown_decision,
+    family_totals,
+    holds_broader_reading,
+)
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -152,16 +162,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.value_labels import held_value_labels
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import (
-    BreakdownDecision,
-    Narrow,
-    bind_named_member_values,
-    bind_partition_values,
-    breakdown_decision,
-    family_totals,
-    holds_broader_reading,
-)
 
 logger = logging.getLogger(__name__)
 

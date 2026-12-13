@@ -1,5 +1,5 @@
 """Search's answer and the mint of the same request state the same held-back runs
-(`search.engine.retrieval.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
+(`dfo_apis.search.retrieval.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
 the window.
 
 The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
@@ -30,6 +30,16 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, wi
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.held_back import held_back, held_runs, window_held_back
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    PlanSeries,
+    PlanYears,
+    kept_dates,
+    kept_points,
+    plan_pairs,
+)
 from dfo_apis.search.scope.composite import CompositeMint, served_components
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -49,16 +59,6 @@ from search.engine.region.composite_answer import (
     settled_composite,
 )
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.held_back import held_back, held_runs, window_held_back
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PlanSeries,
-    PlanYears,
-    kept_dates,
-    kept_points,
-    plan_pairs,
-)
 from search.engine.spec_build import build_spec
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

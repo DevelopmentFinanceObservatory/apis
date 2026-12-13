@@ -6,8 +6,8 @@ import logging
 
 import pytest
 
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.errors import RoleSignatureError
-from search.engine.retrieval.derive import derive_shapes
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -132,7 +132,7 @@ class TestDeriveShapesDeclaredRoles:
         graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
         with (
-            caplog.at_level(logging.ERROR, logger="search.engine.retrieval.derive"),
+            caplog.at_level(logging.ERROR, logger="dfo_apis.search.retrieval.derive"),
             pytest.raises(RoleSignatureError),
         ):
             derive_shapes(confirmed_svs=[bad_sv], graph=graph)
@@ -154,7 +154,7 @@ class TestDeriveShapesDeclaredRoles:
         }
         mixed_graph = FakeGraph(nodes=mixed_nodes, obs={}, detect={}, resolve={})
 
-        with caplog.at_level(logging.ERROR, logger="search.engine.retrieval.derive"):
+        with caplog.at_level(logging.ERROR, logger="dfo_apis.search.retrieval.derive"):
             derive_shapes(confirmed_svs=[mixed_a, mixed_b], graph=mixed_graph)
 
         assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []

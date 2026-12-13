@@ -28,9 +28,9 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.read_plan import WindowGap
 from search.engine.assemble import build_no_data_part
 from search.engine.departures import window_gap_fact
-from search.engine.retrieval.read_plan import WindowGap
 from tests.apis.search.support._assemble_fixtures import (
     directional_entity,
     make_promoting_spec,

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.topics import is_topic_candidate
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.topics import is_topic_candidate
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 

@@ -29,11 +29,7 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.coverage import HeldBack
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindow, IdentityWindowRange
-from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
-from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
-from dfo_data_tools.materialise.facets.candidates import bound_coverage_facets_of
-from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs, read_runs
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
     PairPlan,
     PlanYears,
@@ -41,6 +37,10 @@ from search.engine.retrieval.read_plan import (
     opt_in,
     read_range,
 )
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
+from dfo_data_tools.materialise.facets.candidates import bound_coverage_facets_of
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs, read_runs
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

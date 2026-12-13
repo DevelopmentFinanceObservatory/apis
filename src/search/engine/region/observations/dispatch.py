@@ -53,6 +53,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.read_plan import ReadPlan
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -73,7 +74,6 @@ from search.engine.region.observations.fetch import (
 )
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.retrieval.read_plan import ReadPlan
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

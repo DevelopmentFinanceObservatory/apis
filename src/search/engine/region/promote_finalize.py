@@ -18,6 +18,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.read_plan import plan_window_gap, serves_nothing
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
@@ -47,9 +50,6 @@ from search.engine.region.related_read import joined_related, stating_related
 from search.engine.region.result import RegionResult, answered_roles
 from search.engine.region.state import EngineOptions, _elected_stat_vars
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import plan_window_gap, serves_nothing
-from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 

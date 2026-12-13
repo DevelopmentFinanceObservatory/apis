@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.topics import expand_topics
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
-from search.engine.retrieval.topics import expand_topics
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

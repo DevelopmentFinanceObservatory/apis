@@ -32,6 +32,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.retrieval import role_resolve
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region import (
@@ -45,7 +46,6 @@ from search.engine.region.result import (
     RegionResult,
 )
 from search.engine.region.state import ResolveState
-from search.engine.retrieval import role_resolve
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_dac2a_destination_populations import (
     AT_TOTAL,

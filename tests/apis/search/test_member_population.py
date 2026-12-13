@@ -12,10 +12,10 @@ import pytest
 from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.retrieve import Materialised, materialise
+from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from tests.apis.search import test_index_sourced_grounding as _idx
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

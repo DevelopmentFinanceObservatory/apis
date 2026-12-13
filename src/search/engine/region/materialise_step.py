@@ -24,6 +24,15 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
+from dfo_apis.search.retrieval.retrieve import (
+    FamilyTotalAbsent,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+    materialise,
+)
+from dfo_apis.search.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import EngineGraphClient
@@ -34,15 +43,6 @@ from search.engine.region.grounding import (
     carrier_flag_warnings,
     role_scope_defaulted_warnings,
 )
-from search.engine.retrieval.retrieve import (
-    FamilyTotalAbsent,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-    materialise,
-)
-from search.engine.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
 
 __all__ = [
     "Departed",

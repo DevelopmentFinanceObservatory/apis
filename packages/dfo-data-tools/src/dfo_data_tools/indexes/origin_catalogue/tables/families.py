@@ -1,7 +1,7 @@
 """One summary row per five-tuple family of the variables a build includes.
 
 Search groups recalled variables by five-tuple and role class
-(`search.engine.retrieval.derive`). A group whose membership the code index
+(`dfo_apis.search.retrieval.derive`). A group whose membership the code index
 does not decide reads its slot keys, slot taxonomy and label from every member
 of its family the catalogue has, and its members are that family's, where it would
 otherwise read all of them from the recalled sample alone. The catalogue job computes that

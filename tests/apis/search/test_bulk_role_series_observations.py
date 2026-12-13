@@ -33,6 +33,13 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     observation_settings,
 )
+from dfo_apis.search.retrieval.facet_election import (
+    merge_role_candidates,
+    rank_role_candidates,
+    role_n_obs,
+)
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import BulkPlan, PlanRoles, read_in_years
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -62,13 +69,6 @@ from search.engine.region.observations.served_years import no_points_in_served_y
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import FacetAxisFilter, RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.facet_election import (
-    merge_role_candidates,
-    rank_role_candidates,
-    role_n_obs,
-)
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import BulkPlan, PlanRoles, read_in_years
 from tests._json_fields import json_fields
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
@@ -2763,7 +2763,7 @@ def test_a_bulk_window_wholly_before_the_epoch_year_answers_no_observations_unre
     """1800 to 1850 ends before BUILD_EPOCH_YEAR (1960), the first year coverage can
     represent, so the read holds no year (`read_plan.role_years` raises `NoYearsToRead`):
     the answer is `no_observations` and no SDMX read is made."""
-    from search.engine.retrieval import read_plan, role_resolve, role_scope
+    from dfo_apis.search.retrieval import read_plan, role_resolve, role_scope
 
     assert BUILD_EPOCH_YEAR > 1850
     search_settings(obs_preview_max_pairs=1)

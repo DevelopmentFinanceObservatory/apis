@@ -120,6 +120,16 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
+from dfo_apis.search.retrieval.read_plan import ReadPlan, minimal_constraint_svs
+from dfo_apis.search.retrieval.retrieve import (
+    FamilyTotalAbsent,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.role_resolve import role_members_served
+from dfo_apis.search.retrieval.standard import BreakdownDecision, Keep, default_scope_members
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -179,16 +189,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.read_plan import ReadPlan, minimal_constraint_svs
-from search.engine.retrieval.retrieve import (
-    FamilyTotalAbsent,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-)
-from search.engine.retrieval.role_resolve import role_members_served
-from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.

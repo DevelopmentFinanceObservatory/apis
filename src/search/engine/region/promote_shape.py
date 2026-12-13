@@ -19,6 +19,7 @@ from dfo_apis.search.families.values.bound_values import (
     identity_query,
     walked_family_label,
 )
+from dfo_apis.search.retrieval.derive import index_shape_label, member_group_class, value_labels_of
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -37,7 +38,6 @@ from search.engine.region.grounding import _shape_with_taxonomy, membership_unve
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.derive import index_shape_label, member_group_class, value_labels_of
 
 logger = logging.getLogger(__name__)
 

@@ -22,12 +22,12 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
+from dfo_apis.search.retrieval.standard import standard_option_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
 from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.retrieval.standard import standard_option_coverage
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

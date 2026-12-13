@@ -25,6 +25,26 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval import read_plan
+from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.rate_years import (
+    FacetKey,
+    converted_years,
+    request_rate_years,
+    served_keys,
+)
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    PairPlan,
+    PlanRoles,
+    PlanSeries,
+    ReadPlan,
+    plan_pairs,
+    plan_standard,
+    role_years,
+)
+from dfo_apis.search.retrieval.role_resolve import _role_plan
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
@@ -42,26 +62,6 @@ from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
 from search.engine.region.convertibility import _reads_tables, facet_selections
-from search.engine.retrieval import read_plan
-from search.engine.retrieval.download import answer_years, download_facts, window_free
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.rate_years import (
-    FacetKey,
-    converted_years,
-    request_rate_years,
-    served_keys,
-)
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    PlanRoles,
-    PlanSeries,
-    ReadPlan,
-    plan_pairs,
-    plan_standard,
-    role_years,
-)
-from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion import (
     UNDECIDED,
     CountConversion,

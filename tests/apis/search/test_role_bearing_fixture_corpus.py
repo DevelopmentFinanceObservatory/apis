@@ -6,7 +6,7 @@ import pytest
 
 from dfo_apis.search.families.series.facts import _dcids_for
 from dfo_apis.search.families.shape import is_role_bearing
-from search.engine.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.derive import derive_shapes
 from tests.fixtures import FakeGraph, _load_json
 
 pytestmark = pytest.mark.usefixtures(

@@ -10,15 +10,15 @@ from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.retrieval.retrieve import (
+from dfo_apis.search.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
     MemberConflict,
     NoDataDraft,
 )
-from search.engine.retrieval.role_resolve import graph_confirm_resolve
-from search.engine.retrieval.standard import standard_resolve
+from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
+from dfo_apis.search.retrieval.standard import standard_resolve
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.search.support._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,

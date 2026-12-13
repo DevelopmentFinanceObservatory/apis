@@ -23,6 +23,12 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.derive import derive_shapes
+from dfo_apis.search.retrieval.standard import (
+    Candidates,
+    _admit_standard_members,
+    _AdmittedStandardMembers,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
@@ -36,12 +42,6 @@ from search.engine.region import availability, candidate_collapse, phase_place_m
 from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions, ResolveState
-from search.engine.retrieval.derive import derive_shapes
-from search.engine.retrieval.standard import (
-    Candidates,
-    _admit_standard_members,
-    _AdmittedStandardMembers,
-)
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -1054,11 +1054,11 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     labels: tuple[str, ...], bound: tuple[str, ...], message: str
 ) -> None:
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+    from dfo_apis.search.retrieval.standard import Narrow
     from search.engine.region.materialise_step import (
         lone_breakdown_absent,
         resubmit_family_total_absent_departure,
     )
-    from search.engine.retrieval.standard import Narrow
 
     slots = tuple(
         SlotKeyDraft(axis="how", property_dcid=f"p{i}", label=label)

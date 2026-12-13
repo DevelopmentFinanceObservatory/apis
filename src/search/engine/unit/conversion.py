@@ -75,6 +75,13 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.retrieval.read_plan import (
+    ReadPlan,
+    plan_roles,
+    served_facet_keys,
+    served_role_entities,
+    served_units,
+)
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.conversion.convert import TermKey, row_terms
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -86,13 +93,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     resolve_deflator_role,
 )
 from search.engine.departures import served_datasets
-from search.engine.retrieval.read_plan import (
-    ReadPlan,
-    plan_roles,
-    served_facet_keys,
-    served_role_entities,
-    served_units,
-)
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
     RecipeTables,

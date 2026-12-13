@@ -15,10 +15,10 @@ import pytest
 from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.retrieve import NoDataDraft, UnsupportedDraft
+from dfo_apis.search.retrieval.retrieve import materialise as _real_materialise
 from dfo_apis.search.runtime.clients.llm import _parse
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.retrieve import NoDataDraft, UnsupportedDraft
-from search.engine.retrieval.retrieve import materialise as _real_materialise
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

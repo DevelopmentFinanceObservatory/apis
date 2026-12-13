@@ -23,10 +23,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _elected_stat_vars
-from search.engine.retrieval.retrieve import NoDataDraft
 from tests.apis.search.support._binders import ReplyBinder, nominee_ratings
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

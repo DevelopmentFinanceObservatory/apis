@@ -78,6 +78,30 @@ from dfo_apis.search.render.observations import (
     preview_mode,
     shared_reporter,
 )
+from dfo_apis.search.retrieval.coverage import (
+    answer_headline,
+    counted_rows,
+    coverage_exclusions,
+    headline_from_coverage_index,
+    held_rows,
+    latest_election,
+    latest_missing_year,
+    latest_unread_at,
+)
+from dfo_apis.search.retrieval.facet_election import ranked_facet
+from dfo_apis.search.retrieval.read_plan import (
+    Admits,
+    BulkPlan,
+    PairPlan,
+    PlanSeries,
+    PlanYears,
+    ReadPlan,
+    current_year,
+    plan_window,
+    read_in_years,
+    served_latest,
+    year_of,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
@@ -150,30 +174,6 @@ from search.engine.region.observations.served_years import (
     year_count,
 )
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.coverage import (
-    answer_headline,
-    counted_rows,
-    coverage_exclusions,
-    headline_from_coverage_index,
-    held_rows,
-    latest_election,
-    latest_missing_year,
-    latest_unread_at,
-)
-from search.engine.retrieval.facet_election import ranked_facet
-from search.engine.retrieval.read_plan import (
-    Admits,
-    BulkPlan,
-    PairPlan,
-    PlanSeries,
-    PlanYears,
-    ReadPlan,
-    current_year,
-    plan_window,
-    read_in_years,
-    served_latest,
-    year_of,
-)
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts

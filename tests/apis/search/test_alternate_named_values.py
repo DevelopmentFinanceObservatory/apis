@@ -15,9 +15,9 @@ import pytest
 from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.derive import derive_shapes
 from search.engine.region.alternate_guard import AlternateJudge, offered_alternates, query_pins
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

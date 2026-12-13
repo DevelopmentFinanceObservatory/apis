@@ -50,6 +50,13 @@ from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.derive import derive_shapes, member_group_class
+from dfo_apis.search.retrieval.retrieve import NoDataDraft
+from dfo_apis.search.retrieval.standard import (
+    _admit_standard_members,
+    _AdmittedStandardMembers,
+    default_scope_members,
+)
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_apis.search.scope.state import ScopeState
@@ -117,13 +124,6 @@ from search.engine.region.state import (
     ResolveState,
     _elected_stat_vars,
     presence_stat_vars,
-)
-from search.engine.retrieval.derive import derive_shapes, member_group_class
-from search.engine.retrieval.retrieve import NoDataDraft
-from search.engine.retrieval.standard import (
-    _admit_standard_members,
-    _AdmittedStandardMembers,
-    default_scope_members,
 )
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import subject_place_roles
@@ -290,7 +290,7 @@ def test_every_recalled_hit_is_grouped_and_only_unmirrored_hits_are_read_live(
     monkeypatch.setattr(httpx.Client, "send", send)
     hits = [*held, *unmirrored]
 
-    with caplog.at_level(logging.INFO, logger="search.engine.retrieval.derive"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.retrieval.derive"):
         shapes = derive_shapes(
             confirmed_svs=hits,
             graph=client,

@@ -16,6 +16,14 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import (
+    PlanSeries,
+    current_year,
+    plan_pairs,
+    read_in_years,
+    serves_continuation,
+)
 from dfo_apis.search.scope.composite import (
     CompositeMint,
     component_preview,
@@ -32,14 +40,6 @@ from search.engine.region.observations.fetch import _no_points_in_years
 from search.engine.region.observations.served_years import (
     no_points_in_served_years,
     year_count,
-)
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import (
-    PlanSeries,
-    current_year,
-    plan_pairs,
-    read_in_years,
-    serves_continuation,
 )
 from search.engine.spec_build import build_spec
 from tests.apis.search.scope import test_provider as provider

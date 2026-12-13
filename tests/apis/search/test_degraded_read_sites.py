@@ -28,6 +28,8 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.retrieval import derive
+from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.runtime import degraded_reads
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -64,8 +66,6 @@ from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.reading import ElectionFacts
 from search.engine.region.related_read import PendingRelated
 from search.engine.region.state import ResolveState
-from search.engine.retrieval import derive
-from search.engine.retrieval.read_plan import PairPlan
 from search.engine.unit import refs
 from tests.apis.search.support import _fail_open_deadline
 from tests.apis.search.support._fail_open_deadline import (

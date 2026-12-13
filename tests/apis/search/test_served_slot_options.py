@@ -1003,8 +1003,8 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
     no open axis both picks count."""
     from typing import cast
 
+    from dfo_apis.search.retrieval.read_plan import PairPlan
     from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
-    from search.engine.retrieval.read_plan import PairPlan
 
     picks = {
         "Bonds": _instrument_pick("Bonds", "debtor"),

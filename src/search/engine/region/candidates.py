@@ -54,6 +54,16 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.retrieve import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+    materialise,
+)
+from dfo_apis.search.retrieval.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.standard import FacetBatch, facets_at_own_places
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatureError
@@ -82,16 +92,6 @@ from search.engine.region.state import (
     ResolveState,
     presence_stat_vars,
 )
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-    materialise,
-)
-from search.engine.retrieval.role_resolve import unrealisable_bound_values
-from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,7 @@ every facet candidate of the observation group.
 
 A read's runs are `read_runs` over each member's candidates and the facet ids it
 dispatches, merged across places as a mint probes them. The mint states them on its result
-(`generation`), Search on a per-observation group answer (`search.engine.retrieval.held_back`) and on a
+(`generation`), Search on a per-observation group answer (`dfo_apis.search.retrieval.held_back`) and on a
 composite answer from the component plans it settles
 (`search.engine.region.composite_answer.read_composite_plans`), each from the coverage probe
 a mint reads.

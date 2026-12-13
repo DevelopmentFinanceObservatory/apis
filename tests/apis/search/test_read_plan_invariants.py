@@ -15,33 +15,33 @@ from dataclasses import replace
 import httpx
 import pytest
 
+import dfo_apis.search.retrieval.read_plan as read_plan
+import dfo_apis.search.retrieval.role_resolve as role_resolve
 import search.engine.region.observations.fetch as region_fetch
 import search.engine.region.phase_answer as phase_answer
-import search.engine.retrieval.read_plan as read_plan
-import search.engine.retrieval.role_resolve as role_resolve
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import BreadthDim, CoverageBreadth, CoverageExact
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.coverage import (
+    CoverageForm,
+    answer_coverage,
+    answer_headline,
+    citable_source_ids,
+)
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.role_resolve import _role_plan
+from dfo_apis.search.retrieval.role_scope import discover_role_scope
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
-from search.engine.retrieval.coverage import (
-    CoverageForm,
-    answer_coverage,
-    answer_headline,
-    citable_source_ids,
-)
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.role_resolve import _role_plan
-from search.engine.retrieval.role_scope import discover_role_scope
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

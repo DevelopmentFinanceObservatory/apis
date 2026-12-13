@@ -37,6 +37,25 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.download import deflator_omissions
+from dfo_apis.search.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
+from dfo_apis.search.retrieval.rate_years import FacetKey as _FacetKey
+from dfo_apis.search.retrieval.rate_years import converted_years, served_keys
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    Omissions,
+    PairPlan,
+    PlanSeries,
+    PlanYears,
+    ReadPlan,
+    YearBounds,
+    dated_without_complete_dates,
+    facet_dates,
+    plan_window,
+    served_dates,
+    serves_nothing,
+    year_of,
+)
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -88,25 +107,6 @@ from search.engine.departures import (
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
-from search.engine.retrieval.download import deflator_omissions
-from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
-from search.engine.retrieval.rate_years import FacetKey as _FacetKey
-from search.engine.retrieval.rate_years import converted_years, served_keys
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    Omissions,
-    PairPlan,
-    PlanSeries,
-    PlanYears,
-    ReadPlan,
-    YearBounds,
-    dated_without_complete_dates,
-    facet_dates,
-    plan_window,
-    served_dates,
-    serves_nothing,
-    year_of,
-)
 from search.engine.unit.conversion import (
     UNDECIDED,
     ConversionPeriod,
@@ -118,8 +118,8 @@ from search.engine.unit.conversion_catalogue import ConversionCatalogue
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
+    from dfo_apis.search.retrieval.retrieve import Materialised
     from search.engine.clients.sdmx import RoleFacetCandidate
-    from search.engine.retrieval.retrieve import Materialised
 
 logger = logging.getLogger(__name__)
 

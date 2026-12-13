@@ -12,6 +12,8 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
+from dfo_apis.search.retrieval.read_plan import BulkPlan
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -25,8 +27,6 @@ from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewRead
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.read_plan import BulkPlan
-from search.engine.retrieval.retrieve import Materialised
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
     DONOR,

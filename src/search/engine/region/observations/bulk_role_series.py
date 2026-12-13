@@ -62,6 +62,18 @@ from dfo_apis.search.render.observations import (
     role_bulk_order,
     role_bulk_shown,
 )
+from dfo_apis.search.retrieval.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.facet_election import (
+    RoleBulkCandidate,
+)
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    YearBounds,
+    kept_points,
+    opt_in,
+    served_latest,
+    year_of,
+)
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import (
@@ -100,18 +112,6 @@ from search.engine.region.observations.bulk_conversion import (
 )
 from search.engine.region.observations.served_years import no_points_in_served_years
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.facet_election import (
-    RoleBulkCandidate,
-)
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    YearBounds,
-    kept_points,
-    opt_in,
-    served_latest,
-    year_of,
-)
 
 logger = logging.getLogger(__name__)
 

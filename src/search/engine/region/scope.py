@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.spec import ResolvedScope
 from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.retrieval.coverage import scope_members
 from dfo_data_tools.materialise.reads.place_scope import scope_places
-from search.engine.retrieval.coverage import scope_members
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.retrieve import Materialised
     from search.engine.clients.graph import EngineGraphClient
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:

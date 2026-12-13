@@ -107,8 +107,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.read_plan import WindowGap
     from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
-    from search.engine.retrieval.read_plan import WindowGap
 
 WHEN_REF = "when:"
 """The `binding_ref` of the `when` token."""

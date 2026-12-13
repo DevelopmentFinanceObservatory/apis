@@ -57,6 +57,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.retrieval.topics import is_topic_candidate
 from dfo_apis.search.scope.sources import (
     NamedSource,
     SourceCollection,
@@ -85,7 +86,6 @@ from search.engine.departures import (
 from search.engine.interpret import Detected, detect_measure
 from search.engine.region.flow_governance import governs
 from search.engine.region.result import with_departure_facts
-from search.engine.retrieval.topics import is_topic_candidate
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact

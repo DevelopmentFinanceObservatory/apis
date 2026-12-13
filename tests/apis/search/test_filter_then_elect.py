@@ -21,16 +21,16 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import plan_standard
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.region.facets import FacetAdmission, filter_answer
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.coverage import CoverageForm, answer_coverage
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import plan_standard
-from search.engine.retrieval.retrieve import Materialised
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,

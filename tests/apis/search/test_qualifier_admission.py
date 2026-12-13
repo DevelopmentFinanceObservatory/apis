@@ -46,6 +46,7 @@ from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -88,7 +89,6 @@ from search.engine.region.place_spans import provider_texts
 from search.engine.region.qualifier_readings import match_query_readings
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, shape_vocabulary
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search import test_two_ended_menu as two_ended_menu
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import place_sets

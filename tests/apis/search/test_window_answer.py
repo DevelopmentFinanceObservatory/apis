@@ -25,6 +25,12 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_re
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.held_back import held_back, held_runs
+from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries, plan_standard
+from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
+from dfo_apis.search.retrieval.role_resolve import _zero_observation_carrier
+from dfo_apis.search.retrieval.standard import _newest_year_ahead, _no_data_in_years
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
@@ -36,12 +42,6 @@ from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.trailing import settle_trailing
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.held_back import held_back, held_runs
-from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_standard
-from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-from search.engine.retrieval.role_resolve import _zero_observation_carrier
-from search.engine.retrieval.standard import _newest_year_ahead, _no_data_in_years
 from search.engine.unit.conversion import ConversionPeriod
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

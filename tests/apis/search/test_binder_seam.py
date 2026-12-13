@@ -38,6 +38,7 @@ from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, declared_measures_named
 from dfo_apis.search.reading.matches.quantity import serves_every_form
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_apis.search.runtime.clients.jev_client import JevError
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -64,7 +65,6 @@ from search.engine.region.state import (
     SlotDefaultDisclosure,
     ValueRule,
 )
-from search.engine.retrieval.retrieve import NoDataDraft
 from tests.apis.search import test_candidates_measure_partition_absent as measure_partition_absent
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply

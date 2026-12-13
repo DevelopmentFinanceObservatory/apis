@@ -45,6 +45,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.read_plan import PairPlan
+from dfo_apis.search.retrieval.retrieve import Materialised, materialise
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
@@ -55,8 +57,6 @@ from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval.read_plan import PairPlan
-from search.engine.retrieval.retrieve import Materialised, materialise
 from tests._covering_array import Grid, uncovered
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support import _grid_cells

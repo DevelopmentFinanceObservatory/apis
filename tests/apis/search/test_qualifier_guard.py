@@ -28,6 +28,12 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, Qual
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.retrieve import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MemberConflict,
+    NoDataDraft,
+)
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
@@ -88,12 +94,6 @@ from search.engine.region.unrealisable import (
     _unnamed_departure,
     _value_requirements,
     unbind_unrealisable,
-)
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MemberConflict,
-    NoDataDraft,
 )
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, keep_the_pick
 from tests.apis.search.support._builders import place_sets

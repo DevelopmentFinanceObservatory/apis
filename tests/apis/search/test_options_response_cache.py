@@ -28,6 +28,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -47,7 +48,6 @@ from search.engine.options.options_response_cache import (
 )
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._options_fixtures import (

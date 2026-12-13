@@ -23,26 +23,15 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
-from dfo_apis.search.runtime.errors import GraphInfraError, RoleSignatureError
-from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.members import absent_readings
-from dfo_data_tools.indexes.statvar_members.role_elections import (
-    constraints_resolve,
-    elect_role_class,
-)
-from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.retrieval.coverage import (
+from dfo_apis.search.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
     answer_headline,
     plan_election,
 )
-from search.engine.retrieval.elected_dataset import elected_datasets, published
-from search.engine.retrieval.facet_policy import DeclaredPolicies, read_declared_policies
-from search.engine.retrieval.read_plan import (
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets, published
+from dfo_apis.search.retrieval.facet_policy import DeclaredPolicies, read_declared_policies
+from dfo_apis.search.retrieval.read_plan import (
     NoYearsToRead,
     PlanRoles,
     ReadPlan,
@@ -54,7 +43,7 @@ from search.engine.retrieval.read_plan import (
     role_years,
     window_gap,
 )
-from search.engine.retrieval.role_scope import (
+from dfo_apis.search.retrieval.role_scope import (
     FACET_AXES,
     bulk_candidates,
     check_minted_role_members,
@@ -67,24 +56,35 @@ from search.engine.retrieval.role_scope import (
     role_index_for_named_entities,
     scope_too_broad,
 )
-from search.engine.retrieval.standard import _bind_aware_order
+from dfo_apis.search.retrieval.standard import _bind_aware_order
+from dfo_apis.search.runtime.errors import GraphInfraError, RoleSignatureError
+from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import absent_readings
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    constraints_resolve,
+    elect_role_class,
+)
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from search.engine.clients.graph import EngineGraphClient, Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
-    from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
-    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
-    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.clients.sdmx import EngineSdmxClient
-    from search.engine.retrieval.retrieve import (
+    from dfo_apis.search.retrieval.retrieve import (
         BoundValuesUnrealisable,
         Materialised,
         MemberConflict,
         NoDataDraft,
         UnsupportedDraft,
     )
+    from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+    from search.engine.clients.sdmx import EngineSdmxClient
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +201,7 @@ def _mint_conflicts(
     A member with a declared constraint that does not resolve (`_constraints_resolve`) has
     no conflict here: no unbinding admits it. The result is empty when that is every member.
     """
-    from search.engine.retrieval.retrieve import MemberConflict
+    from dfo_apis.search.retrieval.retrieve import MemberConflict
 
     conflicts: dict[MemberConflict, None] = {}
     for member in member_facts.values():
@@ -237,7 +237,7 @@ def unrealisable_bound_values(
     place is read that the family has no member under the query (`MembershipResolution.no_member`)
     unbinds by this and settles the family again, so the members it then reads are the
     family of the bindings it answers under."""
-    from search.engine.retrieval.retrieve import BoundValuesUnrealisable
+    from dfo_apis.search.retrieval.retrieve import BoundValuesUnrealisable
 
     constraint_values = _constraint_values(bound_values_from_bindings(bindings))
     member_facts, _index_sourced = shape_member_facts(shape, query)
@@ -249,7 +249,7 @@ def unrealisable_bound_values(
 
 def _no_subject_outcome(*, names: dict[RoleAxis, str]) -> NoDataDraft:
     """Name the outcome for a request with no subject and no axis to discover."""
-    from search.engine.retrieval.retrieve import NoDataDraft
+    from dfo_apis.search.retrieval.retrieve import NoDataDraft
 
     if "destination" not in names and "origin" in names:
         # The variable resolved, but this deployment cannot place its role on a flow axis.
@@ -532,7 +532,7 @@ def _confirm_role_bearing(
     table lookup has no read cap.
     """
     # Import here to avoid a circular import at module level (retrieve imports role_resolve).
-    from search.engine.retrieval.retrieve import Materialised, NoDataDraft
+    from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
 
     destination = names.get("destination")
     if destination is None:
@@ -750,7 +750,7 @@ def _admit_population(
     ``role_signature_incompatible`` (survivors disagree on role names, or their
     roles share a flow axis).
     """
-    from search.engine.retrieval.retrieve import BoundValuesUnrealisable, NoDataDraft
+    from dfo_apis.search.retrieval.retrieve import BoundValuesUnrealisable, NoDataDraft
 
     constraint_values = _constraint_values(bound_values)
 
@@ -874,7 +874,7 @@ def _zero_observation_carrier(
     the region answers ``no_observations`` for the window. An open-origin result retains its
     discovered members so callers can report the defaulted axis even without observations.
     """
-    from search.engine.retrieval.retrieve import Materialised, MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 
     # Only a range leaves data outside the years read: a latest or every-date read serves any
     # data stored, so stored data under one does not make any window answer.
@@ -934,7 +934,7 @@ def _assemble_materialised(
     confirmation's coverage index and every confirmed SV. No narrower winner is
     elected.
     """
-    from search.engine.retrieval.retrieve import Materialised, MemberPopulation
+    from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
 
     form = CoverageForm(facet_label=facet_label, obs_label=obs_label, variables=True)
     coverage = answer_coverage(plan, form)
@@ -1012,7 +1012,7 @@ def graph_confirm_resolve(
     cases return named no-data outcomes.
     """
     # Import here to avoid a circular import at module level (retrieve imports role_resolve).
-    from search.engine.retrieval.retrieve import Materialised, NoDataDraft
+    from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
 
     if not is_role_bearing(shape):
         raise ValueError(

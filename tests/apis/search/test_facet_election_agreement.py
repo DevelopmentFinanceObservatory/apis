@@ -22,6 +22,20 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval import role_resolve
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    PairPlan,
+    PlanSeries,
+    ReadPlan,
+    in_elected_datasets,
+    plan_pairs,
+    role_years,
+    series_facets,
+    serves_continuation,
+)
+from dfo_apis.search.retrieval.role_scope import member_probes
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -42,20 +56,6 @@ from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.engine.retrieval import role_resolve
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    PlanSeries,
-    ReadPlan,
-    in_elected_datasets,
-    plan_pairs,
-    role_years,
-    series_facets,
-    serves_continuation,
-)
-from search.engine.retrieval.role_scope import member_probes
 from tests.apis.search import test_latest_projection_facet as latest_projection
 from tests.apis.search import test_place_scope_default as place_scope
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

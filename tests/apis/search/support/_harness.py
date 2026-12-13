@@ -51,6 +51,22 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import observation_settings
+from dfo_apis.search.retrieval.facet_election import merge_role_candidates
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    PairPlan,
+    PlanRoles,
+    PlanSeries,
+    PlanYears,
+    ReadPlan,
+    minimal_constraint_svs,
+    plan_pairs,
+    plan_standard,
+    role_election,
+    role_years,
+)
+from dfo_apis.search.retrieval.role_scope import role_index_for_named_entities
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -89,22 +105,6 @@ from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_memo import PartMemo
-from search.engine.retrieval.facet_election import merge_role_candidates
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    PlanRoles,
-    PlanSeries,
-    PlanYears,
-    ReadPlan,
-    minimal_constraint_svs,
-    plan_pairs,
-    plan_standard,
-    role_election,
-    role_years,
-)
-from search.engine.retrieval.role_scope import role_index_for_named_entities
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -14,7 +14,7 @@ from dfo_apis.search.families.representative import (
     shape_bare_representative,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from search.engine.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.retrieve import Materialised
 from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,

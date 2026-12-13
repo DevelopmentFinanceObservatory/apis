@@ -30,6 +30,12 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
+from dfo_apis.search.retrieval.retrieve import Materialised, materialise
+from dfo_apis.search.retrieval.standard import (
+    _admit_standard_members,
+    _AdmittedStandardMembers,
+    _elect_family,
+)
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -40,12 +46,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.options.population import options_population
 from search.engine.options.population_memo import _population_key
 from search.engine.region.grounding import _shape_with_taxonomy
-from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.retrieval.standard import (
-    _admit_standard_members,
-    _AdmittedStandardMembers,
-    _elect_family,
-)
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._fake_coverage import (

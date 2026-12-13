@@ -54,6 +54,7 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -82,7 +83,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.qualifier_readings import shape_carries_measure_match
 from search.engine.region.state import ResolveState
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
-from search.engine.retrieval.derive import derive_shapes
 from tests.apis.search.families.test_count_units import MORTALITY, REPORTED_CASES
 from tests.apis.search.support._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
 from tests.apis.search.support._builders import place_sets

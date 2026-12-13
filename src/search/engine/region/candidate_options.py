@@ -10,6 +10,9 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA, _OptionProbeResult
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.read_plan import preview_years
+from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.convertibility import option_pins
@@ -24,9 +27,6 @@ from search.engine.region.option_coverage import (
 from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import preview_years
-from search.engine.retrieval.retrieve import NoDataDraft
 
 
 def _candidate_facet_probe(

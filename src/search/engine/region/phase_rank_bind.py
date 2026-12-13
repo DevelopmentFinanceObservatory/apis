@@ -189,6 +189,7 @@ from dfo_apis.search.reading.words.function_words import (
 from dfo_apis.search.reading.words.role_text import names_flow_parties, role_axis_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -307,7 +308,6 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 
 logger = logging.getLogger(__name__)
 

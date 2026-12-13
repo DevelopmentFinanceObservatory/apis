@@ -63,6 +63,9 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
 )
 from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
+from dfo_apis.search.retrieval.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.read_plan import ReadPlan, plan_probes
+from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -189,9 +192,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.read_plan import ReadPlan, plan_probes
-from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,

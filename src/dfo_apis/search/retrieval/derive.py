@@ -63,6 +63,7 @@ from dfo_apis.search.families.values.bound_values import (
     ratio_twins_of,
     walked_family_label,
 )
+from dfo_apis.search.retrieval.topics import is_topic_candidate, topic_leaves
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
 from dfo_apis.search.runtime.errors import GraphCapExceededError, RoleSignatureError
@@ -90,7 +91,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_roles,
 )
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
-from search.engine.retrieval.topics import is_topic_candidate, topic_leaves
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.wire.facets import Facet

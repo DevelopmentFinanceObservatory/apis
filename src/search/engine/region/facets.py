@@ -42,6 +42,21 @@ from dfo_apis.search.render.observations import (
     currency_unit_ref,
     series_facet_map,
 )
+from dfo_apis.search.retrieval.coverage import (
+    answer_coverage,
+    answer_headline,
+    citable_source_ids,
+)
+from dfo_apis.search.retrieval.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.held_back import contained_kinds, held_runs
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    PairPlan,
+    facets_served,
+    opted_in,
+    populated_members,
+    series_facets,
+)
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -53,28 +68,13 @@ from dfo_data_tools.materialise.facets.national_currency import NationalCurrency
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.coverage import (
-    answer_coverage,
-    answer_headline,
-    citable_source_ids,
-)
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.held_back import contained_kinds, held_runs
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    facets_served,
-    opted_in,
-    populated_members,
-    series_facets,
-)
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.retrieval.read_plan import ReadPlan
+    from dfo_apis.search.retrieval.retrieve import Materialised
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
     from search.engine.unit.refs import UnitPrices
 
 

@@ -32,6 +32,7 @@ from dfo_apis.search.reading.model_reads.extract import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
+from dfo_apis.search.retrieval.retrieve import Materialised, materialise
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph import transport
@@ -41,7 +42,6 @@ from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
-from search.engine.retrieval.retrieve import Materialised, materialise
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

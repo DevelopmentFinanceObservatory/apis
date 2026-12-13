@@ -25,10 +25,10 @@ from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
 from search.engine.conjoin import assemble_region
 from search.engine.region.pipeline import resolve_variable
-from search.engine.retrieval.retrieve import Materialised
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

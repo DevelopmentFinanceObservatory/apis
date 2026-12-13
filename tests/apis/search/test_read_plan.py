@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-import search.engine.retrieval.read_plan as read_plan
+import dfo_apis.search.retrieval.read_plan as read_plan
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
@@ -17,6 +17,30 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.model_reads.extract import DateRequest, TrailingSpan
 from dfo_apis.search.render.observations import observation_settings
+from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
+from dfo_apis.search.retrieval.download import download_facts
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
+from dfo_apis.search.retrieval.read_plan import (
+    BulkPlan,
+    NoYearsToRead,
+    PairPlan,
+    PlanRoles,
+    PlanSeries,
+    ReadPlan,
+    WindowGap,
+    asked_years,
+    plan_role_read,
+    plan_standard,
+    plan_window,
+    plan_years,
+    read_range,
+    served_dates,
+    unserved_entities,
+    window_gap,
+)
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.role_resolve import _elect_role_class, _role_plan
+from dfo_apis.search.retrieval.role_scope import discover_role_scope, pair_series
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
@@ -43,30 +67,6 @@ from search.engine.region.observations.bulk_role_series import (
 )
 from search.engine.region.observations.fetch import _dispatched_series, _dispatches
 from search.engine.region.option_coverage import RoleServedFilter
-from search.engine.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
-from search.engine.retrieval.download import download_facts
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    NoYearsToRead,
-    PairPlan,
-    PlanRoles,
-    PlanSeries,
-    ReadPlan,
-    WindowGap,
-    asked_years,
-    plan_role_read,
-    plan_standard,
-    plan_window,
-    plan_years,
-    read_range,
-    served_dates,
-    unserved_entities,
-    window_gap,
-)
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.role_resolve import _elect_role_class, _role_plan
-from search.engine.retrieval.role_scope import discover_role_scope, pair_series
 from search.engine.unit.refs import unit_prices
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
@@ -2372,9 +2372,9 @@ def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_membe
     creditor. Kenya's reported rows end in 2022 and both creditors' estimates run to 2025,
     so each later year adds two observations: the count a year-by-year read of the same
     pairs gives."""
-    from search.engine.retrieval.facet_election import merge_role_candidates
-    from search.engine.retrieval.read_plan import BulkPlan
-    from search.engine.retrieval.role_scope import role_index_for_named_entities
+    from dfo_apis.search.retrieval.facet_election import merge_role_candidates
+    from dfo_apis.search.retrieval.read_plan import BulkPlan
+    from dfo_apis.search.retrieval.role_scope import role_index_for_named_entities
 
     sv, kenya = "TESTFIXTURE/OneRoleContinuation/Flow", "country/KEN"
     index = build_coverage_index(
@@ -2431,10 +2431,10 @@ def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypat
     """A bulk plan's scope members and population each read its pairs once, however many
     readers ask: coverage, the stated scope and each served-nothing gate read the same
     plan, which over a CRS family's hundreds of members cost a coverage scan apiece."""
-    from search.engine.retrieval.coverage import scope_members
-    from search.engine.retrieval.facet_election import merge_role_candidates
-    from search.engine.retrieval.read_plan import BulkPlan
-    from search.engine.retrieval.role_scope import role_index_for_named_entities
+    from dfo_apis.search.retrieval.coverage import scope_members
+    from dfo_apis.search.retrieval.facet_election import merge_role_candidates
+    from dfo_apis.search.retrieval.read_plan import BulkPlan
+    from dfo_apis.search.retrieval.role_scope import role_index_for_named_entities
 
     sv, kenya = "TESTFIXTURE/BulkScopeOnce/Flow", "country/KEN"
     index = build_coverage_index(
@@ -2601,8 +2601,8 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
 def test_a_download_counting_kept_years_leaves_out_the_partial_year():
     """A CRS series to 2025, a year CRS marks partial, read from 2020 with a conversion
     keeping 2020 to 2025 writes the five rows to 2024 a mint keeps, and serves those years."""
+    from dfo_apis.search.retrieval.download import _series_years, series_rows
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-    from search.engine.retrieval.download import _series_years, series_rows
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         dev_provenance_nodes,
         documenting,

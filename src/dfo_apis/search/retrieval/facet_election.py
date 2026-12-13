@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.retrieval.elected_dataset import provenance_axis
 from dfo_data_tools.materialise.facets.candidates import (
     SeriesCounts,
     merge_facets,
@@ -34,14 +35,13 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex, RoleTuple
-from search.engine.retrieval.elected_dataset import provenance_axis
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.facet_policy import DeclaredPolicies
     from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.series_coverage.coverage_types import FacetSpan
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from search.engine.clients.sdmx import RolePairs
-    from search.engine.retrieval.facet_policy import DeclaredPolicies
 
 
 @dataclass

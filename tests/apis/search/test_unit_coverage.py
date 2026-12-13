@@ -19,6 +19,13 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval import read_plan
+from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
+from dfo_apis.search.retrieval.facet_election import RoleBulkCandidate
+from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, PlanYears, ReadPlan
+from dfo_apis.search.retrieval.retrieve import Materialised
+from dfo_apis.search.retrieval.role_resolve import _role_plan
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -49,13 +56,6 @@ from search.engine.region import convertibility
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
 from search.engine.region.convertibility import UnitCoverage, convertible_answer, unit_coverage
 from search.engine.region.facets import FilteredAnswer
-from search.engine.retrieval import read_plan
-from search.engine.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
-from search.engine.retrieval.facet_election import RoleBulkCandidate
-from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, PlanYears, ReadPlan
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import lead_selected
