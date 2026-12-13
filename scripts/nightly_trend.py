@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from search.eval.cases import CHECK_NAMES, load_case_files
 from search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
+from search.eval.run_record import ModalAnswer, degradation_summary
 
 ANSWER = "answer"
 WINDOW = 14
@@ -153,12 +154,21 @@ def main() -> None:
     ]
     if not paths:
         parser.error("No complete nightly records")
+    degradation = []
     for path in paths[-WINDOW - 1 :]:
         latest = read_run(path)
+        if history.digest != latest.manifest.dataset_digest:
+            degradation.clear()
         history.append(latest, schedule=args.schedule)
+        # Older private records have no response tags. Never count them as healthy.
+        tags = [tag for result in latest.results for tag in result.tags if tag in ModalAnswer]
+        if len(tags) == len(latest.results):
+            degradation.append(f"- `{latest.manifest.run_id}` {degradation_summary(tags)}")
     summary, regression = report(history)
     print(summary)
     print()
+    for line in degradation:
+        print(line)
     print(known_failures(latest))
     if args.history:
         history.runs = dict(list(history.runs.items())[-WINDOW:])

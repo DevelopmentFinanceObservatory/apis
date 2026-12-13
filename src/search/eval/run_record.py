@@ -11,7 +11,9 @@ infra fault, which the results page leaves out of its scores.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable, Mapping
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from dfo_evals.records import FaultClass, Run, RunManifest, SafeName
@@ -25,6 +27,23 @@ from search.eval.evaluator import ScoredAnswer
 
 # A run id identifies the run record's directory, so it follows dfo-evals' safe-name rule.
 _RUN_ID: TypeAdapter[str] = TypeAdapter(SafeName)
+
+
+class ModalAnswer(StrEnum):
+    """One grouping tag per nightly case, independent of check verdicts."""
+
+    HEALTHY = "modal/healthy"
+    DEGRADED = "modal/degraded"
+    UNANSWERED = "modal/unanswered"
+
+
+def degradation_summary(tags: Iterable[str]) -> str:
+    """Count each modal 2xx once, even when a check failed or a retry succeeded."""
+    values = list(tags)
+    degraded = values.count(ModalAnswer.DEGRADED)
+    answered = degraded + values.count(ModalAnswer.HEALTHY)
+    share = f"{degraded / answered:.2%}" if answered else "unavailable"
+    return f"Degraded answers {degraded}/{answered} ({share}) among modal 2xx responses."
 
 
 def parse_run_id(value: str) -> str:
@@ -74,18 +93,29 @@ def record_manifest(
 
 
 def run_record(
-    report: EvaluationReport[Any, ScoredAnswer, CorpusCase], *, manifest: RunManifest
+    report: EvaluationReport[Any, ScoredAnswer, CorpusCase],
+    *,
+    manifest: RunManifest,
+    modal_answers: Mapping[str, ModalAnswer] | None = None,
 ) -> Run:
     """Return the run record of a report of modal samples, one trial per case.
 
     Args:
         report: The report of the corpus dataset evaluated with ``SearchChecks``.
         manifest: The run's manifest (``record_manifest``).
+        modal_answers: Nightly response groups keyed by case id.
     """
+
+    def tags(case: AnyReportCase | AnyReportCaseFailure) -> tuple[str, ...]:
+        source = _case_file_tag(case)
+        if modal_answers is None:
+            return source
+        return (*source, modal_answers[case.name])
+
     return run_from_report(
         report=report,
         manifest=manifest,
-        tags_of=_case_file_tag,
+        tags_of=tags,
         fault_of=_infra_fault,
         trace_of=_trace_id,
     )
