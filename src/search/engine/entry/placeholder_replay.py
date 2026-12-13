@@ -44,7 +44,7 @@ from dfo_apis.search.reading.words.unit_text import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient

@@ -66,7 +66,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
-from dfo_apis.search.runtime.clients.llm import AnyAgreement, FixedAgreement
+from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
 from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,

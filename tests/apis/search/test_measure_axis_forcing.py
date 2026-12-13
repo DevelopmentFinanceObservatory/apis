@@ -19,7 +19,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,

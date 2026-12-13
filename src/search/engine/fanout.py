@@ -48,7 +48,7 @@ from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import RATE_TABLE_REFUSALS, EngineInfraError
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
 from dfo_apis.search.scope.state import ScopeIntake

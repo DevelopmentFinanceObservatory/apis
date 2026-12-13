@@ -91,7 +91,8 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     load_conversion_catalogue,
 )
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
-from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, build_memo
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import (

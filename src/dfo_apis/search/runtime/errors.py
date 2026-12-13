@@ -182,7 +182,7 @@ class LLMInfraError(EngineInfraError):
 
 class LLMOutputRefused(LLMInfraError):
     """The model answered with JSON its response schema refuses on purpose, such as a
-    binding that names no value (`clients.llm.SCHEMA_REFUSAL`). Gemini leaves the parsed
+    binding that names no value (`clients.llm_clients.SCHEMA_REFUSAL`). Gemini leaves the parsed
     response empty for it. A caller whose schema refuses an answer on purpose can answer
     for it. Every other caller sees an `LLMInfraError`. `usage` is the refused call's token
     usage, `None` when the model reported none."""

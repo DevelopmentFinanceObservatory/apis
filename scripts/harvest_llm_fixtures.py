@@ -93,7 +93,7 @@ from tests.fixtures import HARVEST_MISS_PATH_ENV, MissingFixtureError  # noqa: E
 from tests.fixtures.keys import schema_fingerprint  # noqa: E402
 
 if TYPE_CHECKING:
-    from dfo_apis.search.runtime.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 _FIXTURES_DIR = _ENGINE_ROOT / "tests" / "fixtures"
 _BANK_PATH = _FIXTURES_DIR / "llm_responses.json"

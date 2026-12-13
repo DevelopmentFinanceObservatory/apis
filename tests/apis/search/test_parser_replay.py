@@ -33,16 +33,18 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
-    Agreement,
-    MistralClients,
     MistralLLM,
     ReplayGeminiLLM,
-    Sampled,
     SecondSamples,
-    SupportsLLM,
-    agreement_verdict,
     held_by,
     reseeded,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    Agreement,
+    MistralClients,
+    Sampled,
+    SupportsLLM,
+    agreement_verdict,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, LLMInfraError

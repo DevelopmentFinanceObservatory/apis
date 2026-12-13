@@ -68,9 +68,10 @@ from dfo_apis.search.reading.model_reads.quantity_read import (
 )
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import llm as llm_client
+from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.jev_client import JevError
 from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
-from dfo_apis.search.runtime.clients.llm import sum_usage
+from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine import core
@@ -795,7 +796,7 @@ def test_an_answered_early_read_a_raising_read_meets_books_into_the_record():
         with pytest.raises(LLMInfraError):
             await binder.read_quantity(_PART_QUANTITY, llm=None)
 
-    with llm_client.recording_llm_usage() as spent:
+    with llm_clients.recording_llm_usage() as spent:
         asyncio.run(read())
 
     assert spent.calls == [JevCall(ms=0, input_tokens=120, output_tokens=4).usage]
@@ -1421,7 +1422,7 @@ class _TwiceGemini(_GeminiDouble):
     async def bind(self, request, *, llm):
         self.llms.append(llm)
         output = self._outputs.pop(0)
-        llm_client.note_spent_usage(_GEMINI_USAGE)
+        llm_clients.note_spent_usage(_GEMINI_USAGE)
         await asyncio.sleep(0)
         # `FixedBinder.bind` reads `_output` without awaiting, so the two calls never mix.
         self._output = output
@@ -1451,7 +1452,7 @@ def test_the_control_asks_gemini_again_and_never_jev_or_the_answer(caplog):
     llm = llm_client.LLM(memo=object())
 
     async def run():
-        with llm_client.recording_llm_usage() as spent:
+        with llm_clients.recording_llm_usage() as spent:
             answer = await binder.bind(_golden_request(step), llm=llm)
             for _ in range(5):
                 await asyncio.sleep(0)

@@ -44,6 +44,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     slot_default_answers,
 )
 from dfo_apis.search.reading.words.role_text import Party, role_axis_for_text
+from dfo_apis.search.runtime.clients import llm as clients_llm
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -1004,8 +1005,8 @@ def test_extract_reattaches_on_a_memo_hit_too(monkeypatch):
     `generate_structured_async`'s memo lookup -- so a repeat identical query
     that the memo serves without a second model call still comes back with
     the coded qualifier resolved into its typed sidecar, not left dropped."""
-    import dfo_apis.search.runtime.clients.llm as llm_module
-    from dfo_apis.search.runtime.clients.llm import LLM, LLMMemo
+    from dfo_apis.search.runtime.clients.llm import LLM
+    from dfo_apis.search.runtime.clients.llm_clients import LLMMemo
 
     query = "Gross disbursements type of finance 110 type of flow 10 to Kenya"
     answer = _MemoFakeResponse(
@@ -1018,7 +1019,7 @@ def test_extract_reattaches_on_a_memo_hit_too(monkeypatch):
         )
     )
     client = _MemoCountingClient(answer)
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(clients_llm, "_get_client", lambda: client)
     llm = LLM(memo=LLMMemo(max_bytes=1024 * 1024, max_entry_bytes=256 * 1024, ttl_s=3600.0))
 
     first, _ = _run(extract(query, llm=llm))
@@ -1060,7 +1061,6 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
     first, so a qualifier targeting a discarded variable stays unapplied. The judge
     post-processes the second sample only when its raw extraction differs from the first's.
     """
-    import dfo_apis.search.runtime.clients.llm as llm_module
     from dfo_apis.search.runtime.clients.llm import LLM
 
     seen_lengths: list[int] = []
@@ -1089,7 +1089,7 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
         if second_differs
         else None,
     )
-    monkeypatch.setattr(llm_module, "_get_client", lambda: client)
+    monkeypatch.setattr(clients_llm, "_get_client", lambda: client)
     result, _ = _run(extract(query, llm=LLM(seed=1)))
     extraction = result.extraction
 

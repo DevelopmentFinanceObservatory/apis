@@ -35,7 +35,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.clients.llm import FixedAgreement
+from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.entry import raw_text

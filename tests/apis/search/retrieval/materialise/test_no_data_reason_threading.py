@@ -17,7 +17,7 @@ from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_P
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
-from dfo_apis.search.runtime.clients.llm import _parse
+from dfo_apis.search.runtime.clients.llm_clients import _parse
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -391,7 +391,7 @@ _DECLINED_REPLY = {
 class _PerCapitaDeclinedBindLLM:
     """Answers the quantity read with the per-person form, which leaves the sole reading not
     electable, and declines in bind with `reply`, naming that reading as nearest. The reply
-    goes through the parse a live call runs (`clients.llm._parse`)."""
+    goes through the parse a live call runs (`clients.llm_clients._parse`)."""
 
     def __init__(self, reply: dict) -> None:
         self.reply = reply

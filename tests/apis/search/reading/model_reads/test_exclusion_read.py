@@ -16,7 +16,6 @@ from typing import Any, cast
 
 import pytest
 
-import dfo_apis.search.runtime.clients.llm as llm_module
 from dfo_apis.search.binding.bind_repair import apply_named_exclusions
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
@@ -42,11 +41,14 @@ from dfo_apis.search.reading.model_reads.extracted import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.runtime.clients import llm as clients_llm
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
+    SecondSamples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     UNCOUNTED_CALLS,
     Sampled,
-    SecondSamples,
     SupportsLLM,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
@@ -918,7 +920,7 @@ class _CountingModels:
 def _stored_llm(monkeypatch, read: ExclusionRead) -> tuple[LLM, _CountingModels]:
     models = _CountingModels(read)
     monkeypatch.setattr(
-        llm_module, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
+        clients_llm, "_get_client", lambda: SimpleNamespace(aio=SimpleNamespace(models=models))
     )
     return LLM(extraction_store=MemoryExtractionStore(max_bytes=1024 * 1024)), models
 

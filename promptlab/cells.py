@@ -30,7 +30,8 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, for_stage
+from dfo_apis.search.runtime.clients.llm import LLM, for_stage
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInputError
 from promptlab.bindmenu import MenuEntry, parse_menu, truncate_menu
 from promptlab.compose import compose

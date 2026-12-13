@@ -66,7 +66,7 @@ from dfo_apis.search.retrieval.units.departures import (
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
-from dfo_apis.search.runtime.clients.llm import (
+from dfo_apis.search.runtime.clients.llm_clients import (
     SupportsLLM,
     note_spent_usage,
     recording_llm_usage,

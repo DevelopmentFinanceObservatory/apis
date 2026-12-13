@@ -23,7 +23,8 @@ from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, Reso
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime import config
-from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose

@@ -40,17 +40,20 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
 )
 from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
+    SecondSamples,
+    two_samples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     UNCOUNTED_CALLS,
     Agreement,
     Ended,
     FixedAgreement,
     Sampled,
-    SecondSamples,
     SupportsLLM,
     settle,
-    two_samples,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import LLMInfraError
@@ -939,7 +942,7 @@ def _second_sample_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any
     return [
         json.loads(formatter.format(record))
         for record in caplog.records
-        if record.name == llm_module.__name__
+        if record.name == llm_clients.__name__
     ]
 
 
@@ -949,7 +952,7 @@ def _second_sample_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str
     failures = [
         record.exc_info and record.exc_info[0]
         for record in caplog.records
-        if record.name == llm_module.__name__
+        if record.name == llm_clients.__name__
     ]
     return [
         (line["severity"], line.get("stage"), line.get("deadline") or failure)
@@ -1000,7 +1003,7 @@ def test_a_second_sample_that_never_finishes_is_cut_at_the_settle_bound_and_stor
     is cut: judged by nobody, neither agreed nor disagreed, logged, and layer 1 stores
     nothing under the query."""
     search_settings(llm_second_sample_settle_s=0.05)
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
     base = _base_response()
 
     async def run() -> tuple[float, str, list[object], bool | None, bool]:
@@ -1035,7 +1038,7 @@ def test_a_second_sample_that_never_finishes_is_cut_at_the_settle_bound_and_stor
 
     assert elapsed < 1.0
     assert (outcome, judged, agreed, layer1) == ("cut", [], None, False)
-    assert [r.levelname for r in caplog.records if r.name == llm_module.__name__] == ["INFO"]
+    assert [r.levelname for r in caplog.records if r.name == llm_clients.__name__] == ["INFO"]
 
 
 def test_an_unheld_callers_stalled_second_sample_is_cut_at_the_settle_bound(search_settings):
@@ -1069,7 +1072,7 @@ def test_a_held_second_sample_is_cut_at_the_settle_bound_before_done(search_sett
     after its first was read, by its own deadline, while the request has not reached `done`
     and settles nothing. The cut logs one line naming its stage."""
     search_settings(llm_second_sample_settle_s=0.05)
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
 
     async def run() -> tuple[bool, str]:
         scope = make_scope(_new_cache())
@@ -1094,7 +1097,7 @@ def test_an_unheld_callers_cut_logs_its_stage(search_settings, caplog):
     """A caller outside a request whose second sample is cut sees the same log line as a
     request does, naming the stage."""
     search_settings(llm_second_sample_settle_s=0.05)
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
 
     asyncio.run(
         two_samples(
@@ -1115,7 +1118,7 @@ def test_a_cut_set_while_the_model_deadline_expires_does_not_raise(caplog):
     fired is the model's, before the first was read, so the second ends as a model failure,
     logged as one. The test fires the deadline by moving it into the past, and the loop
     runs ready callbacks in order: the expiry, then this task, then the cancelled one."""
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
 
     async def run() -> tuple[bool, str]:
         second = SecondSamples().start(_never, stage="extraction")
@@ -1190,7 +1193,7 @@ def test_a_second_sample_reaching_its_model_deadline_after_its_first_is_cut(
     first was read its end reads as cut. Its log line names the model deadline and the time
     it allowed, not the 10 s cut it never reached."""
     search_settings(llm_timeout_s=0.05)
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
 
     async def run() -> str:
         second = SecondSamples().start(_never, stage="extraction")
@@ -1266,7 +1269,7 @@ def test_an_agreements_end_reads_the_same_every_time(
             _ending_sample(second), llm, stage="extraction", read=lambda a: a, judge=judge
         )
 
-    async def run() -> list[llm_module.Ended]:
+    async def run() -> list[llm_clients.Ended]:
         samples = SecondSamples()
         try:
             _served, _usage, agreement = await read(samples.bind(LLM(seed=1)))
@@ -1470,7 +1473,7 @@ def test_a_defective_second_sample_leaves_a_requests_answer_intact(caplog):
     errors = [record for record in caplog.records if record.levelname == "ERROR"]
     assert [
         (record.name, record.exc_info is not None and record.exc_info[0]) for record in errors
-    ] == [(llm_module.__name__, KeyError)]
+    ] == [(llm_clients.__name__, KeyError)]
 
 
 @pytest.mark.parametrize(
@@ -1671,7 +1674,7 @@ def test_a_repeat_whose_first_the_memo_serves_gives_its_second_the_live_calls_ti
     base = _base_response()
     query = "total population india"
 
-    async def ask(cache: ResponseCache, memo: llm_module.LLMMemo) -> tuple[str, float]:
+    async def ask(cache: ResponseCache, memo: llm_clients.LLMMemo) -> tuple[str, float]:
         scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         started = time.monotonic()
@@ -1690,12 +1693,12 @@ def test_a_repeat_whose_first_the_memo_serves_gives_its_second_the_live_calls_ti
         return outcome, elapsed
 
     async def run() -> tuple[str, str, bool, str, float]:
-        cache, memo = _new_cache(), llm_module.build_memo()
+        cache, memo = _new_cache(), llm_clients.build_memo()
         assert memo is not None
         cut, _ = await ask(cache, memo)
         agreed, _ = await ask(cache, memo)
         repeat_hits = await _new_scope_hits_layer1(cache, query)
-        cache, memo = _new_cache(), llm_module.build_memo()
+        cache, memo = _new_cache(), llm_clients.build_memo()
         assert memo is not None
         await ask(cache, memo)
         stalled, waited = await ask(cache, memo)
@@ -1712,7 +1715,7 @@ def test_only_the_first_samples_own_answer_widens_its_seconds_cut(search_setting
     even when another call it makes is served from the memo with a 5 s live time: the
     allowance travels with the answer the memo served (`Sampled.memo_live_s`)."""
     search_settings(llm_second_sample_settle_s=0.05)
-    memo = llm_module.build_memo()
+    memo = llm_clients.build_memo()
     assert memo is not None
     llm = LLM(seed=1, memo=memo)
 
@@ -1727,12 +1730,12 @@ def test_only_the_first_samples_own_answer_widens_its_seconds_cut(search_setting
 
     async def run() -> str:
         config_obj = llm._resolve_config(system="s", schema=_Value)
-        key = llm_module._memo_key(
+        key = llm_clients._memo_key(
             model=llm._model, prompt="other", schema=_Value, config=config_obj
         )
         _stored, lease = await memo.acquire(key)
         assert lease is not None
-        payload = llm_module._memo_value('{"value": 1}', live_s=5.0)
+        payload = llm_clients._memo_value('{"value": 1}', live_s=5.0)
         await memo.publish(lease, payload, size=len(payload))
         memo.leave(lease)
         _served, _usage, agreement = await asyncio.wait_for(
@@ -1865,7 +1868,7 @@ def test_an_extraction_store_write_that_fails_does_not_fail_the_request(caplog):
     """A judge whose extraction-store write raises `OSError` is logged, and leaves the read
     unjudged. The request publishes its answer: layer 2 keeps it, a waiter receives it, and
     layer 1, whose reading is not agreed, stores nothing under the query."""
-    caplog.set_level(logging.INFO, logger=llm_module.__name__)
+    caplog.set_level(logging.INFO, logger=llm_clients.__name__)
     base = _base_response()
 
     def judge(_answer: object) -> bool:
@@ -1895,7 +1898,7 @@ def test_an_extraction_store_write_that_fails_does_not_fail_the_request(caplog):
 
     assert asyncio.run(run()) == (None, True, True, False)
     assert [
-        record.levelname for record in caplog.records if record.name == llm_module.__name__
+        record.levelname for record in caplog.records if record.name == llm_clients.__name__
     ] == ["ERROR"]
 
 

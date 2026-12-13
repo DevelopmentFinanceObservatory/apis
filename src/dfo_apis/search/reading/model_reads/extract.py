@@ -71,13 +71,15 @@ from dfo_apis.search.reading.words.function_words import (
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
+    for_stage,
+    generate_structured_async,
+    two_samples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     MEMO_HIT_USAGE,
     AnyAgreement,
     FixedAgreement,
     SupportsLLM,
-    for_stage,
-    generate_structured_async,
-    two_samples,
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError

@@ -40,7 +40,8 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     _extract_version,
 )
-from dfo_apis.search.runtime.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
+from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, for_stage
+from dfo_apis.search.runtime.clients.llm_clients import Agreement, Sampled
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.extraction_store import (
     FileExtractionStore,

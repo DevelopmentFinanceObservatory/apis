@@ -46,7 +46,7 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import (

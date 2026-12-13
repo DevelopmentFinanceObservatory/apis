@@ -154,7 +154,7 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
     window_gap_fact,
 )
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope

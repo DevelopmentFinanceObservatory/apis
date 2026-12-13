@@ -7,7 +7,7 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from dfo_apis.search.models.terms.vocab import Axis
-from dfo_apis.search.runtime.clients.llm import SCHEMA_REFUSAL
+from dfo_apis.search.runtime.clients.llm_clients import SCHEMA_REFUSAL
 
 DraftBindingKind = Literal["value", "set", "unbound", "absent"]
 """The LLM's own four-valued binding vocabulary -- an INPUT signal, distinct

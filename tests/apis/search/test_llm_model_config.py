@@ -10,11 +10,13 @@ from google.genai.types import ThinkingConfig, ThinkingLevel
 
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
-    _STAGE_THINKING_LEVELS,
     LLM,
+    for_stage,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    _STAGE_THINKING_LEVELS,
     _temperature_for_model,
     _thinking_config_for_model,
-    for_stage,
 )
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeLLM

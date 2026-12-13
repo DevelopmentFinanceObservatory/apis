@@ -47,9 +47,11 @@ from dfo_apis.search.reading.matches.quantity import (
 )
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.runtime.clients.llm import (
-    SupportsLLM,
     for_stage,
     generate_structured_async,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    SupportsLLM,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis

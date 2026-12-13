@@ -74,7 +74,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_apis.search.runtime.response_cache import ResponseCache

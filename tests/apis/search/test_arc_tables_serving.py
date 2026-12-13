@@ -65,7 +65,7 @@ from dfo_apis.search.retrieval.materialise.standard_members import (
     _AdmittedStandardMembers,
     default_scope_members,
 )
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release

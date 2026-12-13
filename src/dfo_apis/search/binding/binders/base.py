@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.reading.interpretation import Interpretation
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-    from dfo_apis.search.runtime.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 
 class ApplyPolicies(Protocol):

@@ -42,7 +42,7 @@ from dfo_apis.search.retrieval.materialise.results import (
     NoDataDraft,
 )
 from dfo_apis.search.retrieval.units.departures import measure_not_applied, warning_key
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

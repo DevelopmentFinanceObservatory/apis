@@ -132,11 +132,13 @@ from dfo_apis.search.retrieval.units.departures import (
 )
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
+    SecondSamples,
+    held_by,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     UNCOUNTED_CALLS,
     AnyAgreement,
-    SecondSamples,
     SupportsLLM,
-    held_by,
     sum_usage,
 )
 from dfo_apis.search.runtime.config import settings

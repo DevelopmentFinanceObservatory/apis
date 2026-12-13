@@ -59,8 +59,10 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import current_convers
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
-    AnyAgreement,
     SecondSamples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    AnyAgreement,
     SupportsLLM,
     settle,
 )
@@ -671,11 +673,11 @@ class CacheScope:
         return self._samples.usage()
 
     async def _settle_extraction(self) -> None:
-        """Settle the noted agreements once (`clients.llm.settle`), awaiting how each
+        """Settle the noted agreements once (`clients.llm_clients.settle`), awaiting how each
         second sample ended, with a deadline of `llm_second_sample_settle_s` after the first
         sample was read. The request waits only if it has a layer-1 lease or a sample writes
         to an extraction store. Each second sample logs its outcome, including defects
-        (`clients.llm.Agreement`). A fault in settling itself
+        (`clients.llm_clients.Agreement`). A fault in settling itself
         is logged at error with its traceback and leaves the reading unjudged. The answer is
         already computed, and only its storage depends on the verdict."""
         if self._settled or not self._agreements:
@@ -693,7 +695,7 @@ class CacheScope:
         """Whether this request's reading was agreed (`note_extraction`), `None` when
         it extracted nothing (a parsed request, or one a cache hit answered), ended before
         it published, settled nothing (no response cache and no extraction store), or left a
-        read unjudged, its second sample cut or failed (`clients.llm.settle`)."""
+        read unjudged, its second sample cut or failed (`clients.llm_clients.settle`)."""
         return self._extraction_agreed
 
     @property

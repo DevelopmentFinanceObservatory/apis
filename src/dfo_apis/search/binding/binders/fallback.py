@@ -55,7 +55,7 @@ from dfo_apis.search.binding.binders.base import (
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
 from dfo_apis.search.binding.binders.jev.binder import FallbackCause, JevCall, JevFailure
 from dfo_apis.search.binding.binders.part_log import Call, elapsed_ms, log_binder_part
-from dfo_apis.search.runtime.clients.llm import note_spent_usage, sum_usage
+from dfo_apis.search.runtime.clients.llm_clients import note_spent_usage, sum_usage
 from dfo_apis.search.runtime.errors import LLMInfraError
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.jev.binder import JevBinder
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-    from dfo_apis.search.runtime.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 logger = logging.getLogger(__name__)
 

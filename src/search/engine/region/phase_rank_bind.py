@@ -207,7 +207,7 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.units.departures import qualifier_property
-from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
+from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,

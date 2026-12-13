@@ -89,7 +89,7 @@ from dfo_apis.search.retrieval.materialise.standard_members import (
     holds_broader_reading,
 )
 from dfo_apis.search.retrieval.units.departures import whole_total_ended_fact
-from dfo_apis.search.runtime.clients.llm import sum_usage
+from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import LLMInfraError

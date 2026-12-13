@@ -154,6 +154,7 @@ _MOVED_ENGINE_FILES = tuple(
         "runtime/clients/jev_client.py",
         "runtime/clients/jev_split.py",
         "runtime/clients/llm.py",
+        "runtime/clients/llm_clients.py",
         "runtime/clients/loop_local.py",
         "runtime/config.py",
         "runtime/degraded_reads.py",

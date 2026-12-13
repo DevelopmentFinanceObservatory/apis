@@ -29,7 +29,7 @@ from dfo_apis.search.runtime.config import settings
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-    from dfo_apis.search.runtime.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 # The rated pool's bounds (`rated_pool`): a shape joins with a rating above
 # `RATED_POOL_FLOOR` and at least (1 - `RATED_POOL_FRACTION`) times the best rating.

@@ -79,7 +79,7 @@ from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settl
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.clients.llm import FixedAgreement
+from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import (

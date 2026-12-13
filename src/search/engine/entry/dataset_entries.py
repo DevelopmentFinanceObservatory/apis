@@ -40,7 +40,7 @@ from dfo_apis.search.runtime.budgets.deadline import (
     _cancel_trailing_tasks,
     _gather_cancelling_siblings,
 )
-from dfo_apis.search.runtime.clients.llm import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window

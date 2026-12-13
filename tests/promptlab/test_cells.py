@@ -11,7 +11,8 @@ import pytest
 
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, RawTextInput
 from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInputError
 from promptlab.bindmenu import MenuEntry
 from promptlab.cells import (

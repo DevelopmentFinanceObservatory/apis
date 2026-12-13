@@ -48,11 +48,13 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, NEGATIO
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
-    AnyAgreement,
-    SupportsLLM,
     for_stage,
     generate_structured_async,
     two_samples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    AnyAgreement,
+    SupportsLLM,
 )
 from dfo_apis.search.runtime.extraction_store import extraction_key
 from dfo_apis.search.scope.sources import (

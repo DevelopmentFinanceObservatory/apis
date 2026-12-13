@@ -18,15 +18,18 @@ from pydantic import BaseModel, create_model
 import dfo_apis.search.runtime.clients.llm as llm_module
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
+    for_stage,
+    generate_structured_async,
+    reseeded,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     LLMMemo,
     _memo_key,
     build_memo,
-    for_stage,
-    generate_structured_async,
     recording_llm_usage,
-    reseeded,
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from tests.fixtures import FakeLLM
@@ -44,7 +47,7 @@ pytestmark = pytest.mark.usefixtures(
 # How many bytes the memo holds for one `_DummySchema(value=1)` answer, its text and the
 # live latency beside it (`_memo_value`), so the byte-budget tests below can state an exact
 # ceiling.
-_ANSWER_BYTES = len(llm_module._memo_value('{"value":1}', live_s=0.0))
+_ANSWER_BYTES = len(llm_clients._memo_value('{"value":1}', live_s=0.0))
 
 
 class _DummySchema(BaseModel):
@@ -255,7 +258,7 @@ def test_generate_structured_never_consults_a_memo(monkeypatch):
 def test_hit_logs_its_own_line_and_skips_the_live_call(monkeypatch, caplog):
     llm, client = _llm(monkeypatch, _response(), memo=_memo())
 
-    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm"):
+    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm_clients"):
         asyncio.run(_call(llm))
         assert "LLM memo hit" not in caplog.text
         asyncio.run(_call(llm))
@@ -272,7 +275,7 @@ def test_live_call_without_usage_metadata_reports_none_and_no_memo_hit(monkeypat
         memo=_memo(),
     )
 
-    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm"):
+    with caplog.at_level("INFO", logger="dfo_apis.search.runtime.clients.llm_clients"):
         first, first_usage = asyncio.run(_call(llm))
         assert "LLM memo hit" not in caplog.text
         second, second_usage = asyncio.run(_call(llm))
@@ -477,7 +480,7 @@ def test_entries_over_the_byte_budget_evict_least_recently_used(monkeypatch):
 
     # The budget in bytes, not the answer count: the memo's own store is what
     # this test sizes, so a rule that counted entries would fail here.
-    assert len(llm_module._memo_value(_DummySchema(value=1).model_dump_json(), live_s=0.0)) == (
+    assert len(llm_clients._memo_value(_DummySchema(value=1).model_dump_json(), live_s=0.0)) == (
         _ANSWER_BYTES
     )
 
@@ -694,7 +697,7 @@ def test_cancelling_the_leaders_request_still_publishes_for_followers(monkeypatc
     assert memo.stats().entries == 1
     assert asyncio.run(_call(llm))[0] == _DummySchema(value=1)
     assert len(client.models.calls) == 1
-    assert set() == llm_module._INFLIGHT_LEADERS
+    assert set() == llm_clients._INFLIGHT_LEADERS
 
 
 def test_cancelling_a_follower_leaves_the_leader_unaffected(monkeypatch):
@@ -818,7 +821,7 @@ def test_cancelling_an_orphaned_leader_cancels_its_call_and_frees_the_key(monkey
     """The leader's caller leaves with nobody parked on the key, so the live
     call is cancelled, logged once by schema name, nothing is stored, and the
     next caller makes its own call."""
-    caplog.set_level("INFO", logger=llm_module.__name__)
+    caplog.set_level("INFO", logger=llm_clients.__name__)
 
     async def scenario():
         llm, memo, models = _held(monkeypatch)
@@ -836,7 +839,7 @@ def test_cancelling_an_orphaned_leader_cancels_its_call_and_frees_the_key(monkey
     later = asyncio.run(scenario())
 
     assert later == (_DummySchema(value=1), _LIVE_USAGE)
-    assert set() == llm_module._INFLIGHT_LEADERS
+    assert set() == llm_clients._INFLIGHT_LEADERS
     cancelled = [r.getMessage() for r in caplog.records if "orphaned" in r.getMessage()]
     assert cancelled == ["LLM memo cancelled an orphaned Gemini call: schema=_DummySchema"]
 
@@ -903,7 +906,7 @@ def test_the_last_follower_leaving_after_the_leader_cancels_the_call(
 
     assert later == (_DummySchema(value=1), _LIVE_USAGE)
     assert len(models.calls) == 2
-    assert set() == llm_module._INFLIGHT_LEADERS
+    assert set() == llm_clients._INFLIGHT_LEADERS
 
 
 def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
@@ -945,7 +948,7 @@ def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
     assert claims == [(True, False), (True, False)]
     assert len(models.calls) == 2
     assert memo.stats().entries == 1
-    assert set() == llm_module._INFLIGHT_LEADERS
+    assert set() == llm_clients._INFLIGHT_LEADERS
 
 
 # ---------------------------------------------------------------------------

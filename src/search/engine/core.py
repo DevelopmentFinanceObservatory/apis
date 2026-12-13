@@ -59,6 +59,8 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxCli
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
     Agreement,
     SupportsLLM,
     agreement_verdict,

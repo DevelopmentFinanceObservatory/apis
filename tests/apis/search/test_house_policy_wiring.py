@@ -74,7 +74,7 @@ from dfo_apis.search.runtime.clients.jev_client import (
     JevUsage,
     build_client,
 )
-from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, SupportsLLM
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,

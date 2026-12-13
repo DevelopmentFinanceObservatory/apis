@@ -151,6 +151,7 @@ def wired(monkeypatch):
     Patching `warm` and `_get_client` preserves the shared `LLM(memo=...)` path."""
     import dfo_apis.search.reading.model_reads.extracted as extracted_module
     import dfo_apis.search.runtime.clients.llm as llm_module
+    import dfo_apis.search.runtime.clients.llm_clients as llm_clients_module
     import search.engine.app as app_module
 
     capture = _LogCapture()
@@ -159,7 +160,8 @@ def wired(monkeypatch):
     # module so it follows the module. An existing handler skips the app's setLevel call, so set
     # INFO for capture.
     search_loggers = [
-        logging.getLogger(module.__name__) for module in (app_module, extracted_module, llm_module)
+        logging.getLogger(module.__name__)
+        for module in (app_module, extracted_module, llm_clients_module)
     ]
     previous_levels = [search_logger.level for search_logger in search_loggers]
     for search_logger in search_loggers:
