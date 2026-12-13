@@ -147,6 +147,7 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, trace_family
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import log_problem
 
@@ -396,7 +397,13 @@ def run_operation(
                     f"operation {operation.id!r} names subject_id {subject_id!r}, which is "
                     "not spec_-prefixed"
                 )
+            metrics = current_metrics.get()
+            started = time.perf_counter()
             stored, requests = resolve_spec_requests(spec_id=subject_id, deps=deps)
+            if metrics is not None:
+                metrics.fields["input_resolution_ms"] = round(
+                    (time.perf_counter() - started) * 1000
+                )
             _check_members_unchanged(
                 subject_id,
                 stored=request_identity_member_dcids(operation.request_identity),

@@ -34,7 +34,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.config import CallerSettings, request_metrics_enabled
 from dfo_data_tools.platform.runtime.config import (
     executor_max_workers as _default_executor_max_workers,
 )
@@ -58,6 +58,7 @@ from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.cors import PlatformCORSMiddleware
 from dfo_data_tools.platform.web.doors import RouteKey, route_keys
 from dfo_data_tools.platform.web.examples import openapi_example
+from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.caller import (
@@ -528,8 +529,9 @@ def _install_trace_id_outermost_middleware_stack(
     dispatch = functools.partial(trace_id_dispatch, commit=commit, caller=caller)
 
     def _build_middleware_stack() -> ASGIApp:
+        stack = BaseHTTPMiddleware(base_build_middleware_stack(), dispatch=dispatch)
         return InFlightMiddleware(
-            BaseHTTPMiddleware(base_build_middleware_stack(), dispatch=dispatch)
+            RequestMetricsMiddleware(stack) if request_metrics_enabled() else stack
         )
 
     app.build_middleware_stack = _build_middleware_stack

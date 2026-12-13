@@ -35,7 +35,9 @@ registered the same way. `GET /schema/usage/base` and `GET /schema/usage/un_syst
 origin catalogue and the bound graph release and keep each body per catalogue build and
 release. `GET /schema/node/{dcid}` keeps each node view it reads from the mixer in a cache
 registered the same way, and each it reads from the UN deployment in one keyed by that
-deployment's generation. A live surface starts building the schema document as its lifespan
+deployment's generation. With `warm_before_ready` a live surface loads the release's published
+schema, usage, UN terms and variables during startup and before each release swap.
+By default a live surface starts building the schema document as its lifespan
 completes and serves while it builds, the build waiting at most
 `SCHEMA_WARM_TIMEOUT_SECONDS` (20 s). A request that arrives during the build joins it. An
 unfinished build logs, and the first request after it joins it or builds again. A failed build logs, and the first request builds again, unless the build refused under a
@@ -119,7 +121,7 @@ from dfo_apis.graph.schema.origin_usage import CatalogueGeneration
 from dfo_apis.graph.schema.un_terms import UnTermsReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
@@ -130,6 +132,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import (
     follow_swaps,
     release_shared,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
 )
@@ -143,7 +146,10 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     UnGeneration,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.materialise.facets.facet_profile import (
     FLIGHT_TIMEOUT_S,
@@ -175,7 +181,7 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
-from dfo_data_tools.release.serving.service import get_release_service
+from dfo_data_tools.release.serving.service import Release, get_release_service
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +240,7 @@ def _classify_deps_exception(exc: BaseException) -> ProblemSpec | None:
 
 def graph_surface(
     *,
+    warm_before_ready: bool = False,
     graph: GraphNodeReader | None = None,
     resolver: EntityResolver | None = None,
     node_pool_size: int | None = None,
@@ -629,8 +636,27 @@ def graph_surface(
         if shared_resolver is not None:
             NODE_MEMBERSHIP_SLOT.set(_app, shared_resolver.policy)
         warming: asyncio.Task[None] | None = None
+        stop_preparing = contextlib.ExitStack()
         try:
-            if live_reader is not None:
+            if live_reader is not None and warm_before_ready:
+                from dfo_apis.graph.doors.release_documents import load
+
+                def prepare_documents(candidate: Release) -> None:
+                    # The release service runs preparers in its recheck thread. Keep the
+                    # previous release serving until the new documents are also ready.
+                    with bound_catalogue(catalogue.snapshot()), bound_release(candidate):
+                        asyncio.run(load(deps, startup=False))
+
+                def prepare_catalogue(candidate: Catalogue) -> None:
+                    with bound_catalogue(candidate), bound_served_release(release):
+                        asyncio.run(load(deps, startup=False))
+
+                stop_preparing.callback(release.before_serve(prepare_documents))
+                if isinstance(catalogue, CatalogueService):
+                    stop_preparing.callback(catalogue.before_serve(prepare_catalogue))
+                with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+                    await load(deps)
+            elif live_reader is not None:
                 # Run beside serving, so the Datasets surface answers without waiting for the
                 # schema. A schema request joins the running build's flight, or answers a
                 # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
@@ -643,6 +669,7 @@ def graph_surface(
                     )
             yield
         finally:
+            stop_preparing.close()
             NODE_MEMBERSHIP_SLOT.clear(_app)
             GRAPH_DEPS_SLOT.clear(_app)
             if warming is not None:

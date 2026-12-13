@@ -16,6 +16,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
     ReadErrorFactory,
 )
+from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, read_finished
 from dfo_data_tools.datacommons.graph.read_tally import note_answered, note_sent
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -136,6 +137,7 @@ class GraphTransport:
         *,
         base_url: str,
         token: str | None,
+        un_system: bool = False,
         timeout: float,
         transport: httpx.BaseTransport | None,
         user_agent: str | None,
@@ -164,6 +166,8 @@ class GraphTransport:
             ),
             event_hooks={"request": [_count_request], "response": [_log_response]},
         )
+        self._policy = ReadPolicy()
+        self._origin = "un" if un_system else ""
         self._timeout = timeout
         self._max_attempts = max_attempts
         self._duplicate_lone_node_reads = duplicate_lone_node_reads
@@ -274,7 +278,30 @@ class GraphTransport:
         includes a `nextToken` is read again as given, and that answer stands. The reread counts
         as an attempt of the same `max_attempts` budget, and always runs once, so a failed
         reread is retried only while attempts remain."""
-        deadline = bounded_deadline(deadline)
+        return self._policy.run(
+            self._origin + path,
+            bounded_deadline(deadline),
+            lambda end: self._request(
+                method,
+                path,
+                payload=payload,
+                params=params,
+                deadline=end,
+                front_door_refusals=front_door_refusals,
+            ),
+            self._deadline_error_cls,
+        )
+
+    def _request(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        payload: dict | None = None,
+        params: httpx.QueryParams | None = None,
+        deadline: float | None = None,
+        front_door_refusals: bool = False,
+    ) -> dict:
         sent = self._sent(path, payload)
         attempt = 0
         while True:
@@ -361,7 +388,34 @@ class GraphTransport:
         read whose answer includes a `nextToken` follow `request`. The discarded doubled answer
         counts towards no cap, and only the reread's bytes are returned.
         """
-        deadline = bounded_deadline(deadline)
+        return self._policy.run(
+            self._origin + path,
+            bounded_deadline(deadline),
+            lambda end: self._request_capped(
+                method,
+                path,
+                payload=payload,
+                params=params,
+                deadline=end,
+                max_bytes=max_bytes,
+                already_read=already_read,
+                front_door_refusals=front_door_refusals,
+            ),
+            self._deadline_error_cls,
+        )
+
+    def _request_capped(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        payload: dict | None = None,
+        params: httpx.QueryParams | None = None,
+        max_bytes: int,
+        already_read: int = 0,
+        deadline: float | None = None,
+        front_door_refusals: bool = False,
+    ) -> tuple[dict, int]:
         sent = self._sent(path, payload)
         body, total = self._stream_capped(
             method,
@@ -463,7 +517,7 @@ class GraphTransport:
         return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
 
     def _await_retry(self, attempt: int, deadline: float | None) -> bool:
-        if attempt >= self._max_attempts:
+        if read_finished() or attempt >= self._max_attempts:
             return False
         backoff = RETRY_BACKOFF_SECONDS[min(attempt - 1, len(RETRY_BACKOFF_SECONDS) - 1)]
         if deadline is not None:
@@ -471,7 +525,7 @@ class GraphTransport:
             if remaining <= backoff:
                 return False
         time.sleep(backoff)
-        return True
+        return not read_finished()
 
 
 def _sent_payload(path: str, payload: dict | None) -> dict | None:

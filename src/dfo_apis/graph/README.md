@@ -2,6 +2,38 @@ The Graph API surface reads Data Commons Platform (DCP) graphs and the tables DF
 
 The surface mounts at `/api/graph` and operates as an independent composition root within `dfo-apis`.
 
+## Warm startup
+
+All settings default to off. `DFO_STARTUP_TIMINGS=true` logs
+`apis_surface_started` with the surface name and elapsed milliseconds for
+each lifespan entry. `DFO_WARM_BEFORE_READY=true` adds the internal
+`GET /readyz` probe. It answers 200 only while the whole API lifespan is
+active. Search builds the resolver on a thread and waits for the first
+skills index. Graph loads its schema, validation lookup, usage documents,
+UN terms, and variables before serving and before release or catalogue swaps.
+
+1. Bootstrap the graph release and origin catalogue with both pointers present.
+   Deploy the new API image and both scheduled jobs with warm startup off.
+   Match the API's mixer URL and UN settings in both jobs. Set
+   `graph_publish_documents` in Terraform to supply `DFO_PUBLISH_DOCUMENTS=true`,
+   the two bucket roots, and job permissions. The existing job commands load
+   the installed application hooks, including on deploy retries.
+2. Run `python -m dfo_apis.graph.doors.release_documents --current` with the
+   release job's environment to prepare the existing pair. Subsequent
+   publications take the same release lease. Each writes a compressed file
+   under `GRAPH_RELEASE_URI/graph-documents-v1/` before moving its pointer.
+   These files need separate retention while the corresponding releases can
+   still serve. A process that missed both pointer changes can retain an old
+   pair if a required intermediate pair never existed. Restart that revision
+   to load the latest pair.
+3. Enable warm startup only after publication. The runtime needs a known
+   graph generation matching the release's mixer revision. Missing or
+   mismatched documents fail startup or leave the previous release serving.
+   Check the startup logs, instance age, schema-building 503s and peak memory
+   during a release swap before moving traffic.
+4. To back out, restore the previous probe and revision, then disable
+   `graph_publish_documents` on both jobs. The published files leave release ids intact.
+
 ## Architecture
 
 ```

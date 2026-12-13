@@ -143,6 +143,7 @@ def build_graph_client(
     try:
         un = GraphClient(
             base_url=un_base_url,
+            un_system=True,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
             duplicate_lone_node_reads=un_duplicate_lone_node_reads,

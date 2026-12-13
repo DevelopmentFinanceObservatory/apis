@@ -119,9 +119,10 @@ import logging
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Final, Self
 from urllib.parse import urlsplit
@@ -302,6 +303,7 @@ class JobSettings(AliasOnlySettings):
 
     model_config = SettingsConfigDict(frozen=True)
 
+    publish_documents: bool = Field(False, alias="DFO_PUBLISH_DOCUMENTS")
     artifact_uri: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_URI")
     bq_connection: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_BQ_CONNECTION")
     bq_project: str = Field(default="", alias="ORIGIN_CATALOGUE_BQ_PROJECT")
@@ -1315,9 +1317,7 @@ def _build(
                     for request in fitted.dropped
                 ],
             )
-        if not publish_build(
-            settings.artifact_uri, build, expected_generation=published_generation
-        ):
+        if not _publish(settings, build, expected_generation=published_generation):
             emit(
                 "origin_catalogue_job_lost_publish_race",
                 identity=identity,
@@ -1378,6 +1378,20 @@ def _build(
     _prune(settings.artifact_uri, clock)
 
 
+def _publish(
+    settings: JobSettings, build: EncodedBuild, *, expected_generation: str | None
+) -> bool:
+    """When enabled, hold the release lease through the catalogue pointer write."""
+    guard = nullcontext()
+    if settings.publish_documents:
+        (provider,) = entry_points(group="dfo.catalogue", name="prepare")
+        guard = provider.load()(
+            build, graph_base_url=settings.graph_base_url, ttl_seconds=MAX_RUN_SECONDS
+        )
+    with guard:
+        return publish_build(settings.artifact_uri, build, expected_generation=expected_generation)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m dfo_data_tools.indexes.origin_catalogue.build.job"
@@ -1399,6 +1413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     overrides = {"artifact_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
+    if args.local_dir and settings.publish_documents:
+        parser.error("--local-dir requires DFO_PUBLISH_DOCUMENTS=false")
 
     bq = LiveBigQuery(project=settings.bq_project)
     graph = GraphClient(

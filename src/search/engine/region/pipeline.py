@@ -66,6 +66,7 @@ from search.engine.errors import (
     DefaultScopeIndexSourcedError,
     EngineInfraError,
     EngineInputError,
+    graph_read_cut,
 )
 from search.engine.events import Event, EventSink
 from search.engine.extract import DateRequest
@@ -599,7 +600,8 @@ async def resolve_variable(
                     "the party reading of part %d (%r) failed", variable_index, variable
                 )
             if failed_read:
-                lost.reads.append("party reading")
+                notes = lost.cut if graph_read_cut(exc) else lost.reads
+                notes.append("party reading")
             raise PartyReadingWithdrawn(lost=lost) from exc
         if result.specs and state.scope is not None and state.scope.named:
             # An included source none of whose provenances serves the answer served nothing of
@@ -1177,7 +1179,7 @@ async def _default_after_others(
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
-            note_degraded_read("default-after-others pass")
+            note_lost_read("default-after-others pass", exc, cut=graph_read_cut(exc))
         elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index

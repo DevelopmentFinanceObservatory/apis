@@ -30,7 +30,13 @@ from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import bounded_semaphore
 from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
-from search.engine.errors import RATE_TABLE_REFUSALS, EngineInfraError
+from search.engine.degraded_reads import note_lost_read
+from search.engine.errors import (
+    RATE_TABLE_REFUSALS,
+    EngineInfraError,
+    GraphDeadlineFailure,
+    graph_read_cut,
+)
 from search.engine.events import Event, HeldEvents
 from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
@@ -699,6 +705,12 @@ async def _stream_one_variable(
         else:
             region, reading = await _read()
     except Exception as exc:
+        # Shared graph readers can raise the data-tools deadline directly.
+        # A required read has no truthful fallback, even in a multi-part answer.
+        if graph_read_cut(exc):
+            note_lost_read("required graph read", exc)
+            await queue.put(_TaskFailed(index=i, exc=GraphDeadlineFailure.from_cut(exc)))
+            return
         # Infrastructure and conversion-table failures refuse the request. A placeholder
         # no_data would read as real missing data.
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not degrade_on_error:

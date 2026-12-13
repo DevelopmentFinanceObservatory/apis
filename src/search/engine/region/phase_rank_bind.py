@@ -106,12 +106,18 @@ from search.engine.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
+    note_lost_read,
     note_words_read,
     recording_degraded_reads,
 )
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
+from search.engine.errors import (
+    GraphInfraError,
+    LLMOutputRefused,
+    RoleSignatureError,
+    graph_read_cut,
+)
 from search.engine.events import Event, EventSink, FrameEvent
 from search.engine.frame import Frame, SlotDefault, with_recall
 from search.engine.function_words import (
@@ -400,6 +406,8 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         logger.warning(
             "denominator read failed; the quantity read lists no denominator", exc_info=True
         )
+        if graph_read_cut(exc):
+            note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
         state.denominator_read_failure = exc
         return

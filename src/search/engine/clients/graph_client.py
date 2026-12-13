@@ -569,7 +569,11 @@ class LiveGraphClient:
             )
             return tuple(_parse_detect_candidates(body))
         except GraphInfraError as exc:
-            logger.warning("UN System Data Commons resolve failed for %r: %s", query, exc)
+            logger.warning(
+                "UN System Data Commons resolve failed: %s (status %s)",
+                type(exc).__name__,
+                exc.upstream_status,
+            )
             return None
         except Exception:
             logger.exception("UN System Data Commons resolve raised")

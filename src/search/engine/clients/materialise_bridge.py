@@ -33,7 +33,7 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.clients.materialise_sdmx_cache import CachingMaterialiseSdmxClient
 from search.engine.clients.sdmx import SDMX_TOTAL_SEMAPHORE
-from search.engine.errors import GraphInfraError
+from search.engine.errors import GraphDeadlineFailure, GraphInfraError, graph_read_cut
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +175,11 @@ def observation_facets_via_materialise(
                 # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
+        if graph_read_cut(exc):
+            # Keep both the Search infrastructure type and the shorter read budget.
+            if isinstance(exc, GraphDeadlineFailure):
+                raise
+            raise GraphDeadlineFailure.from_cut(exc) from exc
         raise GraphInfraError(str(exc), upstream_status=exc.upstream_status) from exc
 
     return by_stat_var

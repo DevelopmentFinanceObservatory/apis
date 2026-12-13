@@ -52,7 +52,11 @@ import search.engine.clients.llm as _llm_mod
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
-from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
+from dfo_data_tools.indexes.binding.release import (
+    bound_release,
+    bound_release_or_none,
+    bound_served_release,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index_read
 from dfo_data_tools.indexes.entity_resolution.admission import (
@@ -73,6 +77,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     release_catalogue_service,
 )
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.indexes.skills_index.config import SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS
 from dfo_data_tools.indexes.skills_index.shared import (
     SharedSkillsIndex,
     acquire_shared_index,
@@ -98,6 +103,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event, suppress_replay_logs
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.app import Surface
@@ -154,7 +160,14 @@ from search.engine.errors import (
     classify_refusal,
     served_problem,
 )
-from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
+from search.engine.events import (
+    DoneEvent,
+    ErrorEvent,
+    Event,
+    ObservationsEvent,
+    ResponseEvent,
+    serialize_sse,
+)
 from search.engine.extraction_store import build_extraction_store
 from search.engine.openapi_examples import (
     CATALOGUE_PLACE,
@@ -195,6 +208,7 @@ from search.models import (
     OptionsRequest,
     OptionsResponse,
     RawTextInput,
+    Resolution,
     ResolveRequest,
     ResolveResponse,
     StatedScopeEntry,
@@ -326,6 +340,7 @@ async def _event_source(
     hard_deadline: float,
     record: ResolveRecord,
     line: AbstractAsyncContextManager[None],
+    accepted: bool = False,
 ) -> AsyncIterator[str]:
     """Merge events with 10-second heartbeat comments. Stop at the terminal frame and cancel
     both helper tasks on completion or disconnect. `resolve_events` owns the soft deadline.
@@ -346,6 +361,7 @@ async def _event_source(
     last frame has left. A terminal error is `record.error_code`. The line's wait for the
     resolve's trace export follows the last frame, so the client has its answer first.
     """
+    metrics = current_metrics.get()
     queue: asyncio.Queue[_Frame] = asyncio.Queue()
 
     async def enqueue_frames() -> None:
@@ -354,6 +370,23 @@ async def _event_source(
             with request_deadline(hard_deadline):
                 async with asyncio.timeout(hard_deadline - time.monotonic()), aclosing(stream):
                     async for ev in stream:
+                        if metrics is not None and ev.kind in {
+                            "interpretation",
+                            "response",
+                            "done",
+                        }:
+                            metrics.mark(f"{ev.kind}_ms")
+                        if (
+                            metrics is not None
+                            and isinstance(ev, ResponseEvent)
+                            and isinstance(ev.response, Resolution)
+                            and any(part.status == "definite" for part in ev.response.parts)
+                        ):
+                            metrics.mark("first_definite_ms")
+                        if metrics is not None and isinstance(ev, ObservationsEvent):
+                            metrics.mark("observations_ms")
+                            if ev.observations.omitted is None:
+                                metrics.mark("preview_data_ms")
                         is_done = isinstance(ev, DoneEvent)
                         queue.put_nowait(_Frame(serialize_sse(ev), last=is_done))
                         last_queued = last_queued or is_done
@@ -387,9 +420,21 @@ async def _event_source(
             await asyncio.sleep(10)
             queue.put_nowait(_PING)
 
-    prod_task = asyncio.create_task(produce())
-    hb_task = asyncio.create_task(heartbeat())
     async with line:
+        # A disconnect at the first frame still closes the resolve line as cancelled.
+        if accepted:
+            release = bound_release_or_none()
+            payload = {
+                "kind": "accepted",
+                "trace_id": get_trace_id(),
+                "release": release.release_id if release else None,
+            }
+            if metrics is not None:
+                metrics.mark("accepted_ms")
+            yield f"event: accepted\ndata: {json.dumps(payload)}\n\n"
+
+        prod_task = asyncio.create_task(produce())
+        hb_task = asyncio.create_task(heartbeat())
         try:
             while True:
                 frame = await queue.get()
@@ -537,10 +582,19 @@ async def resolve(
             pointer="/response_options/skip_cache",
         )
 
-    # Refresh before every generation-keyed cache lookup.
-    refresh_t0 = time.monotonic()
-    await deps.generation.refresh_if_stale()
-    refresh_ms = round((time.monotonic() - refresh_t0) * 1000)
+    if (metrics := current_metrics.get()) is not None:
+        release = bound_release_or_none()
+        metrics.fields["release_id"] = release.release_id if release else None
+    early = _accepts_sse(request) and settings().stream_accepted
+    record = ResolveRecord(parser_replay=replay_record)
+
+    async def refresh() -> None:
+        started = time.monotonic()
+        await deps.generation.refresh_if_stale()
+        record.refresh_ms = round((time.monotonic() - started) * 1000)
+
+    if not early:
+        await refresh()
 
     # A replay compares live calls, and a skip_cache request measures a first-time run, so
     # neither reads or writes the LLM memo, the extraction store, a cached response or the
@@ -567,17 +621,20 @@ async def resolve(
 
     # The soft deadline and the hard cap share this start.
     budget = request_budget(kind=body.input.kind)
-    # The skills index builds after the service starts serving. A request asking for skills
-    # before its first build finishes waits for it, for at most half the soft deadline so the
-    # pipeline keeps the rest. Past that the answer includes `skills_index_unavailable`.
-    if (
-        body.response_options is not None
-        and body.response_options.include_skills
-        and deps.skills_index is not None
-    ):
-        await deps.skills_index.ready(timeout_s=(budget.soft - time.monotonic()) / 2)
-    record = ResolveRecord(parser_replay=replay_record)
-    record.refresh_ms = refresh_ms
+
+    async def wait_for_skills() -> None:
+        # The skills index builds after the service starts serving. A request asking for skills
+        # before its first build finishes waits for it, for at most half the soft deadline so the
+        # pipeline keeps the rest. Past that the answer includes `skills_index_unavailable`.
+        if (
+            body.response_options is not None
+            and body.response_options.include_skills
+            and deps.skills_index is not None
+        ):
+            await deps.skills_index.ready(timeout_s=(budget.soft - time.monotonic()) / 2)
+
+    if not early:
+        await wait_for_skills()
     received = getattr(request.state, "received", None)
     if received is not None:
         record.pre_ms = round((time.monotonic() - received) * 1000)
@@ -594,11 +651,24 @@ async def resolve(
         }
         if replay is not None:
             headers[PARSER_ARM_HEADER] = replay.arm
+
+        # Constructing the async generator binds this request's clients. No work
+        # starts until the producer advances it after the optional first frame.
+        stream = resolve_events(
+            body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
+        )
+
+        async def after_accepted() -> AsyncGenerator[Event]:
+            async with aclosing(stream):
+                await refresh()
+                await wait_for_skills()
+                async for event in stream:
+                    yield event
+
         return StreamingResponse(
             _event_source(
-                resolve_events(
-                    body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
-                ),
+                after_accepted() if early else stream,
+                accepted=early,
                 hard_deadline=budget.hard,
                 record=record,
                 line=resolve_line(
@@ -881,6 +951,21 @@ def _build_part_memo(registrations: ExitStack, generation: GenerationProvider) -
     return memo
 
 
+async def _build_resolver() -> SharedResolver:
+    """Keep the loop free for startup I/O and release a late result on cancellation."""
+    task = asyncio.create_task(asyncio.to_thread(acquire_shared))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+
+        def discard(done: asyncio.Task[SharedResolver]) -> None:
+            if not done.cancelled() and done.exception() is None:
+                release_shared(done.result())
+
+        task.add_done_callback(discard)
+        raise
+
+
 async def _open_search_deps(
     owned: AsyncExitStack,
     registrations: ExitStack,
@@ -904,6 +989,7 @@ async def _open_search_deps(
     catalogue: CatalogueService,
     release: ReleaseService,
     conversion_catalogue: ConversionCatalogueService | None,
+    warm_before_ready: bool = False,
 ) -> SearchDeps:
     """Build missing dependencies and return the bundle. The `owned` stack closes clients in
     reverse registration order. Exit generation registrations first so refresh callbacks cannot
@@ -946,7 +1032,7 @@ async def _open_search_deps(
         # The resolver's entity pack has the served release's records, and follows each swap
         # that brings other records.
         with bound_served_release(release):
-            shared_resolvekit = acquire_shared()
+            shared_resolvekit = await _build_resolver() if warm_before_ready else acquire_shared()
         owned.callback(_logged, "EntityResolver released", release_shared, shared_resolvekit)
         owned.callback(follow_swaps(shared_resolvekit, release))
 
@@ -1379,6 +1465,7 @@ def _timed_load[T](stage: str, load: Callable[[], T]) -> T:
 
 def search_surface(
     *,
+    warm_before_ready: bool = False,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -1433,6 +1520,7 @@ def search_surface(
                     owned,
                     registrations,
                     documents=documents,
+                    warm_before_ready=warm_before_ready,
                     graph=graph,
                     resolver=resolver,
                     admission=admission,
@@ -1452,6 +1540,12 @@ def search_surface(
                     release=release,
                     conversion_catalogue=conversions if owns_conversion else None,
                 )
+                if warm_before_ready and deps.skills_index is not None:
+                    index = await deps.skills_index.ready(
+                        timeout_s=SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS
+                    )
+                    if index is None:
+                        raise RuntimeError("The first skills index is unavailable")
                 SEARCH_DEPS_SLOT.set(app, deps)
                 variable_breadth = deps.variable_breadth
                 try:

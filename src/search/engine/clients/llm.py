@@ -32,6 +32,7 @@ from pydantic import BaseModel, ValidationError
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 from search.engine.clients.loop_local import LoopLocal
 from search.engine.errors import LLMInfraError, LLMOutputRefused
 from search.engine.response_cache import Lease, ResponseCache
@@ -976,7 +977,8 @@ async def _lead[SchemaT: BaseModel](
         token = _CALL_TIMING.set(timing)
         started = asyncio.get_running_loop().time()
         try:
-            text, usage = await llm._fetch_text(prompt=prompt, config=config)
+            with timed_read("model"):
+                text, usage = await llm._fetch_text(prompt=prompt, config=config)
         except BaseException:
             await memo.abandon(lease)
             raise
@@ -1238,9 +1240,10 @@ class LLM:
         and text the schema cannot read raise ``LLMInfraError``. An answer the
         schema refuses on purpose raises ``LLMOutputRefused``.
         """
-        text, usage = await self._fetch_text(
-            prompt=prompt, config=self._resolve_config(system=system, schema=schema)
-        )
+        with timed_read("model"):
+            text, usage = await self._fetch_text(
+                prompt=prompt, config=self._resolve_config(system=system, schema=schema)
+            )
         return _parse(text, schema, model=self._model, usage=usage), usage
 
     async def _fetch_text(

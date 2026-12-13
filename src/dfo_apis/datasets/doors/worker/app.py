@@ -152,7 +152,10 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.config import request_metrics_enabled
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 
 logger = logging.getLogger(__name__)
@@ -653,6 +656,8 @@ def build_worker_app(
         return JSONResponse({"status": "requeued"}, status_code=200)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    if request_metrics_enabled():
+        app.add_middleware(RequestMetricsMiddleware)
 
     @app.post(RUN_ROUTE_PATH)
     async def run(operation_id: str, request: Request) -> JSONResponse:
@@ -727,6 +732,13 @@ def build_worker_app(
                 {"detail": f"operation {operation_id!r} is claimed by a live attempt"},
                 status_code=409,
             )
+        if (metrics := current_metrics.get()) is not None:
+            metrics.fields["submission_attempt"] = operation.submission_attempts
+            if operation.claimed_at is not None and operation.submission_attempts == 1:
+                queued = operation.reset_at or operation.created_at
+                metrics.fields["submission_to_claim_ms"] = round(
+                    (operation.claimed_at - queued).total_seconds() * 1000
+                )
         subject_id = logged_subject(operation)
         logger.info(
             "Datasets worker: claimed operation %r (subject_id=%r, kind=%s), attempt %d of %d "

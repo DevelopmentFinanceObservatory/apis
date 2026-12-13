@@ -220,6 +220,7 @@ from dfo_apis.graph.schema.node_view_models import SchemaNodeView
 from dfo_apis.graph.schema.origin_usage import OriginUsageKey, UsageOrigin, build_origin_usage
 from dfo_apis.graph.schema.schema_check import SchemaLookup, check_rows, plan_reads
 from dfo_apis.graph.schema.schema_document import (
+    Schema,
     SchemaListingTruncatedError,
     SchemaNoDfoDeclarationError,
     build_schema,
@@ -557,6 +558,11 @@ def _build_entry(
         if generation is None:
             raise
         return RefusedSchema(error=partial(SchemaNoDfoDeclarationError, exc.node_count))
+    return freeze_schema(schema)
+
+
+def freeze_schema(schema: Schema) -> FrozenSchema:
+    """Prepare identical responses and validation lookups from live and published schemas."""
     started = time.monotonic()
     document = freeze(schema.document)
     document_at = time.monotonic()

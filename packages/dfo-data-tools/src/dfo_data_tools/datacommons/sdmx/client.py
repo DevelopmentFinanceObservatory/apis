@@ -65,6 +65,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.request_metrics import ReadAttempt, timed_read
 from dfo_data_tools.platform.telemetry.timings import count
 
 _DATAFLOW_AGENCY = "DC"
@@ -884,9 +885,12 @@ class SdmxClient:
                 request_timeout = (
                     self._timeout if guard is None else min(self._timeout, guard.remaining())
                 )
-                with self._data_response(
-                    params, timeout=request_timeout, guard=guard, slot=lease
-                ) as response:
+                with (
+                    timed_read("sdmx/data") as attempt,
+                    self._data_response(
+                        params, timeout=request_timeout, guard=guard, slot=lease, attempt=attempt
+                    ) as response,
+                ):
                     if guard is not None:
                         guard.arm(response)
                     try:
@@ -916,11 +920,18 @@ class SdmxClient:
         timeout: float,
         guard: DeadlineGuard | None,
         slot: TotalSlotLease,
+        attempt: ReadAttempt | None = None,
     ) -> Generator[httpx.Response]:
         """Send one `/data` GET, hedged when the client has `hedge_after`, and close its
         response on exit. `slot` is the read's lease on its total-concurrency slot."""
 
+        sent = threading.Event()
+
         def send(timeout: float) -> httpx.Response:
+            if attempt is not None:
+                if sent.is_set():
+                    attempt.hedged = True
+                sent.set()
             request = self._client.build_request(
                 "GET",
                 _DATA_PATH,
@@ -1096,13 +1107,16 @@ class SdmxClient:
                 request_timeout = (
                     self._timeout if guard is None else min(self._timeout, guard.remaining())
                 )
-                with self._client.stream(
-                    "GET",
-                    path,
-                    params=params,
-                    headers={"Accept": _ACCEPT_AVAILABILITY_JSON},
-                    timeout=request_timeout,
-                ) as response:
+                with (
+                    timed_read("sdmx/availability"),
+                    self._client.stream(
+                        "GET",
+                        path,
+                        params=params,
+                        headers={"Accept": _ACCEPT_AVAILABILITY_JSON},
+                        timeout=request_timeout,
+                    ) as response,
+                ):
                     if guard is not None:
                         guard.arm(response)
                     try:

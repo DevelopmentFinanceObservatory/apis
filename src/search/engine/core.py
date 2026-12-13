@@ -40,6 +40,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
     get_trace_id,
@@ -356,6 +357,16 @@ def _log_resolve(
     timed_out = done.timed_out if done is not None else None
     if record.error_code == refusal.TIMEOUT_DEFAULT.code:
         timed_out = True
+    if (metrics := current_metrics.get()) is not None:
+        metrics.fields.update(
+            cache_result=record.cache,
+            problem_code=record.error_code,
+            degraded=done.degraded_leg if done is not None else None,
+            query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
+            model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+            if response is not None
+            else None,
+        )
     graph_by_phase = (
         {
             phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
