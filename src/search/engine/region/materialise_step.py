@@ -24,6 +24,8 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.what import breakdown_phrase
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.retrieve import (
     FamilyTotalAbsent,
     Materialised,
@@ -35,8 +37,6 @@ from dfo_apis.search.retrieval.retrieve import (
 from dfo_apis.search.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.closest_match import substituted_measure_fact
 from search.engine.region.grounding import (
     EntityRoles,

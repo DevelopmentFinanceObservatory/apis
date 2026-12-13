@@ -13,8 +13,10 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
-import search.engine.clients.graph_client as graph_client_module
+import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
 from dfo_apis.search.models.parts.warning_codes import _ObsProbeResult
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -25,8 +27,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions

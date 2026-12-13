@@ -13,10 +13,10 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NOTHING_TO_PROBE,
     OBSERVATIONS_PROBE_FAILED,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import plan_standard
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-from search.engine.clients.graph import Facet
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     ObsFacetFixture,

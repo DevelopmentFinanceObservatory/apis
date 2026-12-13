@@ -90,6 +90,8 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.held_back import window_held_back
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
@@ -121,8 +123,6 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.envelope import now_ms
 from search.engine.events import ObservationsEvent
 from search.engine.region.observations.dispatch import (

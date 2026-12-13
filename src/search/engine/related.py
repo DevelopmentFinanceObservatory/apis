@@ -49,10 +49,10 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 
 RELATED_GROUP_MAX_MEMBERS = 40
 RELATED_MEASURES_MAX = 5

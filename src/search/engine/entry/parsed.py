@@ -40,6 +40,8 @@ from dfo_apis.search.reading.words.role_text import (
     role_axis_for_text,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -62,8 +64,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions

@@ -78,6 +78,8 @@ from dfo_apis.search.render.observations import (
     preview_mode,
     shared_reporter,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.coverage import (
     answer_headline,
     counted_rows,
@@ -160,8 +162,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,

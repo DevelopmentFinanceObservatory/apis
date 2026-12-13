@@ -38,6 +38,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
+from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import _entities_key
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -50,7 +51,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
 from search.engine.options.options_response_cache import options_response_cache_key
 from search.engine.options.resolve import resolve_options_target

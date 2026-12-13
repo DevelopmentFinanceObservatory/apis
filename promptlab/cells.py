@@ -26,6 +26,8 @@ from dfo_apis.search.reading.model_reads.extract import (
     dates_to_request,
     extract,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, for_stage
 from dfo_apis.search.runtime.errors import EngineInputError
 from promptlab.bindmenu import MenuEntry, parse_menu, truncate_menu
@@ -41,8 +43,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import menu_five_tuple
 from promptlab.store import BindRecord, CaptureStore, CellStore, ExtractRecord, StoreError
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.core import resolve_async
 from search.eval.cases import Case, ShapeKey
 from search.eval.runner import build_request

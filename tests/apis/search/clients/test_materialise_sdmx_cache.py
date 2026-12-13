@@ -9,9 +9,9 @@ import httpx
 import pyarrow as pa
 import pytest
 
+from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

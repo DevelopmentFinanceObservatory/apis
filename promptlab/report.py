@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dfo_apis.search.retrieval.clients.graph import Detection, DetectLegs
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP, GenerationStamp
@@ -25,7 +26,6 @@ from promptlab.expectations import LegExpectation, leg_expectation
 from promptlab.graphcache import CacheMiss, GraphCache
 from promptlab.scoring import make_nomination_correctness
 from promptlab.store import CellStore, NotComplete, StoreError
-from search.engine.clients.graph import Detection, DetectLegs
 from search.eval.cases import CHECK_NAMES, Case
 
 _VERDICT_PASS = "PASS"

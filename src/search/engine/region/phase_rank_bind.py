@@ -189,6 +189,13 @@ from dfo_apis.search.reading.words.function_words import (
 from dfo_apis.search.reading.words.role_text import names_flow_parties, role_axis_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.phrases.labels import _humanize_ref
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    default_families_of,
+    family_reads,
+    family_ref,
+    house_family_rows,
+)
 from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft
 from dfo_apis.search.runtime.clients.llm import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
@@ -229,13 +236,6 @@ from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-)
-from search.engine.clients.graph import (
-    DetectedSV,
-    default_families_of,
-    family_reads,
-    family_ref,
-    house_family_rows,
 )
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 from dfo_apis.search.retrieval import facet_election
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.facet_election import (
     merge_role_candidates,
     merge_scope_candidates,
@@ -24,8 +26,6 @@ from dfo_apis.search.retrieval.facet_election import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate
 from tests.apis.search.support._role_candidates import ListedRolePairs, role_candidate
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

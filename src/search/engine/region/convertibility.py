@@ -37,6 +37,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import deflator_omissions
 from dfo_apis.search.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
 from dfo_apis.search.retrieval.rate_years import FacetKey as _FacetKey
@@ -98,7 +99,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
 )
-from search.engine.clients.graph import Facet
 from search.engine.departures import (
     conversion_period_fact,
     deflator_omission_fact,
@@ -118,8 +118,8 @@ from search.engine.unit.conversion_catalogue import ConversionCatalogue
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
+    from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
     from dfo_apis.search.retrieval.retrieve import Materialised
-    from search.engine.clients.sdmx import RoleFacetCandidate
 
 logger = logging.getLogger(__name__)
 

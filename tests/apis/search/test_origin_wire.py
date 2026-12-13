@@ -51,6 +51,12 @@ from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.clients.sdmx import (
+    LiveSdmxClient,
+    UpstreamVariableRoutedToSdmx,
+    assert_dfo_role_variables,
+)
+from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -72,12 +78,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.clients.sdmx import (
-    LiveSdmxClient,
-    UpstreamVariableRoutedToSdmx,
-    assert_dfo_role_variables,
-)
-from search.engine.clients.sdmx_cache import CachingSdmxClient
 from search.engine.core import _with_stale_catalogue_warning
 from search.engine.departures import warning_key
 from search.engine.events import ResponseEvent

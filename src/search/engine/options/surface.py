@@ -42,6 +42,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.elected_dataset import published
 from dfo_apis.search.retrieval.facet_policy import (
@@ -90,8 +92,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.facet_refusals import (
     RELEVANT_FACET_AXES,

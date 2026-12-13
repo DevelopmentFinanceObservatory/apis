@@ -28,6 +28,8 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, Qual
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
@@ -45,8 +47,6 @@ from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _build_part
 from search.engine.departures import measure_not_applied, warning_key
 from search.engine.interpret import Recall

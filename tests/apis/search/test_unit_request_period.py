@@ -11,11 +11,11 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries, served_dates
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from search.engine.clients.graph import Facet
 from search.engine.region.convertibility import unit_request_period
 from search.engine.unit.conversion import ConversionPeriod
 from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables

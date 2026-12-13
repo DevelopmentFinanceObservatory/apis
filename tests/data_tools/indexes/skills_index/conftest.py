@@ -56,7 +56,7 @@ class FakeSkillsGraph:
     `SubjectsPage.coverage` this fake builds is drawn from -- it defaults
     to `dfo_data_tools.indexes.skills_index.graph.SubjectsCoverage`, the class `build`/`expand`
     themselves import, so most tests exercise a same-class comparison.
-    Passing `search.engine.clients.graph.SubjectsCoverage` here instead
+    Passing `dfo_apis.search.retrieval.clients.graph.SubjectsCoverage` here instead
     is what a real `SkillsGraph` implementation actually hands back, and
     is the only way this suite can tell a by-value comparison in
     `build`/`expand` apart from a by-identity one.

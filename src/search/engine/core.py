@@ -55,6 +55,9 @@ from dfo_apis.search.reading.model_reads.studio_router import (
     asks_for_routing,
     routing_for,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -99,9 +102,6 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (

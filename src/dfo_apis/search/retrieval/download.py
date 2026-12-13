@@ -78,10 +78,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from dfo_apis.search.models.terms.grammar import RequestedWindow
+    from dfo_apis.search.retrieval.clients.graph import Facet
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
-    from search.engine.clients.graph import Facet
 
 
 @dataclass(frozen=True)

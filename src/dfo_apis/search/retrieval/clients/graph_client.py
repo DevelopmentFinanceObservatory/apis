@@ -27,6 +27,19 @@ from typing import Final, Self
 import cachetools
 import pydantic
 
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    Detection,
+    DetectLegs,
+    Facet,
+    SubjectsCoverage,
+    SubjectsPage,
+    _force_full_facets,
+    admit_un_candidates,
+    recall_hits,
+    settled_un,
+    stand_candidates,
+)
 from dfo_apis.search.runtime.config import USER_AGENT, SearchSettings
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import (
@@ -66,19 +79,6 @@ from dfo_data_tools.platform.generation.stamp import (
     ttu_from_stamp_key,
 )
 from dfo_data_tools.platform.runtime.request_deadline import submit_detached
-from search.engine.clients.graph import (
-    DetectedSV,
-    Detection,
-    DetectLegs,
-    Facet,
-    SubjectsCoverage,
-    SubjectsPage,
-    _force_full_facets,
-    admit_un_candidates,
-    recall_hits,
-    settled_un,
-    stand_candidates,
-)
 
 logger = logging.getLogger(__name__)
 

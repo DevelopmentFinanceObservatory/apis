@@ -44,6 +44,8 @@ from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
@@ -56,8 +58,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.envelope import now_ms
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import (

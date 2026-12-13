@@ -34,6 +34,8 @@ from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
 from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
@@ -45,8 +47,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.materialise.reads.place_scope import is_worldwide
 from dfo_data_tools.materialise.vocabulary.window import latest_period
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.facets import candidate_facet_refs
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,

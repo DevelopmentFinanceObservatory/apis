@@ -16,15 +16,15 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-import search.engine.clients.graph_client as graph_client_module
+import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
 from dfo_apis.search.families.values.bound_values import (
     MembershipAuthority,
     RoleClassWalks,
     elected_role_class_shape,
     shape_query,
 )
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
-from search.engine.clients.graph_client import LiveGraphClient
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.test_role_class_shapes import (
     DEBT_NODES,

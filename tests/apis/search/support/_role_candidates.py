@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from search.engine.clients.sdmx import RoleFacetCandidate, RoleTuple
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleTuple
 
 
 @dataclass(frozen=True)

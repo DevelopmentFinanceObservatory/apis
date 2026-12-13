@@ -26,14 +26,7 @@ from typing import Any, Protocol
 
 from pydantic import TypeAdapter
 
-from dfo_apis.search.runtime.config import settings
-from dfo_data_tools.datacommons.graph.wire.arcs import parse_arc_targets
-from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
-from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
-from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from search.engine.clients.graph import (
+from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
     DetectLegs,
@@ -44,6 +37,13 @@ from search.engine.clients.graph import (
     _force_full_facets,
     admit_legs,
 )
+from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arc_targets
+from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 _DETECTED_SVS_ADAPTER: TypeAdapter[list[DetectedSV]] = TypeAdapter(list[DetectedSV])
 

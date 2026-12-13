@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
-from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult

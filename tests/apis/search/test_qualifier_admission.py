@@ -46,6 +46,8 @@ from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -60,8 +62,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Recall

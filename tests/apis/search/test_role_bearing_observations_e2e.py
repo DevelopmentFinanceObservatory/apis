@@ -8,8 +8,8 @@ import asyncio
 import pytest
 
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.clients.graph import Facet
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply

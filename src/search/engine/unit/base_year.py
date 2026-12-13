@@ -27,10 +27,10 @@ import threading
 import weakref
 
 from dfo_apis.search.reading.words.unit_lexicon import MAX_YEAR, MIN_YEAR
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.clients.graph import EngineGraphClient
 
 BASE_YEAR_PROPERTY = "deflatorBaseYear"
 _REFRESH_PROPERTY = "lastDataRefreshDate"

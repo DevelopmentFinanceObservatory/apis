@@ -35,6 +35,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_recipe_id
@@ -60,7 +61,6 @@ from dfo_data_tools.materialise.rates.recipes import (
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.clients.graph import EngineGraphClient
 from search.engine.unit.base_year import declared_base_year
 
 logger = logging.getLogger(__name__)

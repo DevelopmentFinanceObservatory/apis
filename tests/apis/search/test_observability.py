@@ -38,10 +38,10 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import plan_standard
 from search.engine.assemble import build_no_data_part
-from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.region.result import RegionResult

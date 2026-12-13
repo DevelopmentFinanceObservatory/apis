@@ -130,6 +130,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.retrieval.retrieve import (
@@ -172,8 +174,6 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import _unbound_terms
 from search.engine.departures import WarningKey, warning_key
 from search.engine.interpret import Recall

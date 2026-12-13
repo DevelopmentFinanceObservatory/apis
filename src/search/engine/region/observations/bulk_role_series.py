@@ -62,6 +62,13 @@ from dfo_apis.search.render.observations import (
     role_bulk_order,
     role_bulk_shown,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import (
+    EngineSdmxClient,
+    RoleTimePeriod,
+    RoleTuple,
+    official_role_series,
+)
 from dfo_apis.search.retrieval.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.facet_election import (
     RoleBulkCandidate,
@@ -94,13 +101,6 @@ from dfo_data_tools.materialise.frames.facet_collapse import (
     keep_mask,
 )
 from dfo_data_tools.materialise.vocabulary.window import latest_period
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import (
-    EngineSdmxClient,
-    RoleTimePeriod,
-    RoleTuple,
-    official_role_series,
-)
 from search.engine.region.facets import candidate_facet_refs
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,

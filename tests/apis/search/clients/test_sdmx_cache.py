@@ -8,11 +8,11 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx_cache import CachingSdmxClient
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 
 pytestmark = pytest.mark.usefixtures(
@@ -650,7 +650,7 @@ def test_cache_refuses_exactly_what_the_live_client_refuses():
     """Live, cached, and uncached clients reject each empty input before HTTP."""
     import httpx
 
-    from search.engine.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 
     def handler(request: httpx.Request) -> httpx.Response:
         pytest.fail(f"a refused call reached the wire: {request.url}")
@@ -706,7 +706,7 @@ def test_cache_refuses_a_duplicate_variable_that_the_live_client_refuses():
     """#850 requires duplicate variables to raise before HTTP with either cache setting."""
     import httpx
 
-    from search.engine.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 
     def handler(request: httpx.Request) -> httpx.Response:
         pytest.fail(f"a refused call reached the wire: {request.url}")

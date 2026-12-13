@@ -28,9 +28,9 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.clients.graph import Facet
 from search.engine.region.promote_bindings import _covered_by_posted_binding
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

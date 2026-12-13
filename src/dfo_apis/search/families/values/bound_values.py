@@ -194,6 +194,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.models.terms.grammar import Slot, TimeWindow
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -203,7 +204,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
     from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.clients.graph import EngineGraphClient
 
 logger = logging.getLogger(__name__)
 

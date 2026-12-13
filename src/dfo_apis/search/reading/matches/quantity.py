@@ -56,7 +56,7 @@ from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 
 if TYPE_CHECKING:
-    from search.engine.clients.graph import EngineGraphClient
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 
 type NormalisationClass = Literal["level", "other", "series", "per_person", "per_area", "unknown"]
 type NamedNormalisation = QuantityForm

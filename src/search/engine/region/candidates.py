@@ -54,6 +54,8 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
@@ -72,8 +74,6 @@ from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source

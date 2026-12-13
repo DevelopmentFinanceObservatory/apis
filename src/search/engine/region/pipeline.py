@@ -48,6 +48,8 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
@@ -106,8 +108,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
-from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (
     dataset_defaulted,
     measure_shown_instead,

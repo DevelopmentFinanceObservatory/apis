@@ -50,6 +50,9 @@ from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.derive import derive_shapes, member_group_class
 from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_apis.search.retrieval.standard import (
@@ -85,9 +88,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import MultiValuedCons
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region import phase_place_materialise
 from search.engine.region import state as region_state
 from search.engine.region.alternate_guard import AlternateJudge, query_pins

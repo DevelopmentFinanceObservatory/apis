@@ -51,6 +51,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import observation_settings
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from dfo_apis.search.retrieval.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import (
@@ -89,8 +91,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import Event

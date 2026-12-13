@@ -42,6 +42,8 @@ from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
@@ -60,8 +62,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import Event, HeldEvents
 from search.engine.interpret import Detected
 from search.engine.options.population_memo import OptionsPopulationMemo

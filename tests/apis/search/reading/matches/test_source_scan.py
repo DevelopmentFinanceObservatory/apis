@@ -73,6 +73,7 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractionResult,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
+from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import FixedAgreement
@@ -96,7 +97,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.conjoin import combine_regions
 from search.engine.core import resolve_events
 from search.engine.entry import raw_text

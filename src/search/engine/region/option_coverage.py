@@ -71,6 +71,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import facet_value_label
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.download import coverage_kept_years, series_rows
 from dfo_apis.search.retrieval.elected_dataset import (
     NO_DATASETS,
@@ -120,8 +122,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe

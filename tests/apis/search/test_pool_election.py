@@ -30,13 +30,13 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
-from search.engine.clients.graph import DetectedSV, Detection
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates

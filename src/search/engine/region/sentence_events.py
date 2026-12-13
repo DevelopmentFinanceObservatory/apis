@@ -44,10 +44,10 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.phrases.labels import _humanize_ref
 from dfo_apis.search.render.tokens import plan_tokens
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption
 from dfo_data_tools.indexes.code_index.views.members import datasets_carry
-from search.engine.clients.graph import EngineGraphClient
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.spec_build import build_shape_model
 

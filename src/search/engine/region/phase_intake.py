@@ -15,6 +15,11 @@ from dfo_apis.search.families.shape import ShapeDraft, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    force_full_facets,
+    with_entry_basis_siblings,
+)
 from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -42,7 +47,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipP
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.interpret import Recall, recall
 from search.engine.region.party_aliases import bound_party_spans

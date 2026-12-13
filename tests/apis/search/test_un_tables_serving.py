@@ -23,6 +23,9 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.retrieval.standard import (
     Candidates,
@@ -35,9 +38,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.reads import default_presence, place_scope
-from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from search.engine.region import availability, candidate_collapse, phase_place_materialise
 from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.pipeline import resolve_variable

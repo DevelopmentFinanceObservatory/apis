@@ -23,6 +23,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
@@ -67,11 +68,11 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 )
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
-from search.engine.clients.graph import EngineGraphClient, Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_apis.search.retrieval.retrieve import (
         BoundValuesUnrealisable,
         Materialised,
@@ -84,7 +85,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.clients.sdmx import EngineSdmxClient
 
 logger = logging.getLogger(__name__)
 

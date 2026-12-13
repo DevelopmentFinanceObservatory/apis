@@ -21,11 +21,11 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
 from search.engine.region import candidate_grounding as candidate_grounding_module
 from search.engine.region import candidates as candidates_module

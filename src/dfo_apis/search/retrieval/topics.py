@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, stand_in
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import walk_topics
-from search.engine.clients.graph import EngineGraphClient, stand_in
 
 
 def is_topic_candidate(sv_dcid: str, sv_type: str | None) -> bool:

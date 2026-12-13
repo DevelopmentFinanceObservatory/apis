@@ -78,6 +78,7 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
 from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_denominator
 from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.derive import derive_shapes
 from dfo_apis.search.retrieval.retrieve import NoDataDraft
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
@@ -101,7 +102,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout, interpret
-from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text as raw_text_entry

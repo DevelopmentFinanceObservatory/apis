@@ -61,6 +61,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.elected_dataset import elected_datasets
 from dfo_apis.search.retrieval.read_plan import ReadPlan, plan_probes
 from dfo_apis.search.retrieval.retrieve import Materialised, MemberPopulation
@@ -74,7 +75,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,

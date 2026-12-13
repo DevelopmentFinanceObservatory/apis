@@ -13,9 +13,9 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import plan_standard
-from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.region.pipeline import resolve_variable
 from search.engine.spec_build import build_shape_model

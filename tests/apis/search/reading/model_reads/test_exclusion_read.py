@@ -38,6 +38,8 @@ from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     UNCOUNTED_CALLS,
@@ -49,8 +51,6 @@ from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry import raw_text
 from search.engine.region import phase_election
 from search.engine.region.requirements import excluded_run, judge, met_measure_phrases

@@ -35,6 +35,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval import read_plan
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.role_resolve import _role_plan
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -58,7 +59,6 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine import spec_build
-from search.engine.clients.graph import Facet
 from search.engine.facet_refusals import candidate_facet_refusal
 from search.engine.region.resubmit_request import pinned_provenance_scope
 from tests.apis.search.support import _answer_invariants_world as world_module

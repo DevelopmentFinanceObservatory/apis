@@ -53,6 +53,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import ReadPlan
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -65,8 +67,6 @@ from dfo_data_tools.materialise.run.finish import (
     deflator_projected_examples,
     deflator_projected_warning,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import ObservationsEvent
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import (

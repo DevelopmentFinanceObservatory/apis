@@ -30,6 +30,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.models.spec.options import SlotOption, SlotOptions
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from dfo_apis.search.retrieval.elected_dataset import (
     NO_DATASETS,
     ElectedDatasets,
@@ -67,13 +68,13 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
     dominates_constraint_keys,
 )
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
-from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import SlotBindingDraft
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
     from dfo_apis.search.retrieval.retrieve import (
         FamilyTotalAbsent,
         Materialised,
@@ -82,7 +83,6 @@ if TYPE_CHECKING:
         NoDataDraft,
     )
     from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.clients.graph import EngineGraphClient, Facet
 
 # SV, its facets, and positive probe entities (None for single-entity probes).
 type _ConfirmedMember = tuple[str, list[Facet], set[str] | None]
@@ -1860,11 +1860,11 @@ def standard_option_coverage(
     uncounted. Without `pick_members` an option is probed over every member including its
     value, and includes coverage alone.
     """
-    from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
-    from dfo_apis.search.retrieval.download import pair_extent
-    from search.engine.clients.materialise_bridge import (
+    from dfo_apis.search.retrieval.clients.materialise_bridge import (
         observation_facets_via_materialise,
     )
+    from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
+    from dfo_apis.search.retrieval.download import pair_extent
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 

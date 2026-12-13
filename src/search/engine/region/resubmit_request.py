@@ -66,6 +66,7 @@ from dfo_apis.search.models.terms.vocab import (
     ValueKind,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
@@ -98,7 +99,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.facets import facet_axis_value
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.region.facets import (
     _facet_source_dcid,
     binding_admits_value,

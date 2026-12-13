@@ -55,6 +55,14 @@ from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, L
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    EngineGraphClient,
+    Facet,
+    family_ref,
+    with_entry_basis_siblings,
+    with_rival_families,
+)
 from dfo_apis.search.scope.sources import (
     AmbiguousSource,
     SourceReference,
@@ -74,14 +82,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_wording
-from search.engine.clients.graph import (
-    DetectedSV,
-    EngineGraphClient,
-    Facet,
-    family_ref,
-    with_entry_basis_siblings,
-    with_rival_families,
-)
 from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
 from search.engine.entry import raw_text

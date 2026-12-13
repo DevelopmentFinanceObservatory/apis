@@ -29,6 +29,7 @@ from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval import derive
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.runtime import degraded_reads
 from dfo_apis.search.runtime.config import settings
@@ -57,7 +58,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.clients.graph import EngineGraphClient
 from search.engine.region import convertibility, grounding, related_read
 from search.engine.region import phase_place_materialise as materialise
 from search.engine.region import state as region_state

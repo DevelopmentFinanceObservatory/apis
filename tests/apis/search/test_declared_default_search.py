@@ -12,12 +12,12 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.materialise.facets.candidates import FACET_AXES
 from promptlab.graphcache import GraphCache
-from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search import test_measure_election_inapplicable_slots as measure_election

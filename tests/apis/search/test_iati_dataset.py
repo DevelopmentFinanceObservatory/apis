@@ -53,6 +53,11 @@ from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedItem, Sou
 from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity, Extraction
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
+from dfo_apis.search.retrieval.clients.graph import (
+    DetectedSV,
+    late_families_of,
+    with_rival_families,
+)
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -95,7 +100,6 @@ from dfo_data_tools.materialise.output.reshape import (
 )
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine import response_cache_flow
-from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.departures import (

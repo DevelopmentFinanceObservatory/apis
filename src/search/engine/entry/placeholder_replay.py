@@ -42,6 +42,8 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitNotResolved,
     bind_unit_text,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
@@ -51,8 +53,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry.dataset_entries import resolve_parsed_entries
 from search.engine.entry.parsed import interpret_parts
 from search.engine.options.population_memo import OptionsPopulationMemo

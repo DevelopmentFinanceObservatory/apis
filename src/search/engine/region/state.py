@@ -120,6 +120,8 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import ReadPlan, minimal_constraint_svs
 from dfo_apis.search.retrieval.retrieve import (
     FamilyTotalAbsent,
@@ -154,8 +156,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (
     WarningKey,
     measure_not_applied,

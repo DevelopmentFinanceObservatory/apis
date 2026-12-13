@@ -10,17 +10,17 @@ import time
 import httpx
 import pytest
 
-import search.engine.clients.materialise_bridge as materialise_bridge
+import dfo_apis.search.retrieval.clients.materialise_bridge as materialise_bridge
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.materialise_bridge import (
+    build_materialise_sdmx_client,
+    observation_facets_via_materialise,
+)
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.materialise_bridge import (
-    build_materialise_sdmx_client,
-    observation_facets_via_materialise,
-)
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(
@@ -164,7 +164,7 @@ class TestBuildMaterialiseSdmxClient:
 
 def test_live_sdmx_client_and_materialise_client_share_one_semaphore():
     # The two clients must share one semaphore to enforce the process-wide GET cap.
-    from search.engine.clients.sdmx import SDMX_TOTAL_SEMAPHORE, LiveSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import SDMX_TOTAL_SEMAPHORE, LiveSdmxClient
 
     live = LiveSdmxClient()
     materialise_client = build_materialise_sdmx_client()
@@ -502,8 +502,8 @@ def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_or
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
     the default alike: the cap is reachable, and no GET is admitted past it."""
+    from dfo_apis.search.retrieval.clients.sdmx import total_slots
     from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
-    from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)
     left = [GetClaim(waited=True) for _ in range(total)]
@@ -527,7 +527,7 @@ def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_or
 def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
     """GETs under no claim take every ordinary slot, and that is never fewer than one chunked
     call's width."""
-    from search.engine.clients.sdmx import total_slots
+    from dfo_apis.search.retrieval.clients.sdmx import total_slots
 
     chunk = 8
     slots = total_slots(total, chunk)
@@ -542,9 +542,9 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
 def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
     """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
     free, and a GET a caller waits on still gets a slot."""
+    from dfo_apis.search.retrieval.clients.sdmx import total_slots
     from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
     from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
-    from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)
     taken = 0

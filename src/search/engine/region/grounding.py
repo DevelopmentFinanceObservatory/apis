@@ -81,6 +81,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.observations import provenance_refs
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.coverage import citable_source_ids
 from dfo_apis.search.retrieval.elected_dataset import elected_datasets
 from dfo_apis.search.retrieval.standard import (
@@ -110,8 +112,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
     role_key_axis,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,

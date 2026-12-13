@@ -25,6 +25,7 @@ from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_re
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.held_back import held_back, held_runs
 from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries, plan_standard
@@ -33,7 +34,6 @@ from dfo_apis.search.retrieval.role_resolve import _zero_observation_carrier
 from dfo_apis.search.retrieval.standard import _newest_year_ahead, _no_data_in_years
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
 from search.engine.departures import DepartureFact
 from search.engine.region import phase_answer

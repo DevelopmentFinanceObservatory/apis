@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph import transport
-from search.engine.clients.graph_client import LiveGraphClient
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

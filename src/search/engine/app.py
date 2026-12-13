@@ -78,6 +78,11 @@ from dfo_apis.search.models.spec.scope import (
     TextOrigin,
 )
 from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
+from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM, SupportsLLM, build_memo
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
@@ -164,11 +169,6 @@ from search.catalogue.response import (
 )
 from search.catalogue.service import search_catalogue_service
 from search.engine.capabilities import SearchCapabilities, build_capabilities
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
-from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
-from search.engine.clients.sdmx_cache import CachingSdmxClient
 from search.engine.codes import CODE_CATALOG, SEARCH_CODE_CATALOGUE
 from search.engine.core import (
     ResolveRecord,

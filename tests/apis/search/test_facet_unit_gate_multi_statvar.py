@@ -24,6 +24,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -32,7 +33,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.clients.graph import Facet
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable

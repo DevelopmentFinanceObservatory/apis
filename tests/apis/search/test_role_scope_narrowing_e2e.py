@@ -10,11 +10,11 @@ import pytest
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.engine.clients.graph import Facet
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply

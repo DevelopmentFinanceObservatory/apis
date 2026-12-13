@@ -160,7 +160,7 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
     `LiveGraphClient` cache key matches and no duplicate POST is issued. Recording
     starts at `materialise()` to exclude the earlier existence-only probe.
     """
-    from search.engine.clients.graph import _force_full_facets
+    from dfo_apis.search.retrieval.clients.graph import _force_full_facets
     from search.engine.region import related_read
     from search.engine.related import NO_RELATED
 

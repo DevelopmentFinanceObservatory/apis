@@ -55,10 +55,10 @@ from dfo_apis.search.render.facts.departure_fact import (
     ordered_facts,
 )
 from dfo_apis.search.render.facts.words import content_words
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import WindowGap, data_years, plan_standard, served_dates
 from search.engine.assemble import build_no_data_part, part_departure_facts
-from search.engine.clients.graph import Facet
 from search.engine.departures import (
     breakdown_not_applied,
     exclusion_not_applied,

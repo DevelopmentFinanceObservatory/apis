@@ -33,6 +33,8 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     observation_settings,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import official_role_series
 from dfo_apis.search.retrieval.facet_election import (
     merge_role_candidates,
     rank_role_candidates,
@@ -48,8 +50,6 @@ from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import official_role_series
 from search.engine.region.facets import facet_admitted
 from search.engine.region.observations import bulk_role_series
 from search.engine.region.observations import fetch as region_fetch

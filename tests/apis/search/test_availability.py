@@ -25,13 +25,13 @@ from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLA
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_apis.search.retrieval.standard import standard_resolve
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from search.engine.clients.graph import EngineGraphClient
 from search.engine.region import availability
 from search.engine.region.availability import (
     _subject_has_data,

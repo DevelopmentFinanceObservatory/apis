@@ -27,6 +27,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.rate_years import request_rate_years
@@ -47,7 +48,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     resolve_recipe,
 )
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.unit.base_year import TABLE_PROVENANCES

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from pydantic import BaseModel
 
 from dfo_apis.search.families.series.facts import _dcids_for
+from dfo_apis.search.retrieval.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     dedup_wire_arcs,
@@ -31,7 +32,6 @@ from dfo_data_tools.datacommons.graph.wire.records import (
     ArcTarget,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from tests.apis.search.support._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
@@ -848,8 +848,8 @@ def main() -> None:
     import argparse
 
     from dfo_apis.search.models.doors.request import ResolveRequest
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.runtime.clients.llm import LLM
-    from search.engine.clients.graph_client import LiveGraphClient
     from search.eval.cases import load_case_files
     from search.eval.live_clients import bind_run_catalogue
     from search.eval.runner import build_request
@@ -925,7 +925,7 @@ def main() -> None:
     )
     rec_llm = _RecordingLLM(live_llm, llm_store)
 
-    from search.engine.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 
     live_sdmx = LiveSdmxClient()
     rec_sdmx = _RecordingSdmx(live_sdmx, sdmx_obs_store, sdmx_availability_store)

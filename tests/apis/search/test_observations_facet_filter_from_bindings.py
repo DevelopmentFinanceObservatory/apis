@@ -10,7 +10,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from search.engine.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.graph import Facet
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from tests.fixtures import FakeGraph
 

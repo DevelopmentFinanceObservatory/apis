@@ -43,6 +43,7 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataGate,
     NoDataReason,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.elected_dataset import elected_datasets, published
 from dfo_apis.search.retrieval.read_plan import plan_probes, serves_nothing
 from dfo_apis.search.retrieval.retrieve import Materialised
@@ -63,7 +64,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
 )
-from search.engine.clients.graph import Facet
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs

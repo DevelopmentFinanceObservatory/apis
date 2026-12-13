@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import PairPlan, PlanSeries
-from search.engine.clients.graph import Facet
 from search.engine.region.bound_unit_gate import (
     UnitEvidence,
     bound_unit_gate_reason,

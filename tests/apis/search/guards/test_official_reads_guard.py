@@ -4,7 +4,7 @@ cannot skip the rule that a private donor is no member of an official-finance do
 
 A read is a call of `.data(`, `.stream_data_batches(` or `.role_series(`. Each listed site
 either filters its rows (`dfo_data_tools.materialise.frames.observation_rows.official_rows`,
-`search.engine.clients.sdmx.official_role_series`), reads no donor role, or is a client layer
+`dfo_apis.search.retrieval.clients.sdmx.official_role_series`), reads no donor role, or is a client layer
 that a filtered caller wraps. A new site fails this test until it is reviewed and listed.
 """
 
@@ -39,9 +39,9 @@ _SITES = {
     ),
     # Client layers: `EngineSdmxClient.role_series` and `subject_observations` (the subject
     # role alone), the role-series cache, and the stream caches that wrap the mint's client.
-    ("src/search/engine/clients/sdmx.py", "data"),
-    ("src/search/engine/clients/sdmx_cache.py", "role_series"),
-    ("src/search/engine/clients/materialise_sdmx_cache.py", "stream_data_batches"),
+    ("src/dfo_apis/search/retrieval/clients/sdmx.py", "data"),
+    ("src/dfo_apis/search/retrieval/clients/sdmx_cache.py", "role_series"),
+    ("src/dfo_apis/search/retrieval/clients/materialise_sdmx_cache.py", "stream_data_batches"),
     ("src/search/engine/region/observations/bulk_pair_reads.py", "stream_data_batches"),
     # Search's preview read, wrapped in `official_role_series`.
     ("src/search/engine/region/observations/bulk_role_series.py", "role_series"),

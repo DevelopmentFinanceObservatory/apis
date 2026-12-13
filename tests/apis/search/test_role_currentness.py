@@ -8,13 +8,13 @@ import pytest
 from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.clients.graph import Facet
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,

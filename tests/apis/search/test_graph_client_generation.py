@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine.clients.graph_client import LiveGraphClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 pytestmark = pytest.mark.usefixtures(

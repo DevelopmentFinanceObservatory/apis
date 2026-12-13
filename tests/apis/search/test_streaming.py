@@ -59,6 +59,7 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractionResult,
 )
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
     EngineInputError,
@@ -71,7 +72,6 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from search.engine.app import _ENVELOPE, classify_search_exception
-from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async, resolve_events
 from search.engine.events import (
     DoneEvent,

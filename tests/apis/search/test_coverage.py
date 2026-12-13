@@ -12,6 +12,8 @@ from dfo_apis.search.models.spec.coverage import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.coverage import (
     MEMBER_VARIABLES_LABEL,
     CoverageForm,
@@ -31,8 +33,6 @@ from dfo_apis.search.retrieval.read_plan import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import dimensions_of
 from tests.apis.search.support._role_candidates import role_candidate

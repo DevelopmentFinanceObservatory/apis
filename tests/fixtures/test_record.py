@@ -8,9 +8,9 @@ from collections.abc import Sequence
 import pytest
 
 import tests.fixtures.record as record
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.materialise.reads.provenance_doc import PROVENANCE_NAME_PROPERTIES
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.eval.cases import Case, validate_case
 from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, facet_from_dict, parse_role_tuple
@@ -1646,9 +1646,9 @@ def test_a_case_whose_every_attempt_fails_stops_the_run_before_any_fixture_is_wr
 ):
     """A recording that cannot resolve a case exits non-zero, names the case and its last
     error, and writes no fixture file, so a broken recorder cannot pass for a clean one."""
+    import dfo_apis.search.retrieval.clients.graph_client as graph_client
+    import dfo_apis.search.retrieval.clients.sdmx as sdmx
     import dfo_apis.search.runtime.clients.llm as llm
-    import search.engine.clients.graph_client as graph_client
-    import search.engine.clients.sdmx as sdmx
     import search.engine.core as core
     import search.eval.live_clients as live_clients
 

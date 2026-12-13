@@ -4,11 +4,11 @@ from dataclasses import dataclass
 
 import pytest
 
-import search.engine.clients.graph_client as graph_client_module
+import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.refs import confirm_dcids_present
 
 pytestmark = pytest.mark.usefixtures(

@@ -23,25 +23,25 @@ from dfo_apis.search.binding.bind import SlotBindingDraft
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.models.spec.coverage import Coverage, Headline
 from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import preview_years
 from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
 from dfo_apis.search.retrieval.standard import FacetBatch, standard_resolve
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.models.terms.identity import IdentityFacetBinding
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
     from dfo_apis.search.retrieval.coverage import CoverageForm
     from dfo_apis.search.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from dfo_apis.search.retrieval.role_scope import DiscoveredScope
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-    from search.engine.clients.sdmx import RoleFacetCandidate
 
 logger = logging.getLogger(__name__)
 

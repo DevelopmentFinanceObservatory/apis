@@ -74,6 +74,7 @@ from dfo_apis.search.reading.words.role_text import every_member_axis, every_mem
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.retrieve import MemberPopulation
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
@@ -82,7 +83,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.clients.graph import Facet
 from search.engine.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,

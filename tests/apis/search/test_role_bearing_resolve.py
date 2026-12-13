@@ -10,6 +10,7 @@ from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from dfo_apis.search.retrieval.role_resolve import graph_confirm_resolve
 from dfo_apis.search.scope.state import ScopeState
@@ -18,7 +19,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.state import _elected_stat_vars
 from tests.apis.search.support._builders import bound_place

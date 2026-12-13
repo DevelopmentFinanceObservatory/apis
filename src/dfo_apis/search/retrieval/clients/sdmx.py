@@ -26,6 +26,7 @@ from typing import Literal, Protocol, runtime_checkable
 import httpx
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
@@ -64,7 +65,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO, UN_ID_PREFIX
 from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.engine.clients.graph import Facet
 
 # A role_tuple is the sorted tuple of (role, dcid) pairs a row's role_values
 # included. It is the same shape role_series keys its return dict by, and

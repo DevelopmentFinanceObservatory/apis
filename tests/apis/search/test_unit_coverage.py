@@ -20,6 +20,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval import read_plan
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage, answer_headline
 from dfo_apis.search.retrieval.facet_election import RoleBulkCandidate
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
@@ -50,8 +52,6 @@ from dfo_data_tools.materialise.run.request import (
     PreviewResult,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.region import convertibility
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
 from search.engine.region.convertibility import UnitCoverage, convertible_answer, unit_coverage

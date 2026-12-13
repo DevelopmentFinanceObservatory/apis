@@ -101,6 +101,13 @@ from dfo_apis.search.reading.words.unit_text import (
     bind_unit_text,
 )
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.retrieval.clients.graph import (
+    EngineGraphClient,
+    Facet,
+    _force_full_facets,
+    force_full_facets,
+)
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.retrieve import (
     BoundValuesUnrealisable,
     Materialised,
@@ -138,13 +145,6 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
-from search.engine.clients.graph import (
-    EngineGraphClient,
-    Facet,
-    _force_full_facets,
-    force_full_facets,
-)
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.interpret import PinnedResolved, Recall

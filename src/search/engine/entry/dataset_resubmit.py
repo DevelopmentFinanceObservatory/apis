@@ -139,6 +139,8 @@ from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -172,8 +174,6 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.codes import CODE_CATALOG
 from search.engine.conjoin import assemble_region
 from search.engine.departures import warning_key

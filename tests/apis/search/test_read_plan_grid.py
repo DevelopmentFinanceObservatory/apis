@@ -45,13 +45,13 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.read_plan import PairPlan
 from dfo_apis.search.retrieval.retrieve import Materialised, materialise
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.clients.graph import Facet
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import _build_observations

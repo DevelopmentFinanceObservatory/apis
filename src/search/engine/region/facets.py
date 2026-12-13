@@ -42,6 +42,7 @@ from dfo_apis.search.render.observations import (
     currency_unit_ref,
     series_facet_map,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.coverage import (
     answer_coverage,
     answer_headline,
@@ -66,7 +67,6 @@ from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
-from search.engine.clients.graph import Facet
 from search.engine.region.result import FacetAxisFilter
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 

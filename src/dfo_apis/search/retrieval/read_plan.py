@@ -55,6 +55,7 @@ from dfo_apis.search.models.terms.scope_window import role_read_years
 from dfo_apis.search.reading.model_reads import extract as _extract
 from dfo_apis.search.reading.model_reads.extract import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.elected_dataset import (
     elected_datasets,
     provenance_axis,
@@ -92,18 +93,17 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.facets.group_facets import elect_probes, is_populated
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
-from search.engine.clients.graph import Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleTuple
     from dfo_apis.search.retrieval.facet_policy import DeclaredPolicies
     from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
     from dfo_data_tools.materialise.facets.held_runs import HeldRun
-    from search.engine.clients.sdmx import RoleFacetCandidate, RoleTuple
 
 type PlanYears = CoverageYears
 """The years a preview reads: a year range, `"latest"` for the read's one latest period

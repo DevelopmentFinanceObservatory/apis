@@ -28,16 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     read_by_vocabulary,
 )
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
-from dfo_apis.search.retrieval.topics import is_topic_candidate
-from dfo_apis.search.runtime.config import settings
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.code_index.model.types import CodeRow
-from dfo_data_tools.indexes.code_index.tokens import word_tokens
-from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import Resolution, Resolved
-from search.engine.clients.graph import (
+from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
     EngineGraphClient,
@@ -47,6 +38,15 @@ from search.engine.clients.graph import (
     stand_in,
     with_reading_families,
 )
+from dfo_apis.search.retrieval.topics import is_topic_candidate
+from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution, Resolved
 
 logger = logging.getLogger(__name__)
 

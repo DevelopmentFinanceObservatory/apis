@@ -18,11 +18,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetValueAbsent,
 )
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import BulkPlan
-from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.region.facets import FacetAdmission
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from tests.apis.search.support._harness import lead_selected

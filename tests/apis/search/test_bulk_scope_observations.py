@@ -33,6 +33,8 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -41,8 +43,6 @@ from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.region.facets import _resolved_facets
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions

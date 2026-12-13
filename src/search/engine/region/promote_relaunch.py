@@ -27,12 +27,12 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewReader

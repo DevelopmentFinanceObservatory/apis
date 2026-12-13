@@ -30,8 +30,8 @@ from dfo_data_tools.materialise.reads.place_scope import (
 )
 
 if TYPE_CHECKING:
-    from search.engine.clients.graph import EngineGraphClient
-    from search.engine.clients.sdmx import EngineSdmxClient
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 
 logger = logging.getLogger(__name__)
 

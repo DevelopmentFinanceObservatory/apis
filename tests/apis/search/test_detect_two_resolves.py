@@ -17,15 +17,15 @@ import pytest
 import dfo_data_tools.datacommons.graph.client as dc_graph_client
 import dfo_data_tools.datacommons.graph.reads.node_arcs as dc_graph_node_arcs
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.retrieval.clients import graph_client
+from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
+from dfo_apis.search.retrieval.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
-from search.engine.clients import graph_client
-from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
-from search.engine.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
 from search.engine.response_cache_keys import is_storable
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

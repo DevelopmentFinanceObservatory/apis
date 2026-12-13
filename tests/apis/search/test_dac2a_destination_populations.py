@@ -52,6 +52,7 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.retrieval import role_resolve
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider
@@ -67,7 +68,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.clients.graph import Facet
 from search.engine.events import ObservationsEvent
 from search.engine.region import (
     candidates,

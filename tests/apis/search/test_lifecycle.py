@@ -14,12 +14,14 @@ from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
 
 import dfo_apis.search as dfo_apis_search_package
+import dfo_apis.search.retrieval.clients.graph_client as graph_module
 import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search as search_package
-import search.engine.clients.graph_client as graph_module
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.entity_resolution.shared import release_shared
@@ -27,8 +29,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app, search_surface
 from search.engine.assemble import build_unsupported_part
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition

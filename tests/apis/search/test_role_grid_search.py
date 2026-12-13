@@ -145,8 +145,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.clients.graph import EngineGraphClient
 
 _SAMPLED_SLOTS = 2
 # An index population of more rows than this is asked naming its dataset only.

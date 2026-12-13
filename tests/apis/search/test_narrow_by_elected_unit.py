@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import BulkPlan
-from search.engine.clients.graph import Facet
 from search.engine.region.facets import (
     FacetAdmission,
     FacetsBySvRequiredError,

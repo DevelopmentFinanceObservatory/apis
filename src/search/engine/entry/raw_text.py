@@ -116,6 +116,8 @@ from dfo_apis.search.reading.words.unit_text import names_price_basis, names_uni
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm import (
     UNCOUNTED_CALLS,
@@ -159,8 +161,6 @@ from search.engine.assemble import (
     skills_index_unavailable_warning,
     unapplied_qualifier_warnings,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
 from search.engine.departures import (
     WarningKey,

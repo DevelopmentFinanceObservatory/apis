@@ -16,8 +16,8 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import GraphInfraError
-from search.engine.clients.graph import Facet
 from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

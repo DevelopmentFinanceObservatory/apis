@@ -9,9 +9,9 @@ import json
 
 import pytest
 
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from search.engine.clients.graph_client import LiveGraphClient
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

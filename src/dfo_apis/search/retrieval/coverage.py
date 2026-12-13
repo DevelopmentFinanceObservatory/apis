@@ -46,6 +46,7 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
@@ -71,7 +72,6 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RECIPIENT_COLUMN,
     VARIABLE_COLUMN,
 )
-from search.engine.clients.graph import Facet
 
 if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.extract import DateRequest

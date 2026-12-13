@@ -9,11 +9,11 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_and_await
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from search.engine.clients.graph import EngineGraphClient
 from search.engine.conjoin import combine_regions
 from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.entry.params import EntryParams

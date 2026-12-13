@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.retrieval.clients.graph import Facet
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 from dfo_apis.search.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
@@ -60,12 +62,11 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis, axis_for_role
-from search.engine.clients.graph import Facet
-from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.retrieval.clients.sdmx import RoleTuple
     from dfo_apis.search.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
@@ -75,7 +76,6 @@ if TYPE_CHECKING:
     )
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from search.engine.clients.sdmx import RoleTuple
 
 logger = logging.getLogger(__name__)
 

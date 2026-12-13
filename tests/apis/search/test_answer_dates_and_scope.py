@@ -48,6 +48,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.coverage import CoverageForm, scope_members
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.read_plan import (
@@ -60,7 +61,6 @@ from dfo_apis.search.retrieval.read_plan import (
 from dfo_apis.search.retrieval.retrieve import Materialised
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

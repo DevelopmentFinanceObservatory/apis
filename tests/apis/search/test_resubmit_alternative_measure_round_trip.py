@@ -11,8 +11,8 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.clients.graph import Facet
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (

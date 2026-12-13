@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.retrieval import read_plan
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.rate_years import (
@@ -60,7 +61,6 @@ from dfo_data_tools.materialise.facets.selection import (
 )
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
-from search.engine.clients.graph import Facet
 from search.engine.region.convertibility import _reads_tables, facet_selections
 from search.engine.unit.conversion import (
     UNDECIDED,

@@ -691,13 +691,13 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
     from dfo_apis.search.runtime.config import settings as engine_settings
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-    from search.engine.clients.graph_client import LiveGraphClient
-    from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
-    from search.engine.clients.sdmx import LiveSdmxClient
     from search.engine.core import resolve_async
 
     with ExitStack() as stack:

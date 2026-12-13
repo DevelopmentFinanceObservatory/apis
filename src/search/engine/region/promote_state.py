@@ -56,6 +56,8 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.unit_text import RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.read_plan import ReadPlan
 from dfo_apis.search.retrieval.retrieve import (
     Materialised,
@@ -69,8 +71,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import WarningKey, warning_key
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext

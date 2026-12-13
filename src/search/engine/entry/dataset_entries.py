@@ -34,6 +34,8 @@ from dfo_apis.search.models.parts.assumption import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import (
     _cancel_trailing_tasks,
     _gather_cancelling_siblings,
@@ -56,8 +58,6 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.options.population_memo import OptionsPopulationMemo

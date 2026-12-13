@@ -25,6 +25,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.coverage import (
     CoverageForm,
     answer_coverage,
@@ -41,7 +42,6 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.clients.graph import Facet
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

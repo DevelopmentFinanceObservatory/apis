@@ -32,13 +32,13 @@ from dfo_apis.search.reading.model_reads.extract import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.retrieve import Materialised, materialise
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
-from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult

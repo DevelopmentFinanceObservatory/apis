@@ -23,6 +23,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval import role_resolve
+from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
 from dfo_apis.search.retrieval.read_plan import (
     BulkPlan,
@@ -52,7 +53,6 @@ from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
