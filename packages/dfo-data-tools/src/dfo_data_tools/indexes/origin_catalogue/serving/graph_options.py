@@ -87,6 +87,7 @@ class GraphClientOptions(TypedDict, total=False):
     key keeps `GraphClient`'s default."""
 
     timeout: float
+    interactive_reads: bool
     transport: httpx.BaseTransport
     user_agent: str
     max_attempts: int

@@ -13,18 +13,23 @@ to the prior revision to back out. No database migration is needed.
    Cross-instance wording repeats require the existing query HMAC setting.
    They estimate an upper bound because options can differ.
 2. Compare the daily slow counts and nightly degraded share before and after
-   `DFO_GRAPH_BOUND_READS`. Each graph read gets 2.5 seconds including retries
-   or the remaining caller budget if shorter. Set `DFO_GRAPH_HEDGE_P90_MS`
+   `DFO_GRAPH_BOUND_READS`. Each foreground Search graph read gets 2.5 seconds
+   after admission, including retries, or the remaining caller budget if
+   shorter. Each client has its own slots. Datasets, Graph, startup, and
+   background index builds keep their existing deadlines. Set `DFO_GRAPH_HEDGE_P90_MS`
    to a JSON object mapping measured endpoint names to milliseconds. The
    Terraform inputs are `graph_bound_reads` and `graph_hedge_p90_ms`.
    Use separate values for `/v2/node` and `un/v2/node`, and likewise for
    observation and resolve. Omit a key until it has enough baseline data.
-   An optional cut skips cache storage. A required read can still refuse
-   the request. Check the 503 rate alongside degraded answers and hedge
-   volume before moving traffic.
+   A definitive error ends the hedge. An optional cut skips cache storage.
+   Losing a group or set during resubmission marks the answer degraded.
+   A required read can still refuse the request. Check the 503 rate
+   alongside degraded answers and hedge volume before moving traffic.
 3. Follow [Graph warm startup](../src/dfo_apis/graph/README.md#warm-startup).
-   Deploy the producer with `graph_publish_documents`, prepare the current
-   release, then enable `warm_before_ready`. Confirm the probe succeeds
+   Apply `graph_publish_documents` after both manifests exist. Wait for
+   in-flight jobs with the previous settings to finish. Prepare
+   documents for the current release and catalogue before enabling
+   `warm_before_ready`. Terraform checks that exact pair. Confirm the probe succeeds
    before traffic moves. Check for schema-building failures and flag a
    young-instance share above 1%.
 4. Verify website and SDK compatibility before `SEARCH_STREAM_ACCEPTED`

@@ -49,6 +49,7 @@ from pydantic import ValidationError
 
 import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
+from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
@@ -1366,6 +1367,7 @@ def _request_scope(
         bound_catalogue(catalogue.snapshot()),
         bound_served_release(release),
         bound_conversion_catalogue(conversion),
+        interactive_graph_reads(),
         # Search stores no election, so a tie an unread breadth would have decided falls
         # back to the unit's name and marks the answer degraded.
         bound_variable_breadth(

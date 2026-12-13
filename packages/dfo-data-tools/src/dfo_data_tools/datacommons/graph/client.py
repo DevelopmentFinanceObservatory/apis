@@ -120,6 +120,7 @@ class GraphClient:
         base_url: str,
         token: str | None = None,
         un_system: bool = False,
+        interactive_reads: bool = False,
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
         user_agent: str | None = None,
@@ -194,6 +195,7 @@ class GraphClient:
         _total_node_arc_slots = node_arc_total_concurrency + node_arc_many_total_concurrency
         self._transport = GraphTransport(
             un_system=un_system,
+            interactive_reads=interactive_reads,
             base_url=base_url,
             token=token,
             timeout=timeout,

@@ -36,7 +36,7 @@ from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads, note_lost_read
-from search.engine.errors import EngineInputError, GraphInfraError
+from search.engine.errors import EngineInputError, GraphInfraError, graph_read_cut
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup
 from search.engine.place import expand_places
@@ -764,7 +764,9 @@ def resubmit_named_groups(
                 )
             except GraphInfraError as exc:
                 logger.warning("resubmit dropped groups %s: members read failed: %s", dcids, exc)
-                note_lost_read("named group members", exc)
+                note_lost_read(
+                    "named group members", exc, cut=False if graph_read_cut(exc) else None
+                )
                 return tuple(named)
         labels = labels_read.result()
     if types is None:
@@ -801,7 +803,11 @@ def resubmit_named_groups(
 
 
 def confirmed_named_sets(
-    recorded: Sequence[AskedSet], *, graph: EngineGraphClient, deadline: float | None
+    recorded: Sequence[AskedSet],
+    *,
+    graph: EngineGraphClient,
+    deadline: float | None,
+    cut_members: set[str] | None = None,
 ) -> list[AskedSet | None]:
     """Each set of a posted question record (`AskedQuestion.named_sets`) as the graph or the
     membership registry confirms it, in `recorded` order, `None` for one neither confirms.
@@ -818,7 +824,8 @@ def confirmed_named_sets(
     of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
     `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
     under the request's deadline, and a lost read drops the sets it covers. Each dropped set
-    is logged at info."""
+    is logged at info. `cut_members` collects the node ids a transport cut dropped
+    before the entry's own read record starts."""
     confirmed: list[AskedSet | None] = [None] * len(recorded)
     by_ref: dict[str, list[int]] = {}
     for index, item in enumerate(recorded):
@@ -848,7 +855,9 @@ def confirmed_named_sets(
             members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
         except GraphInfraError as exc:
             logger.warning("resubmit dropped sets %s: members read failed: %s", rest, exc)
-            note_lost_read("named set members", exc)
+            if graph_read_cut(exc) and cut_members is not None:
+                cut_members.update(rest)
+            note_lost_read("named set members", exc, cut=False if graph_read_cut(exc) else None)
     for dcid, indices in by_ref.items():
         for index in indices:
             item = recorded[index]
