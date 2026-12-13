@@ -1246,20 +1246,18 @@ def _build(
                 # The published build already includes this UN stage.
                 return
 
-        current = read_import_key_bq(bq, connection=connection)
-        if current is not None and current.lock_owner is not None:
-            emit(
-                "origin_catalogue_job_discarded",
-                reason="ingestion_lock_acquired_during_build",
-                identity=identity,
-            )
-            return
-        if current is None or not current.buildable or current.stamp != import_key.stamp:
-            emit(
-                "origin_catalogue_job_discarded",
-                reason="fingerprint_moved_during_build",
-                identity=identity,
-            )
+        def import_still_current() -> bool:
+            current = read_import_key_bq(bq, connection=connection)
+            if current is not None and current.lock_owner is not None:
+                reason = "ingestion_lock_acquired_during_build"
+            elif current is None or not current.buildable or current.stamp != import_key.stamp:
+                reason = "fingerprint_moved_during_build"
+            else:
+                return True
+            emit("origin_catalogue_job_discarded", reason=reason, identity=identity)
+            return False
+
+        if not import_still_current():
             return
 
         tables = CatalogueTables(
@@ -1321,7 +1319,11 @@ def _build(
                 ],
             )
         published_build_landed = _try_publish(
-            settings, build, expected_generation=published_generation, started=started
+            settings,
+            build,
+            expected_generation=published_generation,
+            started=started,
+            import_still_current=import_still_current,
         )
         if published_build_landed is None:
             if published_generation is not None and settings.publish_documents:
@@ -1394,8 +1396,9 @@ def _try_publish(
     *,
     expected_generation: str | None,
     started: float,
+    import_still_current: Callable[[], bool] | None = None,
 ) -> bool | None:
-    """Return None on a retryable deferral, distinct from losing a pointer race.
+    """Return None on a discard or deferral, distinct from losing a pointer race.
 
     A candidate without an existing catalogue has no previous build to verify. Give
     the release tick time to finish, while reserving time for publication itself.
@@ -1407,7 +1410,11 @@ def _try_publish(
     while True:
         try:
             return _publish(
-                settings, candidate, expected_generation=expected_generation, deadline=deadline
+                settings,
+                candidate,
+                expected_generation=expected_generation,
+                deadline=deadline,
+                import_still_current=import_still_current,
             )
         except CataloguePublishDeferred as exc:
             fields = {"reason": exc.reason, "build_id": build.manifest.build_id}
@@ -1429,7 +1436,8 @@ def _publish(
     *,
     expected_generation: str | None,
     deadline: float | None = None,
-) -> bool:
+    import_still_current: Callable[[], bool] | None = None,
+) -> bool | None:
     """Keep immutable uploads outside the release lease, including on retries."""
     uri = settings.artifact_uri
     if not settings.publish_documents:
@@ -1440,6 +1448,10 @@ def _publish(
     with provider.load()(
         staged.build, graph_base_url=settings.graph_base_url, ttl_seconds=PUBLISH_RESERVE_SECONDS
     ) as check_release:
+        # Preparation reads the live mixer on each attempt. Recheck ingestion
+        # after those reads and before the final release and deadline checks.
+        if import_still_current is not None and not import_still_current():
+            return None
 
         def before_commit() -> None:
             check_release()
