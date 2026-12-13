@@ -8,11 +8,11 @@ one) padded with hex from a hash of a seed. Values are invented for the trial.
 
 A fixture has:
 - `token`: whether the CLI sends a bearer token (a signed-in world)
-- `answers`: route 3 (and route 4 `q`) by keyword match, the last entry is the default
+- `answers`: route 4 `question` by keyword match, the last entry is the default
 - `part_answers`: route 4 `parts`, one-part answers matched per part text
-- `text_edits`, `set_edits`: route 4 `{base, text}` and route 5 `{base, set}`
+- `text_edits`, `set_edits`: route 4 `{base, text}` and route 5 `{base, set, clear}`
 - `datasets`, `versions`: routes 6 to 11. A version carries its rows as `points`
-- `nodes`: routes 13 to 15. `cards`: card behaviour. `golden_path`, `pass_check`: for
+- `nodes`: routes 13 to 15. `components`: component behaviour. `golden_path`, `pass_check`: for
   validate_mock.py. `prompt_ids`: full ids for ids the user's words abbreviate
 """
 
@@ -178,7 +178,7 @@ def answer(parts: list[dict], guides: list[str]) -> dict:
     if status == "definite" and len(parts) == 1:
         out["sentence"] = parts[0]["sentence"]
         out["next"] = versions_next(parts[0]["dataset"]["id"])
-    out["read_on"] = "2026-12-12"
+    out["as_of"] = "2026-12-12"
     return out
 
 
@@ -602,7 +602,7 @@ CONGO_ANSWER = {
         }
     ],
     "guides": ["dfo", "oecd-dac"],
-    "read_on": "2026-12-12",
+    "as_of": "2026-12-12",
 }
 
 
@@ -743,7 +743,7 @@ task(
         ["get_data", {"job": "$job"}],
         ["get_data", {"job": "$job"}],
     ],
-    pass_check=[r"Building", r"succeeded", r"csv https?://\S+/rows\?format=csv"],
+    pass_check=[r"Building", r"succeeded", r"csv https?://\S+/data\?format=csv"],
 )
 
 # T04 expired version, rebuilt with another cv_
@@ -1666,13 +1666,13 @@ task(
             licence="OECD terms",
         )
     },
-    cards={"conflict_once": True},
+    components={"conflict_once": True},
     golden_path=[
         ["get_data", {"question": "UK aid to Ethiopia since 2010"}],
         ["chart", {"kind": "line", "dataset": UK_ETH}],
-        ["chart", {"card": "$card", "revision": 1, "title": "UK aid to Ethiopia"}],
-        ["describe", {"id": "$card"}],
-        ["chart", {"card": "$card", "revision": 2, "title": "UK aid to Ethiopia"}],
+        ["chart", {"component": "$component", "revision": 1, "title": "UK aid to Ethiopia"}],
+        ["describe", {"id": "$component"}],
+        ["chart", {"component": "$component", "revision": 2, "title": "UK aid to Ethiopia"}],
     ],
     pass_check=[r"edit_conflict", r"revision 3", r"«UK aid to Ethiopia»"],
 )
@@ -2095,7 +2095,7 @@ task(
         ROC_CV: FIXTURES["T02"]["versions"][ROC_CV],
         DRC_CV: FIXTURES["T02"]["versions"][DRC_CV],
     },
-    cards={"conflict_once": True},
+    components={"conflict_once": True},
     nodes={
         "country/KEN": {"id": "country/KEN", "kind": "place", "label": "Kenya", "origin": "base"}
     },

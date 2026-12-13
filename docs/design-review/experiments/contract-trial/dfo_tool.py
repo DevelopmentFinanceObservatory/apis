@@ -162,28 +162,31 @@ def next_call(api: Api, item: dict) -> str:
     )
     path = href.partition("?")[0]
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions", path):
+        if rebuilt := re.search(r"rebuild=(cv_\w+)", href):
+            return f"get_data {compact({'dataset': m.group(1), 'version': rebuilt.group(1)})}"
         return f"get_data {compact({'dataset': m.group(1)})}"
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)", path):
         return f"get_data {compact({'dataset': m.group(1), 'version': m.group(2)})}"
-    if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)/rows", path):
+    if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)/data", path):
         return f"file {api.absolute(href)}"
     if m := re.fullmatch(r"/v2/jobs/(job_\w+)", path):
         return f"get_data {compact({'job': m.group(1)})}"
-    if m := re.fullmatch(r"/v2/(?:datasets|cards)/(\w+)", path):
+    if m := re.fullmatch(r"/v2/(?:datasets|components)/(\w+)", path):
         if method == "PATCH":
-            return f"chart {compact({'card': m.group(1), **(body or {})})}"
+            return f"chart {compact({'component': m.group(1), **(body or {})})}"
         return f"describe {compact({'id': m.group(1)})}"
     if path == "/v2/datasets" and method == "POST":
         if isinstance(body, dict) and "derive" in body:
             return f"run_steps {compact(body['derive'])}"
         if isinstance(body, dict) and "base" in body:
-            return f"refine {compact({'dataset': body['base'], 'set': body['set']})}"
+            edit = {k: body[k] for k in ("set", "clear") if k in body}
+            return f"refine {compact({'dataset': body['base'], **edit})}"
         return (
             "run_steps (with your steps)"
             if item.get("tool") == "run_steps"
             else "POST /v2/datasets"
         )
-    if path == "/v2/answers":
+    if path == "/v2/search/resolve":
         if isinstance(body, dict) and "base" in body:
             return f"refine {compact({'dataset': body['base'], 'text': body['text']})}"
         if isinstance(body, dict) and "question" in body:
@@ -194,7 +197,8 @@ def next_call(api: Api, item: dict) -> str:
 def alternative_line(api: Api, alt: dict) -> str:
     label = fence(alt.get("label", ""))
     if "edit" in alt:
-        return f"- {label}: refine {compact({'dataset': alt['edit']['base'], 'set': alt['edit']['set']})}"
+        edit = {k: alt["edit"][k] for k in ("set", "clear") if k in alt["edit"]}
+        return f"- {label}: refine {compact({'dataset': alt['edit']['base'], **edit})}"
     if "ask" in alt:
         ask = alt["ask"]
         if "question" in ask:
@@ -430,25 +434,27 @@ def render_facts(
     )
     if kept:
         if kept.get("kept"):
-            lines.append("Kept by a card: the version stays while the card exists.")
+            lines.append("Kept by a component: the version stays while the component exists.")
         else:
             lines.append(
-                f"Temporary: the version expires {kept.get('expires_at')} unless a card keeps it."
+                f"Temporary: the version expires {kept.get('expires_at')} unless a component keeps it."
             )
         if kept.get("stale"):
             lines.append(
                 "Stale: newer data may exist. The figures below are from the stored version."
             )
-    if facts.get("changed") and W2:
+    if facts.get("rows_changed") and W2:
         lines.append(
             "The rows of this version differ from the last build of the dataset (a version id "
-            "names its rows). What changed underneath: " + ", ".join(facts["changed"]) + ". The "
+            "names its rows). What changed underneath: "
+            + ", ".join(facts.get("changed", []))
+            + ". The "
             "earlier rows are deleted, so which values moved cannot be shown."
         )
-    elif facts.get("changed"):
+    elif facts.get("rows_changed"):
         lines.append(
             "Changed in this build against an earlier build of the dataset: "
-            + ", ".join(facts["changed"])
+            + ", ".join(facts.get("changed", []))
             + "."
         )
     cov = facts["coverage"]
@@ -561,10 +567,11 @@ def version_request(
     page: int,
     header: list[str] | None = None,
     assumptions: list[dict] | None = None,
+    rebuild: str | None = None,
 ) -> tuple[str, Any]:
     r = api.request(
         "POST",
-        f"/v2/datasets/{sid}/versions",
+        f"/v2/datasets/{sid}/versions" + (f"?rebuild={rebuild}" if rebuild else ""),
         json_body={},
         headers={"Prefer": f"wait={VERSION_WAIT_S}"},
     )
@@ -592,9 +599,9 @@ def building_text(job: dict, header: list[str] | None = None) -> str:
 
 def tool_search(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     if "question" in args:
-        r = api.request("POST", "/v2/answers", json_body={"question": args["question"]})
+        r = api.request("POST", "/v2/search/resolve", json_body={"question": args["question"]})
     else:
-        r = api.request("POST", "/v2/answers", json_body={"parts": args["parts"]})
+        r = api.request("POST", "/v2/search/resolve", json_body={"parts": args["parts"]})
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     text, cut = answer_text(api, r.json(), choose=False)
@@ -607,12 +614,24 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
         return (*job_loop(api, args["job"], page), None)
     if "version" in args:
         r = api.request("GET", f"/v2/datasets/{args['dataset']}/versions/{args['version']}")
+        if is_problem(r) and r.json()["code"] == "version_expired":
+            # An expired version is rebuilt in the same call, under the problem line.
+            return (
+                *version_request(
+                    api,
+                    args["dataset"],
+                    page=page,
+                    header=[render_problem(api, r.json())],
+                    rebuild=args["version"],
+                ),
+                None,
+            )
         if is_problem(r):
             return render_problem(api, r.json()), r.json(), None
         return (*facts_result(api, r.json(), page=page), None)
     if "dataset" in args:
         return (*version_request(api, args["dataset"], page=page), None)
-    r = api.request("POST", "/v2/answers", json_body={"question": args["question"]})
+    r = api.request("POST", "/v2/search/resolve", json_body={"question": args["question"]})
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     ans = r.json()
@@ -688,7 +707,7 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             ]
         )
         return text, ds, None
-    r = api.request("POST", "/v2/answers", json_body={"base": sid, "text": args["text"]})
+    r = api.request("POST", "/v2/search/resolve", json_body={"base": sid, "text": args["text"]})
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     text, cut = answer_text(api, r.json(), choose=False)
@@ -711,10 +730,10 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             "dataset": args["dataset"],
             **({"version": args["version"]} if "version" in args else {}),
         }
-    if "card" in args:
+    if "component" in args:
         r = api.request(
             "PATCH",
-            f"/v2/cards/{args['card']}",
+            f"/v2/components/{args['component']}",
             content=json.dumps(body).encode(),
             headers={
                 "If-Match": f'"r{args["revision"]}"',
@@ -722,39 +741,46 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             },
         )
     else:
-        r = api.request("POST", "/v2/cards", json_body=body)
+        r = api.request("POST", "/v2/components", json_body=body)
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
-    card = r.json()
-    image = api.request("GET", f"/v2/cards/{card['id']}?format=png&revision={card['revision']}")
-    return card_text(api, card, image), card, None
+    component = r.json()
+    image = api.request(
+        "GET", f"/v2/components/{component['id']}?format=png&revision={component['revision']}"
+    )
+    return component_text(api, component, image), component, None
 
 
-def card_text(api: Api, card: dict, image: httpx.Response | None) -> str:
-    title = fence(card["title"]) if card.get("title") else "(no title)"
-    lines = [LEGEND, f"Card {card['id']} ({card['kind']}), revision {card['revision']}: {title}"]
-    if card.get("text"):
-        lines.append(f"Text: {fence(card['text'])}")
-    lines.append(f"Link: {api.absolute('/v2/cards/' + card['id'])}")
+def component_text(api: Api, component: dict, image: httpx.Response | None) -> str:
+    title = fence(component["title"]) if component.get("title") else "(no title)"
+    lines = [
+        LEGEND,
+        f"Component {component['id']} ({component['kind']}), revision {component['revision']}: {title}",
+    ]
+    if component.get("text"):
+        lines.append(f"Text: {fence(component['text'])}")
+    lines.append(f"Link: {api.absolute('/v2/components/' + component['id'])}")
     if image is not None and image.status_code == 200:
         lines.append(
             f"Image: {api.absolute(api.local(str(image.request.url)))} (PNG, {len(image.content)} bytes)"
         )
-    if src := card.get("source"):
+    if src := component.get("source"):
         how = "fixed" if "version" in src else "live"
-        drawn = card.get("drawn_on", {}).get("version")
+        drawn = component.get("drawn_on", {}).get("version")
         lines.append(
             f"Draws on dataset {src['dataset']}, version {drawn} ({how}), "
-            f"{len((card.get('payload') or {}).get('rows', []))} rows shown."
+            f"{len((component.get('payload') or {}).get('rows', []))} rows shown."
         )
-    if card.get("items"):
+    if component.get("items"):
         lines.append(
-            "Items: " + ", ".join(i if isinstance(i, str) else i["id"] for i in card["items"])
+            "Items: " + ", ".join(i if isinstance(i, str) else i["id"] for i in component["items"])
         )
-    lines += [f"Warning {w['code']}: {w.get('detail', '')}" for w in card.get("warnings") or []]
+    lines += [
+        f"Warning {w['code']}: {w.get('detail', '')}" for w in component.get("warnings") or []
+    ]
     lines.append(
-        f"Revisions: {len(card.get('revisions', []))}. To revise, call chart with "
-        f'"card": "{card["id"]}" and "revision": {card["revision"]}.'
+        f"Revisions: {len(component.get('revisions', []))}. To revise, call chart with "
+        f'"component": "{component["id"]}" and "revision": {component["revision"]}.'
     )
     return "\n".join(lines)
 
@@ -789,16 +815,16 @@ def tool_describe(api: Api, args: dict) -> tuple[str, Any, dict | None]:
         if job.get("result"):
             line += f" Version {job['result']['version']}; get_data with the job or the version reads it."
         return line, job, None
-    if ident.startswith("card_"):
-        r = api.request("GET", f"/v2/cards/{ident}")
+    if ident.startswith("comp_"):
+        r = api.request("GET", f"/v2/components/{ident}")
         if is_problem(r):
             return render_problem(api, r.json()), r.json(), None
-        return card_text(api, r.json(), None), r.json(), None
+        return component_text(api, r.json(), None), r.json(), None
     if ident in REGISTRY or ident in CODES:
         reg = REGISTRY.get(ident, {})
         text = f"Code {ident}: status {reg.get('status', '?')}, action {reg.get('action', '?')}. {CODES.get(ident, '')}"
         return text.strip(), {"code": ident, **reg}, None
-    r = api.request("GET", f"/v2/nodes/detail?id={quote(ident, safe='')}")
+    r = api.request("GET", f"/v2/graph/node/detail?id={quote(ident, safe='')}")
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     n = r.json()
@@ -817,11 +843,11 @@ def dataset_text(api: Api, ds: dict) -> str:
         lines.append(
             "Members: " + ", ".join(f"{fence(m['label'])} {m['id']}" for m in members[:10])
         )
-    nv = ds.get("newest_version")
+    nv = ds.get("latest_version")
     if nv:
         state = "kept" if nv.get("kept") else f"temporary until {nv.get('expires_at')}"
         stale = ", stale" if nv.get("stale") else ""
-        lines.append(f"Newest version {nv['version']}, built {nv['built_at']}, {state}{stale}.")
+        lines.append(f"Latest version {nv['version']}, built {nv['built_at']}, {state}{stale}.")
     else:
         lines.append("No stored version. get_data with the dataset builds one.")
     definition = compact(ds.get("definition", {}))

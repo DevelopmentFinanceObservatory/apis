@@ -56,12 +56,12 @@ def quickstart(r: Replay) -> str | None:
         s.status_code == 200 and s.json().get("stability") == "preview",
         "GET /v2 -> 200, stability preview",
     )
-    a = r.call("GET", "/v2/answers", params={"q": "ODA from Germany to Kenya in 2022"})
+    a = r.call("POST", "/v2/search/resolve", json={"question": "ODA from Germany to Kenya in 2022"})
     body = a.json()
     part = body["parts"][0]
     r.check(
         a.status_code == 200 and part["dataset"]["id"] == IDS["quickstart"] and "sentence" in part,
-        "GET /v2/answers -> 200, definite, names spec_5b0e..., part has its sentence (ruling 15)",
+        "POST /v2/search/resolve -> 200, definite, names spec_5b0e..., part has its sentence (ruling 15)",
     )
     r.check(
         body["next"][0].get("tool") == "get_data", "next is a list with tool get_data (ruling 1)"
@@ -124,8 +124,8 @@ def quickstart(r: Replay) -> str | None:
 
 
 def journey_a(r: Replay) -> str | None:
-    q = {"q": "aid from Germany to Kenya by sector 2022"}
-    s = r.call("GET", "/v2/answers", params=q, headers={"Accept": "text/event-stream"})
+    q = {"question": "aid from Germany to Kenya by sector 2022"}
+    s = r.call("POST", "/v2/search/resolve", json=q, headers={"Accept": "text/event-stream"})
     events = [
         (
             blk.split("\n")[0].removeprefix("event: "),
@@ -140,7 +140,7 @@ def journey_a(r: Replay) -> str | None:
         "stream: text/event-stream, no-store",
     )
     r.check(names[0] == "accepted" and names[-1] == "result" and "part" in names, f"events {names}")
-    buffered = r.call("GET", "/v2/answers", params=q)
+    buffered = r.call("POST", "/v2/search/resolve", json=q)
     r.check(buffered.headers["cache-control"] == "no-store", "buffered: no-store")
     r.check(events[-1][1] == buffered.json(), "result event equals the buffered body")
     return None
@@ -162,7 +162,7 @@ def journey_b(r: Replay) -> str | None:
         e.status_code == 201 and e.json()["id"] == IDS["ke_ug"] and "Location" in e.headers,
         "set edit -> 201 Created, Location spec_c13e...",
     )
-    t = r.call("POST", "/v2/answers", json={"base": sid, "text": "only Kenya"})
+    t = r.call("POST", "/v2/search/resolve", json={"base": sid, "text": "only Kenya"})
     r.check(
         t.status_code == 200 and "edit" in t.json()["parts"][0],
         "text edit -> 200, one part whose edit holds the set",
@@ -173,6 +173,11 @@ def journey_b(r: Replay) -> str | None:
     r.check(
         bad.status_code == 422 and bad.json().get("alternatives"),
         "impossible set edit -> 422 with alternatives",
+    )
+    empty = r.call("POST", "/v2/datasets", json={"base": sid})
+    r.check(
+        empty.status_code == 400 and empty.json()["code"] == "request_invalid",
+        "an edit with neither set nor clear -> 400 request_invalid",
     )
     return None
 
@@ -221,17 +226,19 @@ def journey_d(r: Replay) -> str | None:
         j.status_code == 200 and body["status"] == "succeeded" and body["result"]["version"],
         "GET job, Prefer: wait=60 -> 200 succeeded with result",
     )
-    rows = r.call("GET", body["result"]["href"] + "/rows", params={"format": "parquet"})
+    rows = r.call("GET", body["result"]["href"] + "/data", params={"format": "parquet"})
     store = httpx.get(r.base.split("/w/")[0] + rows.headers["location"])
     r.check(
         rows.status_code == 302 and store.content.startswith(b"PAR1"),
-        "rows?format=parquet -> 302, a Parquet file",
+        "data?format=parquet -> 302, a Parquet file",
     )
     return None
 
 
 def journey_e(r: Replay) -> str | None:
-    a = r.call("GET", "/v2/answers", params={"q": "latest under-five mortality in Chad"})
+    a = r.call(
+        "POST", "/v2/search/resolve", json={"question": "latest under-five mortality in Chad"}
+    )
     sid = a.json()["parts"][0]["dataset"]["id"]
     v = r.call("POST", f"/v2/datasets/{sid}/versions", headers={"Prefer": "wait=25"})
     r.check(
@@ -271,7 +278,7 @@ def journey_f(r: Replay) -> str | None:
 def journey_g(r: Replay) -> str | None:
     c = r.call(
         "POST",
-        "/v2/cards",
+        "/v2/components",
         headers=TOKEN,
         json={
             "kind": "bar",
@@ -281,12 +288,13 @@ def journey_g(r: Replay) -> str | None:
         },
     )
     r.check(
-        c.status_code == 201 and c.headers.get("etag") == '"r1"', 'create card -> 201, ETag "r1"'
+        c.status_code == 201 and c.headers.get("etag") == '"r1"',
+        'create component -> 201, ETag "r1"',
     )
     cid = c.json()["id"]
     p = r.call(
         "PATCH",
-        f"/v2/cards/{cid}",
+        f"/v2/components/{cid}",
         headers={**TOKEN, "If-Match": '"r1"', "Content-Type": "application/merge-patch+json"},
         content=json.dumps({"title": "German aid by sector"}).encode(),
     )
@@ -294,15 +302,15 @@ def journey_g(r: Replay) -> str | None:
         p.status_code == 412 and p.json().get("current") == '"r2"',
         'PATCH If-Match "r1" -> 412, current "r2"',
     )
-    n = r.call("PATCH", f"/v2/cards/{cid}", headers=TOKEN, json={"title": "x"})
+    n = r.call("PATCH", f"/v2/components/{cid}", headers=TOKEN, json={"title": "x"})
     r.check(n.status_code == 428, "PATCH without If-Match -> 428 precondition_required")
     page = r.call(
         "POST",
-        "/v2/cards",
+        "/v2/components",
         headers=TOKEN,
         json={"kind": "page", "items": [cid], "text": "Two charts"},
     )
-    opened = r.call("GET", f"/v2/cards/{page.json()['id']}", params={"expand": "items"})
+    opened = r.call("GET", f"/v2/components/{page.json()['id']}", params={"expand": "items"})
     r.check(
         page.status_code == 201 and isinstance(opened.json()["items"][0], dict),
         "page -> 201; one read with expand=items",
@@ -313,11 +321,11 @@ def journey_g(r: Replay) -> str | None:
 def journey_h(r: Replay) -> str | None:
     c = r.call(
         "POST",
-        "/v2/cards",
+        "/v2/components",
         headers=TOKEN,
         json={"kind": "source", "source": {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}},
     )
-    r.check(c.status_code == 201, "source card with a token -> 201")
+    r.check(c.status_code == 201, "source component with a token -> 201")
     listing = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions")
     kept = next(i for i in listing.json()["items"] if i["version"] == IDS["ke_ug_cv"])
     r.check(kept["kept"] is True, "the versions list shows the version kept")
@@ -340,7 +348,7 @@ def journey_h(r: Replay) -> str | None:
 
 
 def journey_i(r: Replay) -> str | None:
-    a = r.call("GET", "/v2/answers", params={"q": "aid to Congo 2022"})
+    a = r.call("POST", "/v2/search/resolve", json={"question": "aid to Congo 2022"})
     cands = a.json()["parts"][0]["candidates"]
     r.check(
         a.status_code == 200 and all(isinstance(c["dataset"], dict) for c in cands),
@@ -349,7 +357,9 @@ def journey_i(r: Replay) -> str | None:
     hammer = Replay(r.base + "r")
     status = 200
     for _ in range(25):
-        resp = hammer.call("GET", "/v2/answers", params={"q": "ODA from Germany to Kenya in 2022"})
+        resp = hammer.call(
+            "POST", "/v2/search/resolve", json={"question": "ODA from Germany to Kenya in 2022"}
+        )
         status = resp.status_code
         if status == 429:
             break
@@ -368,7 +378,7 @@ JOURNEYS: list[tuple[str, Callable[[Replay], str | None]]] = [
     ("(d) a large table", journey_d),
     ("(e) an agent states a latest value", journey_e),
     ("(f) analysis steps", journey_f),
-    ("(g) card and page", journey_g),
+    ("(g) component and page", journey_g),
     ("(h) cite, keep, and reopen", journey_h),
     ("(i) failures a caller can act on", journey_i),
 ]

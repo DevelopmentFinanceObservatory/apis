@@ -36,7 +36,7 @@
       "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   }
  ],
@@ -155,7 +155,7 @@
    ]
   }
  },
- "cards": {
+ "components": {
   "conflict_once": true
  },
  "golden_path": [
@@ -175,7 +175,7 @@
   [
    "chart",
    {
-    "card": "$card",
+    "component": "$component",
     "revision": 1,
     "title": "UK aid to Ethiopia"
    }
@@ -183,13 +183,13 @@
   [
    "describe",
    {
-    "id": "$card"
+    "id": "$component"
    }
   ],
   [
    "chart",
    {
-    "card": "$card",
+    "component": "$component",
     "revision": 2,
     "title": "UK aid to Ethiopia"
    }

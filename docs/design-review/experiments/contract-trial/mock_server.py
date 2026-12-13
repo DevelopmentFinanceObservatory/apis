@@ -3,7 +3,7 @@
 Run: /home/user/apis/.venv/bin/python mock_server.py --port 8765 [--capture-bodies]
 
 Every path starts with a world prefix, `/w/<task>-<label>/v2/...`. The task id picks the
-fixture in fixtures/, the whole world string keys the state (version reads, jobs, cards,
+fixture in fixtures/, the whole world string keys the state (version reads, jobs, components,
 counts), so runs never share state. Hrefs in bodies and Location headers carry the prefix.
 Files are served under `/w/<world>/storage/...`, GET only, with a signature over the method.
 Every request is appended to runs/<world>/http.jsonl. With --capture-bodies the log also
@@ -67,7 +67,7 @@ ID_GRAMMAR = {
     "spec": re.compile(r"^spec_[0-9a-f]{32}$"),
     "cv": re.compile(r"^cv_[0-9a-f]{32}$"),
     "job": re.compile(r"^job_[0-9A-HJKMNP-TV-Z]{26}$"),
-    "card": re.compile(r"^card_[0-9A-HJKMNP-TV-Z]{26}$"),
+    "component": re.compile(r"^comp_[0-9A-HJKMNP-TV-Z]{26}$"),
 }
 
 
@@ -159,13 +159,13 @@ class World:
     stored: set = field(default_factory=set)
     derived: dict = field(default_factory=dict)
     derived_versions: dict = field(default_factory=dict)
-    cards: dict = field(default_factory=dict)
-    card_seq: int = 0
+    components: dict = field(default_factory=dict)
+    component_seq: int = 0
     conflicted: bool = False
     answer_times: deque = field(default_factory=deque)
     answers_today: int = 0
     builds_today: int = 0
-    cards_today: int = 0
+    components_today: int = 0
 
     def dataset(self, sid: str) -> dict | None:
         return self.fixture["datasets"].get(sid) or self.derived.get(sid)
@@ -391,8 +391,14 @@ def file_bytes(vid: str, entry: dict, fmt: str) -> bytes:
     return data
 
 
-def rows_href(sid: str, vid: str, fmt: str) -> str:
-    return f"/v2/datasets/{sid}/versions/{vid}/rows?format={fmt}"
+def rows_sha256(entry: dict) -> str:
+    """The SHA-256 of the canonical row bytes alone, so it ignores ids and labels."""
+    rows = sorted((r["period"], r["series"], str(r["value"])) for r in frame_rows(entry))
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
+def data_href(sid: str, vid: str, fmt: str) -> str:
+    return f"/v2/datasets/{sid}/versions/{vid}/data?format={fmt}"
 
 
 def facts(vid: str, entry: dict) -> dict:
@@ -415,19 +421,20 @@ def facts(vid: str, entry: dict) -> dict:
         if fmt in ("csv", "parquet"):
             data = file_bytes(vid, entry, fmt)
             files[fmt] = {
-                "href": rows_href(sid, vid, fmt),
+                "href": data_href(sid, vid, fmt),
                 # A world may declare more rows than its fixture holds. The size follows the declared count.
                 "bytes": len(data) * max(1, coverage["rows"] // max(1, len(rows))),
                 "sha256": hashlib.sha256(data).hexdigest(),
             }
         else:
-            files[fmt] = {"href": rows_href(sid, vid, fmt)}
+            files[fmt] = {"href": data_href(sid, vid, fmt)}
     out = {
         "id": vid,
         "dataset": sid,
         "built_at": entry["built_at"],
         "release": RELEASE,
         "sentence": entry["sentence"],
+        "rows_sha256": rows_sha256(entry),
         "coverage": coverage,
         "series": series[:500],
         "series_total": len(series),
@@ -450,8 +457,6 @@ def facts(vid: str, entry: dict) -> dict:
         "warnings": entry.get("warnings", []),
         "next": [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}],
     }
-    if entry.get("changed"):
-        out["changed"] = entry["changed"]
     if entry.get("inputs"):
         out["inputs"] = entry["inputs"]
         out["resolved_periods"] = entry.get("resolved_periods", {})
@@ -471,7 +476,7 @@ def version_ref(world: World, vid: str, entry: dict) -> dict:
             c.get("owner")
             and c["revs"][-1].get("drawn_on", {}).get("version") == vid
             and not c.get("withdrawn")
-            for c in world.cards.values()
+            for c in world.components.values()
         ),
         "expires_at": entry["expires_at"],
         "href": f"/v2/datasets/{entry['dataset']}/versions/{vid}",
@@ -525,7 +530,15 @@ def answer_for(ctx: Ctx, q: str) -> dict | None:
     return None
 
 
+def answer_status(parts: list[dict]) -> str:
+    """The part status when every part agrees, else `mixed`. Parts keep their own."""
+    statuses = {p["status"] for p in parts}
+    return statuses.pop() if len(statuses) == 1 else "mixed"
+
+
 def answer_response(ctx: Ctx, body: dict) -> Response:
+    if body["status"] != "declined" and body["status"] != answer_status(body["parts"]):
+        raise ValueError(f"answer status {body['status']!r} does not follow its parts")
     if "text/event-stream" not in ctx.request.headers.get("accept", ""):
         return ctx.json(body)
     body = ctx.rewrite(body)
@@ -594,15 +607,14 @@ def post_answers(ctx: Ctx) -> Response:
                 return ctx.miss(f"no part answer matches {asked['text']!r}")
             found = {"part": single["parts"][0]}
         parts.append({**copy.deepcopy(found["part"]), "index": i, "question": asked["text"]})
-    statuses = {p["status"] for p in parts}
-    status = statuses.pop() if len(statuses) == 1 else "mixed"
+    status = answer_status(parts)
     body = {
         "release": RELEASE,
         "question": " / ".join(p["text"] for p in data["parts"]),
         "status": status,
         "parts": parts,
         "guides": ["dfo"],
-        "read_on": "2026-12-12",
+        "as_of": "2026-12-12",
     }
     if status == "definite" and len(parts) == 1:
         body["next"] = [
@@ -638,7 +650,7 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
         body["members"] = ds["members"]
     newest = newest_of(ctx.world, sid)
     entry = ctx.world.version(newest) if newest else None
-    body["newest_version"] = version_ref(ctx.world, newest, entry) if entry else None
+    body["latest_version"] = version_ref(ctx.world, newest, entry) if entry else None
     body["expires_at"] = iso(NOW + timedelta(days=365))
     body["links"] = {
         "versions": f"/v2/datasets/{sid}/versions",
@@ -719,12 +731,16 @@ def post_datasets(ctx: Ctx) -> Response:
         if not ctx.world.dataset(data["base"]):
             return dataset_unknown(ctx, data["base"])
         for rule in ctx.world.fixture.get("set_edits", []):
-            if rule["base"] == data["base"] and set_matches(rule["match"], data["set"]):
+            if (
+                rule["base"] == data["base"]
+                and sorted(rule.get("clear", [])) == sorted(data.get("clear", []))
+                and set_matches(rule["match"], data.get("set", {}))
+            ):
                 if "problem" in rule:
                     p = dict(rule["problem"])
                     return ctx.problem(p.pop("code"), p.pop("detail", None), **p)
                 return store(ctx, rule["result"])
-        return ctx.miss(f"no set edit of {data['base']} matches {canonical(data['set'])}")
+        return ctx.miss(f"no edit of {data['base']} matches {canonical(data)}")
     return store_derive(ctx, data["derive"])
 
 
@@ -919,7 +935,13 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
         return ctx.problem(
             "version_expired",
             f"This version expired on {entry['expires_at'][:10]}.",
-            next=[{"tool": "get_data", "method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
+            next=[
+                {
+                    "tool": "get_data",
+                    "method": "POST",
+                    "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
+                }
+            ],
         )
     if state == "replaced":
         new = entry["replaced_by"]
@@ -943,6 +965,7 @@ def new_job(ctx: Ctx, sid: str, req: dict, rows: int) -> dict:
         "reads": 0,
         "finish_on_read": req.get("finish_on_read", 2),
         "version": req.get("version"),
+        "result_extra": req.get("result_extra", {}),
         "rows_estimated": rows,
         "created_at": iso(NOW),
         "retry_after": req.get("retry_after", 3),
@@ -969,6 +992,7 @@ def job_body(job: dict) -> dict:
         body["result"] = {
             "version": job["version"],
             "href": f"/v2/datasets/{job['dataset']}/versions/{job['version']}",
+            **job.get("result_extra", {}),
         }
     return body
 
@@ -985,6 +1009,17 @@ def job_accepted(ctx: Ctx, job: dict, wait: int) -> Response:
     )
 
 
+def rebuild_members(world: World, requested: str, vid: str) -> dict:
+    """requested, rows_changed and changed: only a rebuild that lands on another cv_ has them."""
+    if requested == vid:
+        return {}
+    out: dict = {"requested": requested}
+    if old := world.version(requested):
+        out["rows_changed"] = rows_sha256(old) != rows_sha256(world.version(vid))
+    out["changed"] = world.version(vid).get("changed", [])
+    return out
+
+
 def post_versions(ctx: Ctx, id: str) -> Response:
     if bad := check_spec(ctx, id):
         return bad
@@ -998,6 +1033,11 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     world, ds = ctx.world, ctx.world.dataset(id)
     wait = prefer_wait(ctx, 25)
     req = ds.get("request", {"kind": "stored"})
+    rebuild = ctx.query.get("rebuild")
+    if rebuild and not world.version(rebuild):
+        return dataset_unknown(ctx, id)
+    if rebuild and req.get("version"):
+        req = {**req, "result_extra": rebuild_members(world, rebuild, req["version"])}
     world.builds_today += 1
     if req["kind"] == "problem":
         p = dict(req["problem"])
@@ -1044,18 +1084,19 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         return version_gone(ctx, id, vid, entry)
     world.reads[vid] += 1
     href = f"/v2/datasets/{id}/versions/{vid}"
+    body = {**facts(vid, entry), **(rebuild_members(world, rebuild, vid) if rebuild else {})}
     if fmt:
         return Response(
             status_code=303,
-            headers=ctx.headers("no-store", {"Location": f"{href}/rows?format={fmt}"}),
+            headers=ctx.headers("no-store", {"Location": f"{href}/data?format={fmt}"}),
         )
     if status == 201:
         return ctx.json(
-            facts(vid, entry),
+            body,
             status=201,
             headers={"Location": href, "Preference-Applied": f"wait={wait}"},
         )
-    return ctx.json(facts(vid, entry), headers={"Content-Location": href})
+    return ctx.json(body, headers={"Content-Location": href})
 
 
 def list_versions(ctx: Ctx, id: str) -> Response:
@@ -1128,7 +1169,7 @@ def storage_url(ctx: Ctx, name: str) -> str:
     return f"{ctx.prefix}/storage/{name}?{query}"
 
 
-def get_rows(ctx: Ctx, id: str, cv: str) -> Response:
+def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     entry, bad = version_or_problem(ctx, id, cv)
     if bad:
         return bad
@@ -1148,7 +1189,7 @@ def get_rows(ctx: Ctx, id: str, cv: str) -> Response:
         return ctx.problem(
             "too_many_rows",
             f"This version has {total:,} rows, over the 1,048,576 rows of a sheet.",
-            next=[{"method": "GET", "href": rows_href(id, cv, "parquet")}],
+            next=[{"method": "GET", "href": data_href(id, cv, "parquet")}],
         )
     if fmt == "xlsx" and ctx.world.reads[cv] < entry.get("xlsx_ready_after_reads", 0):
         return ctx.problem(
@@ -1256,21 +1297,21 @@ def get_node_members(ctx: Ctx) -> Response:
     return ctx.json({"items": n["members"][relation]}, cache="short")
 
 
-# ------------------------------------------------------------------ cards
+# ------------------------------------------------------------------ components
 
 
-def card_view(card: dict, revision: int | None = None) -> dict:
-    body = copy.deepcopy(card["revs"][(revision or card["revision"]) - 1])
+def component_view(component: dict, revision: int | None = None) -> dict:
+    body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
     body["revisions"] = [
         {"revision": r["revision"], "created_at": r["created_at"]}
         | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
-        for r in card["revs"][: body["revision"]]
+        for r in component["revs"][: body["revision"]]
     ]
     return body
 
 
 def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
-    """The drawn part of a card: drawn_on, payload, links."""
+    """The drawn part of a component: drawn_on, payload, links."""
     src = req.get("source")
     if not src:
         return {}, None
@@ -1293,36 +1334,38 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
     return {
         "drawn_on": {"version": vid, "fallback": None},
         "payload": {"rows": rows},
-        "links": {"rows": rows_href(sid, vid, "csv")},
+        "links": {"data": data_href(sid, vid, "csv")},
         "_expires": entry["expires_at"],
     }, None
 
 
-def post_cards(ctx: Ctx) -> Response:
+def post_components(ctx: Ctx) -> Response:
     data, bad = ctx.body_json()
     if bad:
         return bad
-    if (pointer := schema_errors(data, "CardCreateRequest")) is not None:
+    if (pointer := schema_errors(data, "ComponentCreateRequest")) is not None:
         return ctx.problem(
-            "request_invalid", "The body does not match the card schema.", pointer=pointer
+            "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
     owner = "user_trial" if ctx.token else None
     key = canonical({"owner": owner, "body": data})
-    for card in ctx.world.cards.values():
-        if card["key"] == key and not card.get("withdrawn"):
-            return ctx.json(card_view(card), etag=f'"r{card["revision"]}"')
-    if not owner and ctx.world.cards_today >= 50:
+    for component in ctx.world.components.values():
+        if component["key"] == key and not component.get("withdrawn"):
+            return ctx.json(component_view(component), etag=f'"r{component["revision"]}"')
+    if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
-            "allowance_exhausted", "50 cards a day for callers without a token.", retry_after=43200
+            "allowance_exhausted",
+            "50 components a day for callers without a token.",
+            retry_after=43200,
         )
     for item in data.get("items", []):
-        if item not in ctx.world.cards:
-            return ctx.problem("not_found", f"No card has the id {item}.")
+        if item not in ctx.world.components:
+            return ctx.problem("not_found", f"No component has the id {item}.")
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
-    ctx.world.card_seq += 1
-    cid = ulid("card_", f"{ctx.world.name}/{ctx.world.card_seq}")
+    ctx.world.component_seq += 1
+    cid = ulid("comp_", f"{ctx.world.name}/{ctx.world.component_seq}")
     expires = drawn.pop("_expires", None)
     body = {
         "id": cid,
@@ -1334,59 +1377,62 @@ def post_cards(ctx: Ctx) -> Response:
         "listed": False,
         "created_at": iso(NOW),
     }
-    body.setdefault("links", {})["image"] = f"/v2/cards/{cid}?format=png"
+    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
     if not owner and drawn:
         body["warnings"] = [
             {
                 "code": "not_kept",
                 "detail": (
-                    f"Made without a token, this card keeps nothing. Version {drawn['drawn_on']['version']} expires on "
-                    f"{expires[:10]}. A signed-in caller's card keeps it."
+                    f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
+                    f"{expires[:10]}. A signed-in caller's component keeps it."
                 ),
                 "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
             }
         ]
-    card = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
-    ctx.world.cards[cid] = card
+    component = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
+    ctx.world.components[cid] = component
     if not owner:
-        ctx.world.cards_today += 1
+        ctx.world.components_today += 1
     response = ctx.json(
-        card_view(card), status=201, headers={"Location": f"/v2/cards/{cid}"}, etag='"r1"'
+        component_view(component),
+        status=201,
+        headers={"Location": f"/v2/components/{cid}"},
+        etag='"r1"',
     )
     if (
-        ctx.world.fixture.get("cards", {}).get("conflict_once")
+        ctx.world.fixture.get("components", {}).get("conflict_once")
         and not ctx.world.conflicted
         and owner
     ):
-        # Another session of the same owner revises the card once, so the next PATCH meets 412.
+        # Another session of the same owner revises the component once, so the next PATCH meets 412.
         ctx.world.conflicted = True
         later = {**copy.deepcopy(body), "revision": 2, "text": "Edited in another session."}
-        card["revs"].append(later)
-        card["revision"] = 2
+        component["revs"].append(later)
+        component["revision"] = 2
     return response
 
 
-def card_or_problem(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
-    card = ctx.world.cards.get(id)
-    if not ID_GRAMMAR["card"].match(id) or card is None:
-        return None, ctx.problem("not_found", f"No card has the id {id}.")
-    if card.get("withdrawn"):
-        return None, ctx.problem("card_withdrawn", "The card was withdrawn.")
-    return card, None
+def component_or_problem(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
+    component = ctx.world.components.get(id)
+    if not ID_GRAMMAR["component"].match(id) or component is None:
+        return None, ctx.problem("not_found", f"No component has the id {id}.")
+    if component.get("withdrawn"):
+        return None, ctx.problem("component_withdrawn", "The component was withdrawn.")
+    return component, None
 
 
-def get_card(ctx: Ctx, id: str) -> Response:
-    card, bad = card_or_problem(ctx, id)
+def get_component(ctx: Ctx, id: str) -> Response:
+    component, bad = component_or_problem(ctx, id)
     if bad:
         return bad
     rev = ctx.query.get("revision")
     revision = int(rev) if rev and rev.isdigit() else None
-    if revision is not None and not 1 <= revision <= card["revision"]:
-        return ctx.problem("not_found", f"The card has no revision {rev}.")
-    body = card_view(card, revision)
+    if revision is not None and not 1 <= revision <= component["revision"]:
+        return ctx.problem("not_found", f"The component has no revision {rev}.")
+    body = component_view(component, revision)
     published = body.get("published", True)
-    if not published and not (ctx.token and card["owner"]):
-        return ctx.problem("not_found", f"No card has the id {id}.")
+    if not published and not (ctx.token and component["owner"]):
+        return ctx.problem("not_found", f"No component has the id {id}.")
     cache = "no-store" if not published else ("stored" if revision else "short")
     etag = f'"r{body["revision"]}"'
     if ctx.query.get("format") == "png":
@@ -1396,7 +1442,9 @@ def get_card(ctx: Ctx, id: str) -> Response:
         )
     if ctx.query.get("expand") == "items" and body.get("items"):
         body["items"] = [
-            card_view(ctx.world.cards[i]) for i in body["items"] if i in ctx.world.cards
+            component_view(ctx.world.components[i])
+            for i in body["items"]
+            if i in ctx.world.components
         ]
     return ctx.json(body, cache=cache, etag=etag)
 
@@ -1404,43 +1452,45 @@ def get_card(ctx: Ctx, id: str) -> Response:
 def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
     if not ctx.token:
         return None, ctx.problem(
-            "unauthenticated", "Revising or withdrawing a card needs its owner's token."
+            "unauthenticated", "Revising or withdrawing a component needs its owner's token."
         )
-    card, bad = card_or_problem(ctx, id)
+    component, bad = component_or_problem(ctx, id)
     if bad:
         return None, bad
-    if card["owner"] is None:
+    if component["owner"] is None:
         return None, ctx.problem(
-            "forbidden", "A card made without a token has no owner and cannot be changed."
+            "forbidden", "A component made without a token has no owner and cannot be changed."
         )
     match = ctx.request.headers.get("if-match")
     if not match:
         return None, ctx.problem(
             "precondition_required", "Send If-Match with the ETag of the revision you change."
         )
-    current = f'"r{card["revision"]}"'
+    current = f'"r{component["revision"]}"'
     if match != current:
         return None, ctx.problem(
             "edit_conflict",
-            f"The card is at revision {card['revision']}. Read it again and reapply the change.",
+            f"The component is at revision {component['revision']}. Read it again and reapply the change.",
             current=current,
-            next=[{"tool": "describe", "method": "GET", "href": f"/v2/cards/{id}"}],
+            next=[{"tool": "describe", "method": "GET", "href": f"/v2/components/{id}"}],
         )
-    return card, None
+    return component, None
 
 
-def patch_card(ctx: Ctx, id: str) -> Response:
-    card, bad = guard_write(ctx, id)
+def patch_component(ctx: Ctx, id: str) -> Response:
+    component, bad = guard_write(ctx, id)
     if bad:
         return bad
     data, bad = ctx.body_json()
     if bad:
         return bad
-    if (pointer := schema_errors(data, "CardPatch")) is not None:
+    if (pointer := schema_errors(data, "ComponentPatch")) is not None:
         return ctx.problem(
-            "request_invalid", "The patch does not match the card patch schema.", pointer=pointer
+            "request_invalid",
+            "The patch does not match the component patch schema.",
+            pointer=pointer,
         )
-    body = copy.deepcopy(card["revs"][-1])
+    body = copy.deepcopy(component["revs"][-1])
     for k, v in data.items():
         if v is None:
             body.pop(k, None)
@@ -1452,27 +1502,29 @@ def patch_card(ctx: Ctx, id: str) -> Response:
             return bad
         drawn.pop("_expires", None)
         body.update(drawn)
-    body["revision"] = card["revision"] + 1
+    body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
-    card["revs"].append(body)
-    card["revision"] = body["revision"]
-    return ctx.json(card_view(card), etag=f'"r{card["revision"]}"')
+    component["revs"].append(body)
+    component["revision"] = body["revision"]
+    return ctx.json(component_view(component), etag=f'"r{component["revision"]}"')
 
 
-def delete_card(ctx: Ctx, id: str) -> Response:
-    card, bad = guard_write(ctx, id)
+def delete_component(ctx: Ctx, id: str) -> Response:
+    component, bad = guard_write(ctx, id)
     if bad:
         return bad
-    card["withdrawn"] = True
+    component["withdrawn"] = True
     return Response(status_code=204, headers=ctx.headers("no-store"))
 
 
-def list_cards(ctx: Ctx) -> Response:
+def list_components(ctx: Ctx) -> Response:
     if ctx.query.get("owner") == "me":
         if not ctx.token:
             return ctx.problem("unauthenticated", "owner=me needs a token.")
         items = [
-            card_view(c) for c in ctx.world.cards.values() if c["owner"] and not c.get("withdrawn")
+            component_view(c)
+            for c in ctx.world.components.values()
+            if c["owner"] and not c.get("withdrawn")
         ]
         return ctx.json({"items": items})
     if ctx.query.get("listed") == "true":
@@ -1508,23 +1560,23 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
-        ("POST", r"/answers", post_answers),
+        ("POST", r"/search/resolve", post_answers),
         ("POST", r"/datasets", post_datasets),
         ("GET", rf"/datasets/{ID}", get_dataset),
         ("GET", rf"/datasets/{ID}/options", get_options),
         ("POST", rf"/datasets/{ID}/versions", post_versions),
         ("GET", rf"/datasets/{ID}/versions", list_versions),
         ("GET", rf"/datasets/{ID}/versions/(?P<cv>[^/]+)", get_version),
-        ("GET", rf"/datasets/{ID}/versions/(?P<cv>[^/]+)/rows", get_rows),
+        ("GET", rf"/datasets/{ID}/versions/(?P<cv>[^/]+)/data", get_data_file),
         ("GET", rf"/jobs/{ID}", get_job),
-        ("GET", r"/nodes", get_nodes),
-        ("GET", r"/nodes/detail", get_node_detail),
-        ("GET", r"/nodes/members", get_node_members),
-        ("POST", r"/cards", post_cards),
-        ("GET", r"/cards", list_cards),
-        ("GET", rf"/cards/{ID}", get_card),
-        ("PATCH", rf"/cards/{ID}", patch_card),
-        ("DELETE", rf"/cards/{ID}", delete_card),
+        ("GET", r"/graph/node", get_nodes),
+        ("GET", r"/graph/node/detail", get_node_detail),
+        ("GET", r"/graph/node/members", get_node_members),
+        ("POST", r"/components", post_components),
+        ("GET", r"/components", list_components),
+        ("GET", rf"/components/{ID}", get_component),
+        ("PATCH", rf"/components/{ID}", patch_component),
+        ("DELETE", rf"/components/{ID}", delete_component),
         ("POST", r"/mcp", post_mcp),
         ("GET", r"/mcp", get_mcp),
     ]

@@ -9,13 +9,13 @@
   "negative": 7,
   "refused": 7,
   "accepted": 0,
-  "undefined_in_05_marks": 62
+  "undefined_in_05_marks": 58
  },
  "examples": [
   {
    "key": "33",
    "line": 33,
-   "route": "4 POST /v2/answers request body",
+   "route": "4 POST /v2/search/resolve request body",
    "schema": "AnswerRequest",
    "note": "one-page summary",
    "elided": [],
@@ -41,7 +41,7 @@
   {
    "key": "75",
    "line": 75,
-   "route": "4 POST /v2/answers request body",
+   "route": "4 POST /v2/search/resolve request body",
    "schema": "AnswerRequest",
    "note": "quickstart question",
    "elided": [],
@@ -54,7 +54,7 @@
   {
    "key": "80",
    "line": 80,
-   "route": "4 POST /v2/answers 200",
+   "route": "4 POST /v2/search/resolve 200",
    "schema": "Answer",
    "note": "quickstart answer",
    "elided": [],
@@ -162,8 +162,8 @@
    "key": "145",
    "line": 145,
    "route": "MCP get_data structuredContent",
-   "schema": "VersionFacts",
-   "note": "facts with kept and expires_at",
+   "schema": "VersionFactsLive",
+   "note": "facts with kept and expires_at, no rows_sha256 in 05's example",
    "elided": [],
    "parse_notes": [],
    "outcome": "valid",
@@ -444,8 +444,8 @@
    "key": "483",
    "line": 483,
    "route": "18",
-   "schema": "Card",
-   "note": "card",
+   "schema": "Component",
+   "note": "component",
    "elided": [
     "/payload/rows"
    ],
@@ -459,7 +459,7 @@
    "key": "inline:493",
    "line": 493,
    "route": "16",
-   "schema": "CardCreateRequest",
+   "schema": "ComponentCreateRequest",
    "note": "page",
    "elided": [],
    "parse_notes": [],
@@ -670,7 +670,7 @@
    "key": "643",
    "line": 643,
    "route": "16",
-   "schema": "CardCreateRequest",
+   "schema": "ComponentCreateRequest",
    "note": "g",
    "elided": [],
    "parse_notes": [],
@@ -683,7 +683,7 @@
    "key": "649",
    "line": 649,
    "route": "16 201",
-   "schema": "Card",
+   "schema": "Component",
    "note": "g",
    "elided": [
     "/payload"
@@ -698,7 +698,7 @@
    "key": "656",
    "line": 656,
    "route": "19",
-   "schema": "CardPatch",
+   "schema": "ComponentPatch",
    "note": "g",
    "elided": [],
    "parse_notes": [],
@@ -724,7 +724,7 @@
    "key": "680",
    "line": 680,
    "route": "16",
-   "schema": "CardCreateRequest",
+   "schema": "ComponentCreateRequest",
    "note": "h",
    "elided": [],
    "parse_notes": [],
@@ -940,9 +940,10 @@
    "allowance_exhausted",
    "candidates_total",
    "capacity_exhausted",
-   "card_withdrawn",
    "catalogue_question",
+   "component_withdrawn",
    "conflicting_requested_options",
+   "create_component",
    "dataset_unknown",
    "deadline_exceeded",
    "default_facet_undefined",
@@ -993,6 +994,7 @@
   ],
   "named_in_05_not_in_registry": [
    "candidates_total",
+   "create_component",
    "gaps_known",
    "held_back",
    "not_kept",
@@ -1002,6 +1004,7 @@
   ],
   "named_in_05_not_in_appendix": [
    "candidates_total",
+   "create_component",
    "gaps_known",
    "held_back",
    "open_roles",
@@ -1024,7 +1027,7 @@
     "uncovered": []
    },
    {
-    "route": "POST /v2/answers",
+    "route": "POST /v2/search/resolve",
     "x-route": 4,
     "missing_extensions": [],
     "codes": 11,
@@ -1073,14 +1076,14 @@
     "uncovered": []
    },
    {
-    "route": "GET /v2/datasets/{id}/versions/{cv}/rows",
+    "route": "GET /v2/datasets/{id}/versions/{cv}/data",
     "x-route": 11,
     "missing_extensions": [],
     "codes": 11,
     "uncovered": []
    },
    {
-    "route": "POST /v2/datasets/{id}/versions/{cv}/rows",
+    "route": "POST /v2/datasets/{id}/versions/{cv}/data",
     "x-route": null,
     "missing_extensions": [],
     "codes": 1,
@@ -1094,56 +1097,56 @@
     "uncovered": []
    },
    {
-    "route": "GET /v2/nodes",
+    "route": "GET /v2/graph/node",
     "x-route": 13,
     "missing_extensions": [],
     "codes": 3,
     "uncovered": []
    },
    {
-    "route": "GET /v2/nodes/detail",
+    "route": "GET /v2/graph/node/detail",
     "x-route": 14,
     "missing_extensions": [],
     "codes": 4,
     "uncovered": []
    },
    {
-    "route": "GET /v2/nodes/members",
+    "route": "GET /v2/graph/node/members",
     "x-route": 15,
     "missing_extensions": [],
     "codes": 4,
     "uncovered": []
    },
    {
-    "route": "POST /v2/cards",
+    "route": "POST /v2/components",
     "x-route": 16,
     "missing_extensions": [],
     "codes": 13,
     "uncovered": []
    },
    {
-    "route": "GET /v2/cards",
+    "route": "GET /v2/components",
     "x-route": 17,
     "missing_extensions": [],
     "codes": 4,
     "uncovered": []
    },
    {
-    "route": "GET /v2/cards/{id}",
+    "route": "GET /v2/components/{id}",
     "x-route": 18,
     "missing_extensions": [],
     "codes": 6,
     "uncovered": []
    },
    {
-    "route": "PATCH /v2/cards/{id}",
+    "route": "PATCH /v2/components/{id}",
     "x-route": 19,
     "missing_extensions": [],
     "codes": 15,
     "uncovered": []
    },
    {
-    "route": "DELETE /v2/cards/{id}",
+    "route": "DELETE /v2/components/{id}",
     "x-route": 20,
     "missing_extensions": [],
     "codes": 8,
@@ -1173,10 +1176,10 @@
   "#/paths//v2/datasets/{id}/options/get/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/versions/post/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/versions/post/parameters/2",
-  "#/paths//v2/cards/post/x-problem-codes-guessed",
-  "#/paths//v2/cards/{id}/get/x-problem-codes-guessed",
-  "#/paths//v2/cards/{id}/patch/x-problem-codes-guessed",
-  "#/components/headers/CardETag",
+  "#/paths//v2/components/post/x-problem-codes-guessed",
+  "#/paths//v2/components/{id}/get/x-problem-codes-guessed",
+  "#/paths//v2/components/{id}/patch/x-problem-codes-guessed",
+  "#/components/headers/ComponentETag",
   "#/components/schemas/Token",
   "#/components/schemas/Token/properties/segment",
   "#/components/schemas/Assumption/properties/value",
@@ -1184,8 +1187,6 @@
   "#/components/schemas/Departure/properties/served",
   "#/components/schemas/AnswerStep",
   "#/components/schemas/Coverage/properties/held_back",
-  "#/components/schemas/Edit",
-  "#/components/schemas/EditClear",
   "#/components/schemas/AnswerRequest/oneOf/1/properties/parts/items/properties/entities",
   "#/components/schemas/SseAccepted",
   "#/components/schemas/SseInterpretation",
@@ -1195,7 +1196,6 @@
   "#/components/schemas/DefinitionWindow/properties/include",
   "#/components/schemas/DefinitionFacets",
   "#/components/schemas/DefinitionDerived",
-  "#/components/schemas/DeriveStep",
   "#/components/schemas/AggregateStep/properties/operation",
   "#/components/schemas/FilterStep/properties/where",
   "#/components/schemas/OptionItem/properties/coverage",
@@ -1205,7 +1205,6 @@
   "#/components/schemas/VersionFactsBase/properties/trace",
   "#/components/schemas/VersionFactsBase/properties/inputs",
   "#/components/schemas/VersionFactsBase/properties/resolved_periods",
-  "#/components/schemas/VersionFactsBase/properties/changed",
   "#/components/schemas/Citation",
   "#/components/schemas/Job/properties/kind",
   "#/components/schemas/NodeDetail",
@@ -1216,15 +1215,15 @@
   "#/components/schemas/NameLookup",
   "#/components/schemas/NodePage/properties/items/items",
   "#/components/schemas/NodePage/properties/items/items/properties/count",
-  "#/components/schemas/CardSelect",
-  "#/components/schemas/Card/properties/items",
-  "#/components/schemas/Card/properties/payload/properties/rows/items",
-  "#/components/schemas/CardCreateRequest/properties/published",
-  "#/components/schemas/CardCreateRequest/properties/listed",
-  "#/components/schemas/CardPatch",
+  "#/components/schemas/ComponentSelect",
+  "#/components/schemas/Component/properties/items",
+  "#/components/schemas/Component/properties/payload/properties/rows/items",
+  "#/components/schemas/ComponentCreateRequest/properties/published",
+  "#/components/schemas/ComponentCreateRequest/properties/listed",
+  "#/components/schemas/ComponentPatch",
   "#/components/schemas/RowPage/properties/items/items",
   "#/components/schemas/MemberPage",
-  "#/components/schemas/CardPage/properties/items/items",
+  "#/components/schemas/ComponentPage/properties/items/items",
   "#/components/schemas/ServiceDocument",
   "#/components/schemas/McpToolCallParams",
   "#/components/schemas/McpFacts"

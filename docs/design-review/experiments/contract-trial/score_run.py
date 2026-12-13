@@ -31,7 +31,7 @@ REGISTRY = {
     if isinstance(v, dict)
 }
 REGISTRY.update({"mock_miss": {"action": "stop"}, "share_of_key_unmatched": {"action": "fix"}})
-ID = re.compile(r"\b(?:spec|cv|job|card)_[0-9A-Za-z]+|rel-\d{8}-\d{3}|https?://\S+")
+ID = re.compile(r"\b(?:spec|cv|job|comp)_[0-9A-Za-z]+|rel-\d{8}-\d{3}|https?://\S+")
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z)?")
 NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
 

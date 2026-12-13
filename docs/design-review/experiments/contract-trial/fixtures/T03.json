@@ -54,7 +54,7 @@
       "href": "/v2/datasets/spec_44d00bf6094f45ae6e0dbdd40878547a/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   }
  ],
@@ -3386,6 +3386,6 @@
  "pass_check": [
   "Building",
   "succeeded",
-  "csv https?://\\S+/rows\\?format=csv"
+  "csv https?://\\S+/data\\?format=csv"
  ]
 }

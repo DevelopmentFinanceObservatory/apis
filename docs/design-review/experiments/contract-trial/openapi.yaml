@@ -25,8 +25,8 @@ x-input-bounds:
   question_characters: 2000
   parts: 6
   page_items: 24
-  card_title_characters: 120
-  card_text_characters: 1000
+  component_title_characters: 120
+  component_text_characters: 1000
   derive_inputs: 8
   derive_steps: 20
   derive_depth: 3
@@ -40,7 +40,7 @@ x-limits:
     write: { minute: 20, day: 500 }
     read-heavy: { minute: 60, day: 3000 }
     file_redirects: { day: 1000, bytes_day: 10 GiB }
-    card_writes: { day: 500, mcp_without_token_day: 50 }
+    component_writes: { day: 500, mcp_without_token_day: 50 }
     largest_build: 100,000 rows or 40 source requests
     spend_share: about 40% of the daily ceiling, at most a sixth of that in any clock hour
   signed-in:
@@ -48,7 +48,7 @@ x-limits:
     build: { minute: 30, day: 1000 }
     write: { minute: 60, day: 5000 }
     read-heavy: { minute: 120, day: 10000 }
-    card_writes: { day: 500 }
+    component_writes: { day: 500 }
     largest_build: 2,000,000 rows or 800 source requests
     spend_share: the rest, with first-party
   first-party:
@@ -56,10 +56,10 @@ x-limits:
     build: { minute: 300 }
     write: { minute: 600 }
     read-heavy: { minute: 1200 }
-    card_writes: { day: 500 }
+    component_writes: { day: 500 }
     largest_build: 2,000,000 rows or 800 source requests
     spend_share: the rest, with signed-in
-  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 cards a day of one address, until MCP sign-in is decided.
+  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address, until MCP sign-in is decided.
   spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller.
 x-common-problem-codes:
   description: Codes any route can raise. 05 rule 1 and section 7. upstream_unavailable is a Postgres fault on any route that needs a stored row (05 section 6, journey (i)).
@@ -80,7 +80,7 @@ x-problem-registry:
   version_expired: { status: 410, action: fix }
   version_replaced: { status: 410, action: fix }
   version_withdrawn: { status: 410, action: stop }
-  card_withdrawn: { status: 410, action: stop }
+  component_withdrawn: { status: 410, action: stop }
   route_removed: { status: 410, action: stop }
   edit_conflict: { status: 412, action: fix }
   payload_too_large: { status: 413, action: fix }
@@ -117,7 +117,7 @@ x-problem-registry:
   requires_analysis: { status: 200, action: fix, in_answer: true }
   catalogue_question: { status: 200, action: fix, in_answer: true }
 x-problem-registry-appendix-only:
-  description: Codes that only appendix C names (05 says "the other edit and card rules" and "derive step rule"). Assigned to routes here by guess.
+  description: Codes that only appendix C names (05 says "the other edit and component rules" and "derive step rule"). Assigned to routes here by guess.
   x-undefined-in-05: true
   derive_rules_definition:
     [
@@ -161,7 +161,7 @@ x-problem-registry-appendix-only:
       sum_of_no_key_matched,
     ]
   role_rules: [invalid_role_ref, role_incompatible, role_signature_incompatible]
-  card_rules: [binding_invalid, constraint_violation, resource_exhausted]
+  component_rules: [binding_invalid, constraint_violation, resource_exhausted]
 
 tags:
   - name: service
@@ -170,7 +170,7 @@ tags:
   - name: versions
   - name: jobs
   - name: nodes
-  - name: cards
+  - name: components
   - name: mcp
 
 paths:
@@ -222,7 +222,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/answers:
+  /v2/search/resolve:
     post:
       operationId: postAnswer
       tags: [answers]
@@ -346,7 +346,7 @@ paths:
         ]
       x-problem-codes-guessed:
         x-undefined-in-05: true
-        x-note: 05 names "the other edit and card rules" and "step rules such as rollup_not_summable" without listing them. These are the appendix C derive and role rules.
+        x-note: 05 names "the other edit and component rules" and "step rules such as rollup_not_summable" without listing them. These are the appendix C derive and role rules.
         codes:
           [
             invalid_role_ref,
@@ -406,7 +406,7 @@ paths:
     get:
       operationId: getDataset
       tags: [datasets]
-      summary: Route 6. Definition, sentence, members, newest version
+      summary: Route 6. Definition, sentence, members, latest version
       x-route: 6
       x-cache-class: short
       x-caller: any
@@ -491,14 +491,14 @@ paths:
     post:
       operationId: requestVersion
       tags: [versions]
-      summary: Route 8. Get the newest version, building if needed
+      summary: Route 8. Get the latest version, building if needed
       x-route: 8
       x-cache-class: no-store
       x-caller: any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests
       x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
       x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.
       x-cors: first-party allow-list
-      x-join: The join key is the resolved build request, the dataset, the mode (newest, or rebuild of a named version with its recorded window end and resolved periods), the input versions it resolved and the build-rule revision. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.
+      x-join: The join key is the resolved build request, the dataset, the mode (latest, or rebuild of a named version with its recorded window end and resolved periods), the input versions it resolved and the build-rule revision. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.
       x-freshness: A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.
       x-metered: build
       x-reads-headers: [Prefer, Authorization, Content-Type, Origin]
@@ -712,7 +712,7 @@ paths:
         "410": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/datasets/{id}/versions/{cv}/rows:
+  /v2/datasets/{id}/versions/{cv}/data:
     get:
       operationId: getRows
       tags: [versions]
@@ -834,7 +834,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/nodes:
+  /v2/graph/node:
     get:
       operationId: getNodes
       tags: [nodes]
@@ -890,7 +890,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/nodes/detail:
+  /v2/graph/node/detail:
     get:
       operationId: getNodeDetail
       tags: [nodes]
@@ -924,7 +924,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/nodes/members:
+  /v2/graph/node/members:
     get:
       operationId: getNodeMembers
       tags: [nodes]
@@ -962,15 +962,15 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/cards:
+  /v2/components:
     post:
-      operationId: createCard
-      tags: [cards]
-      summary: Route 16. Create a card or page
+      operationId: createComponent
+      tags: [components]
+      summary: Route 16. Create a component or page
       x-route: 16
       x-cache-class: no-store
-      x-caller: token with scope cards, or MCP within its limit
-      x-card-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Card ids are ULIDs whose random part is drawn fresh from a CSPRNG.
+      x-caller: token with scope components, or MCP within its limit
+      x-component-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.
       x-reads-headers: [Authorization]
       x-problem-codes:
         [
@@ -991,32 +991,32 @@ paths:
       x-problem-codes-guessed:
         codes: [binding_invalid, constraint_violation, resource_exhausted]
         x-undefined-in-05: true
-        x-note: 05 says "the other edit and card rules" without naming them.
+        x-note: 05 says "the other edit and component rules" without naming them.
       security:
-        - bearerAuth: [cards]
+        - bearerAuth: [components]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CardCreateRequest" }
+            schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
       responses:
         "200":
-          description: The same owner and canonical body made a card in the last 24 hours, or for a card without an owner the same address and body. That card.
+          description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-            ETag: { $ref: "#/components/headers/CardETag" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Card" }
+              schema: { $ref: "#/components/schemas/Component" }
         "201":
           description: Created.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
-            ETag: { $ref: "#/components/headers/CardETag" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Card" }
+              schema: { $ref: "#/components/schemas/Component" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1027,8 +1027,8 @@ paths:
         "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     get:
-      operationId: listCards
-      tags: [cards]
+      operationId: listComponents
+      tags: [components]
       summary: Route 17. owner=me, or listed=true for the Library
       x-route: 17
       x-cache-class:
@@ -1054,7 +1054,7 @@ paths:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: A page of cards.
+          description: A page of components.
           headers:
             Cache-Control:
               description: "no-store for owner=me, short for listed=true"
@@ -1062,30 +1062,30 @@ paths:
             Link: { $ref: "#/components/headers/LinkNext" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CardPage" }
+              schema: { $ref: "#/components/schemas/ComponentPage" }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/cards/{id}:
+  /v2/components/{id}:
     get:
-      operationId: getCard
-      tags: [cards]
-      summary: Route 18. A card drawn on its data
+      operationId: getComponent
+      tags: [components]
+      summary: Route 18. A component drawn on its data
       x-route: 18
       x-cache-class:
         - { class: no-store, when: unpublished, whatever its parameters }
         - { class: stored, when: published and revision= given }
         - { class: short, when: published and no revision= }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
-      x-edge: A request to /v2/cards* with Authorization bypasses the edge cache. Unpublishing purges the card by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
+      x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
       x-reads-headers: [Authorization, If-None-Match]
       x-problem-codes:
         [
           request_invalid,
           not_found,
-          card_withdrawn,
+          component_withdrawn,
           version_withdrawn,
           internal_error,
           service_unavailable,
@@ -1093,12 +1093,12 @@ paths:
       x-problem-codes-guessed:
         codes: [version_expired]
         x-undefined-in-05: true
-        x-note: A fixed card on a withdrawn version answers 410 (05 section 5 Version). An ownerless MCP card answers version_expired when its version expires.
+        x-note: A fixed component on a withdrawn version answers 410 (05 section 5 Version). An ownerless MCP component answers version_expired when its version expires.
       security:
         - {}
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CardIdPath"
+        - $ref: "#/components/parameters/ComponentIdPath"
         - name: revision
           in: query
           schema: { type: integer, minimum: 1 }
@@ -1111,32 +1111,32 @@ paths:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: The card, or with format=png its image.
+          description: The component, or with format=png its image.
           headers:
             Cache-Control:
               {
-                description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a card",
+                description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
                 schema: { type: string },
               }
-            ETag: { $ref: "#/components/headers/CardETag" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Card" }
+              schema: { $ref: "#/components/schemas/Component" }
             image/png:
-              x-ruling: C1 ruling 10. The image bytes of a published card, stored class with revision=, short class without.
+              x-ruling: C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.
               schema: { type: string, contentMediaType: image/png }
         "304": { $ref: "#/components/responses/NotModified" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
-      operationId: reviseCard
-      tags: [cards]
+      operationId: reviseComponent
+      tags: [components]
       summary: Route 19. Revise
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
-      x-card-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.
+      x-component-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.
       x-reads-headers: [Authorization, If-Match]
       x-problem-codes:
         [
@@ -1145,7 +1145,7 @@ paths:
           unauthenticated,
           forbidden,
           not_found,
-          card_withdrawn,
+          component_withdrawn,
           edit_conflict,
           precondition_required,
           select_limit_exceeded,
@@ -1160,25 +1160,25 @@ paths:
         codes: [binding_invalid, constraint_violation, resource_exhausted]
         x-undefined-in-05: true
       security:
-        - bearerAuth: [cards]
+        - bearerAuth: [components]
       parameters:
-        - $ref: "#/components/parameters/CardIdPath"
+        - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/merge-patch+json:
-            schema: { $ref: "#/components/schemas/CardPatch" }
+            schema: { $ref: "#/components/schemas/ComponentPatch" }
       responses:
         "200":
-          description: The revised card, with its new ETag.
+          description: The revised component, with its new ETag.
           x-ruling: C1 ruling 9
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-            ETag: { $ref: "#/components/headers/CardETag" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Card" }
+              schema: { $ref: "#/components/schemas/Component" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1191,8 +1191,8 @@ paths:
         "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     delete:
-      operationId: withdrawCard
-      tags: [cards]
+      operationId: withdrawComponent
+      tags: [components]
       summary: Route 20. Withdraw
       x-route: 20
       x-cache-class: no-store
@@ -1203,16 +1203,16 @@ paths:
           unauthenticated,
           forbidden,
           not_found,
-          card_withdrawn,
+          component_withdrawn,
           edit_conflict,
           precondition_required,
           internal_error,
           service_unavailable,
         ]
       security:
-        - bearerAuth: [cards]
+        - bearerAuth: [components]
       parameters:
-        - $ref: "#/components/parameters/CardIdPath"
+        - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
       responses:
         "204":
@@ -1268,22 +1268,22 @@ paths:
           routes: ["5 (derive)", "8"]
           hints: { idempotentHint: true }
         - name: chart
-          routes: ["16, then 18 for a new card", "18, 19, then 18 for a revision"]
+          routes: ["16, then 18 for a new component", "18, 19, then 18 for a revision"]
           hints: { idempotentHint: false, destructiveHint: false }
-          x-ruling: C3 ruling 5. A revise passes card and revision. The adapter reads the card (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the card.
+          x-ruling: C3 ruling 5. A revise passes component and revision. The adapter reads the component (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the component.
         - name: describe
-          routes: ["14 or 13", "6", "10 or 12", "18 for a card", code registry in process]
+          routes: ["14 or 13", "6", "10 or 12", "18 for a component", code registry in process]
           hints: { readOnlyHint: true }
-          x-ruling: C3 ruling 5. describe covers card ids. A cv_ id is passed with its dataset (C3 ruling 2).
+          x-ruling: C3 ruling 5. describe covers component ids. A cv_ id is passed with its dataset (C3 ruling 2).
         - name: get_skill
           routes: [none, reads a guide file in the image]
           hints: { readOnlyHint: true }
           x-path-rule: path is looked up in the list of files built into the image. Any other path prints request_invalid.
       x-mcp-text-rules: Inside a fence the adapter removes the fence characters, their lookalikes and newlines.
       x-mcp-structured-content:
-        description: For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the card, with its caller-written title and text each given as an object holding the text and origin caller.
+        description: For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
-        chart: { $ref: "#/components/schemas/Card" }
+        chart: { $ref: "#/components/schemas/Component" }
       requestBody:
         required: true
         content:
@@ -1320,7 +1320,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Website-issued JWT, ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds cards and/or builds. A guest token has the tier claim guest and the scope cards alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. Scope names in security requirements use OpenAPI 3.1 roles.
+      description: Website-issued JWT, ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. Scope names in security requirements use OpenAPI 3.1 roles.
 
   parameters:
     SpecId:
@@ -1333,11 +1333,11 @@ components:
       in: path
       required: true
       schema: { $ref: "#/components/schemas/VersionId" }
-    CardIdPath:
+    ComponentIdPath:
       name: id
       in: path
       required: true
-      schema: { $ref: "#/components/schemas/CardId" }
+      schema: { $ref: "#/components/schemas/ComponentId" }
     PreferWait:
       name: Prefer
       in: header
@@ -1347,7 +1347,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. It takes the card's ETag unchanged. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
+      description: Required in effect. It takes the component's ETag unchanged. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1382,8 +1382,8 @@ components:
     ETagStrong:
       description: Strong ETag.
       schema: { type: string, pattern: '^"' }
-    CardETag:
-      description: A strong validator of the card's representation, the revision plus the version drawn for a live card. Every card read returns it, an owner's read of an unpublished card included, so no-store card responses have it too. If-Match takes it unchanged.
+    ComponentETag:
+      description: A strong validator of the component's representation, the revision plus the version drawn for a live component. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. If-Match takes it unchanged.
       x-undefined-in-05: true
       x-note: 05 gives the form only by example, "r1.cv_51ab". The pattern is read from that example.
       schema: { type: string, pattern: '^"r[1-9][0-9]*(\.cv_[0-9a-f]+)?"$' }
@@ -1429,9 +1429,9 @@ components:
     JobId:
       type: string
       pattern: "^job_[0-9A-HJKMNP-TV-Z]{26}$"
-    CardId:
+    ComponentId:
       type: string
-      pattern: "^card_[0-9A-HJKMNP-TV-Z]{26}$"
+      pattern: "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
     ReleaseId:
       type: string
       pattern: "^rel-[0-9]{8}-[0-9]{3}$"
@@ -1516,7 +1516,7 @@ components:
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
-        read_on:
+        as_of:
           type: string
           format: date
       allOf:
@@ -1750,7 +1750,7 @@ components:
       type: object
       additionalProperties: false
       required: [base]
-      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns roles or facet axes to unstated.
+      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.
       properties:
         base: { $ref: "#/components/schemas/SpecId" }
         set: { $ref: "#/components/schemas/DefinitionSet" }
@@ -1758,18 +1758,14 @@ components:
       anyOf:
         - required: [set]
         - required: [clear]
-      x-undefined-in-05: true
-      x-note: 05 says either member may be absent. An edit with neither is taken to be refused.
 
     EditClear:
       type: array
       minItems: 1
-      description: Paths to return to unstated, such as roles.sector and facets.provenance.
+      description: Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance.
       items:
         type: string
-        pattern: "^(roles|facets)\\.[A-Za-z0-9_]+$"
-      x-undefined-in-05: true
-      x-note: 05 gives the path grammar by example only. Its example roles.sector names a role the definition grammar does not have (roles are provider, recipient and place, and sector is a slot or an open role).
+        pattern: "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
 
     AnswerRequest:
       oneOf:
@@ -1850,18 +1846,18 @@ components:
             - $ref: "#/components/schemas/DefinitionBase"
             - $ref: "#/components/schemas/DefinitionDerived"
         members: { $ref: "#/components/schemas/Members" }
-        newest_version:
+        latest_version:
           oneOf:
             - $ref: "#/components/schemas/VersionRef"
             - type: "null"
         checked_at:
           type: string
           format: date-time
-          description: When a build last confirmed the newest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
+          description: When a build last confirmed the latest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
         expires_at:
           type: string
           format: date-time
-          description: When the definition expires, 12 months after its last_used_at, the latest of its creation, a version request, a card on it and the release of its last hold.
+          description: When the definition expires, 12 months after its last_used_at, the latest of its creation, a version request, a component on it and the release of its last hold.
         links:
           type: object
           additionalProperties: false
@@ -1872,7 +1868,7 @@ components:
     VersionRef:
       type: object
       additionalProperties: false
-      description: The dataset's newest_version, and one item of the versions list (route 9). kept and expires_at are as fresh as the short class makes them.
+      description: The dataset's latest_version, and one item of the versions list (route 9). kept and expires_at are as fresh as the short class makes them.
       properties:
         version: { $ref: "#/components/schemas/VersionId" }
         built_at: { type: string, format: date-time }
@@ -1999,9 +1995,8 @@ components:
           items: { $ref: "#/components/schemas/DeriveStep" }
 
     DeriveStep:
-      description: One step of a derive, split by op. Each op takes the arguments of the table in 05 section 5, Dataset, and no others.
-      x-undefined-in-05: true
-      x-note: 05 lists each op's arguments but not which are required, and says they are to be confirmed against today's engine in step 2. Here every op requires input, and rank, aggregate, share, compare, join and filter also require the operands they work on (by, of, where). order, limit, period and operation are optional, as the trial's agents sent rank without period, growth without operation and share without by.
+      description: One step of a derive, split by op. Each op takes the required and optional arguments of the table in 05 section 5, Dataset, and no others. Every step also names itself with as.
+      x-note: 05 says the arguments are to be confirmed against today's engine in step 2 of 07-migration.md. The required and optional sets here are the table's.
       oneOf:
         - $ref: "#/components/schemas/RankStep"
         - $ref: "#/components/schemas/AggregateStep"
@@ -2168,7 +2163,13 @@ components:
 
     # ---------- version ----------
     VersionFacts:
-      description: The response of the version request (route 8). The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in. A rebuild that returns another cv_ adds requested and rows_changed beside changed.
+      description: The response of the version request (route 8), with rows_sha256 always present (05 section 7, Presence).
+      allOf:
+        - $ref: "#/components/schemas/VersionFactsLive"
+      required: [rows_sha256]
+
+    VersionFactsLive:
+      description: The facts the version request (route 8) serves, without the presence rule of rows_sha256. The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in. A rebuild request (rebuild=) that returns another cv_ adds requested, rows_changed and changed. Route 10 never has them.
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:
@@ -2181,10 +2182,16 @@ components:
         rows_changed:
           type: boolean
           description: On a rebuild that returns another cv_. true when the canonical rows differ, false when they match, and absent when the old digest is unknown. It does not say which figure moved, and an upstream identifier rename alone can make it true.
+        changed:
+          type: array
+          description: On a rebuild that returns another cv_. Names what moved.
+          items:
+            { type: string, enum: [source_revision, build_rule, code_index] }
       unevaluatedProperties: false
 
     StoredVersionFacts:
-      description: The facts as route 10 serves them, stored at build. They have none of kept, expires_at, a file's state and ready_in.
+      description: The facts as route 10 serves them, stored at build. They have none of kept, expires_at, a file's state and ready_in, and none of the rebuild members requested, rows_changed and changed.
+      required: [rows_sha256]
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:
@@ -2227,7 +2234,7 @@ components:
         files: { type: object }
         dimensions:
           type: array
-          description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building cards (C3 ruling 13).
+          description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components (C3 ruling 13).
           items:
             type: object
             properties:
@@ -2253,12 +2260,6 @@ components:
           description: What relative periods resolved to. A rebuild resolves them the same way.
           x-undefined-in-05: true
           x-note: Shape not given.
-        changed:
-          type: array
-          items:
-            { type: string, enum: [source_revision, build_rule, code_index] }
-          x-undefined-in-05: true
-          x-note: On a rebuild that returns another cv_, with requested and rows_changed (VersionFacts). 05 does not say whether changed is part of the stored facts that route 10 serves, so it stays in the common members.
 
     Series:
       type: object
@@ -2504,12 +2505,12 @@ components:
               count: { type: integer, x-undefined-in-05: true }
         next_page_token: { type: string }
 
-    # ---------- card ----------
-    CardKind:
+    # ---------- component ----------
+    ComponentKind:
       type: string
       enum: [line, bar, key_number, table, note, source, page]
 
-    CardSource:
+    ComponentSource:
       type: object
       additionalProperties: false
       required: [dataset]
@@ -2517,7 +2518,7 @@ components:
         dataset: { $ref: "#/components/schemas/SpecId" }
         version: { $ref: "#/components/schemas/VersionId" }
 
-    CardSelect:
+    ComponentSelect:
       type: object
       additionalProperties: false
       x-undefined-in-05: true
@@ -2526,27 +2527,27 @@ components:
         series: { type: string }
         limit: { type: integer, minimum: 1 }
 
-    Card:
+    Component:
       type: object
       additionalProperties: false
       required: [id, kind, revision]
       properties:
-        id: { $ref: "#/components/schemas/CardId" }
-        kind: { $ref: "#/components/schemas/CardKind" }
+        id: { $ref: "#/components/schemas/ComponentId" }
+        kind: { $ref: "#/components/schemas/ComponentKind" }
         revision: { type: integer, minimum: 1 }
         title: { type: string, maxLength: 120 }
         text: { type: string, maxLength: 1000 }
-        source: { $ref: "#/components/schemas/CardSource" }
-        select: { $ref: "#/components/schemas/CardSelect" }
+        source: { $ref: "#/components/schemas/ComponentSource" }
+        select: { $ref: "#/components/schemas/ComponentSelect" }
         items:
           type: array
           maxItems: 24
           x-undefined-in-05: true
-          x-note: Card ids on a page. With expand=items, 05 says every item is drawn "in the same response" but not where.
+          x-note: Component ids on a page. With expand=items, 05 says every item is drawn "in the same response" but not where.
           items:
             oneOf:
-              - $ref: "#/components/schemas/CardId"
-              - $ref: "#/components/schemas/Card"
+              - $ref: "#/components/schemas/ComponentId"
+              - $ref: "#/components/schemas/Component"
         drawn_on:
           type: object
           additionalProperties: false
@@ -2568,7 +2569,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          x-ruling: C3 ruling 4. A card made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at.
+          x-ruling: C3 ruling 4. A component made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at.
         payload:
           type: object
           additionalProperties: false
@@ -2583,24 +2584,24 @@ components:
           type: object
           additionalProperties: false
           properties:
-            rows: { type: string }
+            data: { type: string }
             image: { type: string }
 
-    CardCreateRequest:
+    ComponentCreateRequest:
       type: object
       additionalProperties: false
       required: [kind]
       x-note: 05 shows four request bodies but never lists the writable members. published and listed are guessed writable.
       properties:
-        kind: { $ref: "#/components/schemas/CardKind" }
+        kind: { $ref: "#/components/schemas/ComponentKind" }
         title: { type: string, maxLength: 120 }
         text: { type: string, maxLength: 1000 }
-        source: { $ref: "#/components/schemas/CardSource" }
-        select: { $ref: "#/components/schemas/CardSelect" }
+        source: { $ref: "#/components/schemas/ComponentSource" }
+        select: { $ref: "#/components/schemas/ComponentSelect" }
         items:
           type: array
           maxItems: 24
-          items: { $ref: "#/components/schemas/CardId" }
+          items: { $ref: "#/components/schemas/ComponentId" }
         published:
           type: boolean
           x-undefined-in-05: true
@@ -2614,7 +2615,7 @@ components:
           then:
             required: [items]
           else:
-            x-note: Every card but page and note draws on a source. note is not stated.
+            x-note: Every component but page and note draws on a source. note is not stated.
             if:
               properties:
                 { kind: { enum: [line, bar, key_number, table, source] } }
@@ -2622,7 +2623,7 @@ components:
             then:
               required: [source]
 
-    CardPatch:
+    ComponentPatch:
       type: object
       additionalProperties: false
       x-undefined-in-05: true
@@ -2630,12 +2631,12 @@ components:
       properties:
         title: { type: string, maxLength: 120 }
         text: { type: ["string", "null"], maxLength: 1000 }
-        source: { $ref: "#/components/schemas/CardSource" }
-        select: { $ref: "#/components/schemas/CardSelect" }
+        source: { $ref: "#/components/schemas/ComponentSource" }
+        select: { $ref: "#/components/schemas/ComponentSelect" }
         items:
           type: array
           maxItems: 24
-          items: { $ref: "#/components/schemas/CardId" }
+          items: { $ref: "#/components/schemas/ComponentId" }
         published: { type: boolean }
         listed: { type: boolean }
 
@@ -2685,7 +2686,7 @@ components:
           items: { type: object }
         next_page_token: { type: string }
 
-    CardPage:
+    ComponentPage:
       type: object
       additionalProperties: false
       required: [items]
@@ -2693,9 +2694,9 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Card"
+            $ref: "#/components/schemas/Component"
             x-undefined-in-05: true
-            x-note: Whether list items are whole cards (with payload) or summaries is not stated.
+            x-note: Whether list items are whole components (with payload) or summaries is not stated.
         next_page_token: { type: string }
 
     # ---------- service document ----------
@@ -2763,10 +2764,10 @@ components:
     McpFacts:
       description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. A CI test checks a cap of 6,000 characters [A].
       allOf:
-        - $ref: "#/components/schemas/VersionFacts"
+        - $ref: "#/components/schemas/VersionFactsLive"
       properties:
         series: { maxItems: 5 }
         preview: false
         trace: false
       x-undefined-in-05: true
-      x-note: 05 lists unit and the page token among the members but names no member for either. They are left to VersionFacts, which has no top-level unit.
+      x-note: 05 lists unit and the page token among the members but names no member for either. They are left to VersionFactsLive, which has no top-level unit. 05's get_data structuredContent example has no rows_sha256, although the presence list names it for every version, so McpFacts leaves it optional.

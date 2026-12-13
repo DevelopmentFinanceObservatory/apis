@@ -16,17 +16,17 @@ DFO serves development-finance data: aid, debt and economic indicators. These to
   change in words), or `role` alone to list the choices that have data.
 - `run_steps` ranks, totals, divides, grows, compares, joins or filters datasets. Pass every
   step at once. Use it for any figure the facts do not show; never compute by hand.
-- `chart` draws a card from a dataset (live) or a version (fixed). A `source` card keeps a
-  version for citation, but only for a signed-in caller. Revise your card by passing its
-  `card` id and the `revision` you are changing.
+- `chart` draws a component from a dataset (live) or a version (fixed). A `source` component keeps a
+  version for citation, but only for a signed-in caller. Revise your component by passing its
+  `component` id and the `revision` you are changing.
 - `describe` explains an id from a result: a place, indicator or source, a dataset, a version
-  (with its dataset), a job, a card, or a problem code.
+  (with its dataset), a job, a component, or a problem code.
 
 ## Stating figures
 
 State only figures the facts show, with the period and the source. Say when facts carry a
 warning or the dataset is stale. A version is temporary: it expires 30 days after it was
-built unless a card keeps it.
+built unless a component keeps it.
 
 ## Problems
 

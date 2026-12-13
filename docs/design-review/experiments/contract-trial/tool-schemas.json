@@ -224,7 +224,7 @@
     },
     {
       "name": "chart",
-      "description": "Draw a line, bar, key number, table, note or source card from a dataset (live) or a version (fixed), or list cards into a page. A source card keeps its version for citation. Revise a card you made by passing its id. Returns the card id, its link and the image.",
+      "description": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version for citation. Revise a component you made by passing its id. Returns the component id, its link and the image.",
       "annotations": { "idempotentHint": false, "destructiveHint": false },
       "inputSchema": {
         "type": "object",
@@ -257,27 +257,27 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^card_[0-9A-HJKMNP-TV-Z]{26}$"
+              "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
             },
-            "description": "Card ids, for a page."
+            "description": "Component ids, for a page."
           },
-          "card": {
+          "component": {
             "type": "string",
-            "pattern": "^card_[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "A card you made, to revise it."
+            "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "A component you made, to revise it."
           },
           "revision": {
             "type": "integer",
             "minimum": 1,
-            "description": "The revision of the card your change is based on."
+            "description": "The revision of the component your change is based on."
           }
         },
         "dependentRequired": {
           "version": ["dataset"],
-          "card": ["revision"],
-          "revision": ["card"]
+          "component": ["revision"],
+          "revision": ["component"]
         },
-        "if": { "required": ["card"] },
+        "if": { "required": ["component"] },
         "then": { "not": { "required": ["kind"] } },
         "else": { "required": ["kind"] }
       }

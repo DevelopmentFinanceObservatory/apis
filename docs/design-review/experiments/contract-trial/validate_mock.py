@@ -126,8 +126,8 @@ def remember(structured: object, seen: dict) -> None:
         ident = str(structured.get("id", ""))
         if ident.startswith("job_"):
             seen["job"] = ident
-        if ident.startswith("card_"):
-            seen["card"] = ident
+        if ident.startswith("comp_"):
+            seen["component"] = ident
 
 
 def run_path(base: str, world: str, path: list) -> list[dict]:

@@ -325,7 +325,7 @@
      "oecd-dac",
      "world-bank"
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -399,7 +399,7 @@
       "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -462,7 +462,7 @@
     "guides": [
      "dfo"
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -535,7 +535,7 @@
       "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -609,7 +609,7 @@
       "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -672,7 +672,7 @@
     "guides": [
      "dfo"
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -745,7 +745,7 @@
       "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7/versions"
      }
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   },
   {
@@ -1048,7 +1048,7 @@
      "oecd-dac",
      "world-bank"
     ],
-    "read_on": "2026-12-12"
+    "as_of": "2026-12-12"
    }
   }
  ],
