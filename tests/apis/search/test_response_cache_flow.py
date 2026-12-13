@@ -15,7 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 import dfo_apis.search.runtime.clients.llm as llm_module
-from dfo_apis.search.binding.binders import configured_binder
+from dfo_apis.search.binding.binder_choice import configured_binder
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import (

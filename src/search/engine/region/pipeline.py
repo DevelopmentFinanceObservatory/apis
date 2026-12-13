@@ -347,7 +347,7 @@ async def resolve_variable(
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
-    and binds on `llm`. `core` routes it once per request (`binders.configured_binder`)
+    and binds on `llm`. `core` routes it once per request (`binder_choice.configured_binder`)
     and every door passes it down, or the Gemini binder for a
     direct caller that passes none. `date_request` is the shared window, while `base_timing`
     includes extraction timing.

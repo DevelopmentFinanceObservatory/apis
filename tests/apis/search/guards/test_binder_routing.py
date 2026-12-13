@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from dfo_apis.search.binding import binders
+from dfo_apis.search.binding import binder_choice
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.runtime import config
@@ -89,7 +89,7 @@ def test_a_parsed_request_routes_on_its_parts_whatever_raw_query_it_echoes():
 def test_the_default_binder_keys_as_before_the_routing():
     """Under the default settings the request routes to the Gemini binder, whose name and
     model are the ones the response cache key held before the routing."""
-    binder = binders.configured_binder("fertility rate in Kenya")
+    binder = binder_choice.configured_binder("fertility rate in Kenya")
 
     assert (binder.name, binder.model, binder.reads_query_text) == (
         "gemini",

@@ -47,7 +47,7 @@ class EntryParams:
     # index and stamp from the same artefact generation. Required at construction.
     coverage: CoverageSnapshot
 
-    # The binder the request was routed to (`binders.configured_binder`), which every part
+    # The binder the request was routed to (`binder_choice.configured_binder`), which every part
     # of every door reads its quantity and binds through, and the cache keys name.
     binder: Binder
 

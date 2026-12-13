@@ -37,6 +37,7 @@ _MOVED_ENGINE_FILES = tuple(
     for path in (
         "binding/bind.py",
         "binding/bind_repair.py",
+        "binding/binder_choice.py",
         "binding/binders/__init__.py",
         "binding/binders/assembly.py",
         "binding/binders/base.py",

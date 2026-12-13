@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.binding import binders
+from dfo_apis.search.binding import binder_choice
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.models.doors.request import (
@@ -1068,7 +1068,7 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     served for it."""
     monkeypatch.setattr(jev_client, "_BREAKER", jev_client.CircuitBreaker())
     ask = FakeAsk()
-    monkeypatch.setattr(binders, "JevBinder", lambda: JevBinder(ask=ask))
+    monkeypatch.setattr(binder_choice, "JevBinder", lambda: JevBinder(ask=ask))
     llm = CountingLLM(FakeLLM())
     cache = ResponseCache()
     _run(make_request(QUERY_A), llm=llm, cache=cache)

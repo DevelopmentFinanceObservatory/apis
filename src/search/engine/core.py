@@ -22,7 +22,7 @@ from functools import partial
 from typing import Protocol
 
 import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
-from dfo_apis.search.binding.binders import configured_binder
+from dfo_apis.search.binding.binder_choice import configured_binder
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
 from dfo_apis.search.families.values.bound_values import held_family_memo
@@ -568,7 +568,7 @@ async def resolve_events(
     route's hard cap share one start. Without one the request starts here.
 
     ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
-    routes to (``binders.configured_binder``). The cache key reads it.
+    routes to (``binder_choice.configured_binder``). The cache key reads it.
 
     ``extract_llm`` is a parser replay's extraction client (``parser_replay``), which both
     raw-text parses call in place of ``llm`` (``EntryParams.extract_llm``). Before ``done``,
@@ -801,7 +801,7 @@ async def _resolve_pipeline_events(
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
     The request takes one binder here: ``binder`` when the caller injects one, else the one
-    it routes to on what resolution reads of it (`_routing_text`, `binders.configured_binder`).
+    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
     Every door's parts read their quantity and bind through it. The response cache keys on
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost

@@ -13,7 +13,7 @@ import string
 import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
-from dfo_apis.search.binding.binders import configured_binder, routes_to_jev
+from dfo_apis.search.binding.binder_choice import configured_binder, routes_to_jev
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
