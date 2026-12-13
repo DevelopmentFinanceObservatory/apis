@@ -1,4 +1,4 @@
 {
-  "comment": "Node-alias table for the identity version 2 prototype: retired Data Commons id -> successor id. Empty: no rename was found between the two recorded code-index snapshots (see report.md, alias claim). Append-only.",
+  "comment": "Node-alias table for the identity version 2 prototype. Each row maps a later name of a node to the first id DFO hashed for it, so the first id stays canonical and a rename upstream adds one row and changes no spec_ id. A target is always a first id, never a later name. Empty: no rename was found between the two recorded code-index snapshots (see report.md, alias claim). Append-only.",
   "aliases": {}
 }

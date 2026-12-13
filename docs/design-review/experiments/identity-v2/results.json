@@ -104,6 +104,7 @@
   },
   "invariant_bindings_dropped": 66,
   "documents_given_absent_slots": 203,
+  "documents_stating_family": 2391,
   "criterion_a_classes": {
    "computable:family_from_taxonomy": 2188,
    "computable:family_from_taxonomy:with_absent": 203,

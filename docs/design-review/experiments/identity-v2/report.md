@@ -13,16 +13,21 @@ A version 2 id can be computed from the definition and a checked-in taxonomy, wi
 
 ## Method
 1. Read the identity code in apis and spec-kit (inventory in Results).
-2. Prototype: `idv2.py`. It takes a spec1 or spec2 definition and returns an id. It reads only `taxonomy.json` and `aliases.json`, and uses the pure `dfo_spec_kit.identity` functions for parsing and normalisation.
+2. Prototype: `idv2.py`. It reads only `taxonomy.json` and `aliases.json`, and uses the pure `dfo_spec_kit.identity` functions for parsing and normalisation. It has two functions, kept apart, and `v2_identity` sends a definition to one of them by its `identity_version`.
 
-   The rule:
-   - Map node ids through the alias table.
-   - Drop unbound slots.
-   - Choose the family from the slot keys against the taxonomy's fixed property and key sets. This mirrors `CodeIndex.family_of` and `_deciding_keys`.
-   - Write `family` only when it is not the five-tuple's default family and no provenance names one.
-   - Write an `absent` slot for each family property the definition does not name.
-   - Drop a binding equal to a declared invariant of the named dataset.
+   The canonicaliser takes a version 2 definition:
+   - Map node ids through the alias table. A row maps a later name of a node to the first id DFO hashed for it.
+   - Drop unbound slots. A family property the definition omits is unbound, the same as one it lists as unbound.
+   - Keep an `absent` slot only where the definition states it.
+   - Check a stated `family` against the taxonomy, and refuse a bound property outside that family. A definition without `family` has no family constraint.
+   - Drop a binding equal to a declared invariant of a dataset of the stated family that the provenance facet names.
    - Hash `identity_version: "spec2"` with RFC 8785 and SHA-256, giving `spec_` plus 32 hex.
+
+   The v1 importer takes a version 1 definition and one frozen import taxonomy, passed in by the caller:
+   - Elect the family from that snapshot: the five-tuple's only family, else the one the provenance facet points to, else the one the slot keys decide against the fixed property and key sets. This mirrors `CodeIndex.family_of` and `_deciding_keys`.
+   - Write an `absent` slot for each property of that family the definition does not name, since today's code admits only rows whose properties the slots name.
+   - State `family` in every definition whose five-tuple is in the snapshot.
+   - Hand the result to the canonicaliser. A definition the snapshot cannot place in one family raises `FamilyUndecided`, the reason it is quarantined.
 3. Taxonomy: `build_taxonomy.py` derives it from the dev code index fixture (`tests/fixtures/code_index/index.json.gz`, exported 2026-10-13), dataset invariants and `AXIS_OVERRIDES`.
 4. Population:
    - `harvest_json.py` finds every spec1 document in JSON, JSONL and gz files under apis `tests` and `corpus`, `ai`, `sdk`, `website` and spec-kit, plus the 137 vectors.
@@ -34,14 +39,16 @@ A version 2 id can be computed from the definition and a checked-in taxonomy, wi
    - for each merge, compares the elected provenance and antichain-minimal member StatVars of the old documents on the dev code index, using `code_index.members`;
    - compares two snapshots of code ids;
    - measures how today's `canonical_identity` rewrites documents.
+6. `check_stability.py` canonicalises every imported document a second and a third time, grows the taxonomy and the alias table in the ways listed under "Round trip and growth", and compares canonical bytes. It writes `stability.json`.
 
 To rerun, from /home/user/apis:
 ```
-S=/tmp/claude-0/s/798083557427/scratchpad/identity-v2; D=docs/design-review/experiments/identity-v2
-.venv/bin/python $D/build_taxonomy.py
-.venv/bin/python -I $D/harvest_json.py $S/json_docs.jsonl
-IDV2_HARVEST_OUT=$S/py_docs.jsonl PYTHONPATH=$D .venv/bin/python -m pytest -p harvest_plugin -q -p no:cacheprovider -n 2 $(cat $S/test_files.txt)
-.venv/bin/python $D/run_experiment.py $S
+S=/tmp/claude-0/s/798083557427/scratchpad/idv2-run2; D=docs/design-review/experiments/identity-v2
+uv run python $D/build_taxonomy.py
+uv run python -I $D/harvest_json.py $S/json_docs.jsonl
+IDV2_HARVEST_OUT=$S/py_docs.jsonl PYTHONPATH=$D timeout 3000 uv run python -m pytest -p harvest_plugin -q -p no:cacheprovider -n 2 $(cat $S/test_files.txt)
+uv run python $D/run_experiment.py $S
+uv run python $D/check_stability.py $S
 ```
 `test_files.txt` lists the test files that mention `spec_id`, `canonical_identity`, `identity_version`, `build_spec_identity` or `compute_spec_id`, excluding e2e, conformance and live tests.
 

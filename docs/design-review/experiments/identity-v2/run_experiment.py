@@ -18,8 +18,7 @@ whose membership the index does not decide is left to the graph walk and is mark
 `graph_walk`, not testable here.
 
 Run (from /home/user/apis):
-  .venv/bin/python docs/design-review/experiments/identity-v2/run_experiment.py \
-      /tmp/claude-0/s/798083557427/scratchpad/identity-v2
+  uv run python docs/design-review/experiments/identity-v2/run_experiment.py SCRATCH
 """
 
 from __future__ import annotations
@@ -38,7 +37,15 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(APIS / "tests" / "code_index"))
 
 from dfo_spec_kit import identity as spec1  # noqa: E402
-from idv2 import FamilyUndecided, five_key, v2_id_of, v2_identity  # noqa: E402
+from idv2 import (  # noqa: E402
+    FamilyUndecided,
+    five_key,
+    import_v1,
+    index_taxonomy,
+    load_taxonomy,
+    v2_id_of,
+    v2_identity,
+)
 
 
 def origin_group(origin: str) -> str:
@@ -75,8 +82,9 @@ def load_population(scratch: Path):
         kinds[sid].add(kind)
         return sid
 
-    for line in open(scratch / "json_docs.jsonl"):
-        rec = json.loads(line)
+    with open(scratch / "json_docs.jsonl") as fh:
+        json_records = [json.loads(line) for line in fh]
+    for rec in json_records:
         doc = rec["document"]
         if doc is None and rec.get("input_bytes") is not None:
             raw = rec["input_bytes"]
@@ -102,17 +110,18 @@ def load_population(scratch: Path):
 
     canon_records = []
     for path in sorted(glob.glob(str(scratch / "py_docs.jsonl.*"))):
-        for line in open(path):
-            rec = json.loads(line)
-            test = rec.get("test") or "?"
-            origin = "apis-pytest/" + test.split("::")[0]
-            if rec["hook"] == "canonical_identity":
-                canon_records.append(rec)
-            doc = rec.get("document")
-            if isinstance(doc, dict) and doc.get("identity_version") == "spec1":
-                add(doc, origin, "test_runtime")
-            if rec["hook"] == "canonical_identity" and isinstance(rec.get("canonical"), dict):
-                add(rec["canonical"], origin, "test_runtime")
+        with open(path) as fh:
+            for line in fh:
+                rec = json.loads(line)
+                test = rec.get("test") or "?"
+                origin = "apis-pytest/" + test.split("::")[0]
+                if rec["hook"] == "canonical_identity":
+                    canon_records.append(rec)
+                doc = rec.get("document")
+                if isinstance(doc, dict) and doc.get("identity_version") == "spec1":
+                    add(doc, origin, "test_runtime")
+                if rec["hook"] == "canonical_identity" and isinstance(rec.get("canonical"), dict):
+                    add(rec["canonical"], origin, "test_runtime")
     return docs, origins, kinds, vector_names, negative, refused, canon_records
 
 
@@ -307,7 +316,8 @@ def main(scratch: Path) -> None:
         reading["identity_version"] = "spec1"
         reading["slots"] = v2_bound + [
             {"property": p, "binding": {"state": "unbound"}}
-            for p in fam["properties"] if p not in v2_props and p not in v2_absent
+            for p in fam["properties"]
+            if p not in v2_props and p not in v2_absent
         ]
         d = members_on_index(index, reading)
         same_d = d[0] == "index" and (d[1], d[2]) == (a[1], a[2])
@@ -386,25 +396,33 @@ def main(scratch: Path) -> None:
     # The vectors again, with the one family the vector suite itself describes
     # (DevelopmentFinancePurpose and DevelopmentFinanceScheme on developmentFinanceFlow),
     # as published version 2 vectors would carry it in a test taxonomy.
-    import idv2 as _idv2
-
-    by_five = _idv2._taxonomy()["by_five"]
     suite_key = "|developmentFinanceFlow|||"
-    by_five[suite_key] = [{
-        "five_tuple": suite_key, "rank": 0, "id": "vector-suite@" + suite_key,
+    suite_family = {
+        "five_tuple": suite_key,
+        "rank": 0,
+        "id": "vector-suite@" + suite_key,
         "properties": sorted(
-            {sl["property"] for sid in vec_sids for sl in docs[sid]["slots"]
-             if five_key(docs[sid]["shape"]) == suite_key}
+            {
+                sl["property"]
+                for sid in vec_sids
+                for sl in docs[sid]["slots"]
+                if five_key(docs[sid]["shape"]) == suite_key
+            }
         ),
-        "datasets": [], "invariants": {},
-    }]
+        "key_sets": [],
+        "datasets": [],
+        "invariants": {},
+    }
+    suite_tax = index_taxonomy(
+        dict(load_taxonomy(), families=[*load_taxonomy()["families"], suite_family])
+    )
     suite_new = {}
     for sid in vec_sids:
         try:
-            suite_new[sid] = v2_id_of(v2_identity(docs[sid])[0])
+            suite_doc, _ = import_v1(docs[sid], snapshot=suite_tax, taxonomy=suite_tax)
+            suite_new[sid] = v2_id_of(suite_doc)
         except (FamilyUndecided, spec1.IdentityError):
             suite_new[sid] = None
-    del by_five[suite_key]
     suite_groups = collections.defaultdict(list)
     for sid, nid in suite_new.items():
         suite_groups[nid].append(sid)
@@ -441,12 +459,14 @@ def main(scratch: Path) -> None:
     )
     invariant_drops = sum(1 for n in notes_of.values() if n.dropped_invariant)
     absent_docs = sum(1 for n in notes_of.values() if n.absent)
+    family_stated = sum(1 for n in notes_of.values() if n.family)
     synthetic_measures = {"measuredProp", "MP", "testMeasuredProperty", "developmentFinanceFlow"}
 
     def synthetic(doc):
         props = [sl["property"] for sl in doc["slots"]]
-        return (doc["shape"].get("measured_property") in synthetic_measures
-                or any(p.startswith(("test/", "prop/")) for p in props))
+        return doc["shape"].get("measured_property") in synthetic_measures or any(
+            p.startswith(("test/", "prop/")) for p in props
+        )
 
     classes = collections.Counter()
     for sid, doc in docs.items():
@@ -456,11 +476,12 @@ def main(scratch: Path) -> None:
         elif n.family_source == "pinned_stat_var":
             classes["computable:pinned_stat_var"] += 1
         elif n.family_source == "not_in_taxonomy":
-            classes["needs_graph:five_tuple_not_in_code_taxonomy"
-                    + (":synthetic_test_shape" if synthetic(doc) else ":data_commons_shape")] += 1
+            classes[
+                "needs_graph:five_tuple_not_in_code_taxonomy"
+                + (":synthetic_test_shape" if synthetic(doc) else ":data_commons_shape")
+            ] += 1
         else:
-            classes["computable:family_from_taxonomy"
-                    + (":with_absent" if n.absent else "")] += 1
+            classes["computable:family_from_taxonomy" + (":with_absent" if n.absent else "")] += 1
     outside = sum(1 for n in notes_of.values() if n.outside_taxonomy)
 
     results = {
@@ -499,6 +520,7 @@ def main(scratch: Path) -> None:
             "merge_unbound_relation": {f"{k[0]}:{k[1]}": v for k, v in relations.items()},
             "invariant_bindings_dropped": invariant_drops,
             "documents_given_absent_slots": absent_docs,
+            "documents_stating_family": family_stated,
             "criterion_a_classes": dict(sorted(classes.items())),
             "documents_with_unbound_properties_outside_their_family": outside,
         },
@@ -535,16 +557,19 @@ def main(scratch: Path) -> None:
     }
     (HERE / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     (scratch / "merges.json").write_text(json.dumps(merge_out, indent=1) + "\n")
-    kept = [g for g in merge_out
-            if g["data_check"] != "graph_walk_not_testable_here"
-            or g["unbound_sets_relation"] == "crossing"]
+    kept = [
+        g
+        for g in merge_out
+        if g["data_check"] != "graph_walk_not_testable_here"
+        or g["unbound_sets_relation"] == "crossing"
+    ]
     for g in kept:
         g["origins"] = {o: v[:2] for o, v in g["origins"].items()}
     (HERE / "merges_testable_and_crossing.json").write_text(json.dumps(kept, indent=1) + "\n")
     summary = collections.Counter()
     for sid in docs:
         n = notes_of.get(sid)
-        cls = ("not_mapped" if sid in undecided else n.family_source)
+        cls = "not_mapped" if sid in undecided else n.family_source
         for g in group_of(sid):
             summary[(g, cls)] += 1
     with open(HERE / "population_summary.csv", "w", newline="") as fh:

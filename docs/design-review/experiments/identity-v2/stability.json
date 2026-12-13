@@ -1,0 +1,38 @@
+{
+ "population": {
+  "distinct_v1_documents": 997,
+  "imported": 976,
+  "not_imported": 21,
+  "distinct_canonical_documents": 969,
+  "distinct_canonical_documents_with_family": 680,
+  "imported_v1_documents_with_family": 680
+ },
+ "round_trip": {
+  "second_pass_same_bytes": 969,
+  "third_pass_same_bytes": 969
+ },
+ "omitted_and_unbound_read_alike": {
+  "same": 617,
+  "no_unbound_property": 63
+ },
+ "taxonomy_growth": {
+  "family_appended:same": 680,
+  "five_tuple_appended:same": 286,
+  "property_appended:same": 680
+ },
+ "alias_row_added": {
+  "first_name_same:same": 969,
+  "later_name_same:same": 969,
+  "reversed_row_first_name:changed": 969,
+  "v1_later_name_imported:same": 969
+ },
+ "importer_frozen_snapshot": {
+  "family_appended:frozen_snapshot:same": 680,
+  "family_appended:grown_taxonomy:same": 680,
+  "property_appended:frozen_snapshot:same": 680,
+  "property_appended:grown_taxonomy:changed": 680
+ },
+ "invariant_appended": {
+  "changed": 48
+ }
+}
