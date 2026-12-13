@@ -197,7 +197,7 @@ Publishing is idempotent on the `cv_`, so a recovered build and a slow original 
 
 **Stream.** Five events: `accepted`, `interpretation`, `part`, `result` and `error`, and a comment every 15 s. The buffered body drains the same generator, so `result` equals it by construction (Q-17).
 
-**The MCP page for an answer.** `structuredContent` keeps its 6,000-character cap on the six-part answer. For an answer it gives, per part, at most one alternative of every relation without `about` and `rows`, the active `scope` options, and no `open_axes`. The text says how many more there are. The full answer is the HTTP body.
+**The MCP page for an answer.** `structuredContent` stays within its 6,000-character cap, by the cut that `05-target-contract.md` section 4 gives. For an answer it gives, per part, at most one alternative of every relation without `about` and `rows`, the active `scope` options, and no `open_axes`. The text says how many more there are. The full answer is the HTTP body.
 
 ## 8. Limits and cost control
 
