@@ -42,8 +42,10 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.spec.options import (
     SlotOptions,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

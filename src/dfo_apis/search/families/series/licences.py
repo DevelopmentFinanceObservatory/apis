@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dfo_apis.search.models.spec.spec import DownloadLicence
+from dfo_apis.search.models.spec.resolved_facts import DownloadLicence
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
 

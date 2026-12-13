@@ -21,8 +21,10 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, RETRIEVAL_SCORE_WEAK
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

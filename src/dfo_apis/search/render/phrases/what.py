@@ -7,7 +7,7 @@ import string
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_apis.search.models.spec.spec import ResolvedFacet
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.render.facts.measure_noun import MeasureNoun as AuthoredNoun
 from dfo_apis.search.render.facts.measure_noun import measure_noun

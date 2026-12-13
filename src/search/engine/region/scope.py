@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.spec.spec import ResolvedScope
+from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
 from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval.plans.coverage import scope_members

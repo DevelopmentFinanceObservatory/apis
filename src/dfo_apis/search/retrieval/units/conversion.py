@@ -59,10 +59,12 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import UNIT_CONVERSION_UNAVAILABLE
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
-    Spec,
     UnitConversion,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
 )
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,

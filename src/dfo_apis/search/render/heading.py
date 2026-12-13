@@ -23,11 +23,13 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     OpenConstraintAxisFact,
     ResolvedFacet,
     ResolvedScope,
     RoleAxisFact,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

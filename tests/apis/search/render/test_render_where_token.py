@@ -7,7 +7,7 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedScope,
 )
 from dfo_apis.search.models.terms.grammar import (

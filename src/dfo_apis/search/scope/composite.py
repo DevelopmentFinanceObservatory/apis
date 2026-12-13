@@ -46,16 +46,18 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.spec.scope import (
-    Component,
-    OptionAvailability,
-)
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     DownloadFacts,
     DownloadLicence,
     ResolvedFacet,
     ResolvedScope,
     RoleAxisFact,
+)
+from dfo_apis.search.models.spec.scope import (
+    Component,
+    OptionAvailability,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id

@@ -26,8 +26,10 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     MembersNotStated,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible

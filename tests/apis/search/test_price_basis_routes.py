@@ -19,7 +19,7 @@ from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     PriceBasisRoute,
 )
 from dfo_apis.search.models.terms.identity import (

@@ -49,15 +49,17 @@ from dfo_apis.search.models.parts.warning_codes import (
     ROLE_DECLARATION_UNVERIFIED,
     ROLE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+    UnitConversion,
+)
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
-    ResolvedFacet,
     Spec,
-    UnitConversion,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import (

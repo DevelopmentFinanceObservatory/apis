@@ -22,7 +22,7 @@ from dfo_apis.search.models.spec.options import (
     EntityOptions,
     SlotOption,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     RoleAxisFact,
 )
 from dfo_apis.search.models.terms.entity import (

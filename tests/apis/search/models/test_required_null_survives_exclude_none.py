@@ -19,15 +19,15 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.spec.coverage import (
     HeldBack,
 )
+from dfo_apis.search.models.spec.resolved_facts import (
+    ConversionCurrency,
+    RoleAxisFact,
+)
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     LedgerStep,
     ShapeBinding,
-)
-from dfo_apis.search.models.spec.spec import (
-    ConversionCurrency,
-    RoleAxisFact,
 )
 from dfo_apis.search.models.terms.base import required_nullable_fields
 from dfo_apis.search.models.terms.grammar import (

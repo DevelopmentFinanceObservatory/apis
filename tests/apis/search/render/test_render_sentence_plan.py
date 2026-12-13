@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     OpenConstraintAxisFact,
 )
 from dfo_apis.search.models.terms.grammar import (

@@ -28,8 +28,10 @@ from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     RelatedMeasure,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity

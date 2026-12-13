@@ -13,7 +13,7 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     DownloadFacts,
 )
 from dfo_apis.search.models.terms.identity import (

@@ -22,10 +22,12 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     OpenConstraintAxisFact,
     ResolvedFacet,
     ResolvedScope,
+)
+from dfo_apis.search.models.spec.spec import (
     ResolvedSpec,
     Spec,
 )

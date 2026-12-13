@@ -34,7 +34,7 @@ from dfo_apis.search.families.series.facts import (
     read_unresolved_constraints,
 )
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     RelatedMeasure,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
+from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import Slot, SlotValue
 from dfo_apis.search.render.phrases.labels import (
     _already_named_in,

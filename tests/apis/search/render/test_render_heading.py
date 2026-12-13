@@ -21,9 +21,11 @@ from dfo_apis.search.models.spec.options import (
     SlotOption,
     SlotOptions,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     OpenConstraintAxisFact,
     ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

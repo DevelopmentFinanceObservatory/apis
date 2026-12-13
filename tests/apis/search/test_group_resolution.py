@@ -20,7 +20,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.asked import (
     AskedReading,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )
 from dfo_apis.search.models.terms.entity import (

@@ -14,6 +14,7 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.spec.coverage",
         "dfo_apis.search.models.spec.observations",
         "dfo_apis.search.models.spec.options",
+        "dfo_apis.search.models.spec.resolved_facts",
         "dfo_apis.search.models.spec.scope",
         "dfo_apis.search.models.spec.spec",
         "dfo_apis.search.models.spec.trace",

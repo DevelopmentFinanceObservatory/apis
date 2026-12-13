@@ -8,8 +8,10 @@ import pytest
 from dfo_apis.search.models.parts.departure import (
     Departure,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -322,7 +324,7 @@ def test_candidate_differences_how_axis_agrees_when_one_leaves_it_to_a_fact():
     another renders because a constant fact speaks for it (or doesn't render
     at all) is not a difference when the resolved value is the same either
     way."""
-    from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
+    from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 
     bound_grant = Slot(
         key=_slot_key("how", "CRSTypeOfFinance", "Finance", "finance type"),
@@ -359,7 +361,7 @@ def test_candidate_differences_omits_property_this_run_has_no_noun_for():
     stays silent about for an undeclared noun. The property's resolved
     values still differ, and its own tokens are still marked, even though
     the header omits it."""
-    from dfo_apis.search.models.spec.spec import OpenConstraintAxisFact
+    from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 
     grant_fact = OpenConstraintAxisFact(
         property="CRSTypeOfFinance",

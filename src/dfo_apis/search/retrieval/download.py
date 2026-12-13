@@ -43,7 +43,7 @@ import numpy as np
 
 from dfo_apis.search.families.series.licences import provenance_licence
 from dfo_apis.search.models.spec.coverage import YearsWithData
-from dfo_apis.search.models.spec.spec import DownloadFacts
+from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.plans.coverage import (
     counted_rows,

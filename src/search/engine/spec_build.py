@@ -63,15 +63,17 @@ from dfo_apis.search.models.spec.options import (
     FacetOptions,
     SlotOptions,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     DownloadFacts,
     MeasureAxisValue,
     OpenAxisValueCount,
     OpenConstraintAxisFact,
     ResolvedFacet,
     ResolvedScope,
-    ResolvedSpec,
     RoleAxisFact,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedSpec,
 )
 from dfo_apis.search.models.spec.spec_id import (
     build_identity_projection,
@@ -177,9 +179,11 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.values.measure_election import ServedRows
     from dfo_apis.search.families.values.measure_families import OpenAxisFact
+    from dfo_apis.search.models.spec.resolved_facts import (  # circular at runtime, safe under TYPE_CHECKING
+        SpecAlternativeMeasure,
+    )
     from dfo_apis.search.models.spec.spec import (  # circular at runtime, safe under TYPE_CHECKING
         Spec,
-        SpecAlternativeMeasure,
     )
     from dfo_apis.search.models.terms.vocab import (  # circular at runtime, safe under TYPE_CHECKING
         BindingKind,
@@ -897,7 +901,7 @@ def _measure_alternatives(
     names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
-    from dfo_apis.search.models.spec.spec import (
+    from dfo_apis.search.models.spec.resolved_facts import (
         SpecAlternativeMeasure,
     )
     from dfo_apis.search.models.terms.definition import (

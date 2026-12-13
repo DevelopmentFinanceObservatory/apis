@@ -18,10 +18,12 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
 from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
     Relaxation,
-    ResolvedFacet,
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

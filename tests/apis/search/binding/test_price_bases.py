@@ -9,12 +9,14 @@ from typing import Literal
 import pytest
 
 from dfo_apis.search.binding.price_bases import servable_price_bases
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     MeasureAxisValue,
     PriceBasisRoute,
     ResolvedFacet,
-    Spec,
     SpecAlternativeMeasure,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
 )
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,

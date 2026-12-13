@@ -107,8 +107,10 @@ if TYPE_CHECKING:
         FacetOptions,
         SlotOptions,
     )
-    from dfo_apis.search.models.spec.spec import (
+    from dfo_apis.search.models.spec.resolved_facts import (
         ResolvedFacet,
+    )
+    from dfo_apis.search.models.spec.spec import (
         Spec,
     )
     from dfo_apis.search.models.spec.trace import (
@@ -538,7 +540,7 @@ def _merge_resolved_facets(
     bases (`ResolvedFacet.prices`), unstated where some member states none, and of those
     the bases no member infers (`ResolvedFacet.stated_prices`).
     """
-    from dfo_apis.search.models.spec.spec import ResolvedFacet
+    from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 
     all_axes: set[str] = set()
     for r in group:

@@ -33,8 +33,10 @@ from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBreadth,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.trace import (

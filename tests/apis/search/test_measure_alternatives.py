@@ -15,7 +15,7 @@ from dfo_apis.search.families.values.measure_families import (
     measure_axis_value,
     sibling_partitions,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     SpecAlternativeMeasure,
 )
 from dfo_apis.search.models.terms.definition import (

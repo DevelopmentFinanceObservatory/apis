@@ -30,7 +30,7 @@ from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,
     omitted_observations,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )
 from dfo_apis.search.models.terms.entity import (

@@ -60,12 +60,14 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
 )
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
 from dfo_apis.search.models.spec.scope import (
     ProviderBinding,
     SlotBinding,
 )
 from dfo_apis.search.models.spec.spec import (
-    ResolvedFacet,
     Spec,
 )
 from dfo_apis.search.models.terms.entity import (

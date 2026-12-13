@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.parts.departure import UNIT_REF
-from dfo_apis.search.models.spec.spec import ResolvedFacet
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import Shape
 from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.render.heading import heading_from_parts

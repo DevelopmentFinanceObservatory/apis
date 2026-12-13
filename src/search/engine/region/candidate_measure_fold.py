@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from dfo_apis.search.families.shape import ShapeDraft, role_class
 from dfo_apis.search.families.values.measure_election import mint_sibling_identity
 from dfo_apis.search.families.values.measure_families import MeasurePartition
-from dfo_apis.search.models.spec.spec import Spec, SpecAlternativeMeasure
+from dfo_apis.search.models.spec.resolved_facts import SpecAlternativeMeasure
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index

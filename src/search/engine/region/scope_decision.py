@@ -26,6 +26,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     BILATERAL_READING_UNAVAILABLE,
     STATED_CHOICE_NOT_APPLIED,
 )
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
 from dfo_apis.search.models.spec.scope import (
     DroppedEntry,
     Option,
@@ -34,7 +37,6 @@ from dfo_apis.search.models.spec.scope import (
     ScopeChoice,
 )
 from dfo_apis.search.models.spec.spec import (
-    ResolvedFacet,
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id

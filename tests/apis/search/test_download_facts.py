@@ -14,7 +14,7 @@ import pytest
 from dfo_apis.search.models.spec.coverage import (
     YearsWithData,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     DownloadLicence,
 )
 from dfo_apis.search.models.terms.grammar import (

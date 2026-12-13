@@ -297,7 +297,7 @@ async def in_process_client() -> AsyncIterator[tuple[httpx.AsyncClient, dict[str
     response cache restores states none. The miss that stored it recorded them.
     """
     from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
-    from dfo_apis.search.models.spec.spec import MembersNotStated
+    from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
     from search.engine import app as search_app
 
     facts: dict[str, Any] = {}

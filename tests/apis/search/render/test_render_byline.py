@@ -9,10 +9,12 @@ from dfo_apis.search.models.parts.departure import (
     METHOD_REF,
     UNIT_REF,
 )
-from dfo_apis.search.models.spec.spec import (
+from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
-    Spec,
     UnitConversion,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
 )
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,

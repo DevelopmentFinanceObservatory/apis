@@ -18,7 +18,8 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
-from dfo_apis.search.models.spec.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
+from dfo_apis.search.models.spec.resolved_facts import OpenAxisValueCount, OpenConstraintAxisFact
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches import measure_verdict
 from dfo_apis.search.reading.matches.measure_verdict import (
