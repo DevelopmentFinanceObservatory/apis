@@ -23,6 +23,10 @@ failed and deferred counts, and exits non-zero when any failed or were deferred,
 alerts. Every settlement names the claim's generation, so a second run changes nothing. A refund
 lands on the UTC day that spent the unit.
 
+`admin purge --question TEXT` and `admin purge --dataset ID` delete matching
+Search memo rows across versions. Only the count is logged. The daily
+`age-operations` task removes expired rows even with memo lookup disabled.
+
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
@@ -770,6 +774,7 @@ from dfo_apis.maintenance.references import (
 from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    purge_memo,
     rewrite_warnings,
     settle,
     sweep_command,
@@ -791,6 +796,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
+    admin = tasks.add_parser("admin", help="maintain the Search memo")
+    purge = admin.add_subparsers(required=True).add_parser(
+        "purge", help="remove stored answers and readings"
+    )
+    target = purge.add_mutually_exclusive_group(required=True)
+    target.add_argument("--question")
+    target.add_argument("--dataset")
+    purge.set_defaults(run=purge_memo)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

@@ -54,6 +54,7 @@ from typesafe_sdk import (
 )
 
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
+from search import durable_memo
 from search.engine.binders.jev_split import split_questions
 from search.engine.clients.loop_local import LoopLocal
 from search.engine.config import JEV_POOL_CONNECTIONS
@@ -484,6 +485,9 @@ async def ask(
         response = _merge(responses, started=started)
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():
             raise JevError(None, "unanswered")
+        if (memo := durable_memo.current()) is not None:
+            for chunk in responses:
+                memo.note_model(model or settings.jev_model, chunk.model)
         ok = True
         return response
     except JevError as exc:

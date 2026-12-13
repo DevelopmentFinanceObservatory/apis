@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
+from search import durable_memo
 from search.engine.binders.jev_client import JevQuestion
 from search.engine.clients.loop_local import LoopLocal
 from search.engine.config import SearchSettings
@@ -149,6 +150,10 @@ async def decide(
         nouls, input_tokens = _answers(reply, _noul_ids(questions))
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc
+    if (memo := durable_memo.current()) is not None:
+        version = reply.get("modelVersion") or reply.get("model_version")
+        if isinstance(version, str) and version:
+            memo.note_model(settings.move_decision_model, version)
     return DecisionAnswers(
         nouls=nouls,
         input_tokens=input_tokens,

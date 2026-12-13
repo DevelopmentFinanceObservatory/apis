@@ -33,6 +33,7 @@ from pydantic import BaseModel, ValidationError
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
+from search import durable_memo
 from search.engine.clients.loop_local import LoopLocal
 from search.engine.errors import LLMInfraError, LLMOutputRefused
 from search.engine.response_cache import Lease, ResponseCache
@@ -94,6 +95,7 @@ class _CallTiming:
 
     def __init__(self) -> None:
         self.sent_at: float | None = None
+        self.model_version: str = ""
 
     async def trace(self, _event: str, _info: dict[str, Any]) -> None:
         if self.sent_at is None:
@@ -876,7 +878,8 @@ async def _generate_structured[SchemaT: BaseModel](
     The memo then detaches the key and cancels the call. LLMs without a memo,
     including test doubles, run directly and cancellation stops their request.
     """
-    if not isinstance(llm, LLM) or llm._memo is None:
+    request = durable_memo.current()
+    if not isinstance(llm, LLM) or llm._memo is None or (request and request.failed):
         answer, usage = await llm.generate_structured(prompt=prompt, system=system, schema=schema)
         return Sampled(answer, usage, None)
 
@@ -884,6 +887,9 @@ async def _generate_structured[SchemaT: BaseModel](
     config_obj = llm._resolve_config(system=system, schema=schema)
     key = _memo_key(model=llm._model, prompt=prompt, schema=schema, config=config_obj)
 
+    if request is not None:
+        # Keep a sample from an older provider revision out of a new pair.
+        key = f"versioned:{request.generation}:{request.versions.get(llm._model, '')}:{key}"
     stored, lease = await memo.acquire(key)
     if stored is not None:
         logger.info("LLM memo hit: schema=%s", schema.__name__)
@@ -935,7 +941,12 @@ def _served[SchemaT: BaseModel](
     text parsed, zero usage, and the live call's time. A refusal reaches that caller as
     `LLMOutputRefused` with zero usage."""
     (live_s,) = _LIVE_S.unpack_from(value)
-    answer = _parse(value[_LIVE_S.size :], schema, model=model, usage=dict(MEMO_HIT_USAGE))
+    text = value[_LIVE_S.size :]
+    if (request := durable_memo.current()) is not None:
+        version, _, text = text.partition(b"\0")
+        if version:
+            request.note_model(model, version.decode(), cached=True)
+    answer = _parse(text, schema, model=model, usage=dict(MEMO_HIT_USAGE))
     return Sampled(answer, dict(MEMO_HIT_USAGE), live_s)
 
 
@@ -958,9 +969,13 @@ async def _lead[SchemaT: BaseModel](
     followers. The orphan callback cancels it when the last holder leaves.
     """
 
-    async def publish(text: str, live_s: float) -> None:
+    async def publish(text: str, live_s: float, version: str) -> None:
         # Preserve the caller's outcome if memo publication fails.
         try:
+            # Followers did not see the provider reply. Pass its revision on
+            # with the sample, including when both joined before the first reply.
+            if durable_memo.current() is not None:
+                text = version + "\0" + text
             payload = _memo_value(text, live_s=live_s)
             await memo.publish(lease, payload, size=len(payload))
         except BaseException:
@@ -989,12 +1004,12 @@ async def _lead[SchemaT: BaseModel](
             parsed = _parse(text, schema, model=llm._model, usage=usage)
         except LLMOutputRefused:
             # A refusal is the model's answer, so the memo stores it like any other.
-            await publish(text, live_s)
+            await publish(text, live_s, timing.model_version)
             raise
         except BaseException:
             await memo.abandon(lease)
             raise
-        await publish(text, live_s)
+        await publish(text, live_s, timing.model_version)
         return parsed, usage
 
     task = asyncio.create_task(lead_and_settle())
@@ -1260,6 +1275,12 @@ class LLM:
         except Exception as exc:
             raise LLMInfraError(f"Gemini API error: {exc}") from exc
 
+        if (request := durable_memo.current()) is not None and not self._detached:
+            version = getattr(response, "model_version", None)
+            if isinstance(version, str) and version:
+                request.note_model(self._model, version)
+                if (timing := _CALL_TIMING.get()) is not None:
+                    timing.model_version = version
         usage: dict | None = None
         usage_meta = getattr(response, "usage_metadata", None)
         if usage_meta is not None:

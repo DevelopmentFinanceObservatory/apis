@@ -20,6 +20,7 @@ from unittest.mock import patch
 import httpx
 
 from search.eval.bank import Bank, BankError, canonical, data_reads, digest, neutral
+from search.eval.bank_memo import ReplayStore
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
@@ -114,7 +115,12 @@ def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
 
 
 async def post_cases(
-    bank: Bank, client: httpx.AsyncClient, requests: dict[str, dict[str, Any]], *, concurrency: int
+    bank: Bank,
+    client: httpx.AsyncClient,
+    requests: dict[str, dict[str, Any]],
+    *,
+    concurrency: int,
+    memo: ReplayStore | None = None,
 ) -> dict[str, dict[str, Any]]:
     from search.eval.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH
 
@@ -127,6 +133,8 @@ async def post_cases(
         for case_id, request in pending:
             # An exceeded watchdog fails the run. A partial response on a busy
             # runner must never become the expected answer.
+            if memo is not None:
+                memo.begin()
             async with asyncio.timeout(600):
                 response = await client.post(RESOLVE_PATH, json=request)
             bank.check()
@@ -139,6 +147,19 @@ async def post_cases(
                 "degraded": response.headers.get(DEGRADED_LEG_HEADER) == "1",
                 "answer": neutral(response.json()),
             }
+            if memo is not None and memo.stored():
+                async with asyncio.timeout(600):
+                    warm = await client.post(RESOLVE_PATH, json=request)
+                bank.check()
+                memo.verify(
+                    case_id,
+                    answers[case_id],
+                    {
+                        "status": warm.status_code,
+                        "degraded": warm.headers.get(DEGRADED_LEG_HEADER) == "1",
+                        "answer": neutral(warm.json()),
+                    },
+                )
             print(
                 f"[{len(answers)}/{len(requests)}] {case_id} HTTP {response.status_code}",
                 file=sys.stderr,
@@ -206,9 +227,28 @@ async def run_cases(
         if deps.skills_index.index is None or deps.skills_index.index.failed_reads:
             raise BankError("skills build failed")
         bank.snapshot("skills", asdict(deps.skills_index.index))
-        # Always exercise the engine, including when two cases have the same wording.
-        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None, part_memo=None))
-        return await post_cases(bank, client, requests, concurrency=concurrency)
+        from dfo_data_tools.platform.memo import memo_enabled
+
+        memo = None
+        cache = None
+        if memo_enabled() and not bank.recording:
+            memo = ReplayStore()
+            cache = deps.response_cache
+            if cache is None or cache.durable is None:
+                raise BankError("Search started without the requested memo")
+            cache.durable.store = memo
+            # As for model and graph work, let the offline watchdog bound the pass.
+            cache.durable.timeout = 600
+        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=cache, part_memo=None))
+        answers = await post_cases(bank, client, requests, concurrency=concurrency, memo=memo)
+        if memo is not None:
+            assert cache is not None and cache.durable is not None
+            if cache.durable.failures:
+                raise BankError(f"{cache.durable.failures} memo faults during replay")
+            if not memo.hits:
+                raise BankError("no complete answers replayed from the memo")
+            print(f"{memo.hits} warm memo hits verified")
+        return answers
 
 
 def run(

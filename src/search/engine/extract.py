@@ -29,6 +29,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
 )
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from search import durable_memo
 from search.engine.clients.llm import (
     LLM,
     MEMO_HIT_USAGE,
@@ -43,7 +44,12 @@ from search.engine.clients.llm import (
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.engine.extracted_date import ExtractedDate
-from search.engine.extraction_store import AGREEMENT_SAMPLES, extraction_key
+from search.engine.extraction_store import (
+    AGREEMENT_SAMPLES,
+    extraction_key,
+    reading_key,
+    stored_reading,
+)
 from search.engine.function_words import (
     FUNCTION_WORDS,
     JOINING_PREPOSITIONS,
@@ -2156,7 +2162,28 @@ async def _model_extraction(
     system = _extraction_system(year)
     store = llm.extraction_store if isinstance(llm, LLM) else None
     key = None
-    if store is not None:
+    memo = durable_memo.current()
+
+    def read(first: Extraction) -> ExtractionResult:
+        result = _read_extraction(query, first, year=year)
+        if memo is not None:
+            # The second sample only votes. If exclusions replace this parse,
+            # the door cancels and joins it before reading the final wording.
+            memo.dated = bool(
+                first.dates
+                or result.extraction.dates
+                or result.dates_by_variable
+                or any(
+                    op.target_year is not None for ops in result.operations.values() for op in ops
+                )
+            )
+        return result
+
+    if memo is not None and isinstance(llm, LLM):
+        key = reading_key(query, version=EXTRACT_VERSION, year=year, llm=llm)
+        if (cached := await stored_reading(key, Extraction)) is not None:
+            return read(cached), dict(MEMO_HIT_USAGE)
+    elif store is not None:
         assert isinstance(llm, LLM)
         key = extraction_key(
             query, version=EXTRACT_VERSION, year=year, identity=llm.sampling_identity()
@@ -2170,7 +2197,9 @@ async def _model_extraction(
         if second != first and reading != _second_reading(query, second, year=year):
             logger.info("Extraction samples disagree; the reading is served unstored")
             return False
-        if store is not None and key is not None:
+        if memo is not None and key is not None:
+            memo.stage_reading(key, first.model_dump_json().encode())
+        elif store is not None and key is not None:
             store.put(key, first.model_dump_json())
         return True
 
@@ -2180,7 +2209,7 @@ async def _model_extraction(
         ),
         llm,
         stage="extraction",
-        read=lambda first: _read_extraction(query, first, year=year),
+        read=read,
         judge=judge,
     )
     return replace(reading, agreed=agreed), usage
@@ -2264,4 +2293,6 @@ async def extract(
     and `result.agreed` settles whether they matched. An extraction store on the LLM serves a
     repeated query the agreed reading it stored (`_model_extraction`).
     """
-    return await _model_extraction(query, llm=for_stage(llm, "extract"), year=date.today().year)
+    memo = durable_memo.current()
+    year = memo.year if memo is not None else date.today().year
+    return await _model_extraction(query, llm=for_stage(llm, "extract"), year=year)

@@ -1,0 +1,260 @@
+"""Cold processes share only the adapter, never local caches or model clients."""
+
+import asyncio
+
+import pytest
+
+from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from search.durable_memo import Memo, MemoRequest
+from search.engine.extraction_store import MemoryExtractionStore
+from search.engine.response_cache import ResponseCache
+from tests.engine.test_response_cache_e2e import QUERY_A, _run, _SeededLLM, make_request
+
+
+class Rows:
+    def __init__(self):
+        self.rows = {}
+        self.writes = []
+        self.generation = 1
+
+        self.versions = {}
+
+    async def observe(self, versions, *, expected):
+        self.versions.update(versions)
+        return True
+
+    async def candidates(self, keys, *, models=()):
+        return (
+            [self.rows[k] for k in keys if k in self.rows],
+            self.generation,
+            self.versions.copy(),
+        )
+
+    async def put(self, key, payload, **meta):
+        self.rows[key] = payload
+        self.writes.append(meta)
+
+
+def resolve(rows, *, query=QUERY_A, disagreeing=None):
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = _SeededLLM(disagreeing=disagreeing, store=MemoryExtractionStore(max_bytes=1000000))
+    metrics = RequestMetrics()
+    token = current_metrics.set(metrics)
+    try:
+        result = _run(make_request(query), llm=llm, cache=cache)
+    finally:
+        current_metrics.reset(token)
+    return result, metrics.fields, llm
+
+
+def test_cross_instance_memo() -> None:
+    rows = Rows()
+    first, miss, live = resolve(rows)
+    assert miss["memo_result"] == "miss"
+    assert len(live.extraction_seeds) == 2
+    assert {write["kind"] for write in rows.writes} == {"answer", "extraction"}
+    query = QUERY_A.replace(" ", "   ")
+    second, hit, other = resolve(rows, query=query)
+    assert hit["memo_result"] == "hit"
+    assert not other.extraction_seeds
+    assert second.query_echo.raw_query == query
+    assert second.parts == first.parts
+    assert second.diagnostics.trace_id != first.diagnostics.trace_id
+    assert second.diagnostics.llm_usage["input_tokens"] == 0
+    assert "memo_lookup_ms" in hit
+
+
+def test_disagreement_skips_answer() -> None:
+    rows = Rows()
+    resolve(rows, disagreeing="birth rate")
+    assert not any(w["kind"] == "answer" for w in rows.writes)
+
+
+@pytest.mark.parametrize("failure", ["error", "stall", "bad_row"])
+def test_failed_lookup_serves_model(failure: str) -> None:
+    class Broken(Rows):
+        async def candidates(self, keys, *, models=()):
+            if failure == "bad_row":
+                return [b"broken"], 1, {}
+            if failure == "stall":
+                await asyncio.sleep(30)
+            raise OSError
+
+    answer, metrics, llm = resolve(Broken())
+    assert metrics["memo_result"] == "fault"
+    assert len(llm.extraction_seeds) == 2
+    assert answer.status == "definite"
+
+
+def test_date_and_returned_version() -> None:
+    async def run():
+        rows = Rows()
+        req = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-13")
+        req.note_model("model", "v1")
+        await req.publish(b"{}")
+        other = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-14")
+        assert await other.load() is None
+        req.dated = False
+        await req.publish(b"{}")
+        assert await other.load() == b"{}"
+        observer = MemoRequest(Memo(rows), {}, "other question", "2026-12-14")
+        assert await observer.load() is None
+        observer.note_model("model", "v2")
+        await observer.publish(None)
+        assert rows.versions == {"model": "v2"}
+        changed = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-14")
+        assert await changed.load() is None
+
+    asyncio.run(run())
+
+
+def test_purge_invalidates_local_layers() -> None:
+    rows = Rows()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    _run(make_request(QUERY_A), llm=llm, cache=cache)
+    rows.rows.clear()
+    rows.generation += 1
+    result = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    assert len(llm.extraction_seeds) == 4
+    assert not result.query_echo.extract_skipped
+    assert rows.writes[-1]["generation"] == 2
+
+
+def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.engine.test_response_cache_e2e import _buffered, _cut_withheld_re_read
+
+    rows = Rows()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    fired = _cut_withheld_re_read(monkeypatch)
+    _buffered(cache)
+    assert fired == ["withheld re-read"]
+    assert not any(w["kind"] == "answer" for w in rows.writes)
+
+
+def test_stream_replays_only_after_done() -> None:
+    from search.models import ResolveOptions
+    from tests.engine._harness import member_walk_reader, offline_events
+    from tests.engine.test_response_cache_sse_bundle import _from_response, _replays
+    from tests.fixtures import FakeGraph
+
+    rows = Rows()
+    request = make_request(QUERY_A)
+    request.response_options = ResolveOptions(include_observations=True)
+
+    def stream(close_after=None, *, graph=None):
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        return offline_events(
+            request,
+            response_cache=cache,
+            stream_slot_options=True,
+            close_after=close_after,
+            materialise_graph=graph,
+        )
+
+    stream("response")
+    assert not rows.rows
+    unverified = stream()
+    assert any(
+        w.code == "membership_unverified"
+        for e in unverified
+        if e.kind == "response"
+        for part in e.response.parts
+        for w in part.warnings
+    )
+    assert not any(w["kind"] == "answer" for w in rows.writes)
+    reader = member_walk_reader(FakeGraph())
+    first = stream(graph=reader)
+    assert any(w["kind"] == "answer" for w in rows.writes)
+    second = stream(graph=reader)
+    assert _replays(_from_response(first), _from_response(second))
+    assert len(second) < len(first)
+
+
+def test_store_error_preserves_the_computed_answer() -> None:
+    class Broken(Rows):
+        async def put(self, key, payload, **meta):
+            raise OSError
+
+    answer, metrics, _ = resolve(Broken())
+    assert answer.status == "definite"
+    assert metrics["memo_write"] == "fault"
+
+
+def test_discovery_invalidates_unversioned_rows() -> None:
+    async def run():
+        memo = Memo(Rows())
+        scope = {"model": "alias"}
+        await MemoRequest(memo, scope, QUERY_A, "2026-12-13").publish(b"{}")
+        memo.versions["other-binder"] = "v1"
+        assert await MemoRequest(memo, scope, QUERY_A, "2026-12-13").load() == b"{}"
+        memo.versions["alias"] = "v2"
+        assert await MemoRequest(memo, scope, QUERY_A, "2026-12-13").load() is None
+
+    asyncio.run(run())
+
+
+def test_live_revision_change_cannot_reuse_old_layer_two() -> None:
+    from search.durable_memo import current
+    from search.engine.config import settings
+    from search.engine.extract import Extraction
+
+    model = settings().engine_model
+    cache = ResponseCache()
+    cache.durable = Memo(Rows(), {model: "old"})
+
+    class Changed(_SeededLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            if schema is Extraction:
+                request = current()
+                assert request is not None
+                request.note_model(model, "new")
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+    store = MemoryExtractionStore(max_bytes=1000000)
+    _run(make_request(QUERY_A), llm=_SeededLLM(disagreeing="birth rate", store=store), cache=cache)
+    assert cache.stats().entries == 1
+    _run(make_request(QUERY_A), llm=Changed(disagreeing=None, store=store), cache=cache)
+    assert cache.stats().hits == 0
+    assert cache.durable.versions[model] == "new"
+
+
+def test_repeated_faults_do_not_share_local_answers_across_purge() -> None:
+    class Broken(Rows):
+        async def candidates(self, keys, *, models=()):
+            raise OSError
+
+    rows = Broken()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    _run(make_request(QUERY_A), llm=llm, cache=cache)
+    rows.generation += 1
+    result = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    assert not result.query_echo.extract_skipped
+    assert len(llm.extraction_seeds) == 4
+    assert not rows.writes
+
+
+def test_new_dated_answer_survives_old_undated_revision() -> None:
+    async def run():
+        rows = Rows()
+
+        def request():
+            return MemoRequest(Memo(rows), {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        old = request()
+        old.dated = False
+        old.note_model("engine", "v1")
+        await old.publish(b"{}")
+        rows.versions["engine"] = "v2"
+        fresh = request()
+        assert await fresh.load() is None
+        await fresh.publish(b'{"new":true}')
+        assert await request().load() == b'{"new":true}'
+
+    asyncio.run(run())

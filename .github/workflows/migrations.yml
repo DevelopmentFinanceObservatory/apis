@@ -20,10 +20,12 @@ name: Migrations
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, v2]
     paths:
       - src/dfo_apis/stores/database/**
       - tests/apis/stores/database/**
+      - tests/engine/test_durable_memo_live.py
+      - src/search/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
@@ -44,7 +46,7 @@ on:
       - pyproject.toml
       - uv.lock
   pull_request:
-    branches: [dev, main]
+    branches: [dev, v2, main]
     # `edited` is here for one case the default types miss: when a stacked PR's
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted), the only activity emitted is
@@ -62,6 +64,8 @@ on:
     paths:
       - src/dfo_apis/stores/database/**
       - tests/apis/stores/database/**
+      - tests/engine/test_durable_memo_live.py
+      - src/search/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
@@ -142,7 +146,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Install dependencies
-        run: uv sync --frozen --no-default-groups --group test --extra datasets
+        run: uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
 
       # The service container has no `datasets` database, runtime/worker
       # role or `reference_gate_reader` role (Terraform provisions all four
@@ -316,7 +320,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/engine/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

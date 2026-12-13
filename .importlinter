@@ -41,7 +41,7 @@ containers = dfo_data_tools.platform
 exhaustive = True
 layers =
     web
-    single_flight_cache
+    single_flight_cache | memo
     generation | publication | cloud_run_auth
     wire | vocabulary
     runtime

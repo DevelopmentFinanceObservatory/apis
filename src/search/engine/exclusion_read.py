@@ -43,6 +43,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     names_a_geo_place,
     organisations_named,
 )
+from search import durable_memo
 from search.engine.clients.llm import (
     LLM,
     AnyAgreement,
@@ -52,7 +53,7 @@ from search.engine.clients.llm import (
     two_samples,
 )
 from search.engine.extract import _extract_version
-from search.engine.extraction_store import extraction_key
+from search.engine.extraction_store import extraction_key, reading_key, stored_reading
 from search.engine.function_words import FUNCTION_WORDS, NEGATION_CUE
 from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
@@ -274,6 +275,17 @@ def stored_exclusion_read(query: str, *, llm: SupportsLLM) -> ExclusionRead | No
     return ExclusionRead.model_validate_json(stored)
 
 
+async def lookup_exclusions(query: str, *, llm: SupportsLLM) -> ExclusionRead | None:
+    """Consult the versioned shared store when active, before starting speculative work."""
+    if (memo := durable_memo.current()) is None:
+        return stored_exclusion_read(query, llm=llm)
+    staged = for_stage(llm, "exclusion_read")
+    if not isinstance(staged, LLM):
+        return None
+    key = reading_key(query, version=EXCLUSION_READ_VERSION, year=memo.year, llm=staged)
+    return await stored_reading(key, ExclusionRead)
+
+
 async def read_exclusions(
     query: str, *, llm: SupportsLLM, sources: SourceDictionary | None = None
 ) -> tuple[ExclusionRead, dict | None, AnyAgreement]:
@@ -304,7 +316,11 @@ async def read_exclusions(
         if first.compiled() != other.compiled():
             logger.info("Exclusion read samples disagree; the read is served unstored")
             return False
-        if isinstance(staged, LLM) and staged.extraction_store is not None:
+        memo = durable_memo.current()
+        if memo is not None and isinstance(staged, LLM):
+            key = reading_key(query, version=EXCLUSION_READ_VERSION, year=memo.year, llm=staged)
+            memo.stage_reading(key, read.model_dump_json().encode())
+        elif isinstance(staged, LLM) and staged.extraction_store is not None:
             staged.extraction_store.put(_stored_key(query, staged), read.model_dump_json())
         return True
 

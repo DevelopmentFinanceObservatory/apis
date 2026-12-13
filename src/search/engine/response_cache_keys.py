@@ -15,8 +15,6 @@ Entry encoding and storability checks also live here.
 from __future__ import annotations
 
 import hashlib
-import re
-import unicodedata
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict
@@ -25,6 +23,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import rfc8785
 from pydantic import BaseModel
 
+from dfo_data_tools.platform.memo import normalise_query as normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity
@@ -82,19 +81,9 @@ _UNSTORABLE_WARNING_CODES = frozenset(
     }
 )
 
-_INTERNAL_WHITESPACE = re.compile(r"\s+")
 
 if TYPE_CHECKING:
     from search.engine.exclusion_read import ExcludedSource, LeftOut
-
-
-def normalise_query(query: str) -> str:
-    """NFKC-normalise, strip, and collapse whitespace while preserving case.
-
-    Layer 1 preserves case because extraction can depend on it. Layer 2 can
-    still share results when case variants produce the same extraction.
-    """
-    return _INTERNAL_WHITESPACE.sub(" ", unicodedata.normalize("NFKC", query).strip())
 
 
 def _resolved_options(options: ResolveOptions | None, *, max_candidates: int) -> dict[str, object]:

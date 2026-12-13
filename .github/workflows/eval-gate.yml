@@ -63,7 +63,7 @@ name: Eval gate
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, v2, main]
     # `synchronize` is omitted so a push spends no Gemini calls. `edited` is
     # omitted because a skipped check on a commit would replace the failed one
     # (see the hazard recorded in ci.yml), and `labeled` for the same reason:

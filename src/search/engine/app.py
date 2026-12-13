@@ -100,6 +100,7 @@ from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedE
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
+from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
@@ -127,6 +128,7 @@ from search.catalogue.response import (
     place_catalogue_response,
 )
 from search.catalogue.service import search_catalogue_service
+from search.durable_memo import Memo
 from search.engine.capabilities import SearchCapabilities, build_capabilities
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
@@ -1117,6 +1119,12 @@ async def _open_search_deps(
 
     if response_cache is None:
         response_cache = _build_response_cache(registrations, generation)
+        if memo_enabled():
+            from dfo_apis.stores.database.answer_memo import AnswerMemo
+
+            store = AnswerMemo()
+            owned.push_async_callback(store.aclose)
+            response_cache.durable = Memo(store)
 
     if part_memo is None:
         part_memo = _build_part_memo(registrations, generation)

@@ -87,8 +87,8 @@ from search.engine.exclusion_read import (
     QueryReading,
     SourceRequest,
     admit_exclusions,
+    lookup_exclusions,
     read_exclusions,
-    stored_exclusion_read,
 )
 from search.engine.extract import (
     DateRequest,
@@ -752,7 +752,7 @@ async def _read_and_extract(
     if extract_llm is None:
         extract_llm = llm
     sources = source_dictionary(current_catalogue())
-    if (stored := stored_exclusion_read(query, llm=llm)) is not None:
+    if (stored := await lookup_exclusions(query, llm=llm)) is not None:
         reading = admit_exclusions(query, stored, sources=sources)
         result, usage, timing_extract = await _run_extract_phase(
             reading.text, llm=extract_llm, deadline=deadline

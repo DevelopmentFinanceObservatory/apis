@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 from pydantic import ValidationError
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
+from search import durable_memo
 from search.engine.binders import jev_client
 from search.engine.binders.jev_client import JevError, JevLane, JevQuestion, JevResponse
 from search.engine.response_cache_keys import normalise_query
@@ -249,8 +250,13 @@ def clear_memo() -> None:
     _MEMO.clear()
 
 
-def _memo_key(query: str, questions: RouterQuestions) -> tuple[str, str]:
-    return (normalise_query(query), questions.version)
+def _memo_key(query: str, questions: RouterQuestions) -> tuple[str, str] | None:
+    version = questions.version
+    if (memo := durable_memo.current()) is not None:
+        if memo.failed:
+            return None
+        version = f"{version}:{memo.generation}:{memo.versions.get(questions.model, '')}"
+    return (normalise_query(query), version)
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +312,7 @@ class JevRead:
         """The read of `query`: the memo's verdict when it has one, else a Jev call started
         on the running loop."""
         key = _memo_key(query, routing.questions)
-        if (memo := _MEMO.get(key)) is not None:
+        if key is not None and (memo := _MEMO.get(key)) is not None:
             return cls(None, memo)
         task = asyncio.create_task(_read(query, key=key, questions=routing.questions))
         _BACKGROUND.add(task)
@@ -327,7 +333,7 @@ class JevRead:
 
 
 async def _read(
-    query: str, *, key: tuple[str, str], questions: RouterQuestions
+    query: str, *, key: tuple[str, str] | None, questions: RouterQuestions
 ) -> _Answered | _Failed:
     """Jev's studio probability for `query`, stored in the memo, or how the call failed. A
     failure is returned, so a call no request reads any more does not leave any unretrieved error."""
@@ -359,7 +365,8 @@ async def _read(
         # The call runs detached from the request, so nothing above it would see a defect.
         logger.exception("studio router: the Jev call failed")
         return _Failed("error", elapsed())
-    _MEMO.put(key, probability)
+    if key is not None:
+        _MEMO.put(key, probability)
     return _Answered(probability, elapsed())
 
 
