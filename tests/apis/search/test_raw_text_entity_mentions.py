@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extract import (
@@ -33,7 +34,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolution,
     Resolved,
 )
-from search.engine.binders import GeminiBinder
 from search.engine.entry import raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.entry.raw_text import (

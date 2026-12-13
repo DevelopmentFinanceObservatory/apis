@@ -12,6 +12,15 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import (
+    Binder,
+    FallbackBinder,
+    GeminiBinder,
+    JevBinder,
+    QuantityRequest,
+    ShadowBinder,
+)
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
@@ -34,15 +43,6 @@ from search.engine.bind import (
     bind_universal,
     ground_bind_output,
 )
-from search.engine.binders import (
-    Binder,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
-    QuantityRequest,
-    ShadowBinder,
-)
-from search.engine.binders.house_policy import PolicyPool
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
@@ -326,7 +326,7 @@ def test_every_binder_runs_the_house_policies_once_per_election(
     before Gemini's and elects on its own copy of the policy step. A bind that sent a Jev
     request, failed or answered, books it as `jev_bind`. A defect raised outside a request
     and the shadow's detached Jev call book none."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
 
@@ -1104,7 +1104,7 @@ def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch,
     """A part sends its Jev quantity read when recall starts
     (`phase_rank_bind.start_quantity_read`), and the read after the shape step takes its
     answer, since its shapes divide by nothing, so the part sends one quantity request."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders.fallback")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.fallback")
     ask = FakeAsk()
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=ReplyBinder())
     at_recall_end: list[int] = []

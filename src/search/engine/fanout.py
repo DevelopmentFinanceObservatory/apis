@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
@@ -53,7 +54,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.events import Event, HeldEvents

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyName, PolicyPool
     from dfo_apis.search.families.shape import Pool, ShapeDraft
     from dfo_apis.search.models.terms.grammar import GraphRef
     from dfo_apis.search.reading.frame import Frame
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm import SupportsLLM
     from search.engine.bind import CandidateMenu, SlotBindingDraft, _UniversalBindOutput
-    from search.engine.binders.house_policy import PolicyChoice, PolicyName, PolicyPool
 
 
 class ApplyPolicies(Protocol):

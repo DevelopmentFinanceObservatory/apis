@@ -14,6 +14,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, Operation, ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
@@ -24,7 +25,6 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
-from search.engine.binders import Binder
 from search.engine.clients.graph import force_full_facets
 from search.engine.region import (
     candidate_collapse,

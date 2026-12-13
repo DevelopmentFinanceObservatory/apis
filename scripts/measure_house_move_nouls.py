@@ -103,7 +103,7 @@ def _patch(owner: object, name: str, value: object) -> None:
 
 def _install_spies(arm: str) -> None:
     """Patch the engine to record into `_record`. Every patch records and calls through."""
-    from search.engine.binders import jev as jev_module
+    from dfo_apis.search.binding.binders import jev as jev_module
     from search.engine.region import phase_intake, phase_rank_bind
 
     derive = phase_intake._derive_pool
@@ -140,7 +140,7 @@ def _install_spies(arm: str) -> None:
 
     _patch(jev_module.JevBinder, "elect", recorded_elect)
 
-    from search.engine.binders.gemini import GeminiBinder
+    from dfo_apis.search.binding.binders.gemini import GeminiBinder
 
     gemini_bind = GeminiBinder.bind
 

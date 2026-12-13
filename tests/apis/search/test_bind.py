@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.search.binding.binders import BindRequest, GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
@@ -47,7 +48,6 @@ from search.engine.bind import (
     reads_bound_values_alike,
     split_stray_bindings,
 )
-from search.engine.binders import BindRequest, GeminiBinder
 from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet

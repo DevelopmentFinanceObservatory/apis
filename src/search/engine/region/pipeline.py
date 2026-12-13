@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
+from dfo_apis.search.binding.binders import Binder, GeminiBinder
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
@@ -104,7 +105,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
-from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (

@@ -28,7 +28,7 @@ _SRC = Path(__file__).parents[4] / "src"
 # sits; an entry follows its package when the package moves.
 _READER_DIRS = (
     _SRC / "search" / "engine" / "region",
-    _SRC / "search" / "engine" / "binders",
+    _SRC / "dfo_apis" / "search" / "binding" / "binders",
 )
 _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 

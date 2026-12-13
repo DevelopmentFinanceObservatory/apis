@@ -19,6 +19,7 @@ from typing import Literal, NamedTuple, cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
@@ -54,7 +55,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region import alternate_guard

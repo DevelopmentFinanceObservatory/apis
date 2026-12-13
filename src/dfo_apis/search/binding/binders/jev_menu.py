@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
@@ -26,7 +27,6 @@ from search.engine.bind import (
     _QualifierMenu,
     stated_reading,
 )
-from search.engine.binders.base import BindRequest
 from search.engine.stated_words_read import (
     bound_values_label,
     implied_values,

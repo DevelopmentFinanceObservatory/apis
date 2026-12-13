@@ -10,10 +10,10 @@ import time
 import httpx
 import pytest
 
+from dfo_apis.search.binding.binders import gemini_decision
+from dfo_apis.search.binding.binders.gemini_decision import DecisionFailure, decide
+from dfo_apis.search.binding.binders.jev_request import move_questions
 from dfo_apis.search.runtime.budgets import deadline as deadline_module
-from search.engine.binders import gemini_decision
-from search.engine.binders.gemini_decision import DecisionFailure, decide
-from search.engine.binders.jev_request import move_questions
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

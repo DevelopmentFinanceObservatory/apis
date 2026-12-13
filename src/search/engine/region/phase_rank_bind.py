@@ -16,6 +16,41 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.binding.binders import (
+    BindRequest,
+    BindResult,
+    FallbackBinder,
+    JevBinder,
+    QuantityRequest,
+)
+from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
+from dfo_apis.search.binding.binders.election import (
+    held_on_move,
+    holds_mentioned_values,
+    holds_values_on_its_slots,
+    reelect,
+    same_reading,
+    still_unplaced,
+)
+from dfo_apis.search.binding.binders.gemini_decision import DecisionFailure, decide
+from dfo_apis.search.binding.binders.house_policy import (
+    POLICY_ORDER,
+    Context,
+    PolicyChoice,
+    PolicyName,
+    PolicyPool,
+    ShapeFacts,
+    apply_house_policies,
+    chooses_on,
+    context_of,
+    differ_on_basis,
+    shape_facts,
+)
+from dfo_apis.search.binding.binders.jev import JevFailure
+from dfo_apis.search.binding.binders.jev_menu import describe
+from dfo_apis.search.binding.binders.jev_request import move_questions
+from dfo_apis.search.binding.binders.part_log import elapsed_ms
 from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple, read_name
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -193,41 +228,6 @@ from search.engine.bind_repair import (
     _label_negated_in_text,
     _names_trigger_word,
 )
-from search.engine.binders import (
-    BindRequest,
-    BindResult,
-    FallbackBinder,
-    JevBinder,
-    QuantityRequest,
-)
-from search.engine.binders.base import PolicyContractError
-from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
-from search.engine.binders.election import (
-    held_on_move,
-    holds_mentioned_values,
-    holds_values_on_its_slots,
-    reelect,
-    same_reading,
-    still_unplaced,
-)
-from search.engine.binders.gemini_decision import DecisionFailure, decide
-from search.engine.binders.house_policy import (
-    POLICY_ORDER,
-    Context,
-    PolicyChoice,
-    PolicyName,
-    PolicyPool,
-    ShapeFacts,
-    apply_house_policies,
-    chooses_on,
-    context_of,
-    differ_on_basis,
-    shape_facts,
-)
-from search.engine.binders.jev import JevFailure
-from search.engine.binders.jev_menu import describe
-from search.engine.binders.jev_request import move_questions
-from search.engine.binders.part_log import elapsed_ms
 from search.engine.clients.graph import (
     DetectedSV,
     default_families_of,

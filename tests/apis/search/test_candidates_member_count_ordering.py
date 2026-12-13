@@ -10,10 +10,10 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
-from search.engine.binders import Binder
 from search.engine.region.pipeline import resolve_variable
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.search.support._binders import ReplyBinder, elected_reply

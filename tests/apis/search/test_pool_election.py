@@ -22,6 +22,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
@@ -34,7 +35,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
 from search.engine.region import phase_intake, pipeline

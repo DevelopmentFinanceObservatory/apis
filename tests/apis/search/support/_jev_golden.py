@@ -35,6 +35,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+from dfo_apis.search.binding.binders.base import BindRequest, BindResult
+from dfo_apis.search.binding.binders.jev_assemble import (
+    Confidence,
+    JevAnswers,
+    assemble_quantity,
+    bind_result,
+    span_round,
+)
+from dfo_apis.search.binding.binders.jev_menu import jev_menu
+from dfo_apis.search.binding.binders.jev_request import bind_request, quantity_request
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
@@ -46,16 +56,6 @@ from search.engine.bind import (
     _UniversalBindOutput,
     split_stray_bindings,
 )
-from search.engine.binders.base import BindRequest, BindResult
-from search.engine.binders.jev_assemble import (
-    Confidence,
-    JevAnswers,
-    assemble_quantity,
-    bind_result,
-    span_round,
-)
-from search.engine.binders.jev_menu import jev_menu
-from search.engine.binders.jev_request import bind_request, quantity_request
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall

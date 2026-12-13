@@ -35,6 +35,21 @@ _DECLARATIONS = (
 _MOVED_ENGINE_FILES = tuple(
     _REPO / "src" / "dfo_apis" / "search" / path
     for path in (
+        "binding/binders/__init__.py",
+        "binding/binders/assembly.py",
+        "binding/binders/base.py",
+        "binding/binders/code_pinned.py",
+        "binding/binders/election.py",
+        "binding/binders/fallback.py",
+        "binding/binders/gemini.py",
+        "binding/binders/gemini_decision.py",
+        "binding/binders/house_policy.py",
+        "binding/binders/jev.py",
+        "binding/binders/jev_assemble.py",
+        "binding/binders/jev_menu.py",
+        "binding/binders/jev_request.py",
+        "binding/binders/part_log.py",
+        "binding/binders/shadow.py",
         "families/axis.py",
         "families/count_units.py",
         "families/identity_edit.py",

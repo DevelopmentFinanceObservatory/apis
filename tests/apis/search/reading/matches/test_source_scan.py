@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
@@ -94,7 +95,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.conjoin import combine_regions
 from search.engine.core import resolve_events

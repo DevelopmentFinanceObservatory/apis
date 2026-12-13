@@ -26,6 +26,41 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from dfo_apis.search.binding.binders.assembly import anchored_draft, elected_result
+from dfo_apis.search.binding.binders.base import BindResult
+from dfo_apis.search.binding.binders.election import (
+    holds_drafted_values,
+    holds_requested_slots,
+    mentioned_drafts,
+)
+from dfo_apis.search.binding.binders.gemini import (
+    RATED_POOL_FRACTION,
+    near_best,
+    nominated_near_best,
+)
+from dfo_apis.search.binding.binders.house_policy import (
+    CONVENTION_POLICIES,
+    PolicyChoice,
+    PolicyName,
+    PolicyPool,
+)
+from dfo_apis.search.binding.binders.jev_menu import (
+    AXIS_FIELDS,
+    JevMenu,
+    Prop,
+    asked_values,
+    prop_id,
+)
+from dfo_apis.search.binding.binders.jev_request import (
+    NONE,
+    NONE_OF_THESE,
+    SPAN_MEASURE,
+    span_id,
+    span_occurrences,
+    span_questions,
+    unread_id,
+    word_positions,
+)
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import bound_values_from_bindings
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -43,41 +78,6 @@ from search.engine.bind import (
     ground_bind_output,
     stated_reading,
     validate_requested_all_bindings,
-)
-from search.engine.binders.assembly import anchored_draft, elected_result
-from search.engine.binders.base import BindResult
-from search.engine.binders.election import (
-    holds_drafted_values,
-    holds_requested_slots,
-    mentioned_drafts,
-)
-from search.engine.binders.gemini import (
-    RATED_POOL_FRACTION,
-    near_best,
-    nominated_near_best,
-)
-from search.engine.binders.house_policy import (
-    CONVENTION_POLICIES,
-    PolicyChoice,
-    PolicyName,
-    PolicyPool,
-)
-from search.engine.binders.jev_menu import (
-    AXIS_FIELDS,
-    JevMenu,
-    Prop,
-    asked_values,
-    prop_id,
-)
-from search.engine.binders.jev_request import (
-    NONE,
-    NONE_OF_THESE,
-    SPAN_MEASURE,
-    span_id,
-    span_occurrences,
-    span_questions,
-    unread_id,
-    word_positions,
 )
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."

@@ -12,21 +12,9 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.models.terms.vocab import Axis
-from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, StatedBy, door_frame
-from dfo_apis.search.reading.matches.qualifier_match import (
-    QualifierMatch,
-    QualifierTie,
-    names_plain_name,
-)
-from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders.base import ApplyPolicies, BindRequest
-from search.engine.binders.house_policy import PolicyChoice, PolicyPool
-from search.engine.binders.jev_assemble import (
+from dfo_apis.search.binding.binders.base import ApplyPolicies, BindRequest
+from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
+from dfo_apis.search.binding.binders.jev_assemble import (
     ASK_TEXT,
     SPAN_SEARCH_BUDGET,
     Confidence,
@@ -41,13 +29,25 @@ from search.engine.binders.jev_assemble import (
     frame_stated_form,
     span_round,
 )
-from search.engine.binders.jev_menu import asked_values, jev_menu
-from search.engine.binders.jev_request import (
+from dfo_apis.search.binding.binders.jev_menu import asked_values, jev_menu
+from dfo_apis.search.binding.binders.jev_request import (
     SPAN_MEASURE,
     bind_request,
     quantity_request,
     span_id,
 )
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import Axis
+from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, StatedBy, door_frame
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierTie,
+    names_plain_name,
+)
+from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.region.phase_rank_bind import _HousePolicyStep
 
 pytestmark = pytest.mark.usefixtures(

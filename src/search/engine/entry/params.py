@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.reading.model_reads.studio_router import StudioRouting
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from search.engine.binders import Binder
 
 
 @dataclass(frozen=True)

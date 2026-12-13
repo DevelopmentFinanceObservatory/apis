@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
+from dfo_apis.search.binding.binders import Binder, BindResult, GeminiBinder
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
@@ -142,7 +143,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import Binder, BindResult, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import (

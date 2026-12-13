@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
@@ -57,7 +58,6 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.binders import GeminiBinder
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
 from search.engine.enrichment import _reconcile_after_collapse
 from search.engine.entry.multi import _stream_combined_regions

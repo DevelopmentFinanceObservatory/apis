@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.models.doors.request import (
     ResubmitCandidate,
@@ -55,7 +56,6 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities

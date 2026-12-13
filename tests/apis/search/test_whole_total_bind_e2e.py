@@ -27,6 +27,7 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.models.terms.scope_window as scope_window_module
+from dfo_apis.search.binding.binders import BindRequest, BindResult, GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import declared_datasets
 from dfo_apis.search.models.doors.request import (
@@ -75,7 +76,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.bind import SlotBindingDraft
-from search.engine.binders import BindRequest, BindResult, GeminiBinder
 from search.engine.departures import OPERATIONS_NOT_RUN
 from search.engine.entry import parsed as parsed_entry
 from search.engine.region import (

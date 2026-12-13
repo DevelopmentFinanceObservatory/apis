@@ -11,6 +11,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.binding.binders import StatedWordsRequest
+from dfo_apis.search.binding.binders.house_policy import slot_values
 from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -86,8 +88,6 @@ from search.engine.bind_repair import (
     defaulted_slot_notes,
     defaulted_slots_named,
 )
-from search.engine.binders import StatedWordsRequest
-from search.engine.binders.house_policy import slot_values
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
 from search.engine.departures import whole_total_ended_fact
 from search.engine.region.admissibility import draft_evidence

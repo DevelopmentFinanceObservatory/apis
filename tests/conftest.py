@@ -257,7 +257,7 @@ def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.
     if request.node.get_closest_marker("live"):
         return
     try:
-        from search.engine.binders.gemini_decision import DecisionAnswers
+        from dfo_apis.search.binding.binders.gemini_decision import DecisionAnswers
         from search.engine.region import phase_rank_bind
     except ImportError:
         return

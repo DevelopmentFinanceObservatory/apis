@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
     held_codes,
@@ -58,7 +59,6 @@ from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
 )
-from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.departures import warning_key

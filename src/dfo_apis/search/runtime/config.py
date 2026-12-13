@@ -146,7 +146,7 @@ class SearchSettings(BaseSettings):
     engine_model: str = "gemini-3.5-flash-lite"
 
     # The binder that reads each part's stated quantity and elects its shape
-    # (`search.engine.binders.configured_binder`): "gemini"; "jev", Jev with Gemini as its
+    # (`dfo_apis.search.binding.binders.configured_binder`): "gemini"; "jev", Jev with Gemini as its
     # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest, or
     # "shadow", Gemini answering with Jev run beside it on `jev_shadow_sample` of calls. The
     # response cache keys each answer on the binder its request was routed to and its model.

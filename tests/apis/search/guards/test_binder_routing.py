@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
+from dfo_apis.search.binding import binders
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.runtime import config
-from search.engine import app, binders, core
-from search.engine.binders import GeminiBinder
+from search.engine import app, core
 from tests.apis.search.support._harness import make_request, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _SRC = Path(__file__).parents[4] / "src"
-_BINDERS = _SRC / "search" / "engine" / "binders"
+_BINDERS = _SRC / "dfo_apis" / "search" / "binding" / "binders"
 
 
 def _configured_binder_callers() -> list[str]:

@@ -24,6 +24,12 @@ import dataclasses
 import logging
 from collections.abc import Mapping
 
+from dfo_apis.search.binding.binders.base import (
+    BindRequest,
+    BindResult,
+    QuantityRequest,
+    StatedWordsRequest,
+)
 from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResubmitParsedEntry,
@@ -45,12 +51,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.binders.base import (
-    BindRequest,
-    BindResult,
-    QuantityRequest,
-    StatedWordsRequest,
-)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.entry.dataset_entries import resolve_parsed_entries

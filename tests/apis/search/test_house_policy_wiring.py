@@ -21,6 +21,26 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from dfo_apis.search.binding.binders import (
+    BindRequest,
+    BindResult,
+    GeminiBinder,
+    JevBinder,
+    gemini_decision,
+)
+from dfo_apis.search.binding.binders import jev as jev_module
+from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.binding.binders.election import held_on_move, reelect
+from dfo_apis.search.binding.binders.gemini import (
+    RATED_POOL_FRACTION,
+    rated_pool,
+    shape_ratings,
+    with_valid_requested_all,
+)
+from dfo_apis.search.binding.binders.gemini_decision import DecisionAnswers
+from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
+from dfo_apis.search.binding.binders.house_policy import context_of as policy_context_of
+from dfo_apis.search.binding.binders.house_policy import shape_facts as policy_shape_facts
 from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import shape_vocabulary
 from dfo_apis.search.models.doors.request import Operation
@@ -65,26 +85,6 @@ from search.engine.bind import (
     ground_bind_output,
     rank_elected,
 )
-from search.engine.binders import (
-    BindRequest,
-    BindResult,
-    GeminiBinder,
-    JevBinder,
-    gemini_decision,
-)
-from search.engine.binders import jev as jev_module
-from search.engine.binders.base import PolicyContractError
-from search.engine.binders.election import held_on_move, reelect
-from search.engine.binders.gemini import (
-    RATED_POOL_FRACTION,
-    rated_pool,
-    shape_ratings,
-    with_valid_requested_all,
-)
-from search.engine.binders.gemini_decision import DecisionAnswers
-from search.engine.binders.house_policy import PolicyChoice, PolicyPool
-from search.engine.binders.house_policy import context_of as policy_context_of
-from search.engine.binders.house_policy import shape_facts as policy_shape_facts
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall

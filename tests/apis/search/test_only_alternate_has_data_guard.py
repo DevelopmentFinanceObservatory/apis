@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
@@ -22,7 +23,6 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import Binder
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import _elected_stat_vars
 from search.engine.retrieval.retrieve import NoDataDraft

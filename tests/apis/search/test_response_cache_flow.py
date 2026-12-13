@@ -15,6 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 import dfo_apis.search.runtime.clients.llm as llm_module
+from dfo_apis.search.binding.binders import Binder, Fallbacks, configured_binder
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedInput,
@@ -62,7 +63,6 @@ from dfo_data_tools.platform.generation.provider import (
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from search.engine import response_cache_flow
-from search.engine.binders import Binder, Fallbacks, configured_binder
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent
 from search.engine.response_cache_flow import CacheScope

@@ -9,6 +9,16 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.binding.binders.house_policy import (
+    Context,
+    PolicyName,
+    PolicyPool,
+    ShapeFacts,
+    apply_house_policies,
+    apply_policy,
+    context_of,
+    shape_facts,
+)
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -21,16 +31,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.binders.house_policy import (
-    Context,
-    PolicyName,
-    PolicyPool,
-    ShapeFacts,
-    apply_house_policies,
-    apply_policy,
-    context_of,
-    shape_facts,
-)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.binders.base import PolicyContractError
 from dfo_apis.search.families.values.bound_values import pair_datasets
 from search.engine.bind import (
     SlotBindingDraft,
@@ -18,12 +19,11 @@ from search.engine.bind import (
     stated_reading,
 )
 from search.engine.bind_repair import _label_named_in_text
-from search.engine.binders.base import PolicyContractError
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.binders.house_policy import PolicyChoice
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-    from search.engine.binders.house_policy import PolicyChoice
 
 
 def same_reading(a: ShapeDraft, b: ShapeDraft) -> bool:

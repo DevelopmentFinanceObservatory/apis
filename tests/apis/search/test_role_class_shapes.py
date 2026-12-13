@@ -20,6 +20,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.binders import Binder, GeminiBinder
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -98,7 +99,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import Binder, GeminiBinder
 from search.engine.departures import warning_key
 from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional

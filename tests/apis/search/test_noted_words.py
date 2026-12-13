@@ -20,6 +20,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
@@ -61,7 +62,6 @@ from search.engine.asked import (
     noting_left_out_once,
     part_asked,
 )
-from search.engine.binders import GeminiBinder
 from search.engine.region import pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState

@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding import binders
+from dfo_apis.search.binding.binders import JevBinder
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
@@ -41,9 +43,8 @@ from dfo_data_tools.platform.generation.protocol import (
 from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
 )
-from search.engine import binders, response_cache_flow
+from search.engine import response_cache_flow
 from search.engine.bind import _UniversalBindOutput
-from search.engine.binders import JevBinder
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.response_cache_keys import layer2_key

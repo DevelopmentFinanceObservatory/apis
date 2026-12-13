@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.binders import GeminiBinder
 from search.engine.fanout import _FanOutResult, _RegionDone, _run_variables_streaming
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

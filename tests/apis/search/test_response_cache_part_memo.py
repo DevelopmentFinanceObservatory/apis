@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
-from search.engine.binders import GeminiBinder
 from search.engine.core import ResolveRecord, resolve_events
 from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.region import resubmit as resubmit_module

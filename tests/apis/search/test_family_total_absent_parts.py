@@ -11,12 +11,12 @@ import asyncio
 
 import pytest
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from search.engine.binders import Binder
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region.pipeline import resolve_variable

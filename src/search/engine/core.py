@@ -22,6 +22,12 @@ from functools import partial
 from typing import Protocol
 
 import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.binding.binders import (
+    Binder,
+    Fallbacks,
+    configured_binder,
+    recording_fallbacks,
+)
 from dfo_apis.search.families.values.bound_values import held_family_memo
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -93,7 +99,6 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.binders import Binder, Fallbacks, configured_binder, recording_fallbacks
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient

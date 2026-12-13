@@ -10,6 +10,7 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from dfo_apis.search.binding.binders.election import mentioned_drafts
 from dfo_apis.search.families.series.equivalent_series import shared_cluster
 from dfo_apis.search.families.series.reading_coverage import covers
 from dfo_apis.search.families.shape import ShapeDraft
@@ -42,7 +43,6 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
-from search.engine.binders.election import mentioned_drafts
 from search.engine.clients.graph import Facet
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.region.candidate_admission import _AlternatesAdmission

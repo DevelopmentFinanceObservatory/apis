@@ -25,6 +25,28 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from typesafe_sdk import JSONContent
 
+from dfo_apis.search.binding.binders.base import (
+    BindRequest,
+    BindResult,
+    QuantityRequest,
+    StatedWordsRequest,
+)
+from dfo_apis.search.binding.binders.jev_assemble import (
+    JevAnswers,
+    Population,
+    SpanSearchExhausted,
+    assemble_quantity,
+    bind_result,
+    frame_stated_form,
+    span_round,
+)
+from dfo_apis.search.binding.binders.jev_menu import jev_menu
+from dfo_apis.search.binding.binders.jev_request import (
+    bind_request,
+    quantity_request,
+    restated_request,
+    unread_id,
+)
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.bound_values import (
@@ -39,28 +61,6 @@ from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.binders.base import (
-    BindRequest,
-    BindResult,
-    QuantityRequest,
-    StatedWordsRequest,
-)
-from search.engine.binders.jev_assemble import (
-    JevAnswers,
-    Population,
-    SpanSearchExhausted,
-    assemble_quantity,
-    bind_result,
-    frame_stated_form,
-    span_round,
-)
-from search.engine.binders.jev_menu import jev_menu
-from search.engine.binders.jev_request import (
-    bind_request,
-    quantity_request,
-    restated_request,
-    unread_id,
-)
 from search.engine.stated_words_read import implied_values, restricting, serves_beyond_label
 
 if TYPE_CHECKING:

@@ -22,6 +22,7 @@ from fastapi import Request
 from pydantic import SecretStr
 
 import search.engine.app as app_module
+from dfo_apis.search.binding.binders import Fallbacks
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.reading.model_reads.exclusion_read import (
     ExcludedItem,
@@ -48,7 +49,6 @@ from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, L
 from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine.app import _event_source, _served_code, resolve
-from search.engine.binders import Fallbacks
 from search.engine.core import (
     ResolveRecord,
     _log_resolve,

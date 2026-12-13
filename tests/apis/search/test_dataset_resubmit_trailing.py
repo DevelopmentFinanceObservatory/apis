@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResubmitCandidate,
@@ -25,7 +26,6 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.binders import GeminiBinder
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.entry.params import EntryParams

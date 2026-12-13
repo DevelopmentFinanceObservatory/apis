@@ -16,6 +16,7 @@ import pytest
 import dfo_apis.search.models.terms.scope_window
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
@@ -26,7 +27,6 @@ from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
 from search.engine.departures import DepartureFact

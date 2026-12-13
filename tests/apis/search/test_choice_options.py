@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedPart,
@@ -30,7 +31,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.binders import GeminiBinder
 from search.engine.entry import dataset_resubmit, placeholder_replay
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent

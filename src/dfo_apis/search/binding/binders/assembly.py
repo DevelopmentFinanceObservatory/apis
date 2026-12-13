@@ -13,14 +13,14 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
 
 if TYPE_CHECKING:
+    from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.terms.vocab import Axis
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-    from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 
 
 def anchored_draft(

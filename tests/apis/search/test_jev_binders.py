@@ -12,6 +12,41 @@ import string
 
 import pytest
 
+from dfo_apis.search.binding.binders import (
+    BindRequest,
+    BindResult,
+    DirectBinder,
+    FallbackBinder,
+    GeminiBinder,
+    JevBinder,
+    QuantityRequest,
+    ShadowBinder,
+    StatedWordsRequest,
+    configured_binder,
+    jev_assemble,
+    recording_fallbacks,
+    routes_to_jev,
+)
+from dfo_apis.search.binding.binders import jev as jev_module
+from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.binders.jev import JevCall, member_population, member_populations
+from dfo_apis.search.binding.binders.jev_assemble import (
+    Confidence,
+    JevAnswers,
+    assemble,
+    assemble_quantity,
+    bind_result,
+    frame_stated_form,
+    span_round,
+)
+from dfo_apis.search.binding.binders.jev_menu import jev_menu
+from dfo_apis.search.binding.binders.jev_request import (
+    bind_request,
+    move_questions,
+    quantity_request,
+    restated_request,
+)
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -34,41 +69,6 @@ from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine import core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import (
-    BindRequest,
-    BindResult,
-    DirectBinder,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
-    QuantityRequest,
-    ShadowBinder,
-    StatedWordsRequest,
-    configured_binder,
-    jev_assemble,
-    recording_fallbacks,
-    routes_to_jev,
-)
-from search.engine.binders import jev as jev_module
-from search.engine.binders.base import PolicyContractError
-from search.engine.binders.house_policy import PolicyPool
-from search.engine.binders.jev import JevCall, member_population, member_populations
-from search.engine.binders.jev_assemble import (
-    Confidence,
-    JevAnswers,
-    assemble,
-    assemble_quantity,
-    bind_result,
-    frame_stated_form,
-    span_round,
-)
-from search.engine.binders.jev_menu import jev_menu
-from search.engine.binders.jev_request import (
-    bind_request,
-    move_questions,
-    quantity_request,
-    restated_request,
-)
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.apis.search.support._builders import sv_arcs
 from tests.apis.search.support._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
@@ -599,7 +599,7 @@ def test_a_failed_restated_request_rates_no_word_and_logs_its_own_line(caplog):
     ``binder_part`` line. A failed one falls back on nothing: Gemini is not asked, its line
     names no fallback, and it raises `LLMInfraError`, so the caller rates no word and notes
     the read as lost."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
     request = _restated_request((FEMALE,), {"girls": 0.1, "rural": 0.8})
     gemini = _GeminiDouble(_ELECTS_FIRST)
 
@@ -709,7 +709,7 @@ def test_an_early_quantity_read_serves_only_an_equal_request(early, first, outco
     usage with the part's read, so each request Jev answered is booked once, one
     running is cancelled and awaited, and one that failed logs ``failed``. The part's
     ``binder_part`` line reports the request that answered."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     ask = _FirstRequestAsk(first)
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
@@ -742,7 +742,7 @@ def test_a_failed_early_quantity_read_falls_back_without_a_second_jev_request(ca
     """An early read of the part's own request that failed is the part's failed Jev call:
     the part's read falls back to Gemini on its failure without another Jev request, and
     later calls of the part inherit it."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     ask = _FirstRequestAsk("fails")
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
@@ -859,7 +859,7 @@ def test_a_bind_whose_answers_name_two_slots_asks_a_span_round(caplog):
     ask = FakeAsk(stored)
     request = _golden_request(_CountingStep(), _SPANNED)
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=_GeminiDouble(_ELECTS_FIRST))
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
 
     result, usage = asyncio.run(binder.bind(request, llm=None))
 
@@ -906,7 +906,7 @@ def test_a_failed_span_round_falls_back_to_gemini(caplog):
     ask = _FailsSecondRequest(_spanned_answers())
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
     step = _CountingStep()
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
 
     with recording_fallbacks() as record:
         result, _usage = asyncio.run(binder.bind(_golden_request(step, _SPANNED), llm=None))
@@ -931,7 +931,7 @@ def test_a_span_rule_past_its_search_budget_falls_back_to_gemini(monkeypatch, ca
     ask = FakeAsk(_spanned_answers())
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=_GeminiDouble(_ELECTS_FIRST))
     step = _CountingStep()
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
 
     with recording_fallbacks() as record:
         result, _usage = asyncio.run(binder.bind(_golden_request(step, _SPANNED), llm=None))
@@ -1060,7 +1060,7 @@ def test_a_failed_jev_call_falls_back_to_gemini(caplog, fail, reason):
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=FakeAsk(fail=fail)), fallback=gemini)
     step = _CountingStep()
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
 
     async def run() -> tuple[tuple, tuple]:
         quantity = await binder.read_quantity(_QUANTITY, llm=None)
@@ -1112,7 +1112,7 @@ def test_a_part_whose_jev_call_fell_back_sends_its_later_calls_to_gemini_alone(c
     Gemini under the same cause, while part 1 still asks Jev. Only the failed request logs
     a ``jev_error`` and its Jev counts; the call that inherits the failure logs
     ``fallback=inherited`` and no counts."""
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
     ask = FakeAsk(fail=JevError(None, "timeout"))
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
@@ -1190,7 +1190,7 @@ def test_a_jev_answer_is_served_without_the_fallback(caplog):
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=FakeAsk(_GOLDEN.stored)), fallback=gemini)
     step = _CountingStep()
-    caplog.set_level(logging.INFO, logger="search.engine.binders.part_log")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
 
     with recording_fallbacks() as record:
         result, _usage = asyncio.run(binder.bind(_golden_request(step), llm=None))
@@ -1229,7 +1229,7 @@ def test_the_shadow_answers_with_gemini_without_waiting_for_jev(caplog):
     the comparison is logged with the part's join keys and Jev's request, and the
     ``binder_part`` line with Jev's tokens."""
     gemini = _GeminiDouble(_ELECTS_FIRST)
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     request = dataclasses.replace(_golden_request(_CountingStep()), part=2, pool="ours")
 
     async def run() -> tuple[tuple[BindResult, dict | None], int, bool, int]:
@@ -1277,7 +1277,7 @@ def test_an_unsampled_call_sends_nothing_to_jev(caplog):
     gemini = _GeminiDouble(_ELECTS_FIRST)
     ask = FakeAsk(_GOLDEN.stored)
     binder = ShadowBinder(served=gemini, shadow=JevBinder(ask=ask), sample=0.2, draw=lambda: 0.2)
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
 
     answer = asyncio.run(binder.read_quantity(_QUANTITY, llm=None))
 
@@ -1325,7 +1325,7 @@ def test_a_failed_shadow_call_leaves_the_answer_as_gemini_gives_it(caplog):
     binder = ShadowBinder(
         served=gemini, shadow=JevBinder(ask=ask), sample=1.0, draw=_draws(0.0, 0.5)
     )
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     request = dataclasses.replace(_QUANTITY, part=0, pool="un_system")
 
     answer = asyncio.run(binder.read_quantity(request, llm=None))
@@ -1441,7 +1441,7 @@ def test_the_control_asks_gemini_again_and_never_jev_or_the_answer(caplog):
         control=0.05,
         draw=_draws(0.0, 0.04),
     )
-    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     step = _CountingStep()
     llm = llm_client.LLM(memo=object())
 

@@ -21,6 +21,7 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
+from dfo_apis.search.binding.binders import Binder
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.models.doors.request import (
     RawTextInput,
@@ -72,7 +73,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
-from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from search.engine.core import ResolveRecord, resolve_async, resolve_events

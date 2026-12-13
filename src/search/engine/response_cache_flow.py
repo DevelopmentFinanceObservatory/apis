@@ -18,6 +18,7 @@ from functools import cached_property
 from typing import Literal
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.binding.binders import Binder, Fallbacks
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
@@ -71,7 +72,6 @@ from search.engine.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,
 )
-from search.engine.binders import Binder, Fallbacks
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent

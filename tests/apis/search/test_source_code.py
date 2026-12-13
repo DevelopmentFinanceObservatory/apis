@@ -17,6 +17,17 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.search.binding.binders import (
+    Binder,
+    BindRequest,
+    BindResult,
+    FallbackBinder,
+    GeminiBinder,
+    JevBinder,
+    jev_assemble,
+)
+from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import role_class
 from dfo_apis.search.families.values.bound_values import (
@@ -72,17 +83,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import (
-    Binder,
-    BindRequest,
-    BindResult,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
-    jev_assemble,
-)
-from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
-from search.engine.binders.house_policy import PolicyPool
 from search.engine.clients.graph import Facet
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry

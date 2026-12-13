@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.binding.binders import GeminiBinder
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
 )
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import GeminiBinder
 from tests.apis.search.support._binders import FixedBindReplyLLM, RatingBinder, nominee_ratings
 from tests.apis.search.support._harness import make_request as _req
 from tests.apis.search.support._harness import offline_resolve
