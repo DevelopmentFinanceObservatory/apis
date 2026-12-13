@@ -33,6 +33,7 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.vocab",
         "dfo_apis.search.render.observations",
         "dfo_apis.search.render.phrases.labels",
+        "dfo_apis.search.runtime.observation_settings",
     }
 )
 

@@ -11,7 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import Axis, FacetAxis
-from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
@@ -28,6 +27,7 @@ from dfo_apis.search.runtime.config import (
     SEARCH_UNIMPLEMENTED_DOORS,
     settings,
 )
+from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

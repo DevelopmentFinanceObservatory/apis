@@ -19,8 +19,8 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
-from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime.extraction_store import is_extraction_store_mode
+from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     OBS_CACHE_SIZE,

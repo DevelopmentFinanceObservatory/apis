@@ -58,7 +58,6 @@ from dfo_apis.search.render.observations import (
     assemble_role_bulk,
     fixed_selection,
     member_year_order,
-    observation_settings,
     role_bulk_order,
     role_bulk_shown,
 )
@@ -88,6 +87,9 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     RoleNotDeclaredError,
     RoleSignatureError,
+)
+from dfo_apis.search.runtime.observation_settings import (
+    observation_settings,
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed

@@ -35,12 +35,14 @@ import httpx
 import pytest
 
 import dfo_apis.search.render.observations
+import dfo_apis.search.runtime.observation_settings
 from dfo_apis.datasets.doors.stored.observations import observations_body
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
+from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.retrieval.clients.graph import Facet as EngineFacet
+from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -770,7 +772,7 @@ def test_the_frozen_observations_equal_the_live_preview(
     """`check_live` first asserts the live preview shows what the case covers, so an upstream
     that stops exercising it fails rather than passing trivially."""
     if caps is not None:
-        monkeypatch.setattr(dfo_apis.search.render.observations, "_SETTINGS", caps)
+        monkeypatch.setattr(dfo_apis.search.runtime.observation_settings, "_SETTINGS", caps)
     bind_catalogue(_catalogue(upstream))
     spec = _resolve_live(upstream)
     check_live(spec)

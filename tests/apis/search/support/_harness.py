@@ -50,7 +50,6 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extract import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
@@ -73,6 +72,7 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage

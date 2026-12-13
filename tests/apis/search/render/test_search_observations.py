@@ -9,15 +9,17 @@ import sys
 import pytest
 
 from dfo_apis.search.render.observations import (
-    ObservationSettings,
     as_entity_role_key,
     currency_unit_ref,
     fixed_selection,
     member_row_label,
     member_year_order,
-    observation_settings,
     role_bulk_order,
     series_rank,
+)
+from dfo_apis.search.runtime.observation_settings import (
+    ObservationSettings,
+    observation_settings,
 )
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
@@ -37,6 +39,7 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.terms.vocab",
         "dfo_apis.search.render.observations",
         "dfo_apis.search.render.phrases.labels",
+        "dfo_apis.search.runtime.observation_settings",
     }
 )
 

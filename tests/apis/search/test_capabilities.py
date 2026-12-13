@@ -17,7 +17,6 @@ from dfo_apis.search.models.doors import schema
 from dfo_apis.search.models.doors.schema import schema_payload
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, Axis, FacetAxis
-from dfo_apis.search.render.observations import observation_settings
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.config import (
     SEARCH_MAX_CODE_PARTS,
@@ -32,6 +31,7 @@ from dfo_apis.search.runtime.config import (
     SEARCH_MAX_VARIABLE_TEXT_CHARS,
     settings,
 )
+from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit

@@ -503,14 +503,13 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
     def _install(**overrides: object) -> "SearchSettings":
         from dfo_apis.search.models.terms import scope_window
         from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
-        from dfo_apis.search.render import observations
-        from dfo_apis.search.render.observations import ObservationSettings
-        from dfo_apis.search.runtime import config
+        from dfo_apis.search.runtime import config, observation_settings
         from dfo_apis.search.runtime.config import SearchSettings
+        from dfo_apis.search.runtime.observation_settings import ObservationSettings
 
         shared_overrides: set[str] = set()
         for module, cls, current in (
-            (observations, ObservationSettings, observations.observation_settings),
+            (observation_settings, ObservationSettings, observation_settings.observation_settings),
             (scope_window, ScopeWindowSettings, scope_window.scope_window_settings),
         ):
             module_overrides = {k: v for k, v in overrides.items() if k in cls.model_fields}

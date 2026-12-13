@@ -72,7 +72,6 @@ from dfo_apis.search.render.observations import (
     SeriesRead,
     assemble_per_series,
     currency_unit_ref,
-    observation_settings,
     observations_too_large,
     observations_windowed_scope,
     preview_mode,
@@ -107,6 +106,9 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_apis.search.runtime.observation_settings import (
+    observation_settings,
+)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
