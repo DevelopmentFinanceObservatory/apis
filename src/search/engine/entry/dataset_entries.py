@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.models.doors.request import (
     ResubmitCandidate,

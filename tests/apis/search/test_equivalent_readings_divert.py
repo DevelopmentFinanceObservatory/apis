@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import pytest
 
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput

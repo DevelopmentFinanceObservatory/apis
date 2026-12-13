@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

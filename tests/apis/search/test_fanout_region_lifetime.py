@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.fanout import _FanOutResult, _RegionDone, _run_variables_streaming

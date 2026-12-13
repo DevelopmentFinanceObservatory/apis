@@ -25,7 +25,7 @@ from dfo_apis.search.binding.bind_repair import (
     defaulted_slot_notes,
     defaulted_slots_named,
 )
-from dfo_apis.search.binding.binders import StatedWordsRequest
+from dfo_apis.search.binding.binders.base import StatedWordsRequest
 from dfo_apis.search.binding.binders.house_policy import slot_values
 from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
 from dfo_apis.search.families.shape import ShapeDraft

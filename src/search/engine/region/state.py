@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Literal, cast
 from pydantic import BaseModel
 
 from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import Binder, BindResult, GeminiBinder
+from dfo_apis.search.binding.binders.base import Binder, BindResult
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.series.facts import read_name
@@ -1478,7 +1479,7 @@ class ResolveState:
     # for, as drafted (`bind.split_stray_bindings`). Bind records a requirement for each
     # (`stray_requirements`). Empty before bind and where the reply drafts none.
     stray_drafts: tuple[SlotBindingDraft, ...] = ()
-    # The binder's whole answer to the bind call (`binders.BindResult`): its reply before
+    # The binder's whole answer to the bind call (`binders.base.BindResult`): its reply before
     # `split_stray_bindings`, with what the engine reads beside it. `None` before bind.
     bind_decision: BindResult | None = None
     # Shape selected by the bind call.

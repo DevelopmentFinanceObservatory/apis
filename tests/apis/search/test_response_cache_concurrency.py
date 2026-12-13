@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.fanout as fanout_module
-from dfo_apis.search.binding.binders import Fallbacks
+from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult

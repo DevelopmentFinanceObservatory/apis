@@ -33,14 +33,12 @@ from dfo_apis.search.binding.bind_repair import (
     _label_negated_in_text,
     _names_trigger_word,
 )
-from dfo_apis.search.binding.binders import (
+from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    FallbackBinder,
-    JevBinder,
+    PolicyContractError,
     QuantityRequest,
 )
-from dfo_apis.search.binding.binders.base import PolicyContractError
 from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
 from dfo_apis.search.binding.binders.election import (
     held_on_move,
@@ -50,6 +48,7 @@ from dfo_apis.search.binding.binders.election import (
     same_reading,
     still_unplaced,
 )
+from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
 from dfo_apis.search.binding.binders.house_policy import (
     POLICY_ORDER,
@@ -64,7 +63,7 @@ from dfo_apis.search.binding.binders.house_policy import (
     differ_on_basis,
     shape_facts,
 )
-from dfo_apis.search.binding.binders.jev.binder import JevFailure
+from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevFailure
 from dfo_apis.search.binding.binders.jev.menu import describe
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.binders.part_log import elapsed_ms

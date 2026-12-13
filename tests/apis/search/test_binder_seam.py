@@ -20,15 +20,12 @@ from dfo_apis.search.binding.bind import (
     bind_universal,
     ground_bind_output,
 )
-from dfo_apis.search.binding.binders import (
-    Binder,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
-    QuantityRequest,
-    ShadowBinder,
-)
+from dfo_apis.search.binding.binders.base import Binder, QuantityRequest
+from dfo_apis.search.binding.binders.fallback import FallbackBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
+from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation

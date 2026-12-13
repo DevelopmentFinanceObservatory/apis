@@ -19,7 +19,7 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.binding.bind import ShapeRating, _UniversalBindOutput
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow

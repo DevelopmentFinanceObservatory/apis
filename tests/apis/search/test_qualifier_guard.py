@@ -16,7 +16,9 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.binding.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import BindRequest, GeminiBinder, JevBinder
+from dfo_apis.search.binding.binders.base import BindRequest
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.outcomes import NoData
 from dfo_apis.search.models.doors.response import NoDataPart

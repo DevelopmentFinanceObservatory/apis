@@ -32,19 +32,14 @@ from dfo_apis.search.binding.bind import (
     ground_bind_output,
     rank_elected,
 )
-from dfo_apis.search.binding.binders import (
-    BindRequest,
-    BindResult,
-    GeminiBinder,
-    JevBinder,
-)
-from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
 from dfo_apis.search.binding.binders.election import held_on_move, reelect
 from dfo_apis.search.binding.binders.gemini import (
     decision as gemini_decision,
 )
 from dfo_apis.search.binding.binders.gemini.binder import (
     RATED_POOL_FRACTION,
+    GeminiBinder,
     rated_pool,
     shape_ratings,
     with_valid_requested_all,
@@ -54,6 +49,7 @@ from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPoo
 from dfo_apis.search.binding.binders.house_policy import context_of as policy_context_of
 from dfo_apis.search.binding.binders.house_policy import shape_facts as policy_shape_facts
 from dfo_apis.search.binding.binders.jev import binder as jev_module
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import Pool, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import shape_vocabulary
 from dfo_apis.search.models.doors.request import Operation

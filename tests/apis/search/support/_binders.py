@@ -16,14 +16,14 @@ from dfo_apis.search.binding.bind import (
     _UniversalBindOutput,
     bind_universal,
 )
-from dfo_apis.search.binding.binders import (
+from dfo_apis.search.binding.binders.base import (
     Binder,
     BindRequest,
     BindResult,
-    GeminiBinder,
     QuantityRequest,
     StatedWordsRequest,
 )
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyPool
 from dfo_apis.search.binding.binders.jev.request import UNREAD_PREFIX
 from dfo_apis.search.runtime.clients.jev_client import JevResponse, JevUsage

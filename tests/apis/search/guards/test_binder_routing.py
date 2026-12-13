@@ -10,7 +10,7 @@ import pytest
 from pydantic import SecretStr
 
 from dfo_apis.search.binding import binders
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.runtime import config
 from search.engine import app, core

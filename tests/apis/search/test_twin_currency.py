@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.binding.bind import SlotBindingDraft
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue

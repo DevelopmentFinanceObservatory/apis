@@ -9,7 +9,9 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import BindResult, GeminiBinder, JevBinder, StatedWordsRequest
+from dfo_apis.search.binding.binders.base import BindResult, StatedWordsRequest
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.binders.jev.request import restated_request
 from dfo_apis.search.binding.stated_words_read import (
     STATED_WORDS_SYSTEM_PROMPT,

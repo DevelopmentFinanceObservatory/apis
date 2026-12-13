@@ -22,7 +22,7 @@ from fastapi import Request
 from pydantic import SecretStr
 
 import search.engine.app as app_module
-from dfo_apis.search.binding.binders import Fallbacks
+from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.reading.model_reads.exclusion_read import (
     ExcludedItem,

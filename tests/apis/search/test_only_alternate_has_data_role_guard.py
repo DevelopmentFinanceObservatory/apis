@@ -9,7 +9,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.warning_codes import ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput

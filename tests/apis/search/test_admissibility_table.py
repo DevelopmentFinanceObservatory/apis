@@ -24,7 +24,7 @@ from dfo_apis.search.binding.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,
 )
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from dfo_apis.search.families.series.reading_coverage import ObservedYears
 from dfo_apis.search.families.series_declarations import declared_measurement_qualifier

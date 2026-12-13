@@ -23,7 +23,7 @@ from dfo_apis.search.binding.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
 )
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.bound_values import (
     held_codes,

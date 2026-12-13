@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from dfo_apis.search.binding.binders import GeminiBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,

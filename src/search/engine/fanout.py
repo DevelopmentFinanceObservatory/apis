@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.source_code import (
     PartCode,
     SeriesCodeMembers,

@@ -21,7 +21,7 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.models.doors.request import (
     RawTextInput,

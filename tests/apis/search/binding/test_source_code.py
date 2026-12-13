@@ -23,19 +23,15 @@ from dfo_apis.search.binding.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,
 )
-from dfo_apis.search.binding.binders import (
-    Binder,
-    BindRequest,
-    BindResult,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
-)
+from dfo_apis.search.binding.binders.base import Binder, BindRequest, BindResult
 from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
+from dfo_apis.search.binding.binders.fallback import FallbackBinder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.binding.binders.jev import (
     assemble as jev_assemble,
 )
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.source_code import (
     SeriesCodeMembers,
     SourceCodeRefusal,

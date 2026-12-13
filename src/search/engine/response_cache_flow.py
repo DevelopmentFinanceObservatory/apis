@@ -22,7 +22,8 @@ from dfo_apis.search.binding.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,
 )
-from dfo_apis.search.binding.binders import Binder, Fallbacks
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
@@ -305,7 +306,7 @@ class CacheScope:
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
     raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
-    (`binders.recording_fallbacks`). A request that has any stores nothing, since its
+    (`binders.fallback.recording_fallbacks`). A request that has any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
     reads it lost or cut (`degraded_reads`). If the request's fail-open budget cuts a read,
     the answer remains uncached because the loss of evidence is unmarked. The caller's coverage

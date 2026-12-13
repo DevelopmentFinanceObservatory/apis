@@ -9,7 +9,8 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.bind import SlotBindingDraft
-from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.phase_rank_bind import _open_breakdown_slots

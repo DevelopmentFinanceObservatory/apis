@@ -12,7 +12,8 @@ from contextlib import ExitStack
 from typing import Final
 
 from dfo_apis.search.binding.bind import SlotBindingDraft
-from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, pin_binding
 from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (

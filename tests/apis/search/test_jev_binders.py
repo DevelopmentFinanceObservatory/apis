@@ -13,21 +13,16 @@ import string
 import pytest
 
 from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import (
+from dfo_apis.search.binding.binders import configured_binder, routes_to_jev
+from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    DirectBinder,
-    FallbackBinder,
-    GeminiBinder,
-    JevBinder,
+    PolicyContractError,
     QuantityRequest,
-    ShadowBinder,
     StatedWordsRequest,
-    configured_binder,
-    recording_fallbacks,
-    routes_to_jev,
 )
-from dfo_apis.search.binding.binders.base import PolicyContractError
+from dfo_apis.search.binding.binders.fallback import FallbackBinder, recording_fallbacks
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.binding.binders.jev import (
     assemble as jev_assemble,
@@ -43,6 +38,7 @@ from dfo_apis.search.binding.binders.jev.assemble import (
     span_round,
 )
 from dfo_apis.search.binding.binders.jev.binder import (
+    JevBinder,
     JevCall,
     member_population,
     member_populations,
@@ -54,6 +50,8 @@ from dfo_apis.search.binding.binders.jev.request import (
     quantity_request,
     restated_request,
 )
+from dfo_apis.search.binding.binders.part_log import DirectBinder
+from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,

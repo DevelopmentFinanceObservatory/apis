@@ -13,7 +13,7 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.bind import SlotBindingDraft
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import Facet

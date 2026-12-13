@@ -21,7 +21,8 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.binding.bind import SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import Binder, GeminiBinder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput, restricting
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import (

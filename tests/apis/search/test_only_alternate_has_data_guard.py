@@ -14,7 +14,7 @@ from collections.abc import Sequence
 import pytest
 
 from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import Binder
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.parts.warning_codes import (

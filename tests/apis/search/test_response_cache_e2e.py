@@ -11,7 +11,7 @@ import pytest
 
 from dfo_apis.search.binding import binders
 from dfo_apis.search.binding.bind import _UniversalBindOutput
-from dfo_apis.search.binding.binders import JevBinder
+from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,

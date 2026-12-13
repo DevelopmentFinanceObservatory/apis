@@ -23,7 +23,8 @@ from dfo_apis.search.binding.bind import (
     reads_bound_values_alike,
     split_stray_bindings,
 )
-from dfo_apis.search.binding.binders import BindRequest, GeminiBinder
+from dfo_apis.search.binding.binders.base import BindRequest
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm

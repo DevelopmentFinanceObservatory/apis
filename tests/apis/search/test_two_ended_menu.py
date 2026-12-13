@@ -40,11 +40,11 @@ import httpx
 import pytest
 
 from dfo_apis.search.binding.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from dfo_apis.search.binding.binders import GeminiBinder, JevBinder
 from dfo_apis.search.binding.binders.base import BindRequest, BindResult, PolicyContractError
 from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, DecisionFailure
-from dfo_apis.search.binding.binders.jev.binder import JevCall, JevFailure
+from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall, JevFailure
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.models.doors.request import Operation
