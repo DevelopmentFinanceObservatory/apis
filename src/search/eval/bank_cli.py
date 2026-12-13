@@ -68,6 +68,7 @@ def fixed_day(day: date) -> Generator[None]:
             "search.engine.core",
             "search.engine.stated_scope",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
+            "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
         ):
             stack.enter_context(patch(f"{module}.datetime", FixedDatetime))
         yield
