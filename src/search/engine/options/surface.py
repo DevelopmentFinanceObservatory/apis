@@ -99,6 +99,7 @@ from search.engine.facet_refusals import (
     facet_satisfies_bindings,
     facets_satisfy_bindings,
 )
+from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     bound_facet_refs,
@@ -110,8 +111,6 @@ from search.engine.region.resubmit_request import (
     pinned_provenance_scope,
 )
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
-
-from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
