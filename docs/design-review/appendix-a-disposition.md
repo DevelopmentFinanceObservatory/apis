@@ -27,7 +27,7 @@ Dispositions:
 
 | #   | Today                               | Disposition | v2 route or mechanism                                      | Tier    | Mark        | Note                                                                                                                          |
 | --- | ----------------------------------- | ----------- | ---------------------------------------------------------- | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1   | POST search/resolve                 | kept        | 3, 4                                                       | core    | ok (stated) | Related and alternative measures, nearest and equivalent readings, scope choices, confidence, licence and Studio routing leave the answer |
+| 1   | POST search/resolve                 | kept        | 4                                                       | core    | ok (stated) | Related and alternative measures, nearest and equivalent readings, scope choices, confidence, licence and Studio routing leave the answer |
 | 2   | POST search/options | kept | 7 | core | ok | A dataset an answer named is read from the memo for 7 days |
 | 3   | POST search/stated-scope            | merged      | 4 with `base` and `text`                                   | core    | ok (stated) | No reading without a base, no batches of 64                                                                                   |
 | 4   | GET search/healthz                  | moved       | `/livez`                                                   | outside | ok          |                                                                                                                               |
@@ -125,9 +125,9 @@ The one partial, row 13, is deferred to the `later` API keys. Of the 9 dropped r
 
 | Id   | v2 route or mechanism                                               | Tier  | Mark        | Note                                                                                                       |
 | ---- | ------------------------------------------------------------------- | ----- | ----------- | ---------------------------------------------------------------------------------------------------------- |
-| F-01 | 3, 4                                                                | core  | ok          | JSON, or a stream with `Accept: text/event-stream`                                                         |
+| F-01 | 4                                                                | core  | ok          | JSON, or a stream with `Accept: text/event-stream`                                                         |
 | F-02 | 4 `parts`                                                           | core  | ok          | Up to 6 parts with `separate` and entity pins. Schema and caps in OpenAPI and `GET /v2`                    |
-| F-03 | 3, 4 stream                                                         | core  | ok          | Five events. `result` equals the buffered body                                                             |
+| F-03 | 4 stream                                                         | core  | ok          | Five events. `result` equals the buffered body                                                             |
 | F-04 | Answer `refusal`                                                    | core  | ok          | `out_of_scope`, `requires_analysis` with `next` naming `run_steps` or the Studio handover                  |
 | F-05 | Part `candidates`                                                   | core  | ok          | Every candidate names its dataset, so choosing one does not need another call                                                |
 | F-06 | 5 `base` and `set` | core | ok | No model call (I-13). A `base` an answer named is read from the memo |
@@ -262,7 +262,7 @@ Every clause has a home or a stated reason for its retirement. The clauses on to
 
 | Id    | Change                                                                                                                                                      | Where the design says so                           |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| I-01  | Prefix `spec_`, identity version 2. `GET /v2/answers` is the one read that writes. It fills the memo and counts the caller's daily answers                                                                           | 05 sections 1 (rule 2) and 5 Dataset               |
+| I-01  | Prefix `spec_`, identity version 2. The job read is the one `GET` that writes, when it re-dispatches a lost job. A question is always a `POST`                                                                           | 05 sections 1 (rule 2) and 5 Dataset               |
 | I-02  | Identity version 2 keys slots from an append-only taxonomy, with a node-alias table, so no graph state enters the id                                        | 05 section 5 Dataset, 06 section 15                |
 | I-11  | First durable use is the first version request, card or `POST /v2/datasets`. Datasets an answer only names live in the memo for 7 days                      | 05 section 5 Retention, 06 sections 5 and 15       |
 | I-14  | Resubmit goes. `interpret.describe` composes the answer for a stored dataset without a model                                                                | 06 sections 7 and 15                               |
