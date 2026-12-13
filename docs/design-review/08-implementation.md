@@ -10,7 +10,7 @@ Work lands in three places.
 - **On `v2`.** Steps 1 to 6 and step 0's thin rehearsal. Every v2 route, id, table, tool and consumer change is built here, one short branch and one pull request at a time.
 - **On `dev` after the done checklist, one release apiece.** Turning on every `/v2` route group, every production-changing setting, every consumer's switch, the destructive migrations, the retention migration, the stored-reference rewrite, `ai`'s buckets going read-only, every v1 retirement, and step 7.
 
-`v2` deploys to a separate environment, a writable clone of production stores with sessions, tokens and key secrets removed. Every v2 setting is on there, and every gate is read there. When a step's gate passes, `v2` merges into `dev` in every repository the step touched, one merge commit apiece, with every v2 setting at its default. The merged code reaches production through `dev` and `main` as any change does, and stays unreachable there. Every `/v2` route group is mounted behind a setting that is off in production. Every change to code today's API runs through sits behind a setting whose default is today's behaviour (section 3). `/v2` turns on in production once the checklist in section 8 is true, as the releases of section 9.
+`v2` deploys to a separate environment, a writable clone of production stores with sessions, tokens and key secrets removed. Every v2 setting is on there, and every gate is read there. When a step's gate passes, `v2` merges into `dev` in every repository the step touched, one merge commit apiece, with every v2 setting at its default. The merged code reaches production through `dev` and `main` as any change does, and stays unreachable there. Every `/v2` route group is mounted behind a setting that is off in production. Every change to code today's API runs through sits behind a setting whose default is today's behaviour (section 3). `/v2` turns on in production once the checklist in section 9 is true, as the releases of section 10. Tests and evals run where they can change a decision and once per tree, so nobody waits on a long run while writing (section 7).
 
 ## 2. Branches
 
@@ -33,7 +33,7 @@ Work lands in three places.
 Steps 1 to 6 change code that v1 also runs through. Every change on `v2` is one of two kinds, and the description of its pull request gives the kind.
 
 - **Dark-additive.** A new table or nullable column, or code only `/v2` reaches. Every `/v2` route group is mounted behind one setting for that group, off in production and on in the v2 environment, so new v2 code is unreachable in production. A dark-additive change merges into `v2` as it is.
-- **Production-changing.** It changes what a v1 caller gets or what production stores. It sits behind a setting whose default is today's behaviour. The setting is turned on as a separate release on `dev`, in the order of section 9, with its check.
+- **Production-changing.** It changes what a v1 caller gets or what production stores. It sits behind a setting whose default is today's behaviour. The setting is turned on as a separate release on `dev`, in the order of section 10, with its check.
 
 The proof at every gate merge has two parts. Offline replay of today's API on the merged tree is identical to `dev` before the merge, with every v2 setting at its default. A rollback drill through `deploy.yml` to the previous image passes on the v2 environment, so the real deploy path is the one tested. A CI test asserts the production default of every v2 setting in the tables below, and fails a release in which one differs.
 
@@ -106,7 +106,33 @@ The tables grow with the work. A pull request that adds a v2 setting adds its ro
 
 Tests are evidence. A test or a fixture changes only when the rule it encodes has changed, in a pull request whose description gives that rule. Editing one to make a failing check pass is forbidden. In the contract trial a fixture trimmed to fit a size cap hid a false claim in the contract.
 
-## 7. Gates and order
+## 7. What runs when
+
+A check runs where it can change a decision, and once per tree. The suite has 21,369 test functions and takes 11 to 16 minutes on eight CI runners. A live eval takes 6 to 11 minutes and calls the model for every case. A rehearsal needs a fresh clone. Run inside the writing loop, any of them slows the work and finds nothing a narrower check would miss.
+
+| Moment                           | What runs                                                                                                                                                                                               | Who waits                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| While writing                    | The tests the change names, by path (`just test <paths>`), or a bare `just test`, which selects the tests whose code changed. Lint and type checks on the files touched                                 | The writer, for under 2 minutes [A]                           |
+| Before the pull request is ready | One bare `just test`, `just lint` and `just typecheck`, and `just lint-imports` when an import moved                                                                                                    | The writer, once                                              |
+| A pull request into `v2`         | CI runs the whole suite in its shards, once per push. Offline replay runs when the pull request touches what an answer reads. The contract examples and generated schemas run when the contract changes | Nobody. The author starts the next piece and reads the result |
+| Every night, on the tip of `v2`  | Offline replay of the whole bank, and the nine journeys across the four `v2` branches                                                                                                                   | Nobody. A red night is read the next morning                  |
+| A gate                           | Once, on the tree that merges: the step's check that can fail, offline v1 replay, the rollback drill, and the side-by-side run when the step has a speed or cost threshold                              | The step                                                      |
+| A turning-on release             | The check named for that setting in section 3                                                                                                                                                           | The release                                                   |
+
+- **CI runs the whole suite.** `just test-all` and `just check` stay out of the writing loop. They reproduce a CI failure locally, and that is their one use during the build.
+- **A draft runs nothing.** Work in progress is pushed to a draft pull request, where CI and the eval skip every job. Marking it ready starts them. Every later push starts the suite again, so a ready pull request is pushed to in batches.
+- **A result is reused.** A tree that passed is left alone, as the `passed-tree` job in `ci.yml` does for a merged tree. In an agent team the implementer runs the tests its piece names and reports the command and the result. The coordinator and the reviewers read that report. A second run needs a changed tree or a missing result.
+- **A piece of work names its tests.** Its brief lists the test paths that prove it, and those are the tests its author runs. The suite as a whole is left to CI.
+- **A prose change runs prose checks.** A change to Markdown or comments alone runs the formatter and the prose check locally, and no tests.
+- **The live eval stays out of the loop.** It runs once when a ready pull request touches the answer path, as `eval-gate.yml` does today. The `run-eval` label asks for one more run after a change to a prompt, the extraction model or answer state. The nightly run on `dev` gives the trend. A second run of an unchanged head is forbidden, because it measures the model's sampling and nothing in the change.
+- **Offline replay follows the answer path.** A path check decides whether a pull request runs it, as the eval gate's does today. The nightly replay on the tip covers what the path check let through. Step 0 measures the replay's wall time when it records the bank. Above 10 minutes [A] on a pull request, it is split into shards. Failing that, it moves to the nightly run and the gates.
+- **Rehearsals and load runs are gate work.** The registry rehearsal, the retention rehearsal, the rollback drill and the side-by-side sweep run at the gate of the step that needs them. They run once more before the turning-on release that depends on them. They need a fresh clone or an environment sized like production, so no pull request runs them.
+- **Red is read once.** A failed shard gets one re-run. A second failure is a defect or a flaky test, and a flaky test is fixed in a separate pull request. A red night blocks the next gate merge and nothing else. Open pull requests go ahead.
+- **The wait is measured.** CI on a pull request into `v2` finishes within 15 minutes [A]. The weekly review reads the slowest shard's time. Past the budget, the shards are split again or the slow tests fixed before new work lands. A new test that takes over 60 seconds has the `slow` marker with its reason, which leaves it out of a local run.
+
+Four checks are never dropped to save time. They are the test that fails without the change, CI's whole suite on the pull request, the gate proof of section 3, and the check named for a turning-on release.
+
+## 8. Gates and order
 
 - **Journey first.** The steps keep the order of `07-migration.md`. The data path starts with the one journey that opens step 4, end to end on the v2 environment with the website's and `ai`'s `v2` branches. The rest of the data path is built on it after its gate, and the plan is re-forecast from it.
 - **One step in flight.** The next step starts on a branch during a wait and merges into `v2` after the gate.
@@ -116,9 +142,9 @@ Tests are evidence. A test or a fixture changes only when the rule it encodes ha
 - **Contract and consumers together.** A contract change lands on `apis` `v2` together with its consumer pull requests on their `v2` branches. A nightly run of the nine journeys across all four `v2` branches on the v2 environment shows whether they fit together.
 - **Only the contract is built.** A new idea goes on the list of later items in `07-migration.md` section 9, with a trigger.
 - **Stop rules.** A gate that fails twice stops the step. A step whose first pull request finds a caller the plan did not name stops too. A stopped step waits until it is re-sized with the owner.
-- **A weekly review with the owner.** It covers gates passed and merged, what moved, open decisions, the re-forecast, conflicts in the weekly merge and days since `v2` last passed its full check.
+- **A weekly review with the owner.** It covers gates passed and merged, what moved, open decisions, the re-forecast, conflicts in the weekly merge, CI's wall time on a pull request into `v2`, and days since `v2` last passed its full check.
 
-## 8. Done
+## 9. Done
 
 `/v2` turns on in production when every item below is true. The checklist is the description of the pull request that turns it on, and the owner approves that pull request.
 
@@ -132,7 +158,7 @@ Tests are evidence. A test or a fixture changes only when the rule it encodes ha
 - The docs and SDK releases are ready.
 - No item in the owner's register that turning `/v2` on needs is open.
 
-## 9. Turning on
+## 10. Turning on
 
 Every gate has merged `v2` into `dev`, and the code is in production with every v2 setting at its default. Every item below is a separate release on `dev`, in this order, with the check named in section 3 or in its step in 07.
 
@@ -150,6 +176,6 @@ Every gate has merged `v2` into `dev`, and the code is in production with every 
 12. Step 6: the principals and the admission classes, the consumers' switch, the Skills surface (D8), and the remaining v1 groups after their zero-call weeks.
 13. Step 7: the owner's go or no-go on the public host and the MCP adapter, and `DFO_V2_MOUNT_MCP` on at the go.
 
-## 10. What this costs
+## 11. What this costs
 
-From the first gate merge, `dev` and production images contain unfinished v2 code, unreachable behind its settings. The discipline of section 3 keeps it so. It has one mounting setting per route group and a default of today's behaviour for every change to code v1 runs through. A CI test checks every production default, and every gate merge has offline v1 replay and a rollback drill. In return every landing is one step's size, the weekly merge from `dev` stays small, and a step that stalls leaves the others free to merge. Production evidence waits for the turning-on releases of section 9. The v2 environment, the side-by-side comparison and the nightly and weekly replays bring it forward.
+From the first gate merge, `dev` and production images contain unfinished v2 code, unreachable behind its settings. The discipline of section 3 keeps it so. It has one mounting setting per route group and a default of today's behaviour for every change to code v1 runs through. A CI test checks every production default, and every gate merge has offline v1 replay and a rollback drill. In return every landing is one step's size, the weekly merge from `dev` stays small, and a step that stalls leaves the others free to merge. Production evidence waits for the turning-on releases of section 10. The v2 environment, the side-by-side comparison and the nightly and weekly replays bring it forward.

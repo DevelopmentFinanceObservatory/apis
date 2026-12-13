@@ -28,7 +28,7 @@ Dispositions:
 | #   | Today                               | Disposition | v2 route or mechanism                                      | Tier    | Mark        | Note                                                                                                                          |
 | --- | ----------------------------------- | ----------- | ---------------------------------------------------------- | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | 1   | POST search/resolve                 | kept        | 4                                                          | core    | ok (stated) | Alternatives, open axes, licence, warning severity and the Studio offer stay. Confidence becomes the warning `loose_match`, and equivalent readings leave the answer |
-| 2   | POST search/options                 | kept        | 7                                                          | core    | ok          | Items with `rows`, `rows_exact` and `parent`. A dataset an answer named is read from the memo for 7 days                      |
+| 2   | POST search/options                 | kept        | 7                                                          | core    | ok          | Items with `rows`, `rows_exact` and `parent`. A dataset an answer named is read from the memo for 12 months [A]               |
 | 3   | POST search/stated-scope            | replaced    | first-party operation of `api`                             | core    | ok          | Same behaviour and batch of 64. Not a public route, so the core stays 19 routes                                               |
 | 4   | GET search/healthz                  | moved       | `/livez`                                                   | outside | ok          |                                                                                                                               |
 | 5   | GET search/json-schema              | merged      | 2                                                          | core    | ok          |                                                                                                                               |
@@ -120,6 +120,12 @@ Totals by mark: ok 61, ok (stated) 26, partial 0, gap 0 (87).
 Totals by tier: core 67, later 8, outside 9, none 3 (87).
 
 Every route is marked ok or ok (stated). The 3 dropped routes (rows 29, 38 and 78) are on the gone list below and in 05 section 10, with their reasons. `07-migration.md` section 2 deletes rows 38 and 78.
+
+Today's API key is a credential and not a route of the served schema, so it sits outside the 87 rows and their totals.
+
+| Today              | Disposition | v2 route or mechanism                                                                  | Tier | Mark | Note                                                                                          |
+| ------------------ | ----------- | -------------------------------------------------------------------------------------- | ---- | ---- | --------------------------------------------------------------------------------------------- |
+| API key (`dfo_k_`) | kept        | Issued, listed and revoked by the website. `api` verifies it on every request it gets  | core | ok   | v2 has no `/v2/keys` routes. A keyed call is its account on the signed-in tier (05 section 7) |
 
 ## Features
 
@@ -268,7 +274,7 @@ Every clause has a home or a stated reason for its retirement. The clauses on to
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | I-01  | Prefix `spec_`, identity version 2. The job read is the one `GET` that writes, when it re-dispatches a lost job. A question is always a `POST`                                                                           | 05 sections 1 (rule 2) and 5 Dataset               |
 | I-02  | Identity version 2 keys slots from an append-only taxonomy, with a node-alias table, so no graph state enters the id                                        | 05 section 5 Dataset, 06 section 15                |
-| I-11  | First durable use is the first version request, component or `POST /v2/datasets`. Datasets an answer only names live in the memo for 7 days                 | 05 section 5 Retention, 06 sections 5 and 15       |
+| I-11  | First durable use is the first version request, component or `POST /v2/datasets`. Datasets an answer only names live in the memo for 12 months              | 05 section 5 Retention, 06 sections 5 and 15       |
 | I-14  | Resubmit goes. `interpret.describe` composes the answer for a stored dataset without a model                                                                | 06 sections 7 and 15                               |
 | I-15  | `cv_` hashes the dataset id and the canonical row bytes, so a `cv_` belongs to one dataset                                                                                | 05 section 5 Version, 06 section 15                |
 | I-16  | A cited version is permanent. Any other version reproduces while it lives or is kept. An unkept one expires at 30 days and rebuilds to the same `cv_` only from unchanged data | 05 sections 5 Retention and 9                      |

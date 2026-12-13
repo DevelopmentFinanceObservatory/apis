@@ -83,6 +83,11 @@ def described(node: dict, text: str) -> dict:
     return {**node, "description": text}
 
 
+def dataset_id() -> dict:
+    """A dataset id as the routes take it: an identity version 2 id or a mapped old id."""
+    return {k: v for k, v in schema("DatasetOrOldId").items() if k != "description"}
+
+
 def closed(properties: dict, **members: Any) -> dict:
     return {"type": "object", "additionalProperties": False, "properties": properties, **members}
 
@@ -110,7 +115,7 @@ def refine() -> dict:
     # The tool names the dataset `dataset`, the route names it `base`.
     return closed(
         {
-            "dataset": described(schema("SpecId"), "The dataset id to change."),
+            "dataset": described(dataset_id(), "The dataset id to change."),
             "set": edit["set"],
             "clear": edit["clear"],
             "text": described(text, "The change in words."),
@@ -144,7 +149,7 @@ def get_data() -> dict:
     return closed(
         {
             "question": question,
-            "dataset": schema("SpecId"),
+            "dataset": dataset_id(),
             "version": described(schema("VersionId"), "A version id. Pass it with its dataset id."),
             "job": schema("JobId"),
             # not in openapi.yaml yet: the series page of the tool, five series a page
@@ -180,7 +185,7 @@ def chart() -> dict:
     return closed(
         {
             "kind": create["kind"],
-            "dataset": schema("SpecId"),
+            "dataset": dataset_id(),
             "version": schema("VersionId"),
             "title": create["title"],
             "text": create["text"],
@@ -244,7 +249,7 @@ def describe() -> dict:
         {
             # not in openapi.yaml yet: `id` takes any id a result printed
             "id": {"type": "string", "minLength": 1},
-            "dataset": described(schema("SpecId"), "The dataset of a version id."),
+            "dataset": described(dataset_id(), "The dataset of a version id."),
         },
         required=["id"],
     )

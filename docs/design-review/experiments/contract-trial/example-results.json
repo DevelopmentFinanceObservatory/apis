@@ -278,8 +278,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:413",
-   "line": 413,
+   "key": "inline:415",
+   "line": 415,
    "route": "5 aggregate by",
    "schema": "RoleAtLevel",
    "note": "a role at a level",
@@ -291,8 +291,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:420",
-   "line": 420,
+   "key": "inline:422",
+   "line": 422,
    "route": "derive",
    "schema": "DerivePeriod",
    "note": "period",
@@ -304,8 +304,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:420b",
-   "line": 420,
+   "key": "inline:422b",
+   "line": 422,
    "route": "derive",
    "schema": "DerivePeriod",
    "note": "period",
@@ -317,8 +317,8 @@
    "padded_ids": 0
   },
   {
-   "key": "423",
-   "line": 423,
+   "key": "425",
+   "line": 425,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive with a fixed input",
@@ -330,8 +330,8 @@
    "padded_ids": 3
   },
   {
-   "key": "inline:432",
-   "line": 432,
+   "key": "inline:434",
+   "line": 434,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "definition",
@@ -356,8 +356,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:433",
-   "line": 433,
+   "key": "inline:435",
+   "line": 435,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "set and clear",
@@ -378,8 +378,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:434",
-   "line": 434,
+   "key": "inline:436",
+   "line": 436,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "restore",
@@ -404,8 +404,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:435",
-   "line": 435,
+   "key": "inline:437",
+   "line": 437,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "derive",
@@ -430,8 +430,8 @@
    "padded_ids": 0
   },
   {
-   "key": "450",
-   "line": 450,
+   "key": "459",
+   "line": 459,
    "route": "10",
    "schema": "StoredVersionFacts",
    "note": "facts",
@@ -454,8 +454,8 @@
    "padded_ids": 3
   },
   {
-   "key": "510",
-   "line": 510,
+   "key": "519",
+   "line": 519,
    "route": "12",
    "schema": "Job",
    "note": "job",
@@ -467,8 +467,8 @@
    "padded_ids": 2
   },
   {
-   "key": "inline:514",
-   "line": 514,
+   "key": "inline:523",
+   "line": 523,
    "route": "12",
    "schema": "JobResult",
    "note": "result",
@@ -480,8 +480,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:520",
-   "line": 520,
+   "key": "inline:529",
+   "line": 529,
    "route": "13",
    "schema": "Node",
    "note": "node",
@@ -493,8 +493,8 @@
    "padded_ids": 0
   },
   {
-   "key": "535",
-   "line": 535,
+   "key": "544",
+   "line": 544,
    "route": "18",
    "schema": "Component",
    "note": "component, with history and drawn_on.since",
@@ -508,8 +508,8 @@
    "padded_ids": 7
   },
   {
-   "key": "inline:548",
-   "line": 548,
+   "key": "inline:557",
+   "line": 557,
    "route": "16",
    "schema": "ComponentCreateRequest",
    "note": "page",
@@ -521,8 +521,8 @@
    "padded_ids": 2
   },
   {
-   "key": "576",
-   "line": 576,
+   "key": "585",
+   "line": 585,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "a, with route",
@@ -534,8 +534,8 @@
    "padded_ids": 0
   },
   {
-   "key": "583",
-   "line": 583,
+   "key": "592",
+   "line": 592,
    "route": "4",
    "schema": "SseAccepted",
    "note": "accepted event",
@@ -547,8 +547,8 @@
    "padded_ids": 0
   },
   {
-   "key": "586",
-   "line": 586,
+   "key": "595",
+   "line": 595,
    "route": "4",
    "schema": "SseInterpretation",
    "note": "interpretation event, with route",
@@ -560,8 +560,8 @@
    "padded_ids": 0
   },
   {
-   "key": "589",
-   "line": 589,
+   "key": "598",
+   "line": 598,
    "route": "4",
    "schema": "Part",
    "note": "part event",
@@ -575,8 +575,8 @@
    "padded_ids": 1
   },
   {
-   "key": "592",
-   "line": 592,
+   "key": "601",
+   "line": 601,
    "route": "4",
    "schema": null,
    "note": "result event, elided: the whole answer",
@@ -585,8 +585,8 @@
    "outcome": "skipped"
   },
   {
-   "key": "612",
-   "line": 612,
+   "key": "621",
+   "line": 621,
    "route": "7",
    "schema": "OptionPage",
    "note": "b, with parent, rows and rows_exact",
@@ -600,8 +600,8 @@
    "padded_ids": 0
   },
   {
-   "key": "617",
-   "line": 617,
+   "key": "626",
+   "line": 626,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "b",
@@ -613,8 +613,8 @@
    "padded_ids": 1
   },
   {
-   "key": "621",
-   "line": 621,
+   "key": "630",
+   "line": 630,
    "route": "5 201",
    "schema": "Dataset",
    "note": "b",
@@ -628,8 +628,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:624",
-   "line": 624,
+   "key": "inline:633",
+   "line": 633,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "b, clear",
@@ -641,8 +641,8 @@
    "padded_ids": 1
   },
   {
-   "key": "inline:626",
-   "line": 626,
+   "key": "inline:635",
+   "line": 635,
    "route": "4",
    "schema": "AnswerRequest",
    "note": "b",
@@ -654,8 +654,8 @@
    "padded_ids": 1
   },
   {
-   "key": "653",
-   "line": 653,
+   "key": "662",
+   "line": 662,
    "route": "8 POST versions request body",
    "schema": "VersionRequest",
    "note": "a plain version request",
@@ -667,8 +667,8 @@
    "padded_ids": 0
   },
   {
-   "key": "658",
-   "line": 658,
+   "key": "667",
+   "line": 667,
    "route": "8 202",
    "schema": "Job",
    "note": "d",
@@ -680,8 +680,8 @@
    "padded_ids": 1
   },
   {
-   "key": "663",
-   "line": 663,
+   "key": "672",
+   "line": 672,
    "route": "12 200",
    "schema": "Job",
    "note": "d",
@@ -693,8 +693,8 @@
    "padded_ids": 2
   },
   {
-   "key": "685",
-   "line": 685,
+   "key": "694",
+   "line": 694,
    "route": "5",
    "schema": "DatasetCreateRequest",
    "note": "f",
@@ -706,8 +706,8 @@
    "padded_ids": 1
   },
   {
-   "key": "690",
-   "line": 690,
+   "key": "699",
+   "line": 699,
    "route": "5 201",
    "schema": "Dataset",
    "note": "f",
@@ -721,8 +721,8 @@
    "padded_ids": 1
   },
   {
-   "key": "697",
-   "line": 697,
+   "key": "706",
+   "line": 706,
    "route": "8 POST versions request body",
    "schema": "VersionRequest",
    "note": "a plain version request",
@@ -734,8 +734,8 @@
    "padded_ids": 0
   },
   {
-   "key": "708",
-   "line": 708,
+   "key": "717",
+   "line": 717,
    "route": "16",
    "schema": "ComponentCreateRequest",
    "note": "g",
@@ -747,8 +747,8 @@
    "padded_ids": 1
   },
   {
-   "key": "714",
-   "line": 714,
+   "key": "723",
+   "line": 723,
    "route": "16 201",
    "schema": "Component",
    "note": "g",
@@ -762,8 +762,8 @@
    "padded_ids": 2
   },
   {
-   "key": "721",
-   "line": 721,
+   "key": "730",
+   "line": 730,
    "route": "19",
    "schema": "ComponentPatch",
    "note": "g",
@@ -775,8 +775,8 @@
    "padded_ids": 0
   },
   {
-   "key": "725",
-   "line": 725,
+   "key": "734",
+   "line": 734,
    "route": "19 412",
    "schema": "Problem",
    "note": "g",
@@ -788,8 +788,8 @@
    "padded_ids": 0
   },
   {
-   "key": "746",
-   "line": 746,
+   "key": "755",
+   "line": 755,
    "route": "16",
    "schema": "ComponentCreateRequest",
    "note": "h, a citation",
@@ -801,8 +801,8 @@
    "padded_ids": 2
   },
   {
-   "key": "751",
-   "line": 751,
+   "key": "760",
+   "line": 760,
    "route": "16 201",
    "schema": "Component",
    "note": "h, a citation",
@@ -814,8 +814,8 @@
    "padded_ids": 4
   },
   {
-   "key": "761",
-   "line": 761,
+   "key": "770",
+   "line": 770,
    "route": "9 200",
    "schema": "VersionPage",
    "note": "h, with permanent and no expires_at",
@@ -827,8 +827,8 @@
    "padded_ids": 1
   },
   {
-   "key": "775",
-   "line": 775,
+   "key": "784",
+   "line": 784,
    "route": "10 410",
    "schema": "Problem",
    "note": "h",
@@ -840,8 +840,8 @@
    "padded_ids": 0
   },
   {
-   "key": "786",
-   "line": 786,
+   "key": "795",
+   "line": 795,
    "route": "4 200",
    "schema": "Answer",
    "note": "i",
@@ -853,8 +853,8 @@
    "padded_ids": 2
   },
   {
-   "key": "794",
-   "line": 794,
+   "key": "803",
+   "line": 803,
    "route": "4 200",
    "schema": "Part",
    "note": "i, no_data with sentence, tokens, nearest and alternate",
@@ -866,8 +866,8 @@
    "padded_ids": 3
   },
   {
-   "key": "813",
-   "line": 813,
+   "key": "822",
+   "line": 822,
    "route": "4 503",
    "schema": "Problem",
    "note": "i",
@@ -879,8 +879,8 @@
    "padded_ids": 0
   },
   {
-   "key": "821",
-   "line": 821,
+   "key": "830",
+   "line": 830,
    "route": "4 429",
    "schema": "Problem",
    "note": "i",
@@ -892,8 +892,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:894",
-   "line": 894,
+   "key": "inline:903",
+   "line": 903,
    "route": "page lists",
    "schema": "Page",
    "note": "pagination",
@@ -1249,6 +1249,7 @@
    "catalogue_question",
    "component_withdrawn",
    "conflicting_requested_options",
+   "dataset_not_carried_over",
    "dataset_unknown",
    "deadline_exceeded",
    "default_facet_undefined",
@@ -1316,56 +1317,56 @@
     "route": "POST /v2/search/resolve",
     "x-route": 4,
     "missing_extensions": [],
-    "codes": 13,
+    "codes": 14,
     "uncovered": []
    },
    {
     "route": "POST /v2/datasets",
     "x-route": 5,
     "missing_extensions": [],
-    "codes": 25,
+    "codes": 26,
     "uncovered": []
    },
    {
     "route": "GET /v2/datasets/{id}",
     "x-route": 6,
     "missing_extensions": [],
-    "codes": 4,
+    "codes": 5,
     "uncovered": []
    },
    {
     "route": "GET /v2/datasets/{id}/options",
     "x-route": 7,
     "missing_extensions": [],
-    "codes": 7,
+    "codes": 8,
     "uncovered": []
    },
    {
     "route": "POST /v2/datasets/{id}/versions",
     "x-route": 8,
     "missing_extensions": [],
-    "codes": 26,
+    "codes": 27,
     "uncovered": []
    },
    {
     "route": "GET /v2/datasets/{id}/versions",
     "x-route": 9,
     "missing_extensions": [],
-    "codes": 5,
+    "codes": 6,
     "uncovered": []
    },
    {
     "route": "GET /v2/datasets/{id}/versions/{cv}",
     "x-route": 10,
     "missing_extensions": [],
-    "codes": 6,
+    "codes": 7,
     "uncovered": []
    },
    {
     "route": "GET /v2/datasets/{id}/versions/{cv}/data",
     "x-route": 11,
     "missing_extensions": [],
-    "codes": 11,
+    "codes": 12,
     "uncovered": []
    },
    {
@@ -1407,7 +1408,7 @@
     "route": "POST /v2/components",
     "x-route": 16,
     "missing_extensions": [],
-    "codes": 14,
+    "codes": 15,
     "uncovered": []
    },
    {
@@ -1428,7 +1429,7 @@
     "route": "PATCH /v2/components/{id}",
     "x-route": 19,
     "missing_extensions": [],
-    "codes": 16,
+    "codes": 17,
     "uncovered": []
    },
    {

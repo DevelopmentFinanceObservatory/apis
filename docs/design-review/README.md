@@ -83,7 +83,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 47 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
+The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 48 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, and API keys verified by `api`. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
@@ -95,6 +95,7 @@ The one register of owner decisions, decided and open, is `07-migration.md` sect
 - **A new definition leaves party totals out,** the website cites every bundle a visitor downloads, and the v2 environment runs on a production clone scrubbed of sessions, OAuth tokens and key secrets.
 - **Search's answer state freezes from the `v2` cut,** so the recorded eval bank stays valid on both branches.
 - **The design documents stay on the design branch.** A gate's record and the done checklist are pull request descriptions.
+- **Tests and evals run where they can change a decision, and once per tree.** The author runs the tests a change names, CI runs the whole suite, and the live eval, rehearsals and load runs wait for the night or the gate.
 
 The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
 

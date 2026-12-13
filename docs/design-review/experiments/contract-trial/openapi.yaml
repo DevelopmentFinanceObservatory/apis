@@ -85,6 +85,7 @@ x-problem-registry:
   version_withdrawn: { status: 410, action: stop }
   component_withdrawn: { status: 410, action: stop }
   route_removed: { status: 410, action: stop }
+  dataset_not_carried_over: { status: 410, action: stop }
   edit_conflict: { status: 412, action: fix }
   payload_too_large: { status: 413, action: fix }
   too_many_rows: { status: 422, action: fix }
@@ -255,6 +256,7 @@ paths:
           invalid_api_key,
           forbidden,
           dataset_unknown,
+          dataset_not_carried_over,
           rate_limited,
           allowance_exhausted,
           capacity_exhausted,
@@ -351,6 +353,7 @@ paths:
           rate_limited,
           allowance_exhausted,
           dataset_unknown,
+          dataset_not_carried_over,
           identity_quarantined,
           edit_changes_shape,
           rollup_not_summable,
@@ -444,13 +447,19 @@ paths:
       operationId: getDataset
       tags: [datasets]
       summary: Route 6. Definition, sentence, members, latest version
-      description: A version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.
+      description: An identity version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its identity version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.
       x-route: 6
       x-cache-class: short
       x-caller: any
       x-reads-headers: [If-None-Match]
       x-problem-codes:
-        [not_found, dataset_unknown, internal_error, service_unavailable]
+        [
+          not_found,
+          dataset_unknown,
+          dataset_not_carried_over,
+          internal_error,
+          service_unavailable,
+        ]
       parameters:
         - name: id
           in: path
@@ -470,7 +479,7 @@ paths:
               schema: { $ref: "#/components/schemas/Dataset" }
         "304": { $ref: "#/components/responses/NotModified" }
         "308":
-          description: A version 1 spec_ id or an ops_ id with a publishable mapping, to its version 2 dataset, for good.
+          description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to its identity version 2 dataset, for good.
           x-cache-class: short
           x-undefined-in-05: true
           x-note: 05 gives the 308 but no cache class for it.
@@ -495,6 +504,7 @@ paths:
           request_invalid,
           not_found,
           dataset_unknown,
+          dataset_not_carried_over,
           rate_limited,
           allowance_exhausted,
           internal_error,
@@ -505,7 +515,7 @@ paths:
         x-undefined-in-05: true
         x-note: Options read the graph. 05 does not say what a Data Commons failure does here.
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - name: role
           in: query
           required: true
@@ -527,6 +537,10 @@ paths:
               schema: { $ref: "#/components/schemas/OptionPage" }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
+        "308":
+          description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -557,6 +571,7 @@ paths:
           capacity_exhausted,
           not_found,
           dataset_unknown,
+          dataset_not_carried_over,
           unauthenticated,
           invalid_api_key,
           forbidden,
@@ -602,7 +617,7 @@ paths:
             upstream_error,
           ]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/PreferWait"
         - name: format
           in: query
@@ -680,6 +695,10 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "308":
+          description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
@@ -701,11 +720,12 @@ paths:
           request_invalid,
           not_found,
           dataset_unknown,
+          dataset_not_carried_over,
           internal_error,
           service_unavailable,
         ]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - name: since
           in: query
           description: Versions built after this one.
@@ -730,6 +750,10 @@ paths:
               schema: { $ref: "#/components/schemas/VersionPage" }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
+        "308":
+          description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -748,11 +772,12 @@ paths:
           version_expired,
           version_replaced,
           version_withdrawn,
+          dataset_not_carried_over,
           internal_error,
           service_unavailable,
         ]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
         - name: page_token
           in: query
@@ -771,7 +796,7 @@ paths:
               schema: { $ref: "#/components/schemas/StoredVersionFacts" }
         "304": { $ref: "#/components/responses/NotModified" }
         "308":
-          description: An old version id found in the id map, a pinned version's, to its kept cv_. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.
+          description: An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.
           headers:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -798,6 +823,7 @@ paths:
           version_expired,
           version_replaced,
           version_withdrawn,
+          dataset_not_carried_over,
           licence_not_redistributable,
           provenance_unavailable,
           too_many_rows,
@@ -805,7 +831,7 @@ paths:
           internal_error,
         ]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
         - name: format
           in: query
@@ -836,6 +862,10 @@ paths:
             Location: { $ref: "#/components/headers/Location" }
         "304": { $ref: "#/components/responses/NotModified" }
         "403": { $ref: "#/components/responses/Problem" }
+        "308":
+          description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
@@ -852,7 +882,7 @@ paths:
       x-caller: any
       x-problem-codes: [method_not_allowed]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
       responses:
         "405":
@@ -1070,6 +1100,7 @@ paths:
           select_limit_exceeded,
           not_found,
           dataset_unknown,
+          dataset_not_carried_over,
           version_expired,
           version_replaced,
           version_withdrawn,
@@ -1260,6 +1291,7 @@ paths:
           version_expired,
           version_replaced,
           version_withdrawn,
+          dataset_not_carried_over,
           internal_error,
           service_unavailable,
         ]
@@ -1441,11 +1473,12 @@ components:
       description: The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. An unknown, revoked or malformed key answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted.
 
   parameters:
-    SpecId:
+    DatasetPathId:
       name: id
       in: path
       required: true
-      schema: { $ref: "#/components/schemas/SpecId" }
+      description: An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset. Old ids have the same grammars.
+      schema: { $ref: "#/components/schemas/DatasetOrOldId" }
     VersionIdPath:
       name: cv
       in: path
@@ -1562,7 +1595,7 @@ components:
       type: string
       pattern: "^cv_[0-9a-f]{32}$"
     DatasetOrOldId:
-      description: A dataset id on route 6, where an old id is mapped and redirected.
+      x-ruling: R3-24 C1. A dataset id where an old id is accepted. On routes 6 to 11 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.
       oneOf:
         - $ref: "#/components/schemas/SpecId"
         - type: string
@@ -2069,7 +2102,7 @@ components:
       required: [base]
       description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.
       properties:
-        base: { $ref: "#/components/schemas/SpecId" }
+        base: { $ref: "#/components/schemas/DatasetOrOldId" }
         set: { $ref: "#/components/schemas/DefinitionSet" }
         clear: { $ref: "#/components/schemas/EditClear" }
       anyOf:
@@ -2126,7 +2159,7 @@ components:
           additionalProperties: false
           required: [base, text]
           properties:
-            base: { $ref: "#/components/schemas/SpecId" }
+            base: { $ref: "#/components/schemas/DatasetOrOldId" }
             text: { type: string }
             route: { $ref: "#/components/schemas/RouteRequest" }
             skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
@@ -2255,7 +2288,7 @@ components:
               type: object
               additionalProperties: { type: ["string", "null"] }
               x-undefined-in-05: true
-              x-note: 05 says exclusion is always an explicit absent slot but does not say how absent is written. The canonical grammar is frozen in step 3. A string is assumed.
+              x-note: 05 says a slot whose value is null is unbound, as an omitted slot is, and that exclusion is always an explicit absent slot, but does not say how absent is written or how today's slot states (value, exact, set) are written. 05 section 5, Dataset, lists this under what the identity rules must still state. A string is assumed.
         - type: object
           additionalProperties: false
           required: [variable]
@@ -2334,12 +2367,12 @@ components:
           maxProperties: 8
           additionalProperties:
             oneOf:
-              - $ref: "#/components/schemas/SpecId"
+              - $ref: "#/components/schemas/DatasetOrOldId"
               - type: object
                 additionalProperties: false
                 required: [dataset, version]
                 properties:
-                  dataset: { $ref: "#/components/schemas/SpecId" }
+                  dataset: { $ref: "#/components/schemas/DatasetOrOldId" }
                   version: { $ref: "#/components/schemas/VersionId" }
         steps:
           type: array
@@ -2969,7 +3002,7 @@ components:
       additionalProperties: false
       required: [dataset]
       properties:
-        dataset: { $ref: "#/components/schemas/SpecId" }
+        dataset: { $ref: "#/components/schemas/DatasetOrOldId" }
         version: { $ref: "#/components/schemas/VersionId" }
 
     ComponentSelect:

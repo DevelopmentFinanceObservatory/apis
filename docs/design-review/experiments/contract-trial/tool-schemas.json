@@ -87,8 +87,16 @@
         "additionalProperties": false,
         "properties": {
           "dataset": {
-            "type": "string",
-            "pattern": "^spec_[0-9a-f]{32}$",
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^spec_[0-9a-f]{32}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^ops_[0-9a-f]{32}$"
+              }
+            ],
             "description": "The dataset id to change."
           },
           "set": {
@@ -325,8 +333,16 @@
             "maxLength": 2000
           },
           "dataset": {
-            "type": "string",
-            "pattern": "^spec_[0-9a-f]{32}$"
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^spec_[0-9a-f]{32}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^ops_[0-9a-f]{32}$"
+              }
+            ]
           },
           "version": {
             "type": "string",
@@ -387,8 +403,16 @@
             "additionalProperties": {
               "oneOf": [
                 {
-                  "type": "string",
-                  "pattern": "^spec_[0-9a-f]{32}$"
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^spec_[0-9a-f]{32}$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^ops_[0-9a-f]{32}$"
+                    }
+                  ]
                 },
                 {
                   "type": "object",
@@ -399,8 +423,16 @@
                   ],
                   "properties": {
                     "dataset": {
-                      "type": "string",
-                      "pattern": "^spec_[0-9a-f]{32}$"
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^spec_[0-9a-f]{32}$"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^ops_[0-9a-f]{32}$"
+                        }
+                      ]
                     },
                     "version": {
                       "type": "string",
@@ -862,8 +894,16 @@
             ]
           },
           "dataset": {
-            "type": "string",
-            "pattern": "^spec_[0-9a-f]{32}$"
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^spec_[0-9a-f]{32}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^ops_[0-9a-f]{32}$"
+              }
+            ]
           },
           "version": {
             "type": "string",
@@ -1025,8 +1065,16 @@
             "minLength": 1
           },
           "dataset": {
-            "type": "string",
-            "pattern": "^spec_[0-9a-f]{32}$",
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^spec_[0-9a-f]{32}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^ops_[0-9a-f]{32}$"
+              }
+            ],
             "description": "The dataset of a version id."
           }
         },
