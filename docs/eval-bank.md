@@ -94,3 +94,9 @@ The digest enables the check. Once set, a failed download, checksum
 mismatch, pilot manifest, missing read or changed answer fails the shard.
 Keep the digest unset until distribution is approved. The prompt and
 schema checks run even without a distributed bank.
+
+A read that times out or returns a server error gets two further attempts
+after one and three seconds. Only the successful response enters the bank.
+Authentication failures and rate limits stop recording immediately. To
+allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=90` for the
+recording process. Replay reads the recorded responses locally.

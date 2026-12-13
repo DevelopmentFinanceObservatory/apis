@@ -7,6 +7,7 @@ import base64
 import gzip
 import hashlib
 import json
+import time
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -199,16 +200,27 @@ class Bank:
         )
 
     def _capture(self, key: str, fetch: Callable[[], httpx.Response]) -> dict[str, object]:
-        try:
-            response = fetch()
+        # These are read-only graph and SDMX requests. A transient failure
+        # must neither enter the archive nor force a restart of the corpus.
+        for delay in (0, 1, 3):
+            if delay:
+                time.sleep(delay)
             try:
-                if response.is_server_error or response.status_code in {401, 403, 429}:
-                    self.fail(f"upstream HTTP {response.status_code} on {key}")
-                body = response.read()
-            finally:
-                response.close()
-        except httpx.HTTPError:
-            self.fail(f"transport failure on {key}")
+                response = fetch()
+                try:
+                    if response.is_server_error:
+                        failure = f"upstream HTTP {response.status_code} on {key}"
+                        continue
+                    if response.status_code in {401, 403, 429}:
+                        self.fail(f"upstream HTTP {response.status_code} on {key}")
+                    body = response.read()
+                    break
+                finally:
+                    response.close()
+            except httpx.HTTPError:
+                failure = f"transport failure on {key}"
+        else:
+            self.fail(failure)
         # read() has decoded compression. Do not copy auth, cookies or request ids.
         return {
             "status": response.status_code,
