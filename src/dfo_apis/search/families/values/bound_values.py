@@ -4108,7 +4108,7 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     """`shape`, which spans the classes of a ratio family (`spans_ratio_twins`), standing
     for `ratio_class` alone: its five-tuple, denominator and roles are the class's, with no
     optional role, and its shape id is the one derive and a resubmit give that five-tuple
-    (`derive.group_shape_id`). It keeps its members of that five-tuple and spans no
+    (`group_ids.group_shape_id`). It keeps its members of that five-tuple and spans no
     twin. Its catalogue family (`ShapeDraft.held_family`) is the class's when the
     catalogue contains it, else none. A class other than the base takes the label its family
     reads as (`walked_family_label`) over the shape's members of the class, else over
@@ -4120,7 +4120,7 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     family's rows are listed, so the mint's walk elects them from the index
     (`elected_role_class_shape`)."""
     # derive imports this module, so its shape id rule is read at call time.
-    from dfo_apis.search.retrieval.graph_reads.derive import group_shape_id
+    from dfo_apis.search.families.values.group_ids import group_shape_id
 
     denominator = ratio_class.denominator
     five_tuple = shape_five_tuple(shape)._replace(meas_denom_dcid=denominator)

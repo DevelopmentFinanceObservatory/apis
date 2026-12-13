@@ -15,10 +15,11 @@ from dfo_apis.search.families.values.bound_values import (
     shape_member_facts,
     synthetic_shape_for_identity,
 )
+from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
 from dfo_apis.search.models.terms.identity import IdentityShapeSchema
-from dfo_apis.search.retrieval.graph_reads.derive import group_shape_id, member_group_class
+from dfo_apis.search.retrieval.graph_reads.derive import member_group_class
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
@@ -195,7 +196,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
 
         # Rebuild the identity shape from its five-tuple. Structural equality verifies the
         # identity. The shape id is the one derive gives the members' group, read from the
-        # members alone (`derive.group_shape_id`), so a resubmit keeps its answer's id.
+        # members alone (`group_ids.group_shape_id`), so a resubmit keeps its answer's id.
         classes = [member_group_class(dcid, ft, arcs) for dcid, arcs in confirmed_arcs.items()]
         families = {family.properties if family else None for _role_bearing, family in classes}
         state.index_family = classes[0][1] if len(families) == 1 else None
