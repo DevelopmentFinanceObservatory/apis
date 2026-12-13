@@ -584,48 +584,64 @@ def publish_variables() -> tuple[bytes, Mapping[str, str]]:
     return variables.table.identity, variables.split_entries
 
 
-async def load_variables(
-    coverage: ServedCoverage, body: bytes, split_entries: Mapping[str, str]
-) -> None:
-    """Load the published table and index its rows without reading the graph."""
+class VariablesMismatch(ValueError):
+    """The published table names different builds."""
+
+
+@dataclass(frozen=True)
+class PreparedVariables:
+    built_from: dict[VariablesBuiltFrom, str]
+    variables: Variables
+
+
+def decode_variables(body: bytes, split_entries: Mapping[str, str]) -> PreparedVariables:
+    """Decode and group the published table before draining Datasets requests."""
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = pq.ParquetFile(pa.BufferReader(body))
+    metadata = table.schema_arrow.metadata
+    if not metadata:
+        raise ValueError("Variables table has no metadata")
+    built_from = json.loads(metadata[b"built_from"])
+    if built_from.get("origin_catalogue") != current_catalogue().build_id:
+        raise VariablesMismatch("Variables table does not match the staged catalogue")
+    rows = tuple(
+        VariableRow(
+            ref=item["stat_var"],
+            label=item["name"],
+            origins=tuple(item["origins"]),
+            datasets=tuple(item["datasets"]),
+            sources=tuple(item["sources"]),
+        )
+        for batch in table.iter_batches(batch_size=4096)
+        for item in batch.to_pylist()
+    )
+    digest = hashlib.sha256(body).hexdigest()
+    variables = _group(
+        rows,
+        gaps=tuple(json.loads(metadata[b"gaps"])),
+        origins_served=tuple(json.loads(metadata[b"origins_served"])),
+        sources=frozenset(json.loads(metadata[b"sources_held"])),
+        refs=frozenset(json.loads(metadata[b"datasets_held"])),
+        split_entries=split_entries,
+        table=freeze_public_body(
+            body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE, etag=f'W/"{digest}"'
+        ),
+        digest=digest,
+    )
+
+    return PreparedVariables(built_from, variables)
+
+
+async def load_variables(coverage: ServedCoverage, prepared: PreparedVariables) -> None:
+    """Only the candidate release views can validate the staged table's identity."""
     bound = _bind(coverage)
-
-    def decode() -> Variables:
-        import json
-
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
-        table = pq.ParquetFile(pa.BufferReader(body))
-        metadata = table.schema_arrow.metadata
-        if not metadata or json.loads(metadata[b"built_from"]) != bound.built_from:
-            raise ValueError("Variables table does not match the served release")
-        rows = tuple(
-            VariableRow(
-                ref=item["stat_var"],
-                label=item["name"],
-                origins=tuple(item["origins"]),
-                datasets=tuple(item["datasets"]),
-                sources=tuple(item["sources"]),
-            )
-            for batch in table.iter_batches(batch_size=4096)
-            for item in batch.to_pylist()
-        )
-        digest = hashlib.sha256(body).hexdigest()
-        return _group(
-            rows,
-            gaps=tuple(json.loads(metadata[b"gaps"])),
-            origins_served=tuple(json.loads(metadata[b"origins_served"])),
-            sources=frozenset(json.loads(metadata[b"sources_held"])),
-            refs=frozenset(json.loads(metadata[b"datasets_held"])),
-            split_entries=split_entries,
-            table=freeze_public_body(
-                body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE, etag=f'W/"{digest}"'
-            ),
-            digest=digest,
-        )
-
-    await LATEST.get(bound.key, decode)
+    if prepared.built_from != bound.built_from:
+        raise VariablesMismatch("Variables table does not match the served release")
+    await LATEST.get(bound.key, lambda: prepared.variables)
 
 
 async def warm_variables(coverage: ServedCoverage) -> None:

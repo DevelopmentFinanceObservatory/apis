@@ -182,7 +182,8 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
-from dfo_data_tools.release.serving.service import Release, get_release_service
+from dfo_data_tools.release.format import Manifest
+from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
 
 logger = logging.getLogger(__name__)
 
@@ -243,6 +244,7 @@ def graph_surface(
     *,
     warm_before_ready: bool = False,
     cold_on_mixer_mismatch: bool = False,
+    cold_on_missing: bool = False,
     graph: GraphNodeReader | None = None,
     resolver: EntityResolver | None = None,
     node_pool_size: int | None = None,
@@ -261,6 +263,7 @@ def graph_surface(
     change or unknown token defers warming without loading stale documents. Standalone
     surfaces reject this mismatch by default. The deployed app can also advance past
     a missing intermediate catalogue and release pair after both pointers moved.
+    `cold_on_missing` also permits cold starts and swaps for absent or mismatched pairs.
     Inject `graph` or `resolver` to bypass their live startup resources.
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
@@ -662,53 +665,85 @@ def graph_surface(
                 from dfo_apis.graph.doors.release_documents import (
                     MissingPair,
                     MixerMismatch,
+                    PairMismatch,
+                    install,
                     load,
                     release_pointer_moved,
+                    stage,
                 )
 
-                def prepare_swap(*, catalogue_swap: bool) -> None:
+                @contextmanager
+                def allow_cold_swap(*, catalogue_swap: bool = False) -> Generator[None]:
                     try:
-                        asyncio.run(load(deps, startup=False))
+                        yield
                     except MixerMismatch:
                         if not cold_on_mixer_mismatch:
                             raise
                         logger.warning("Graph mixer revision unknown or changed, swapping cold")
-                    except MissingPair:
-                        # Two independent publishers need never have produced this intermediate
-                        # pair. Only cross it when the served release is itself behind.
-                        if not (
-                            cold_on_mixer_mismatch and catalogue_swap and release_pointer_moved()
+                    except (MissingPair, PairMismatch) as exc:
+                        # Independent publishers may never have produced the intermediate pair.
+                        if not cold_on_missing and not (
+                            isinstance(exc, MissingPair)
+                            and cold_on_mixer_mismatch
+                            and catalogue_swap
+                            and release_pointer_moved()
                         ):
                             raise
-                        logger.warning("Graph release pointer advanced, swapping catalogue cold")
+                        logger.warning("Graph documents unavailable, swapping cold (%s)", exc)
 
-                def prepare_documents(candidate: Release) -> None:
-                    # Recheck the catalogue first in the release recheck thread. The reverse
-                    # callback reads the served release without waiting for this swap.
+                def stage_documents(manifest: Manifest) -> Callable[[Release], None]:
                     snapshot = (
                         catalogue.snapshot_current()
                         if cold_on_mixer_mismatch and isinstance(catalogue, CatalogueService)
                         else catalogue.snapshot()
                     )
-                    with bound_catalogue(snapshot), bound_release(candidate):
-                        prepare_swap(catalogue_swap=False)
+                    bundle = None
+                    with bound_catalogue(snapshot), allow_cold_swap():
+                        bundle = stage(deps, manifest)
+
+                    def commit(candidate: Release) -> None:
+                        if (
+                            isinstance(catalogue, CatalogueService)
+                            and catalogue.loaded_build_id() != snapshot.build_id
+                        ):
+                            raise RuntimeError("Graph catalogue changed during release preparation")
+                        if bundle is None:
+                            return
+                        with bound_catalogue(snapshot), bound_release(candidate), allow_cold_swap():
+                            asyncio.run(install(deps, bundle))
+
+                    return commit
 
                 def prepare_catalogue(candidate: Catalogue) -> None:
-                    with bound_catalogue(candidate), bound_served_release(release):
-                        prepare_swap(catalogue_swap=True)
+                    with (
+                        bound_catalogue(candidate),
+                        bound_served_release(release),
+                        allow_cold_swap(catalogue_swap=True),
+                    ):
+                        asyncio.run(load(deps, startup=False))
 
-                stop_preparing.callback(release.before_serve(prepare_documents))
+                if isinstance(release, ReleaseService):
+                    if isinstance(catalogue, CatalogueService):
+                        stop_preparing.callback(
+                            release.register_swap_guard(catalogue.hold_for_release_swap)
+                        )
+                    stop_preparing.callback(release.stage_swap(stage_documents))
                 if isinstance(catalogue, CatalogueService):
                     stop_preparing.callback(catalogue.before_serve(prepare_catalogue))
                 with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
                     try:
                         await load(deps)
-                    except MixerMismatch:
-                        if not cold_on_mixer_mismatch:
+                    except (MixerMismatch, MissingPair, PairMismatch) as exc:
+                        allow_cold = (
+                            cold_on_mixer_mismatch
+                            if isinstance(exc, MixerMismatch)
+                            else cold_on_missing
+                        )
+                        if not allow_cold:
                             raise
                         logger.warning(
-                            "Graph serving mixer revision unknown or different from release, "
-                            "starting cold and warming in the background"
+                            "Graph documents unavailable, starting cold and warming in the background (%s)",
+                            exc,
                         )
                         warm_in_background = True
             if live_reader is not None and warm_in_background:

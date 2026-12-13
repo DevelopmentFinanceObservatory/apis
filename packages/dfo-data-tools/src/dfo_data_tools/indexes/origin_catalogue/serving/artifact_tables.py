@@ -384,17 +384,17 @@ def check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> 
         )
 
 
-def publish_build(
-    base_uri: str,
-    build: EncodedBuild,
-    *,
-    expected_generation: str | None,
-    before_commit: Callable[[], None] | None = None,
-) -> bool:
-    """Writes the build directory, manifest last, then commits `current.json`
-    if its generation still equals `expected_generation` (`None` means absent).
-    Every build file is create-only, and an existing one raises
-    `CatalogueArtifactError`. Returns whether the pointer write landed."""
+@dataclass(frozen=True, slots=True)
+class StagedBuild:
+    """A complete immutable build awaiting its conditional pointer write."""
+
+    root: str
+    build: EncodedBuild
+
+
+def stage_build(base_uri: str, build: EncodedBuild) -> StagedBuild:
+    """Upload each build file once, manifest last. Unreferenced builds age out
+    through the same grace period as superseded builds."""
     root = format_root(base_uri)
     prefix = join_uri(root, VERSIONS_PREFIX, build.manifest.build_id)
     payloads = [*build.files.items(), (MANIFEST_FILE, build.manifest.to_json().encode("utf-8"))]
@@ -405,6 +405,22 @@ def publish_build(
                 f"{uri} already exists; a build directory is written once, by the run that "
                 "created it"
             )
+    return StagedBuild(root, build)
+
+
+def publish_build(
+    base_uri: str,
+    build: EncodedBuild | StagedBuild,
+    *,
+    expected_generation: str | None,
+    before_commit: Callable[[], None] | None = None,
+) -> bool:
+    """Stage an unstaged build and conditionally commit its pointer."""
+    root = format_root(base_uri)
+    staged = build if isinstance(build, StagedBuild) else stage_build(base_uri, build)
+    if staged.root != root:
+        raise CatalogueArtifactError("Cannot publish a build staged under a different root")
+    build = staged.build
     pointer = CataloguePointer(build_id=build.manifest.build_id, identity=build.manifest.identity)
     # A slow upload may have exhausted the caller's lease. Check at the pointer
     # write, after all files have landed. Unreferenced builds are pruned as usual.

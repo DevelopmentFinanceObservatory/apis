@@ -65,6 +65,7 @@ class _SurfaceFlags(BaseSettings):
     presentation_surface: bool = False
     skills_surface: bool = False
     worker_surface: bool = False
+    graph_cold_on_missing: bool = False
     warm_before_ready: bool = False
     startup_timings: bool = False
 
@@ -74,6 +75,7 @@ class _SurfaceFlags(BaseSettings):
         "presentation_surface",
         "skills_surface",
         "worker_surface",
+        "graph_cold_on_missing",
         "warm_before_ready",
         "startup_timings",
         mode="before",
@@ -110,6 +112,7 @@ class _Shared:
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
     datasets_settings: DatasetsBuildSettings | None = None
+    graph_cold_on_missing: bool = False
     warm_before_ready: bool = False
 
 
@@ -132,6 +135,7 @@ def _graph_factory(shared: _Shared) -> Surface:
     return graph_surface(
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
+        cold_on_missing=shared.graph_cold_on_missing,
     )
 
 
@@ -219,6 +223,7 @@ def deployed_surfaces(*, datasets_settings: DatasetsBuildSettings | None = None)
         datasets=datasets_link() if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
         warm_before_ready=flags.warm_before_ready,
+        graph_cold_on_missing=flags.graph_cold_on_missing,
     )
     surfaces = [search_surface(rate_cache=rate_cache, warm_before_ready=flags.warm_before_ready)]
     surfaces.extend(

@@ -24,7 +24,8 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from pydantic import Field
@@ -141,6 +142,20 @@ class CatalogueService:
         build never reads or writes another build's entries, a swap
         mid-request included."""
         return current_build_id(default=self.loaded_build_id)
+
+    @contextmanager
+    def hold_for_release_swap(self) -> Generator[None]:
+        """Keep the local catalogue fixed until the release pointer flips.
+
+        A release guard can already hold the Datasets ledger. Never wait here
+        for a catalogue load that might be blocked on remote I/O.
+        """
+        if not self._load_lock.acquire(blocking=False):
+            raise RuntimeError("Catalogue reload in progress, retry release swap")
+        try:
+            yield
+        finally:
+            self._load_lock.release()
 
     def before_serve(self, callback: Callable[[Catalogue], None]) -> Callable[[], None]:
         """Run before a changed build becomes visible. A failure keeps the last good build."""

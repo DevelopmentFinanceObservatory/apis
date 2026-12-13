@@ -484,6 +484,9 @@ class _Refusal:
     exception_type: str
 
 
+type SwapStage = Callable[[Manifest], Callable[[Release], None]]
+
+
 class ReleaseService:
     """Opens the published release at construction and swaps to a newer one in
     the background.
@@ -517,6 +520,7 @@ class ReleaseService:
         self._hooks_lock = threading.Lock()
         self._swap_guards: tuple[Callable[[], AbstractContextManager[object]], ...] = ()
         self._swap_callbacks: tuple[Callable[[Release], None], ...] = ()
+        self._stages: tuple[SwapStage, ...] = ()
         self._serve_callbacks: tuple[Callable[[Release], None], ...] = ()
         # Written and read under the load lock.
         self._refused: _Refusal | None = None
@@ -582,6 +586,19 @@ class ReleaseService:
         def unregister() -> None:
             with self._hooks_lock:
                 self._swap_callbacks = tuple(c for c in self._swap_callbacks if c is not callback)
+
+        return unregister
+
+    def stage_swap(self, stage: SwapStage) -> Callable[[], None]:
+        """Run I/O for the candidate before draining frames. The returned local
+        callback runs with the built views inside the guards before the flip.
+        Failure in either phase keeps the served release."""
+        with self._hooks_lock:
+            self._stages = (*self._stages, stage)
+
+        def unregister() -> None:
+            with self._hooks_lock:
+                self._stages = tuple(s for s in self._stages if s is not stage)
 
         return unregister
 
@@ -701,8 +718,10 @@ class ReleaseService:
                     with self._hooks_lock:
                         registered, callbacks = self._swap_guards, self._swap_callbacks
                         preparers = self._serve_callbacks
-                    drain_started = time.monotonic()
+                        stages = self._stages
                     try:
+                        preparers += tuple(stage(loaded.manifest) for stage in stages)
+                        drain_started = time.monotonic()
                         with _warn_while_draining(served=replaced, pointer=pointer_id):
                             for guard in registered:
                                 guards.enter_context(guard())

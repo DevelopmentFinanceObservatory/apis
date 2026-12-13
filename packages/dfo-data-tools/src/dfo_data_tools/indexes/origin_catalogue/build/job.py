@@ -119,7 +119,7 @@ import logging
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing, nullcontext
+from contextlib import closing
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
@@ -216,9 +216,11 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     CatalogueArtifactError,
     CataloguePublishDeferred,
     EncodedBuild,
+    StagedBuild,
     budget_bytes,
     format_root,
     publish_build,
+    stage_build,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     PROVENANCE_TYPE,
@@ -1322,6 +1324,8 @@ def _build(
             settings, build, expected_generation=published_generation, started=started
         )
         if published_build_landed is None:
+            if published_generation is not None and settings.publish_documents:
+                _prune(settings.artifact_uri, clock)
             return
         if not published_build_landed:
             emit(
@@ -1397,15 +1401,20 @@ def _try_publish(
     the release tick time to finish, while reserving time for publication itself.
     Scheduled refreshes with a current catalogue can wait for their next tick.
     """
-    wait_until = min(time.monotonic() + 300, started + MAX_RUN_SECONDS - PUBLISH_RESERVE_SECONDS)
+    candidate = stage_build(settings.artifact_uri, build) if settings.publish_documents else build
+    deadline = started + MAX_RUN_SECONDS
+    wait_until = min(time.monotonic() + 300, deadline - PUBLISH_RESERVE_SECONDS)
     while True:
         try:
-            return _publish(settings, build, expected_generation=expected_generation)
+            return _publish(
+                settings, candidate, expected_generation=expected_generation, deadline=deadline
+            )
         except CataloguePublishDeferred as exc:
             fields = {"reason": exc.reason, "build_id": build.manifest.build_id}
             if (
                 expected_generation is not None
-                or exc.reason not in {"release_lease_held", "serving_revision_moved"}
+                or exc.reason
+                not in {"release_lease_held", "release_pointer_moved", "serving_revision_moved"}
                 or time.monotonic() + 30 > wait_until
             ):
                 emit("origin_catalogue_job_skipped", **fields)
@@ -1415,21 +1424,31 @@ def _try_publish(
 
 
 def _publish(
-    settings: JobSettings, build: EncodedBuild, *, expected_generation: str | None
+    settings: JobSettings,
+    build: EncodedBuild | StagedBuild,
+    *,
+    expected_generation: str | None,
+    deadline: float | None = None,
 ) -> bool:
-    """When enabled, hold the release lease through the catalogue pointer write."""
-    guard = nullcontext()
-    if settings.publish_documents:
-        (provider,) = entry_points(group="dfo.catalogue", name="prepare")
-        guard = provider.load()(
-            build, graph_base_url=settings.graph_base_url, ttl_seconds=PUBLISH_RESERVE_SECONDS
-        )
-    with guard as before_commit:
+    """Keep immutable uploads outside the release lease, including on retries."""
+    uri = settings.artifact_uri
+    if not settings.publish_documents:
+        return publish_build(uri, build, expected_generation=expected_generation)
+
+    staged = build if isinstance(build, StagedBuild) else stage_build(uri, build)
+    (provider,) = entry_points(group="dfo.catalogue", name="prepare")
+    with provider.load()(
+        staged.build, graph_base_url=settings.graph_base_url, ttl_seconds=PUBLISH_RESERVE_SECONDS
+    ) as check_release:
+
+        def before_commit() -> None:
+            check_release()
+            # A staged build must still be within the catalogue lease and pruning grace.
+            if deadline is not None and time.monotonic() >= deadline:
+                raise CataloguePublishDeferred("catalogue_lease_expired", "No safe time to publish")
+
         return publish_build(
-            settings.artifact_uri,
-            build,
-            expected_generation=expected_generation,
-            before_commit=before_commit,
+            uri, staged, expected_generation=expected_generation, before_commit=before_commit
         )
 
 
