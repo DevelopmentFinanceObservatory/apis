@@ -35,8 +35,8 @@ consumer revisions and timings here. Persist no new id.
 
 Codex reviewed these results on 13 December 2026. The implementation is
 in [apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
-at `00daaa17c` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
-at `6e4f586`. It has no database migration.
+at `491005891` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
+at `6c02ebf`. It has no database migration.
 Nothing has been deployed. Follow `docs/step-zero.md` and
 `docs/eval-bank.md` in the API checkout.
 
@@ -156,7 +156,7 @@ still need measurement.
 
 | Infra #321 | APIs #804 | Assessment and change |
 | --- | --- | --- |
-| 1 | 1 | A changed or unknown mixer revision blocked replacement instances. The deployed API skips stale documents and warms in the background. A matching revision still requires valid documents. Watch for temporary `schema_building` responses. |
+| 1 | 1 | A changed or unknown mixer revision blocked replacement instances. The deployed API skips stale documents and warms in the background. The warm deployment can also recover cold when documents are missing. Watch for temporary `schema_building` responses. |
 | 2 | 2 | Contention on the release lease failed catalogue jobs. A scheduled refresh keeps the current pointer and reports a heartbeat. First publication retries for up to five minutes. A candidate still needs a compatible build to pass verification. |
 | 3 | | Enabling both switches could admit an unprepared revision. Terraform checks the exact document path for the current release, catalogue and UN setting before enabling warm startup. |
 | 4 | | A mixer ahead of the release caused a failed catalogue execution. The publisher defers the update and the next tick can rebuild it. |
@@ -179,6 +179,105 @@ After the review fixes, 7,800 focused tests passed and 21 skipped. All
 31 new regression cases also passed together. Ruff, formatting, ty and
 all 38 import contracts passed. Both Terraform stacks validated and all
 five mock plans passed. No live plan or apply ran.
+
+## Second review
+
+The numbers below refer to the second review of each draft. Two reports
+described a narrower problem than the review suggested. The deployed API
+already handled mixer drift, and disabling readiness already removed the
+document check. The new cases exercise those paths as well as later drift.
+
+| Finding | Outcome |
+| --- | --- |
+| Infra 1 | Each environment supplies the reader versions. The release job compares them with the candidate image during deployment verification. Disable warm startup and publishing before changing formats. |
+| Infra 2 | Terraform requires the document on activation and format changes. Later document loss warns without blocking unrelated work. Turning off readiness removes the activation record. Both manifests are still required while publishing. |
+| Infra 3 | Terraform enables `DFO_GRAPH_COLD_ON_MISSING` on warm revisions. Missing documents or a different pair after planning can start or swap cold. Corrupt payloads and access failures still surface. |
+| Infra 4 | Measure cold starts first. Supply the slowest observed start in `warm_start_sample_seconds`, then measure the staged revision and check the margin below the 240-second probe limit before moving traffic. No warm Cloud Run timing is claimed here. |
+| Infra 5 | The composed service already started cold on a changed or unknown mixer token. Keep monitoring `schema_building` responses during cold recovery. |
+| APIs 1 | Transport cuts on labels, types and members now warn and prevent memo storage. Tests cover named groups and sets, streams, buffered requests and multiple entries. The shorter optional timeout remains quiet and uncached. |
+| APIs 2 | Swaps request a fresh mixer token, sharing an in-flight poll. A failed or timed-out refresh cannot authorize seeding. |
+| APIs 3 | Stage catalogue files once and build the documents before acquiring the release lease. Recheck the release and mixer under the lease. A slow final bundle write can still defer publication before the pointer moves. |
+| APIs 4 | Stage remote reads and Parquet decoding before draining Datasets. Under the guard, build release views and revalidate the staged data before switching. Check the memory peak under load, since staging overlaps active work. |
+
+The first independent review of the integrated fixes also found adjacent
+failure paths. Catalogue publication can now leave UN terms cold during
+an outage. The release builder still uses its dependency backoff. CI runs
+the shards again whenever an external bank digest is configured. The
+weekly p90 uses eligible foreground reads. Timings include SDMX deadline
+cuts and the additional model calls. A preview needs a non-null data
+point, including zero.
+
+The infra runbook now calls for verifying the reader formats on the release
+job after publishing is enabled, staging a warm revision with zero traffic
+and restoring the original configuration before a fresh Terraform plan.
+Neither the rehearsal nor a live Terraform apply ran during this review.
+
+A second independent pass exercised simultaneous swaps and partial
+activation. A release now keeps the local catalogue fixed through the
+flip. If a reload holds the lock, the swap retries later without waiting
+for remote I/O under the Datasets guard. Terraform checks that the live
+warm revision actually became ready before accepting an earlier activation
+record during document loss.
+
+Nightly history excludes reruns. The download cohort now counts first
+writes that also advanced the head and attributes derived files to their
+raw version. Estimated memo savings exclude incomplete, failed, degraded
+and timed-out answers. Allow a full reporting window for the new fields.
+
+Further independent checks reproduced three ordering failures. Startup
+now requests a fresh mixer token even when Search has recently polled.
+The isolated recorder and replayer preserve whole observation-property
+and subject batches through the shared and Search clients. The regression
+tests record overlapping batches and replay them in reverse order.
+On every catalogue publication attempt the job checks the ingestion
+lock and import stamp again after preparing documents. A changed stamp
+or an active ingestion discards the build before the pointer moves.
+
+The weekly report separates eligible slow reads and cuts from totals
+across clients. BigQuery accepted all five reports in a dry run. The
+expanded API suite passed 8,925 tests with 38 skips. Another 176 focused
+tests passed after the startup and measurement changes. Terraform
+validation passed in both environments and all 14 mock scenarios passed.
+Ruff, formatting, ty, 38 import contracts and actionlint passed.
+
+A ten-minute sweep requeued for one second reported 601 seconds to claim.
+The worker now measures from the current submission. A worker fencing
+test exposed a change to the manifest return value. The original interface
+is restored. All 146 worker and head tests passed. The nightly report
+counts degraded responses among modal 2xx answers, independently of check
+verdicts. Its offline command starts without service settings. Recording
+rejects an incomplete judged second sample even when the model deadline
+cancels it. All 86 focused eval tests passed.
+
+## Third review
+
+These changes supersede the second review's behaviour for deployment
+checks, corrupt documents and the skills index. Both PRs are open for
+review. This review covers the switches enabled as well as their defaults.
+
+| Finding | Outcome |
+| --- | --- |
+| Infra 1 | Apply the two bucket grants with publishing off first. The planner can list objects and read the format pointers and Graph references. The default plan skips these reads and cannot prove that the grants work. |
+| Infra 2, 5, 6 | The persistent stack no longer consults Cloud Run. Only the recorded preflight matters after activation. Deployments, missing service metadata and zero-traffic rehearsals cannot waive first activation or make later document drift fatal. An interrupted apply can retain the preflight. Turn warm startup off and on to repeat it. |
+| Infra 3 | Both publishers write a small reference after storing the bundle and before pointer publication. The deployed stack selects the release, catalogue and UN variant and reads the key from that reference. Only standalone legacy checks still derive the old key. |
+| Infra 4 | Scheduled and candidate catalogue jobs receive the same format pins as the release job. Both builders, both verifiers and the manual backfill check them. |
+| APIs 1 | Allow ten seconds to confirm the mixer. A timeout cannot authorise seeding. Under `DFO_WARM_COLD_FALLBACK`, a cache failure logs and allows cold startup or a cold swap. The schema can return temporary 503s while it rebuilds. |
+| APIs 2 | After a failed first skills build, the service stays ready and the background builder retries. Missing required configuration still stops startup. A test exercises recovery in the same process. |
+| APIs 3 | Missing release pointers defer the catalogue job even without a lease. An initial build can retry within its five-minute window. A scheduled refresh keeps the previous pointer. |
+
+The combined wait matters because Search and Graph start sequentially.
+The deployed service limits each optional wait to 45 seconds. Both
+waits end by 180 seconds from service composition. This leaves time for
+other work but cannot guarantee a 240-second Cloud Run start. The
+zero-traffic rehearsal and verification with the actual planner identity
+remain outstanding.
+
+The Datasets and eval suite passed 9,749 tests with 25 skips and three
+expected failures before the third round. The final Graph, composed API,
+publisher and Search integration run passed 2,572 tests. All 42 focused
+warmup and document tests passed. Both Terraform stacks validated and all
+19 mock scenarios passed. The independent reviewer found no further
+material issues across the two updated diffs.
 
 ## Gate
 
@@ -208,6 +307,30 @@ After the review fixes, both replays again matched 645 of 645 answers
 with zero missing inputs and zero degraded results. The second run set
 the catalogue wall clock to 1 February 2027 around the recording-day
 override to exercise ageing. Neither run made live model calls.
+
+### Graph-only repair
+
+With both subject caches bypassed, replays with seeds 0 and 987654
+stopped at the same missing inbound `memberOf` request after 242 and 243
+completed cases. The earlier capture had requested a subset of the batch.
+The step stopped. The owner approved a separate copy and Graph reads only.
+
+The repair allowed only missing inbound `memberOf` reads against the dev
+Graph node endpoint. It added one response. The original model inputs,
+other recorded reads, request digest, staged files and all 645 expected
+answers stayed unchanged. The repair made no model calls. The new private
+archive has SHA-256
+`d0d5bf428cbeca2d2dbbf08ae2100190eb751bb9152561dd5f79ba9d94b5091f`.
+Use this copy for subsequent checks. Distribution still needs approval.
+
+Both network-blocked, credential-free replays passed. Seed 0 used the
+repaired copy. Seed 987654 used a fresh extraction of the archive. Each
+matched 645 of 645 answers with no missing inputs or degraded responses.
+
+The independent reviewer inspected both final diffs against dev and
+reported no further material findings. Both pull requests are ready
+for review. All eight active infra checks passed, including the API stack
+plan. No apply or deployment ran.
 
 No v2 environment gate or tag. After the Search move and environment setup,
 rehearse one question through a version to a chart on isolated fixtures.
