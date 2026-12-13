@@ -323,18 +323,19 @@ def render() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail when the file is out of date")
+    parser.add_argument("--out", type=Path, default=OUT, help="the file to write or check")
     ns = parser.parse_args()
     text = render()
     if ns.check:
-        if OUT.read_text() != text:
+        if not ns.out.exists() or ns.out.read_text() != text:
             print(
-                f"{OUT.name} differs from what gen_tool_schemas.py writes. Run it without --check."
+                f"{ns.out.name} differs from what gen_tool_schemas.py writes. Run it without --check."
             )
             return 1
-        print(f"{OUT.name} is up to date.")
+        print(f"{ns.out.name} is up to date.")
         return 0
-    OUT.write_text(text)
-    print(f"wrote {OUT.name}")
+    ns.out.write_text(text)
+    print(f"wrote {ns.out.name}")
     return 0
 
 

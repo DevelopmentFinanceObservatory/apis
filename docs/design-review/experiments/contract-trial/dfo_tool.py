@@ -19,6 +19,7 @@ test can drive it.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -415,6 +416,27 @@ def answer_text(api: Api, ans: dict, *, choose: bool, closing: str = "") -> tupl
     }
 
 
+def shrink_answer(ans: dict) -> dict:
+    """The answer as structuredContent, under the 6,000-character cap. The text already counts
+    what is left out. Candidates beyond three go first, then the details, then the edits."""
+    out = copy.deepcopy(ans)
+    for stage in range(3):
+        if len(compact(out)) <= STRUCTURED_LIMIT:
+            break
+        for part in out.get("parts", []):
+            if stage == 0 and part.get("candidates"):
+                part["candidates_total"] = part.get("candidates_total", len(part["candidates"]))
+                part["candidates"] = part["candidates"][:3]
+            elif stage == 1:
+                for key in ("assumptions", "departures", "warnings"):
+                    for member in part.get(key, []):
+                        member.pop("detail", None)
+            elif stage == 2:
+                for member in part.get("assumptions", []):
+                    member.pop("edit", None)
+    return out
+
+
 # ------------------------------------------------------------------ facts
 
 
@@ -557,7 +579,7 @@ def render_facts(
                 f"Temporary: the version expires {body.get('expires_at')} unless a component "
                 "keeps it."
             )
-    if stale:
+    if stale or any(w["code"] == "not_refreshed" for w in body.get("warnings") or []):
         lines.append("Stale: newer data may exist. The figures below are from the stored version.")
     lines += rebuild_lines(body)
     cov = body["coverage"]
@@ -685,7 +707,7 @@ def tool_search(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     text, cut = answer_text(api, r.json(), choose=False)
-    return text, r.json(), cut
+    return text, shrink_answer(r.json()), cut
 
 
 def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
@@ -727,13 +749,13 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
                 choose=False,
                 closing=f"Call get_data with dataset {sid} to get the data.",
             )
-            return text, ans, cut
+            return text, shrink_answer(ans), cut
         return (
             *version_request(api, sid, page=page, assumptions=part.get("assumptions")),
             None,
         )
     text, cut = answer_text(api, ans, choose=True)
-    return text, ans, cut
+    return text, shrink_answer(ans), cut
 
 
 def job_loop(api: Api, job_id: str, page: int) -> tuple[str, Any]:
@@ -819,7 +841,7 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     text, cut = answer_text(api, r.json(), choose=False)
-    return text, r.json(), cut
+    return text, shrink_answer(r.json()), cut
 
 
 def tool_run_steps(api: Api, args: dict) -> tuple[str, Any, dict | None]:
