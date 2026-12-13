@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     QualifierSpan,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
     VocabularyReading,
     match_qualifiers,
 )

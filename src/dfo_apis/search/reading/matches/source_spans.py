@@ -8,7 +8,7 @@ has one, else aligned to the raw query left to right in variable order
 
 Two located variables are compared, and marked separate (`ParsedPart.separate`), when a
 comparison connective governs them by the rule a part's codes are joined by
-(`qualifier_match.governing_connectives`, `qualifier_match.joins`), reading the content
+(`qualifier_match.governing_connectives`, `qualifier_lookup.joins`), reading the content
 words shared by two or more variables and treated as function words: "versus" between them ("ODA to
 health vs. ODA to education"), or "compare"/"compared" before both. A comparison
 connective that governs a located variable also marks every located variable after it,
@@ -23,10 +23,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     COMPARISON_CONNECTIVES,
-    governing_connectives,
     joins,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    governing_connectives,
 )
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_data_tools.indexes.code_index.tokens import word_tokens

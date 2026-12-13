@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.reading.matches import qualifier_match
+from dfo_apis.search.reading.matches import qualifier_lookup, qualifier_match
 from dfo_apis.search.reading.matches.measure_verdict import (
     PropertyEvidence,
     ReadingEvidence,
@@ -456,6 +456,9 @@ def test_a_text_is_read_for_its_named_measures_once_per_pair_of_indexes(
     tokenize = qualifier_match.tokenize
     monkeypatch.setattr(
         qualifier_match, "tokenize", lambda words: tokenized.append(words) or tokenize(words)
+    )
+    monkeypatch.setattr(
+        qualifier_lookup, "tokenize", lambda words: tokenized.append(words) or tokenize(words)
     )
 
     first = declared_measures_named(text)

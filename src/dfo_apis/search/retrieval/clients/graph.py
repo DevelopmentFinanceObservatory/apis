@@ -433,7 +433,7 @@ def with_reading_families(
 
     `phrases` has the code rows each phrase of the query names, read in every code system
     (`qualifier_match.read_by_vocabulary`), less those a phrase names only through a synonym
-    that names its code within its code system (`qualifier_match.cross_vocabulary_codes`).
+    that names its code within its code system (`qualifier_lookup.cross_vocabulary_codes`).
     A family reads a phrase when its rows read one of the phrase's codes (`family_reads`), by
     the rule the family election reads a shape's phrases by (`retrieval.code_reads`). The
     resolve ranks sentences, and a sentence states no code: it can return the CRS's

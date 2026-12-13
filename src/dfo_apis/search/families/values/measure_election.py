@@ -1014,7 +1014,7 @@ def vocabulary_datasets(
     shapes: Iterable[ShapeDraft], index: CodeIndex | None = None
 ) -> dict[frozenset[str], tuple[str, ...]]:
     """Each vocabulary of `shapes` (`shape_vocabulary`) and the datasets whose rows its
-    reading binds codes in (`qualifier_match.bindable_codes`). They are those publishing the
+    reading binds codes in (`qualifier_lookup.bindable_codes`). They are those publishing the
     family of each of its shapes (`shape_datasets`), in first-seen order, or none (every
     row) when one of its shapes has none.
 

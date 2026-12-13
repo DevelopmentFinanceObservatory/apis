@@ -160,7 +160,7 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
 # Code synonyms that name their code only on a shape of its code system. Such a shape
 # reads them as it reads any synonym, so "Germany climate commitments" binds the climate total
 # and "climate finance for adaptation" the adaptation-only part. Read in every code system
-# together they name nothing (`qualifier_match.cross_vocabulary_codes`), so recall does not add
+# together they name nothing (`qualifier_lookup.cross_vocabulary_codes`), so recall does not add
 # family of a recalled five-tuple for them (`clients.graph.with_reading_families`): beside a
 # CRS question the bare words include other senses, as in "disaster risk mitigation" (CRS
 # purpose 43060) and "social mitigation of HIV and AIDS" (a CRS purpose label). The climate

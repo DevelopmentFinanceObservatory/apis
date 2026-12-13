@@ -28,7 +28,7 @@ from dfo_apis.search.families.values.measure_families import shape_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.qualifier_match import _normalize, bindable_codes
+from dfo_apis.search.reading.matches.qualifier_lookup import _normalize, bindable_codes
 from dfo_apis.search.retrieval.units.conversion import PriceBasis
 from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
@@ -500,7 +500,7 @@ def _unread_exclusions(
 ) -> frozenset[tuple[str, str]]:
     """Each excluded phrase, with each run of it, that names on code
     systems only codes a shape built from the rows of `datasets` cannot bind
-    (`qualifier_match.bindable_codes`), codes that occur only in other datasets' rows. Such a
+    (`qualifier_lookup.bindable_codes`), codes that occur only in other datasets' rows. Such a
     shape reads no code in the run's words, so its answer is outside the run's
     requirements, as every answer is outside a phrase a word of which names no code
     (`state.exclusion_requirements`). "excluding police" names `CRSPurposeCode15132`, which

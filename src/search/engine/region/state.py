@@ -103,14 +103,16 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches.measure_verdict import Verdict
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    NamedMeasure,
+    QualifierSpan,
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
-    NamedMeasure,
     QualifierMatch,
     QualifierReadings,
-    QualifierSpan,
     QualifierTie,
-    _normalize,
     read_qualifiers,
 )
 from dfo_apis.search.reading.matches.quantity import (

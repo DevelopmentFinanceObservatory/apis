@@ -21,12 +21,14 @@ from typing import TYPE_CHECKING, Literal
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     CONNECTIVES,
     UNION_CONNECTIVES,
+    names_plain_name,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierTie,
-    names_plain_name,
 )
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.negation import (

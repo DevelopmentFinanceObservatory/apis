@@ -59,7 +59,7 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
     Ordering,
 )
-from dfo_apis.search.reading.matches.qualifier_match import _normalize
+from dfo_apis.search.reading.matches.qualifier_lookup import _normalize
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.heading import (
     HeadingPlan,

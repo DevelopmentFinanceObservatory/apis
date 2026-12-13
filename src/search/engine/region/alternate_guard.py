@@ -59,10 +59,12 @@ from dfo_apis.search.families.values.walked_members import (
     serving_member_rows,
     spans_ratio_twins,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
-    _normalize,
     match_qualifier_readings,
     match_qualifiers,
 )

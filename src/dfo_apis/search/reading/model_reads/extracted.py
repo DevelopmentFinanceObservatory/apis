@@ -16,7 +16,7 @@ from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Opera
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import OperationAxis, OperationVerb
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     _all_normalized_text_ranges,
     _normalize,
     names_plain_name,

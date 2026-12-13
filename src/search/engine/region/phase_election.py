@@ -66,11 +66,13 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     QualifierTie,
-    _normalize,
 )
 from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 from dfo_apis.search.reading.model_reads.extracted import slot_default_answers

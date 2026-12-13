@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.matches.qualifier_match import NamedMeasure
+from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
 from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _with_named_values

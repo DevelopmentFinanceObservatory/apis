@@ -10,14 +10,16 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    _all_normalized_text_ranges,
+    _all_system_markers,
+    cross_vocabulary_codes,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierTie,
     VocabularyReading,
-    _all_normalized_text_ranges,
-    _all_system_markers,
     _max_phrase_words,
-    cross_vocabulary_codes,
     match_qualifier_readings,
     match_qualifier_ties,
     match_qualifiers,

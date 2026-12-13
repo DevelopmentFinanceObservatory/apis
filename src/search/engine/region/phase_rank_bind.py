@@ -138,38 +138,40 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.reading.frame import Frame, SlotDefault, with_recall
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches.measure_verdict import measure_verdicts
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     BREAKDOWN_CONNECTIVES,
     BREAKDOWN_FILLER_NOUNS,
     CONNECTIVES,
     UNION_CONNECTIVES,
-    CodedQualifier,
     GoverningConnective,
     NamedMeasure,
-    QualifierMatch,
     QualifierSpan,
-    QualifierTie,
-    TextReading,
     _all_normalized_text_ranges,
     _match_source,
     _normalize,
     _ranges_overlap,
     _row_system,
     bindable_codes,
+    joins,
+    names_plain_name,
+    plural_forms,
+    slot_noun_named,
+    with_role_preposition,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    QualifierTie,
+    TextReading,
     breakdown_spans,
     declared_measures_named,
     governing_connectives,
     holds_words,
-    joins,
     match_unsupported_qualifier_phrases,
     measure_value_names,
     measure_values_named,
-    names_plain_name,
-    plural_forms,
     read_by_vocabulary,
-    slot_noun_named,
     token_occurrences,
-    with_role_preposition,
 )
 from dfo_apis.search.reading.matches.quantity import (
     PER_HEAD_RATE_BASE_RE,
@@ -2622,7 +2624,7 @@ def _unbindable_qualifiers(
     denominators: Mapping[str, DenominatorRead],
 ) -> tuple[ResolvedQualifier, ...]:
     """The variable's code terms, `spans` read in every code system, that name only codes
-    `shape` cannot bind (`qualifier_match.bindable_codes` of its `shape_datasets`), one of
+    `shape` cannot bind (`qualifier_lookup.bindable_codes` of its `shape_datasets`), one of
     them of a system `shape` declares, and whose words `shape`'s reading (`own_spans`)
     leaves partly unread, each as an unbound record with evidence ``"unavailable"``.
 
@@ -3414,7 +3416,7 @@ def _combine_matches(
     variable: str, matches: Sequence[QualifierMatch], index: CodeIndex
 ) -> _Combination:
     """Combine the admitted matches on each code system by the connective between each
-    pair, read from `variable` (`qualifier_match.joins`).
+    pair, read from `variable` (`qualifier_lookup.joins`).
 
     Matches a union connective joins form a union: each code that nests under another of
     the union drops, so "HIV/AIDS and population policy, programme, and reproductive
@@ -4430,7 +4432,7 @@ def _coverage_records(
     (``requested_all``, the bind's claim or `_open_operation_slots` and
     `_open_breakdown_slots`), whose every value the answer serves: "quintile" in "by
     wealth quintile" on the "Wealth quantile" slot. A connective
-    (`qualifier_match.CONNECTIVES`) between two code spans is read. A run of unread words
+    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. A run of unread words
     is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie
     in a code span when the token beside it on either side does, or is a union connective
     (`UNION_CONNECTIVES`) with a code span beyond it ("health and girls"). A phrase a menu
@@ -6028,7 +6030,7 @@ def _slot_vocabulary(
 
 def _has_word(word: str, words: AbstractSet[str]) -> bool:
     """Whether `word` is one of `words`, singular or plural, in the forms
-    `qualifier_match.names_plain_name` reads a name in (`plural_forms`)."""
+    `qualifier_lookup.names_plain_name` reads a name in (`plural_forms`)."""
     return any(word in plural_forms(name) for name in words)
 
 

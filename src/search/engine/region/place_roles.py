@@ -76,7 +76,8 @@ from dfo_apis.search.models.terms.role_kinds import entity_kind_of, role_takes
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.reading.matches.qualifier_match import CONNECTIVES, read_by_vocabulary
+from dfo_apis.search.reading.matches.qualifier_lookup import CONNECTIVES
+from dfo_apis.search.reading.matches.qualifier_match import read_by_vocabulary
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     DATA_WORDS,

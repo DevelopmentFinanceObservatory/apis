@@ -27,7 +27,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierSpan
+from dfo_apis.search.reading.matches.qualifier_lookup import QualifierSpan
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole

@@ -73,7 +73,8 @@ from dfo_apis.search.reading.matches.measure_verdict import (
     property_evidence,
     reading_evidence,
 )
-from dfo_apis.search.reading.matches.qualifier_match import NamedMeasure, QualifierMatch
+from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_every_form
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.region.alternate_guard import measure_class, shape_measure_class

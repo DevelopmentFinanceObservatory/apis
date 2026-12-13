@@ -131,9 +131,11 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
-    _normalize,
     declared_measures_named,
 )
 from dfo_apis.search.reading.matches.quantity import quantity_requirement

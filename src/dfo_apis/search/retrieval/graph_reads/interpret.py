@@ -23,8 +23,10 @@ from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     cross_vocabulary_codes,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
     read_by_vocabulary,
 )
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names

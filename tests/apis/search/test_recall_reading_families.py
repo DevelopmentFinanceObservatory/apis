@@ -18,7 +18,7 @@ import logging
 
 import pytest
 
-from dfo_apis.search.reading.matches import qualifier_match
+from dfo_apis.search.reading.matches import qualifier_lookup, qualifier_match
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, with_reading_families
 from dfo_apis.search.retrieval.graph_reads.interpret import _code_phrases, recall
@@ -556,15 +556,16 @@ def test_the_injected_climate_family_is_elected_with_the_objective_the_query_rea
 
 def test_a_part_scans_its_variable_in_every_system_once(monkeypatch):
     """Recall's closure reads the variable in every code system, and the bind phase's readers
-    take that scan (`qualifier_match._scan_everywhere`) without scanning it again."""
+    take that scan (`qualifier_lookup._scan_everywhere`) without scanning it again."""
     scans: list[str] = []
-    scan = qualifier_match._recognise_raw
+    scan = qualifier_lookup._recognise_raw
 
     def counting(text, lexicon, vocabulary, datasets=()):
         if vocabulary is None and text == "adaptation finance disbursements":
             scans.append(text)
         return scan(text, lexicon, vocabulary, datasets)
 
+    monkeypatch.setattr(qualifier_lookup, "_recognise_raw", counting)
     monkeypatch.setattr(qualifier_match, "_recognise_raw", counting)
     query = "germany adaptation finance disbursements 2022"
     graph = families_graph(query, ((CRS_HEALTH.dcid, 0.8),))

@@ -35,7 +35,7 @@ from dfo_apis.search.families.values.walked_members import (
     shape_invariants,
 )
 from dfo_apis.search.models.terms.vocab import Axis
-from dfo_apis.search.reading.matches.qualifier_match import (
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     _normalize,
     bindable_codes,
     names_plain_name,
@@ -540,7 +540,7 @@ def covered_leaves(codes: Iterable[str], *, datasets: Collection[str]) -> frozen
     leaves. A leaf, a code of a flat system, and a code the index lacks cover themselves.
 
     A parent covers only the leaves the rows of `datasets` can bind
-    (`qualifier_match.bindable_codes`), every row when `datasets` is empty. A reader with
+    (`qualifier_lookup.bindable_codes`), every row when `datasets` is empty. A reader with
     one shape passes that shape's datasets (`shape_datasets`). A reader comparing two
     shapes passes one universe for both sides, the union of their datasets
     (`pair_datasets`), so a parent both shapes list covers the same leaves on each. A

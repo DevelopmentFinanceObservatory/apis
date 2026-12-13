@@ -21,11 +21,13 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    QualifierSpan,
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
     QualifierMatch,
-    QualifierSpan,
-    _normalize,
     is_coded_only_phrase,
 )
 from dfo_apis.search.reading.model_reads.extracted import (

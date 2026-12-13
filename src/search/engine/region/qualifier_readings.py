@@ -18,10 +18,12 @@ from dfo_apis.search.families.values.measure_families import (
     shape_carries_measure_value,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    _normalize,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
-    _normalize,
     match_qualifier_readings,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

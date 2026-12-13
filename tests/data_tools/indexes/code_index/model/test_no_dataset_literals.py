@@ -88,6 +88,7 @@ _MOVED_ENGINE_FILES = tuple(
         "reading/interpretation.py",
         "reading/matches/entity_checks.py",
         "reading/matches/measure_verdict.py",
+        "reading/matches/qualifier_lookup.py",
         "reading/matches/qualifier_match.py",
         "reading/matches/quantity.py",
         "reading/matches/source_scan.py",

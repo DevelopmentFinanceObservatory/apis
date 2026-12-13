@@ -49,11 +49,13 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
-from dfo_apis.search.reading.matches.qualifier_match import (
-    CodedQualifier,
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     _all_normalized_text_ranges,
     _normalize,
     _ranges_overlap,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
     recall_text,
 )
 from dfo_apis.search.reading.matches.source_scan import (

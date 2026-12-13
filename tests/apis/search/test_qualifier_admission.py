@@ -36,11 +36,13 @@ from dfo_apis.search.families.values.slot_drafts import (
 )
 from dfo_apis.search.models.doors.request import SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    bindable_codes,
+)
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     QualifierTie,
-    bindable_codes,
     declared_measures_named,
     governing_connectives,
     match_qualifier_ties,
