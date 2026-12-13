@@ -39,82 +39,160 @@ REST = "__ELIDED_REST__"
 ITEMS = "__ELIDED_ITEMS__"
 
 # --------------------------------------------------------------------------
-# Mapping of each example (by the 05 line it starts on) to the schema of the
-# route it illustrates. Values: (schema name, route, note). Schema None means
-# not a contract body (skipped, with the reason).
+# Mapping of each example to the schema of the route it illustrates. An example is found
+# by a short text anchor inside it, so the mapping survives edits to 05 that move lines.
+# An anchor is a substring of the example's text. `^` in front makes it a prefix of the
+# example, and `=` makes it the whole example. One anchor may match several examples (the
+# five `{}` bodies of the version request); an example that two anchors match is a failure,
+# and so is an anchor that matches nothing. Values: (schema name, route, note). Schema None
+# means not a contract body (skipped, with the reason in the note).
 # --------------------------------------------------------------------------
 MAPPING: dict[str, tuple[str | None, str, str]] = {
-    "33": ("AnswerRequest", "4 POST /v2/search/resolve request body", "one-page summary"),
-    "34": ("VersionRequest", "8 POST versions request body", "one-page summary"),
-    "75": ("AnswerRequest", "4 POST /v2/search/resolve request body", "quickstart question"),
-    "80": ("Answer", "4 POST /v2/search/resolve 200", "quickstart answer"),
-    "98": ("VersionRequest", "8 POST versions request body", "quickstart"),
-    "102": ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
-    "113": ("Job", "8 POST versions 202", "quickstart 202"),
-    "123": ("Job", "12 GET job 200", "quickstart job poll"),
-    "129": ("VersionRequest", "8 POST versions request body", "curl -d '{}'"),
-    "142": ("McpToolCallParams", "MCP tools/call", "get_skill"),
-    "143": ("McpToolCallParams", "MCP tools/call", "get_data"),
-    "145": (
+    '={"question":"ODA from Germany to Kenya in 2022"}': (
+        "AnswerRequest",
+        "4 POST /v2/search/resolve request body",
+        "quickstart question",
+    ),
+    "={}": ("VersionRequest", "8 POST versions request body", "a plain version request"),
+    '"question":"ODA from Germany to Kenya in 2022","status":"definite"': (
+        "Answer",
+        "4 POST /v2/search/resolve 200",
+        "quickstart answer",
+    ),
+    '^{"id":"cv_9d2a...",': ("VersionFacts", "8 POST versions 200", "quickstart, stored version"),
+    '^{"id":"job_01JF2...","status":"running"': ("Job", "8 POST versions 202", "quickstart 202"),
+    '^{"id":"job_01JF2...","status":"succeeded"': (
+        "Job",
+        "12 GET job 200",
+        "quickstart job poll",
+    ),
+    '"name":"get_skill"': ("McpToolCallParams", "MCP tools/call", "get_skill"),
+    '"name":"get_data"': ("McpToolCallParams", "MCP tools/call", "get_data"),
+    '^{"result":{"structuredContent"': (
         "VersionFactsLive",
         "MCP get_data structuredContent",
-        "facts with kept and expires_at, no rows_sha256 in 05's example",
+        "facts with kept, permanent and expires_at, no rows_sha256 in 05's example",
     ),
-    "inline:324": ("AnswerRequest", "4", "question"),
-    "inline:325": ("AnswerRequest", "4", "parts"),
-    "inline:326": ("AnswerRequest", "4", "text edit"),
-    "335": ("Dataset", "6", "dataset"),
-    "350": ("DefinitionBase", "5", "grammar"),
-    "inline:371": ("DerivePeriod", "derive", "period"),
-    "inline:371b": ("DerivePeriod", "derive", "period"),
-    "374": ("DatasetCreateRequest", "5", "derive"),
-    "inline:383": ("DatasetCreateRequest", "5", "definition"),
-    "inline:384": ("DatasetCreateRequest", "5", "set and clear"),
-    "inline:385": ("DatasetCreateRequest", "5", "derive"),
-    "400": ("StoredVersionFacts", "10", "facts"),
-    "458": ("Job", "12", "job"),
-    "inline:462": ("JobResult", "12", "result"),
-    "inline:468": ("Node", "13", "node"),
-    "483": ("Component", "18", "component"),
-    "inline:493": ("ComponentCreateRequest", "16", "page"),
-    "515": ("AnswerRequest", "4", "a"),
-    "522": ("SseAccepted", "4", "accepted"),
-    "525": ("Part", "4", "part"),
-    "528": (None, "4", "result elided"),
-    "548": ("OptionPage", "7", "b"),
-    "552": ("DatasetCreateRequest", "5", "b"),
-    "556": ("Dataset", "5 201", "b"),
-    "inline:559": ("DatasetCreateRequest", "5", "b, clear"),
-    "inline:561": ("AnswerRequest", "4", "b"),
-    "588": ("VersionRequest", "8 POST versions request body", "d"),
-    "593": ("Job", "8 202", "d"),
-    "598": ("Job", "12 200", "d"),
-    "620": ("DatasetCreateRequest", "5", "f"),
-    "625": ("Dataset", "5 201", "f"),
-    "632": ("VersionRequest", "8 POST versions request body", "f"),
-    "643": ("ComponentCreateRequest", "16", "g"),
-    "649": ("Component", "16 201", "g"),
-    "656": ("ComponentPatch", "19", "g"),
-    "660": ("Problem", "19 412", "g"),
-    "680": ("ComponentCreateRequest", "16", "h"),
-    "693": ("Problem", "10 410", "h"),
-    "704": ("Answer", "4 200", "i"),
-    "715": ("Problem", "4 503", "i"),
-    "720": ("Problem", "4 429", "i"),
-    "inline:791": ("Page", "page lists", "pagination"),
+    '"licence":{"label":"OECD terms': (
+        "Part",
+        "4 POST /v2/search/resolve 200",
+        "a definite part with alternatives of three relations, open axes and licence",
+    ),
+    '={"question":"..."}': ("AnswerRequest", "4", "question"),
+    '^{"parts":[{"text":"..."': ("AnswerRequest", "4", "parts, with open_roles"),
+    '={"base":"spec_...","text":"only Kenya"}': ("AnswerRequest", "4", "text edit"),
+    '^{"id":"spec_c13e...","kind":"base"': ("Dataset", "6", "dataset"),
+    '^{"identity_version":2,': ("DefinitionBase", "5", "grammar, with party_totals"),
+    '={"role":"sector","level":1}': ("RoleAtLevel", "5 aggregate by", "a role at a level"),
+    '={"latest":-1}': ("DerivePeriod", "derive", "period"),
+    '={"last":3}': ("DerivePeriod", "derive", "period"),
+    '^{"derive":{"inputs":{"aid":"spec_c13e...","total"': (
+        "DatasetCreateRequest",
+        "5",
+        "derive with a fixed input",
+    ),
+    '={"definition":{...}}': ("DatasetCreateRequest", "5", "definition"),
+    '={"base":"spec_...","set":{...},"clear":[...]}': (
+        "DatasetCreateRequest",
+        "5",
+        "set and clear",
+    ),
+    '={"id":"spec_...","definition":{...}}': ("DatasetCreateRequest", "5", "restore"),
+    '={"derive":{...}}': ("DatasetCreateRequest", "5", "derive"),
+    '^{"id":"cv_77ab...",': ("StoredVersionFacts", "10", "facts"),
+    '^{"id":"job_01JF3...","kind":"build"': ("Job", "12", "job"),
+    '={"version":"cv_...","href":"..."}': ("JobResult", "12", "result"),
+    '={"id":"country/KEN","kind":"place","label":"Kenya","origin":"base"}': (
+        "Node",
+        "13",
+        "node",
+    ),
+    '^{"id":"comp_01JF4...","kind":"bar","revision":2': (
+        "Component",
+        "18",
+        "component, with history and drawn_on.since",
+    ),
+    '^{"kind":"page","items":': ("ComponentCreateRequest", "16", "page"),
+    '^{"question":"aid from Germany to Kenya by sector 2022","route":true}': (
+        "AnswerRequest",
+        "4",
+        "a, with route",
+    ),
+    '^{"release":"rel-20261212-004","trace_id"': ("SseAccepted", "4", "accepted event"),
+    '^{"parts":[{"index":0,"question":"aid from': (
+        "SseInterpretation",
+        "4",
+        "interpretation event, with route",
+    ),
+    '"sentence":"...","alternatives":[...]}': ("Part", "4", "part event"),
+    "...the whole answer": (None, "4", "result event, elided: the whole answer"),
+    '^{"items":[{"id":"country/KEN","label":"Kenya","parent":"africa"': (
+        "OptionPage",
+        "7",
+        "b, with parent, rows and rows_exact",
+    ),
+    '^{"base":"spec_8e41...","set":{"roles":{"recipient"': ("DatasetCreateRequest", "5", "b"),
+    '^{"id":"spec_c13e...","sentence":"Aid from Germany to Kenya and Uganda': (
+        "Dataset",
+        "5 201",
+        "b",
+    ),
+    '={"base":"spec_8e41...","clear":["roles.provider"]}': (
+        "DatasetCreateRequest",
+        "5",
+        "b, clear",
+    ),
+    '={"base":"spec_8e41...","text":"only Kenya"}': ("AnswerRequest", "4", "b"),
+    '^{"id":"job_01JF3...","status":"running"': ("Job", "8 202", "d"),
+    '^{"id":"job_01JF3...","status":"succeeded"': ("Job", "12 200", "d"),
+    '^{"derive":{"inputs":{"aid":"spec_c13e..."},': ("DatasetCreateRequest", "5", "f"),
+    '^{"id":"spec_d9a2...","sentence":"Top 10': ("Dataset", "5 201", "f"),
+    '^{"kind":"bar","title":"German aid to Kenya and Uganda by sector"': (
+        "ComponentCreateRequest",
+        "16",
+        "g",
+    ),
+    '^{"id":"comp_01JF4...","revision":1,"kind":"bar"': ("Component", "16 201", "g"),
+    '={"title":"German aid by sector"}': ("ComponentPatch", "19", "g"),
+    '"code":"edit_conflict"': ("Problem", "19 412", "g"),
+    '^{"kind":"source","source":{"dataset":"spec_c13e...","version":"cv_51ab..."},"cite":true}': (
+        "ComponentCreateRequest",
+        "16",
+        "h, a citation",
+    ),
+    '^{"id":"comp_01JF7...","kind":"source"': ("Component", "16 201", "h, a citation"),
+    '^{"items":[{"version":"cv_51ab...","built_at"': (
+        "VersionPage",
+        "9 200",
+        "h, with permanent and no expires_at",
+    ),
+    '"code":"version_expired"': ("Problem", "10 410", "h"),
+    '^{"release":"rel-20261212-004","question":"aid to Congo"': ("Answer", "4 200", "i"),
+    '^{"index":0,"status":"no_data"': (
+        "Part",
+        "4 200",
+        "i, no_data with sentence, tokens, nearest and alternate",
+    ),
+    '"code":"capacity_exhausted"': ("Problem", "4 503", "i"),
+    '"code":"rate_limited"': ("Problem", "4 429", "i"),
+    '^{"items":[...],"next_page_token"': ("Page", "page lists", "pagination"),
 }
 
 EXTRA: dict[str, list[tuple[str, str]]] = {
-    "145": [("McpGetDataResult", "MCP get_data structuredContent, as exampled")]
+    '^{"result":{"structuredContent"': [
+        ("McpGetDataResult", "MCP get_data structuredContent, as exampled")
+    ]
 }
 
 # The MCP examples: which part of the JSON-RPC message the schema applies to.
-MCP_PARAMS = ("142", "143")
-MCP_RESULT = "145"
+MCP_PARAMS = ('"name":"get_skill"', '"name":"get_data"')
+MCP_RESULT = '^{"result":{"structuredContent"'
 
 # Instances that each schema must refuse (ruling 8.2 of the external review, plus
 # the retired `q` member). Each entry: (name, schema, instance).
 VALID_JOB_ID = "job_01JF4ZK8Q2M7N3P5R6S8T9V0W1"
+SPEC_ID = "spec_" + "0" * 32
+ALT_DATASET = {"id": SPEC_ID, "href": f"/v2/datasets/{SPEC_ID}"}
 NEGATIVE: list[tuple[str, str, object]] = [
     ("set with roles not an object", "DefinitionSet", {"roles": 42}),
     ("rank without its arguments", "DeriveStep", {"as": "x", "op": "rank"}),
@@ -127,6 +205,45 @@ NEGATIVE: list[tuple[str, str, object]] = [
     ("succeeded job without result", "Job", {"id": VALID_JOB_ID, "status": "succeeded"}),
     ("version request body with a member", "VersionRequest", {"typo": 1}),
     ("answer request with the retired q", "AnswerRequest", {"q": "ODA to Kenya"}),
+    ("alternative without a relation", "Alternative", {"label": "x", "dataset": ALT_DATASET}),
+    (
+        "measure alternative with a member of another relation",
+        "Alternative",
+        {"relation": "measure", "label": "x", "dataset": ALT_DATASET, "reason": "r"},
+    ),
+    (
+        "alternate alternative with an axis",
+        "Alternative",
+        {"relation": "alternate", "label": "x", "dataset": ALT_DATASET, "axis": "window"},
+    ),
+    ("edit alternative with neither edit nor ask", "Alternative", {"relation": "edit", "label": "x"}),
+    (
+        "two alternate alternatives in a list",
+        "AlternativeList",
+        [{"relation": "alternate", "label": str(i), "dataset": ALT_DATASET} for i in range(2)],
+    ),
+    ("warning without a severity", "Warning", {"code": "not_kept"}),
+    (
+        "no_data part without sentence and tokens",
+        "Part",
+        {"index": 0, "status": "no_data", "refusal": {"code": "population_empty", "action": "stop"}},
+    ),
+    (
+        "open axes on a candidates part",
+        "Part",
+        {
+            "index": 0,
+            "status": "candidates",
+            "candidates": [{"dataset": ALT_DATASET}],
+            "open_axes": [],
+        },
+    ),
+    (
+        "citation of a live source",
+        "ComponentCreateRequest",
+        {"kind": "source", "source": {"dataset": SPEC_ID}, "cite": True},
+    ),
+    ("party_totals of another value", "DefinitionSet", {"party_totals": "dropped"}),
 ]
 
 
@@ -540,6 +657,46 @@ def audit_codes(spec, md):
         "not_refreshed",
         "binding_folded",
         "name_ambiguous",
+        # members and values that 05 now names in backticks
+        "alternatives_truncated",
+        "candidates_total",
+        "holds_multilaterals",
+        "open_axes",
+        "open_roles",
+        "party_kind",
+        "party_totals",
+        "party_totals_left_out",
+        "rows_exact",
+        "side_classes",
+        "whole_of",
+        "left_out",
+        "ready_in",
+        "replaced_by",
+        "gaps_known",
+        "held_back",
+        "bytes_equal",
+        "rows_equal",
+        "api_key",
+        "dfo_k_",
+        "without_party_totals",
+        "catalog_version",
+        "composition_id",
+        "create_component",
+        # an importer's unresolved reasons and the caveat codes of a scope option
+        "no_family",
+        "placement_error",
+        "merge_unverified",
+        "pinned_variable",
+        "concept_narrower",
+        "overlapping_reporters",
+        # a warning code, not a problem code
+        "not_kept",
+        # retired codes that 05 section 10 names as retired
+        "artifact_not_found",
+        "frame_expired",
+        "operation_failed",
+        "over_ceiling",
+        "shape_mismatch",
     }
     in_05 = sorted(c for c in mentioned if c not in known_non_codes)
     missing_from_registry = [c for c in in_05 if c not in registry]
@@ -613,6 +770,19 @@ def check_negatives(registry) -> list[dict]:
     return out
 
 
+def anchor_matches(anchor: str, raw: str) -> bool:
+    """`=text` is the whole example, `^text` its start, any other anchor a substring."""
+    if anchor.startswith("="):
+        return raw == anchor[1:]
+    if anchor.startswith("^"):
+        return raw.startswith(anchor[1:])
+    return anchor in raw
+
+
+def find_anchors(raw: str) -> list[str]:
+    return [a for a in MAPPING if anchor_matches(a, raw)]
+
+
 def main():
     md = DOC.read_text()
     examples, unparsed = extract(md)
@@ -624,16 +794,26 @@ def main():
         return 0
     spec, _schemas, registry = load_spec()
     results = []
+    used: set[str] = set()
     for ex in examples:
         key = ex["key"]
         targets = []
-        if key in MAPPING:
-            targets.append((MAPPING[key][0], MAPPING[key][1], MAPPING[key][2]))
-            for name, note in EXTRA.get(key, []):
-                targets.append((name, MAPPING[key][1], note))
+        anchors = find_anchors(ex["raw"])
+        used.update(anchors)
+        if len(anchors) == 1:
+            anchor = anchors[0]
+            targets.append((MAPPING[anchor][0], MAPPING[anchor][1], MAPPING[anchor][2]))
+            for name, note in EXTRA.get(anchor, []):
+                targets.append((name, MAPPING[anchor][1], note))
         else:
             results.append(
-                {"key": key, "line": ex["line"], "outcome": "unmapped", "raw": ex["raw"][:200]}
+                {
+                    "key": key,
+                    "line": ex["line"],
+                    "outcome": "unmapped",
+                    "raw": ex["raw"][:200],
+                    "anchors": anchors,
+                }
             )
             continue
         for schema_name, route, note in targets:
@@ -651,9 +831,9 @@ def main():
                 results.append(entry)
                 continue
             obj = ex["obj"]
-            if key == MCP_RESULT:  # the MCP result: check structuredContent
+            if anchor == MCP_RESULT:  # the MCP result: check structuredContent
                 obj = obj["result"]["structuredContent"]
-            if key in MCP_PARAMS:
+            if anchor in MCP_PARAMS:
                 obj = obj["params"]
             padded: list[str] = []
             obj = pad_ids(copy.deepcopy(obj), padded)
@@ -668,7 +848,9 @@ def main():
             )
             results.append(entry)
     for u in unparsed:
-        mapped = MAPPING.get(u["key"])
+        anchors = find_anchors(u["raw"])
+        used.update(anchors)
+        mapped = MAPPING[anchors[0]] if len(anchors) == 1 else None
         results.append(
             {
                 "key": u["key"],
@@ -680,6 +862,7 @@ def main():
             }
         )
     results.sort(key=lambda r: r["line"])
+    stale = [a for a in MAPPING if a not in used]
     negatives = check_negatives(registry)
     audit = audit_codes(spec, md)
     undefined = count_undefined(spec)
@@ -689,7 +872,7 @@ def main():
         "invalid": sum(r["outcome"] == "invalid" for r in results),
         "skipped": sum(r["outcome"] == "skipped" for r in results),
         "unparseable": sum(r["outcome"] == "unparseable" for r in results),
-        "unmapped": sum(r["outcome"] == "unmapped" for r in results),
+        "unmapped": sum(r["outcome"] == "unmapped" for r in results) + len(stale),
         "negative": len(negatives),
         "refused": sum(n["outcome"] == "refused" for n in negatives),
         "accepted": sum(n["outcome"] == "accepted" for n in negatives),
@@ -703,6 +886,7 @@ def main():
                 "negative": negatives,
                 "code_audit": audit,
                 "undefined_in_05": undefined,
+                "stale_anchors": stale,
             },
             indent=1,
         )
@@ -711,10 +895,14 @@ def main():
     for r in results:
         if r["outcome"] in ("invalid", "unparseable", "unmapped"):
             print(f"\n{r['outcome'].upper()} line {r['line']} {r.get('route')} [{r.get('schema')}]")
+            if len(r.get("anchors", [])) > 1:
+                print("   matched by more than one anchor:", r["anchors"])
             for e in r.get("errors", []):
                 print("  ", e["path"], e["validator"], e["message"][:160])
             if "error" in r:
                 print("  ", r["error"])
+    for a in stale:
+        print(f"\nUNMAPPED anchor matches no example in 05: {a}")
     print()
     for n in negatives:
         verdict = "refused as expected" if n["outcome"] == "refused" else "ACCEPTED, a failure"

@@ -66,19 +66,30 @@ def present_fields(env: dict) -> tuple[set[str], set[str]]:
 
 
 BIG_ISSUES = {
-    "part asks a computation",
     "publisher series codes",
     "group facts",
     "name ambiguity without datasets",
     "alternative is a new question, no base",
-    "assumption display text",
-    "departure display text",
     "candidates share a sentence",
 }
 
+# Members the v2 answer carries that the mapper fills from v1, counted per part and per answer.
+PART_MEMBERS = (
+    "tokens",
+    "steps",
+    "alternatives",
+    "open_axes",
+    "licence",
+    "candidates_total",
+    "members",
+)
+
 
 def short(source: str) -> str:
-    for prefix in ("ai/evals/src/evals/planner_entry/cases/", "ai/services/harness/tests/fixtures/"):
+    for prefix in (
+        "ai/evals/src/evals/planner_entry/cases/",
+        "ai/services/harness/tests/fixtures/",
+    ):
         source = source.replace(prefix, "ai:")
     return source.replace("#.searches", "#s").replace("/recording.json", "")[:110]
 
@@ -114,6 +125,8 @@ def main() -> None:
     route_fields = collections.Counter()
     unclassified = collections.Counter()
     unknown_paths = collections.Counter()
+    carried = collections.Counter()
+    alt_relations = collections.Counter()
     lens_rule, lens_cut, steps = [], [], collections.Counter()
     before_b, before_k, after_b, after_k = [], [], [], []
     largest = []
@@ -128,6 +141,18 @@ def main() -> None:
         for k in kinds:
             by_kind[k] += 1
         answer, issues = to_v2(env)
+        for p in answer["parts"]:
+            for m in PART_MEMBERS:
+                carried[m] += bool(p.get(m))
+            carried["alternatives_truncated"] += bool(p.get("alternatives_truncated"))
+            carried["warnings_with_severity"] += any(w.get("severity") for w in p["warnings"])
+            carried["assumptions_with_detail"] += any(a.get("detail") for a in p["assumptions"])
+            carried["departures_with_detail"] += any(d.get("detail") for d in p["departures"])
+            carried["coverage_rows_exact"] += bool((p.get("coverage") or {}).get("rows_exact"))
+            carried["tokens_with_about"] += any(t.get("about") for t in p["tokens"])
+            for a in p.get("alternatives") or []:
+                alt_relations[a["relation"]] += 1
+        carried["answers_with_route"] += bool(answer.get("route"))
         fields, unknown = present_fields(env)
         for u in unknown:
             unknown_paths[u] += 1
@@ -221,6 +246,8 @@ def main() -> None:
         "route_fields_present": route_fields.most_common(40),
         "unclassified_present": unclassified.most_common(),
         "paths_not_in_todays_schema": unknown_paths.most_common(30),
+        "parts_carrying_member": carried,
+        "alternatives_by_relation": alt_relations,
         "size_v1_bytes": dist(before_b),
         "size_v1_keys": dist(before_k),
         "size_v2_bytes": dist(after_b),

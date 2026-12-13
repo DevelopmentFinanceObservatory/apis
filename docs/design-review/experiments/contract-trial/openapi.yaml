@@ -10,7 +10,9 @@ info:
     `x-cache-class` is stored, short or no-store (05 section 4, cache classes).
     `x-caller` is any, token or owner (05 section 4). `x-problem-codes` lists the codes a
     route can raise as problems, `x-refusal-codes` the codes that appear inside a `200`.
-    Every problem response is `no-store` whatever the route.
+    Every problem response is `no-store` whatever the route. Every origin response has the
+    header `x-dfo-commit`, the commit of the build that answered. v2 has no `/v2/keys` routes: the
+    website issues, lists and revokes API keys, and the core stays 19 routes.
 servers:
   - url: https://api.developmentfinance.org
 x-request-checks:
@@ -70,6 +72,7 @@ x-problem-registry:
   description: Status and action of every problem code this document uses, from 05 section 7. The check script compares it with appendix C.
   request_invalid: { status: 400, action: fix }
   unauthenticated: { status: 401, action: fix }
+  invalid_api_key: { status: 401, action: fix }
   forbidden: { status: 403, action: stop }
   licence_not_redistributable: { status: 403, action: stop }
   provenance_unavailable: { status: 403, action: stop }
@@ -116,6 +119,9 @@ x-problem-registry:
   out_of_scope: { status: 200, action: stop, in_answer: true }
   requires_analysis: { status: 200, action: fix, in_answer: true }
   catalogue_question: { status: 200, action: fix, in_answer: true }
+  no_member_has_data_at_place: { status: 200, action: fix, in_answer: true }
+  no_member_asserts_bound_properties: { status: 200, action: fix, in_answer: true }
+  only_alternate_has_data: { status: 200, action: fix, in_answer: true }
 x-problem-registry-appendix-only:
   description: Codes that only appendix C names (05 says "the other edit and component rules" and "derive step rule"). Assigned to routes here by guess.
   x-undefined-in-05: true
@@ -191,6 +197,7 @@ paths:
           description: The service document.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -215,6 +222,7 @@ paths:
           description: This document.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -234,11 +242,17 @@ paths:
       x-metered: answer
       x-cors: first-party allow-list
       x-definition-rows: An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.
-      x-reads-headers: [Accept, Authorization, Content-Type, Origin]
+      x-reads-headers: [Accept, Authorization, X-API-Key, Content-Type, Origin]
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
       x-problem-codes:
         [
           request_invalid,
           payload_too_large,
+          unauthenticated,
+          invalid_api_key,
           forbidden,
           dataset_unknown,
           rate_limited,
@@ -294,12 +308,14 @@ paths:
           description: The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Answer" }
             text/event-stream:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
@@ -316,12 +332,18 @@ paths:
       x-cache-class: no-store
       x-caller: any
       x-metered: write
-      x-reads-headers: [Authorization]
+      x-reads-headers: [Authorization, X-API-Key]
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
       x-derive-bounds: At most 8 inputs, 20 steps and a depth of 3, or 400 request_invalid. The build ceilings apply to the summed estimate of the whole tree.
       x-problem-codes:
         [
           request_invalid,
           payload_too_large,
+          unauthenticated,
+          invalid_api_key,
           rate_limited,
           allowance_exhausted,
           dataset_unknown,
@@ -383,6 +405,7 @@ paths:
           description: Already stored.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Dataset" }
@@ -390,11 +413,13 @@ paths:
           description: Stored now.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Dataset" }
         "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
@@ -407,6 +432,7 @@ paths:
       operationId: getDataset
       tags: [datasets]
       summary: Route 6. Definition, sentence, members, latest version
+      description: A version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.
       x-route: 6
       x-cache-class: short
       x-caller: any
@@ -414,23 +440,28 @@ paths:
       x-problem-codes:
         [not_found, dataset_unknown, internal_error, service_unavailable]
       parameters:
-        - $ref: "#/components/parameters/SpecId"
+        - name: id
+          in: path
+          required: true
+          description: A version 2 spec_ id, or an old id that the id map has. Old ids have the same grammars.
+          schema: { $ref: "#/components/schemas/DatasetOrOldId" }
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
           description: The dataset.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Dataset" }
         "304": { $ref: "#/components/responses/NotModified" }
         "308":
-          description: A version 1 spec_ id that maps to a version 2 id.
+          description: A version 1 spec_ id or an ops_ id with a publishable mapping, to its version 2 dataset, for good.
           x-cache-class: short
           x-undefined-in-05: true
-          x-note: 05 gives no cache class for a 308.
+          x-note: 05 gives the 308 but no cache class for it.
           headers:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -476,6 +507,7 @@ paths:
           description: A page of options.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
             Link: { $ref: "#/components/headers/LinkNext" }
           content:
@@ -501,7 +533,11 @@ paths:
       x-join: The join key is the resolved build request, the dataset, the mode (latest, or rebuild of a named version with its recorded window end and resolved periods), the input versions it resolved and the build-rule revision. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.
       x-freshness: A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.
       x-metered: build
-      x-reads-headers: [Prefer, Authorization, Content-Type, Origin]
+      x-reads-headers: [Prefer, Authorization, X-API-Key, Content-Type, Origin]
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
       x-problem-codes:
         [
           request_invalid,
@@ -510,6 +546,7 @@ paths:
           not_found,
           dataset_unknown,
           unauthenticated,
+          invalid_api_key,
           forbidden,
           too_many_rows,
           rate_limited,
@@ -581,17 +618,19 @@ paths:
             schema: { $ref: "#/components/schemas/VersionRequest" }
       responses:
         "200":
-          description: A version is stored. Its facts with kept, expires_at, and each file's state and ready_in.
+          description: A version is stored. Its facts with kept, permanent, expires_at, and each file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Content-Location: { $ref: "#/components/headers/Location" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VersionFacts" }
         "201":
-          description: None stored, built inside the wait. The new version's facts with kept, expires_at, and each file's state and ready_in.
+          description: None stored, built inside the wait. The new version's facts with kept, permanent, expires_at, and each file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
             Preference-Applied:
               { $ref: "#/components/headers/PreferenceApplied" }
@@ -602,6 +641,7 @@ paths:
           description: The build outlasts the wait, or priority=background, or the build this request joined outlasts the wait. The job.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
             Retry-After: { $ref: "#/components/headers/RetryAfter" }
             Preference-Applied:
@@ -627,7 +667,7 @@ paths:
       operationId: listVersions
       tags: [versions]
       summary: Route 9. Versions newest first
-      description: Every item has kept and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item.
+      description: Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.
       x-route: 9
       x-cache-class: short
       x-caller: any
@@ -658,6 +698,7 @@ paths:
           description: A page of versions.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
             Link: { $ref: "#/components/headers/LinkNext" }
           content:
@@ -696,9 +737,10 @@ paths:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: The facts, with none of kept, expires_at, a file's state and ready_in.
+          description: The facts, with none of kept, permanent, expires_at, a file's state and ready_in.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheStored" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETagStrong" }
           content:
             application/json:
@@ -757,6 +799,7 @@ paths:
           description: format=json, a page of rows.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -765,6 +808,7 @@ paths:
           description: A file, by a storage URL signed for 5 minutes.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
         "304": { $ref: "#/components/responses/NotModified" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -791,6 +835,7 @@ paths:
           description: method_not_allowed.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Allow:
               schema: { type: string, const: GET }
           content:
@@ -826,6 +871,7 @@ paths:
           description: The job. Returns at once without Prefer.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Preference-Applied:
               { $ref: "#/components/headers/PreferenceApplied" }
           content:
@@ -871,6 +917,7 @@ paths:
           description: One of three fixed shapes, by mode.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -885,6 +932,7 @@ paths:
           x-ruling: C1 ruling 10
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
@@ -915,6 +963,7 @@ paths:
           description: The node.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -953,6 +1002,7 @@ paths:
           description: A page of members.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
@@ -967,16 +1017,18 @@ paths:
       operationId: createComponent
       tags: [components]
       summary: Route 16. Create a component or page
+      description: A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. Publishing alone cites nothing.
       x-route: 16
       x-cache-class: no-store
       x-caller: token with scope components, or MCP within its limit
       x-component-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.
-      x-reads-headers: [Authorization]
+      x-reads-headers: [Authorization, X-API-Key]
       x-problem-codes:
         [
           request_invalid,
           payload_too_large,
           unauthenticated,
+          invalid_api_key,
           forbidden,
           allowance_exhausted,
           select_limit_exceeded,
@@ -994,6 +1046,7 @@ paths:
         x-note: 05 says "the other edit and component rules" without naming them.
       security:
         - bearerAuth: [components]
+        - apiKeyAuth: []
       requestBody:
         required: true
         content:
@@ -1004,6 +1057,7 @@ paths:
           description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
@@ -1012,6 +1066,7 @@ paths:
           description: Created.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
@@ -1036,12 +1091,19 @@ paths:
         - { class: short, when: listed=true }
       x-caller: owner for owner=me, any for listed=true
       x-param-rule: owner and listed together answer 400 request_invalid.
-      x-reads-headers: [Authorization, If-None-Match]
+      x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       x-problem-codes:
-        [request_invalid, unauthenticated, internal_error, service_unavailable]
+        [
+          request_invalid,
+          unauthenticated,
+          invalid_api_key,
+          internal_error,
+          service_unavailable,
+        ]
       security:
         - {}
         - bearerAuth: []
+        - apiKeyAuth: []
       parameters:
         - name: owner
           in: query
@@ -1080,10 +1142,11 @@ paths:
         - { class: short, when: published and no revision= }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
-      x-reads-headers: [Authorization, If-None-Match]
+      x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       x-problem-codes:
         [
           request_invalid,
+          invalid_api_key,
           not_found,
           component_withdrawn,
           version_withdrawn,
@@ -1097,21 +1160,24 @@ paths:
       security:
         - {}
         - bearerAuth: []
+        - apiKeyAuth: []
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - name: revision
           in: query
+          description: A revision is the editing state. For an older revision the body is that revision's editing state and its revisions entry, with no payload and no drawn_on, so an older revision never shows today's rows. Only the current revision has them. The recorded version is read through the version routes, which answer 410 version_expired with the rebuild when it has gone.
           schema: { type: integer, minimum: 1 }
         - name: expand
           in: query
           schema: { type: string, enum: [items] }
         - name: format
           in: query
-          schema: { type: string, enum: [json, png] }
+          description: json by default. png is the image of a published component. csv is payload.rows as CSV for every kind that shows rows, rendered on request from at most the rows I-66 allows, under the cache class of the component read.
+          schema: { type: string, enum: [json, png, csv] }
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: The component, or with format=png its image.
+          description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. A component read always has its ETag, an owner's read of an unpublished one included.
           headers:
             Cache-Control:
               {
@@ -1122,6 +1188,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
+            text/csv:
+              x-note: payload.rows as CSV (format=csv).
+              schema: { type: string }
             image/png:
               x-ruling: C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.
               schema: { type: string, contentMediaType: image/png }
@@ -1133,16 +1202,18 @@ paths:
       operationId: reviseComponent
       tags: [components]
       summary: Route 19. Revise
+      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
       x-component-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.
-      x-reads-headers: [Authorization, If-Match]
+      x-reads-headers: [Authorization, X-API-Key, If-Match]
       x-problem-codes:
         [
           request_invalid,
           payload_too_large,
           unauthenticated,
+          invalid_api_key,
           forbidden,
           not_found,
           component_withdrawn,
@@ -1161,6 +1232,7 @@ paths:
         x-undefined-in-05: true
       security:
         - bearerAuth: [components]
+        - apiKeyAuth: []
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
@@ -1175,6 +1247,7 @@ paths:
           x-ruling: C1 ruling 9
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
@@ -1197,10 +1270,11 @@ paths:
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
-      x-reads-headers: [Authorization, If-Match]
+      x-reads-headers: [Authorization, X-API-Key, If-Match]
       x-problem-codes:
         [
           unauthenticated,
+          invalid_api_key,
           forbidden,
           not_found,
           component_withdrawn,
@@ -1211,6 +1285,7 @@ paths:
         ]
       security:
         - bearerAuth: [components]
+        - apiKeyAuth: []
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
@@ -1282,6 +1357,7 @@ paths:
       x-mcp-text-rules: Inside a fence the adapter removes the fence characters, their lookalikes and newlines.
       x-mcp-structured-content:
         description: For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are route 10's with kept and expires_at from route 9's item. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.
+        answer: The MCP page of the answer. See McpAnswer.
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
         chart: { $ref: "#/components/schemas/Component" }
       requestBody:
@@ -1294,6 +1370,7 @@ paths:
           description: JSON-RPC response, or an SSE stream for that one request.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
           content:
             application/json:
               schema: { type: object }
@@ -1320,7 +1397,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Website-issued JWT, ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. Scope names in security requirements use OpenAPI 3.1 roles.
+      description: Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. An unknown, revoked or malformed key answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. An unknown, revoked or malformed key answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted.
 
   parameters:
     SpecId:
@@ -1347,7 +1429,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. It takes the component's ETag unchanged. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
+      description: Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1379,14 +1461,15 @@ components:
       schema: { type: string, const: no-store }
     ETag:
       schema: { type: string }
+    DfoCommit:
+      description: The commit of the build that answered. Every origin response has it.
+      schema: { type: string }
     ETagStrong:
       description: Strong ETag.
       schema: { type: string, pattern: '^"' }
     ComponentETag:
-      description: A strong validator of the component's representation, the revision plus the version drawn for a live component. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. If-Match takes it unchanged.
-      x-undefined-in-05: true
-      x-note: 05 gives the form only by example, "r1.cv_51ab". The pattern is read from that example.
-      schema: { type: string, pattern: '^"r[1-9][0-9]*(\.cv_[0-9a-f]+)?"$' }
+      description: A strong validator computed from the representation, a digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
+      schema: { type: string, pattern: '^"[0-9A-Za-z._-]+"$' }
     Location:
       schema: { type: string }
     RetryAfter:
@@ -1403,6 +1486,7 @@ components:
       description: RFC 9457 problem. Always no-store.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -1410,6 +1494,7 @@ components:
       description: RFC 9457 problem with Retry-After. Every 429 and 503.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
         application/problem+json:
@@ -1423,6 +1508,14 @@ components:
     VersionId:
       type: string
       pattern: "^cv_[0-9a-f]{32}$"
+    DatasetOrOldId:
+      description: A dataset id on route 6, where an old id is mapped and redirected.
+      oneOf:
+        - $ref: "#/components/schemas/SpecId"
+        - type: string
+          pattern: "^ops_[0-9a-f]{32}$"
+          x-undefined-in-05: true
+          x-note: 05 says old ids have the same grammars but gives no ops_ grammar. A prefix and 32 hex are assumed.
     Ulid:
       type: string
       pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
@@ -1459,9 +1552,7 @@ components:
           type: string
           description: A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable.
         pointer: { type: string }
-        alternatives:
-          type: array
-          items: { $ref: "#/components/schemas/Alternative" }
+        alternatives: { $ref: "#/components/schemas/AlternativeList" }
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
@@ -1484,7 +1575,9 @@ components:
           enum: [search, refine, get_data, run_steps, chart, describe, get_skill]
         method: { type: string, enum: [GET, POST, PATCH, DELETE] }
         href: { type: string }
-        body: {}
+        body:
+          type: object
+          description: The body of the request, such as a derive for run_steps.
 
     # ---------- answer ----------
     Answer:
@@ -1519,6 +1612,8 @@ components:
         as_of:
           type: string
           format: date
+          description: The UTC day a relative date such as "last year" was read against.
+        route: { $ref: "#/components/schemas/Route" }
       allOf:
         - if:
             properties: { status: { const: declined } }
@@ -1568,7 +1663,16 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           x-ruling: C1 ruling 4. The set a text edit applied, with its base.
-      description: Split by status, each with the members it requires (05 section 5, Answer).
+        alternatives: { $ref: "#/components/schemas/AlternativeList" }
+        alternatives_truncated:
+          type: boolean
+          description: true on a part where a cap cut the list of alternatives.
+        open_axes:
+          type: array
+          description: A definite part has one entry for every axis that varies across the variables it serves. Only axes that apply to the measure are listed.
+          items: { $ref: "#/components/schemas/OpenAxis" }
+        licence: { $ref: "#/components/schemas/Licence" }
+      description: Split by status, each with the members it requires (05 section 5, Answer). A part of any status may have alternatives. Only a definite part has open_axes and licence.
       oneOf:
         - properties: { status: { const: definite } }
           required: [sentence, dataset]
@@ -1576,14 +1680,62 @@ components:
         - properties:
             status: { const: candidates }
             candidates: { minItems: 1 }
+            open_axes: false
+            licence: false
           required: [candidates]
           x-note: Ambiguity is candidates, and every candidate names its dataset.
-        - properties: { status: { const: no_data } }
+        - properties:
+            status: { const: no_data }
+            open_axes: false
+            licence: false
+          required: [refusal, sentence, tokens]
+          x-note: A no_data part has the refusal, and the sentence and tokens of the reading DFO elected. Its refusal's alternatives give the edits that change that reading, and the part lists nearest and alternate alternatives.
+        - properties:
+            status: { const: unsupported }
+            open_axes: false
+            licence: false
           required: [refusal]
-          x-note: Rule 1, "A part DFO cannot serve has a refusal in the same 200". Section 7 gives the no_data reasons as refusal codes.
-        - properties: { status: { const: unsupported } }
-          required: [refusal]
-          x-note: As no_data.
+          x-note: Rule 1, "A part DFO cannot serve has a refusal in the same 200".
+
+    Route:
+      type: object
+      additionalProperties: false
+      required: [mode, probability]
+      description: The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early.
+      properties:
+        mode: { type: string, enum: [auto, offer] }
+        probability: { type: number, minimum: 0, maximum: 1 }
+
+    OpenAxis:
+      type: object
+      additionalProperties: false
+      required: [axis, values, distinct, unstated]
+      properties:
+        axis: { type: string }
+        values:
+          type: array
+          maxItems: 10
+          description: Up to 10 values [A].
+          items: { $ref: "#/components/schemas/OpenAxisValue" }
+        distinct: { type: integer, minimum: 0, description: The number of values. }
+        unstated: { type: integer, minimum: 0, description: The number of variables that state nothing on this axis. }
+
+    OpenAxisValue:
+      type: object
+      additionalProperties: false
+      required: [value, count]
+      properties:
+        value: { type: string }
+        count: { type: integer, minimum: 0 }
+
+    Licence:
+      type: object
+      additionalProperties: false
+      required: [label, url]
+      description: The licence of the source a definite part serves, so a reader sees it before any build.
+      properties:
+        label: { type: string }
+        url: { type: string, format: uri }
 
     DatasetRef:
       type: object
@@ -1718,9 +1870,7 @@ components:
         detail: { type: string }
         pointer: { type: string }
         retry_after: { type: integer, minimum: 0 }
-        alternatives:
-          type: array
-          items: { $ref: "#/components/schemas/Alternative" }
+        alternatives: { $ref: "#/components/schemas/AlternativeList" }
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
@@ -1729,22 +1879,129 @@ components:
     Warning:
       type: object
       additionalProperties: false
-      required: [code]
+      required: [code, severity]
       properties:
         code: { type: string }
+        severity: { type: string, enum: [info, warn, degraded] }
         detail: { type: string }
         params:
           type: object
           description: The values a warning names, such as the version and expires_at of not_kept.
 
     Alternative:
+      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of 05 section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
+      oneOf:
+        - $ref: "#/components/schemas/AlternativeMeasure"
+        - $ref: "#/components/schemas/AlternativeRelated"
+        - $ref: "#/components/schemas/AlternativeNearest"
+        - $ref: "#/components/schemas/AlternativeAlternate"
+        - $ref: "#/components/schemas/AlternativeScope"
+        - $ref: "#/components/schemas/AlternativeEdit"
+
+    AlternativeMeasure:
       type: object
       additionalProperties: false
+      required: [relation, label, dataset]
+      description: Another measure of the same subject. At most 3 [A].
       properties:
+        relation: { const: measure }
+        label: { type: string }
+        axis: { type: string, description: The axis it differs on. }
+        about: { type: string, description: The measure's definition text. }
+        dataset: { $ref: "#/components/schemas/DatasetRef" }
+        rows: { type: integer, minimum: 0 }
+        rows_exact: { type: boolean }
+
+    AlternativeRelated:
+      type: object
+      additionalProperties: false
+      required: [relation, label, dataset]
+      description: Another member of the same group of measures that has data at every place. At most 5.
+      properties:
+        relation: { const: related }
+        label: { type: string }
+        reason: { type: string, description: The group's name. }
+        about: { type: string }
+        dataset: { $ref: "#/components/schemas/DatasetRef" }
+
+    AlternativeNearest:
+      type: object
+      additionalProperties: false
+      required: [relation, label, dataset]
+      description: On a no_data part, a nearest reading that has data. At most 3 [A].
+      properties:
+        relation: { const: nearest }
+        label: { type: string }
+        sentence: { type: string }
+        axis: { type: string, description: The axis relaxed. }
+        dataset: { $ref: "#/components/schemas/DatasetRef" }
+
+    AlternativeAlternate:
+      type: object
+      additionalProperties: false
+      required: [relation, label, dataset]
+      description: On a no_data part, the one other reading that has data. At most 1.
+      properties:
+        relation: { const: alternate }
+        label: { type: string }
+        sentence: { type: string }
+        reason: { type: string }
+        dataset: { $ref: "#/components/schemas/DatasetRef" }
+
+    AlternativeScope:
+      type: object
+      additionalProperties: false
+      required: [relation, axis, label]
+      description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A]. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).
+      properties:
+        relation: { const: scope }
+        axis: { type: string }
+        label: { type: string }
+        node: { $ref: "#/components/schemas/NodeId" }
+        active: { type: boolean }
+        available: { type: boolean }
+        reason: { type: string }
+        about: { type: string, description: The measure the option would serve, when it differs from the part's. }
+        caveats:
+          type: array
+          description: Codes for how its numbers differ beyond the measure, such as overlapping_reporters or concept_narrower. For the source the part serves these codes are also its warnings.
+          items: { type: string }
+        edit: { $ref: "#/components/schemas/Edit" }
+
+    AlternativeEdit:
+      type: object
+      additionalProperties: false
+      required: [relation, label]
+      description: A ready edit or a new question, in a refusal or a 422 problem. No separate cap.
+      properties:
+        relation: { const: edit }
         label: { type: string }
         node: { $ref: "#/components/schemas/NodeId" }
         edit: { $ref: "#/components/schemas/Edit" }
-        ask: { $ref: "#/components/schemas/AnswerRequest" }
+        ask:
+          $ref: "#/components/schemas/AnswerRequest"
+          description: A new question, the body of POST /v2/search/resolve.
+      anyOf:
+        - required: [edit]
+        - required: [ask]
+
+    AlternativeList:
+      type: array
+      description: The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A]. alternatives_truncated is true where a cap cut the list.
+      items: { $ref: "#/components/schemas/Alternative" }
+      allOf:
+        - contains: { properties: { relation: { const: measure } }, required: [relation] }
+          minContains: 0
+          maxContains: 3
+        - contains: { properties: { relation: { const: related } }, required: [relation] }
+          minContains: 0
+          maxContains: 5
+        - contains: { properties: { relation: { const: nearest } }, required: [relation] }
+          minContains: 0
+          maxContains: 3
+        - contains: { properties: { relation: { const: alternate } }, required: [relation] }
+          minContains: 0
+          maxContains: 1
 
     Edit:
       type: object
@@ -1774,6 +2031,7 @@ components:
           required: [question]
           properties:
             question: { type: string, maxLength: 2000 }
+            route: { $ref: "#/components/schemas/RouteRequest" }
         - type: object
           additionalProperties: false
           required: [parts]
@@ -1789,6 +2047,10 @@ components:
                 properties:
                   text: { type: string }
                   separate: { type: boolean }
+                  open_roles:
+                    type: array
+                    description: The roles left open, per part.
+                    items: { type: string }
                   entities:
                     type: object
                     x-undefined-in-05: true
@@ -1797,12 +2059,18 @@ components:
                     additionalProperties:
                       type: array
                       items: { $ref: "#/components/schemas/NodeId" }
+            route: { $ref: "#/components/schemas/RouteRequest" }
         - type: object
           additionalProperties: false
           required: [base, text]
           properties:
             base: { $ref: "#/components/schemas/SpecId" }
             text: { type: string }
+            route: { $ref: "#/components/schemas/RouteRequest" }
+
+    RouteRequest:
+      type: boolean
+      description: true asks for the Studio offer. The answer then has route, and so has the interpretation event. A router that calls a model reserves its spend as every model call does.
 
     SseAccepted:
       type: object
@@ -1815,16 +2083,20 @@ components:
 
     SseInterpretation:
       type: object
-      x-undefined-in-05: true
-      x-note: 05 says only that it "has every part's question".
+      additionalProperties: false
+      required: [parts]
+      description: Has every part's question, and route when the request set route true, so the website can offer the Studio, or move to it on auto, before the parts arrive.
       properties:
         parts:
           type: array
           items:
             type: object
+            additionalProperties: false
+            required: [index, question]
             properties:
-              index: { type: integer }
+              index: { type: integer, minimum: 0 }
               question: { type: string }
+        route: { $ref: "#/components/schemas/Route" }
 
     # ---------- dataset ----------
     Dataset:
@@ -1875,6 +2147,9 @@ components:
         release: { $ref: "#/components/schemas/ReleaseId" }
         stale: { type: boolean }
         kept: { type: boolean }
+        permanent:
+          type: boolean
+          description: true for a version a citation made permanent. It has kept true and no expires_at, and its dataset definition never expires.
         expires_at: { type: [string, "null"], format: date-time }
         href: { type: string }
 
@@ -1890,10 +2165,16 @@ components:
         window: { $ref: "#/components/schemas/DefinitionWindow" }
         unit: { $ref: "#/components/schemas/DefinitionUnit" }
         facets: { $ref: "#/components/schemas/DefinitionFacets" }
+        party_totals: { $ref: "#/components/schemas/PartyTotals" }
         family:
           type: string
           x-undefined-in-05: true
           x-note: 05 says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3.
+
+    PartyTotals:
+      type: string
+      enum: [kept, left_out]
+      description: Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default for a new definition is an open owner decision (07-migration.md section 14), with left_out as the recommended start. An invalid value answers 400 request_invalid.
 
     DefinitionShape:
       oneOf:
@@ -1967,6 +2248,10 @@ components:
         window: { $ref: "#/components/schemas/DefinitionWindow" }
         unit: { $ref: "#/components/schemas/DefinitionUnit" }
         facets: { $ref: "#/components/schemas/DefinitionFacets" }
+        party_totals:
+          $ref: "#/components/schemas/PartyTotals"
+          x-undefined-in-05: true
+          x-note: 05 puts party_totals in the definition and lists the members of set as roles, open_roles, window, unit and facets. Whether set takes party_totals is not said. It is assumed, so a caller can change the choice by an edit.
 
     DefinitionDerived:
       type: object
@@ -2024,16 +2309,36 @@ components:
       type: object
       additionalProperties: false
       required: [as, op, input, by]
-      description: One line per member of by, totalled over the other roles.
+      description: One line per member of by, totalled over the other roles. A role at a level rolls its codes up to that level, and a sum that cannot be rolled up refuses 422 rollup_not_summable.
       properties:
         as: { type: string }
         op: { const: aggregate }
         input: { type: string }
-        by: { type: string }
+        by:
+          description: Roles, or a role at a level of its code hierarchy, such as {"role":"sector","level":1}.
+          oneOf:
+            - { type: string }
+            - $ref: "#/components/schemas/RoleAtLevel"
+            - type: array
+              minItems: 1
+              x-undefined-in-05: true
+              x-note: 05 says by takes "roles" but shows only one role or one role at a level. A list of either is assumed.
+              items:
+                oneOf:
+                  - { type: string }
+                  - $ref: "#/components/schemas/RoleAtLevel"
         operation:
           type: string
           x-undefined-in-05: true
           x-note: 05 names operation for aggregate but gives none of its values.
+
+    RoleAtLevel:
+      type: object
+      additionalProperties: false
+      required: [role, level]
+      properties:
+        role: { type: string }
+        level: { type: integer, minimum: 0, description: A level of the role's code hierarchy. }
 
     ShareStep:
       type: object
@@ -2094,15 +2399,31 @@ components:
       type: object
       additionalProperties: false
       required: [as, op, input, where]
-      description: The rows of input that meet where.
+      description: The rows of input that meet where. in keeps the listed codes.
       properties:
         as: { type: string }
         op: { const: filter }
         input: { type: string }
         where:
-          type: object
           x-undefined-in-05: true
-          x-note: filter's predicate, a column, a comparison and a value. Member names are to be settled from today's engine in step 2.
+          x-note: 05 says where is a column, a comparison and a value, or in with a list of codes. The member names, the comparison values and the column of the in form are to be settled from today's engine in step 2.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [column, comparison, value]
+              properties:
+                column: { type: string }
+                comparison: { type: string, enum: [">", ">=", "<", "<=", "=", "!="] }
+                value: { type: [string, number] }
+            - type: object
+              additionalProperties: false
+              required: [column, in]
+              properties:
+                column: { type: string }
+                in:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
 
     DerivePeriod:
       description: A period of a step. Relative periods resolve at build time and are recorded in resolved_periods.
@@ -2137,6 +2458,18 @@ components:
           required: [definition]
           properties:
             definition: { $ref: "#/components/schemas/DefinitionBase" }
+        - type: object
+          additionalProperties: false
+          required: [id, definition]
+          description: Restore. The definition is stored as written when its canonical bytes hash to id, with no family requirement. A mismatch answers 400 request_invalid.
+          properties:
+            id: { $ref: "#/components/schemas/SpecId" }
+            definition:
+              oneOf:
+                - $ref: "#/components/schemas/DefinitionBase"
+                - $ref: "#/components/schemas/DefinitionDerived"
+              x-undefined-in-05: true
+              x-note: 05 says a caller posts the definition that GET returns with its id. A derived definition is allowed here on that reading.
         - $ref: "#/components/schemas/Edit"
         - type: object
           additionalProperties: false
@@ -2154,12 +2487,16 @@ components:
         coverage:
           type: object
           additionalProperties: false
-          x-note: A different shape from the answer's coverage. Only from, to and rows appear in 05.
+          x-note: A different shape from the answer's coverage. Only from and to appear in 05, and rows is beside it.
           x-undefined-in-05: true
           properties:
             from: { type: integer }
             to: { type: integer }
-            rows: { type: integer }
+        rows: { type: integer, minimum: 0 }
+        rows_exact: { type: boolean }
+        parent:
+          $ref: "#/components/schemas/NodeId"
+          description: The item's parent node in its hierarchy (F-07).
 
     # ---------- version ----------
     VersionFacts:
@@ -2169,12 +2506,15 @@ components:
       required: [rows_sha256]
 
     VersionFactsLive:
-      description: The facts the version request (route 8) serves, without the presence rule of rows_sha256. The stored facts with the four members that change after the build, kept, expires_at, and each file's state and ready_in. A rebuild request (rebuild=) that returns another cv_ adds requested, rows_changed and changed. Route 10 never has them.
+      description: The facts the version request (route 8) serves, without the presence rule of rows_sha256. The stored facts with the five members that change after the build, kept, permanent, expires_at, and each file's state and ready_in. A rebuild request (rebuild=) that returns another cv_ adds requested, rows_changed and changed. Route 10 never has them.
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:
         files: { $ref: "#/components/schemas/Files" }
         kept: { type: boolean }
+        permanent:
+          type: boolean
+          description: true once a citation made the version permanent. A permanent version has kept true and no expires_at.
         expires_at: { type: string, format: date-time }
         requested:
           $ref: "#/components/schemas/VersionId"
@@ -2190,7 +2530,7 @@ components:
       unevaluatedProperties: false
 
     StoredVersionFacts:
-      description: The facts as route 10 serves them, stored at build. They have none of kept, expires_at, a file's state and ready_in, and none of the rebuild members requested, rows_changed and changed.
+      description: The facts as route 10 serves them, stored at build. They have none of kept, permanent, expires_at, a file's state and ready_in, and none of the rebuild members requested, rows_changed and changed.
       required: [rows_sha256]
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
@@ -2255,6 +2595,12 @@ components:
           type: object
           x-undefined-in-05: true
           x-note: Derived versions only. Shape not given.
+        party_totals_left_out:
+          type: array
+          description: Of a version of a definition with party_totals left_out, the entries it left out.
+          x-undefined-in-05: true
+          x-note: 05 says the facts list "the entries left out" and gives no item shape. A labelled node, as members have, is assumed.
+          items: { $ref: "#/components/schemas/LabelledNode" }
         resolved_periods:
           type: object
           description: What relative periods resolved to. A rebuild resolves them the same way.
@@ -2439,6 +2785,7 @@ components:
 
     NodeDetail:
       type: object
+      additionalProperties: false
       x-undefined-in-05: true
       x-note: 05 names what route 14 adds (source documentation, coverage by place and year, model neighbours) but not the members.
       required: [id, kind, label, origin]
@@ -2450,6 +2797,26 @@ components:
         documentation: { x-undefined-in-05: true }
         coverage: { x-undefined-in-05: true }
         neighbours: { x-undefined-in-05: true }
+        holds_multilaterals:
+          type: boolean
+          description: Of a group. The ai planner and the website read it there.
+          x-undefined-in-05: true
+          x-note: 05 names the member and gives no type. A flag is assumed from its name, and from "Multilateral flag on entities and groups" in section 10.
+        whole_of:
+          $ref: "#/components/schemas/NodeId"
+          description: Of a group. The ai planner and the website read it there.
+          x-undefined-in-05: true
+          x-note: 05 names the member and gives no type. A node id is assumed.
+        side_classes:
+          type: array
+          description: Of a group. The ai planner and the website read it there.
+          items: { $ref: "#/components/schemas/NodeId" }
+          x-undefined-in-05: true
+          x-note: 05 names the member and gives no type. A list of class node ids is assumed.
+        party_kind:
+          type: string
+          enum: [party, total, residual]
+          description: Of a party.
 
     NodeBatch:
       type: object
@@ -2531,6 +2898,7 @@ components:
       type: object
       additionalProperties: false
       required: [id, kind, revision]
+      description: A revision is the component's editing state, kind, title, text, source, select, items, published and, for a source component, cite. A revision never changes. drawn_on and payload belong to the current read. GET with revision=n for an older revision has that revision's editing state and its revisions entry, and no payload and no drawn_on.
       properties:
         id: { $ref: "#/components/schemas/ComponentId" }
         kind: { $ref: "#/components/schemas/ComponentKind" }
@@ -2548,12 +2916,32 @@ components:
             oneOf:
               - $ref: "#/components/schemas/ComponentId"
               - $ref: "#/components/schemas/Component"
+        cite:
+          type: boolean
+          description: true on a source component that is a citation, so a reader can tell a citation from a kept source. It has a fixed source and is published, and it makes its version permanent.
         drawn_on:
           type: object
           additionalProperties: false
+          description: The current read's drawing, not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.
           properties:
             version: { $ref: "#/components/schemas/VersionId" }
+            since:
+              type: string
+              format: date-time
+              description: When the component started drawing that version.
             fallback: { type: [string, "null"] }
+        history:
+          type: array
+          maxItems: 50
+          description: What a live component drew, newest first, one entry for the first drawing and one per switch. The last 50 [A]. A version in the history may have expired, and then answers 410 version_expired with its rebuild.
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, since, revision]
+            properties:
+              version: { $ref: "#/components/schemas/VersionId" }
+              since: { type: string, format: date-time }
+              revision: { type: integer, minimum: 1, description: The revision current at the switch. }
         revisions:
           type: array
           items:
@@ -2585,13 +2973,14 @@ components:
           additionalProperties: false
           properties:
             data: { type: string }
+            rows: { type: string, description: The shown rows as CSV, route 18 with format=csv. }
             image: { type: string }
 
     ComponentCreateRequest:
       type: object
       additionalProperties: false
       required: [kind]
-      x-note: 05 shows four request bodies but never lists the writable members. published and listed are guessed writable.
+      x-note: 05 lists a revision's editing state (kind, title, text, source, select, items, published and, for a source, cite), and says listed is set only by a first-party token. Those are the writable members.
       properties:
         kind: { $ref: "#/components/schemas/ComponentKind" }
         title: { type: string, maxLength: 120 }
@@ -2604,11 +2993,24 @@ components:
           items: { $ref: "#/components/schemas/ComponentId" }
         published:
           type: boolean
-          x-undefined-in-05: true
+          default: true
+          description: true by default, which is also what makes the component readable by its id. An unpublished component is readable only by its owner.
         listed:
           type: boolean
-          x-undefined-in-05: true
+          description: Puts a published component in the Library listing. Set and changed only by a first-party token. Another token that sends it answers 403 forbidden.
+        cite:
+          type: boolean
+          description: true makes a source component a citation, and its version permanent. It needs a fixed source (a version), a signed-in owner and a published component.
       allOf:
+        - if:
+            properties: { cite: { const: true } }
+            required: [cite]
+          then:
+            required: [kind, source]
+            properties:
+              kind: { const: source }
+              source: { required: [version] }
+              published: { const: true }
         - if:
             properties: { kind: { const: page } }
             required: [kind]
@@ -2626,9 +3028,9 @@ components:
     ComponentPatch:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: Which members a merge patch may change is not stated.
+      description: A merge patch of a revision's editing state, with fix. listed is changed only by a first-party token. Whether a patch may change kind is not said, and a revision's editing state names it, so it is allowed here. The chart tool sends no kind.
       properties:
+        kind: { $ref: "#/components/schemas/ComponentKind" }
         title: { type: string, maxLength: 120 }
         text: { type: ["string", "null"], maxLength: 1000 }
         source: { $ref: "#/components/schemas/ComponentSource" }
@@ -2639,6 +3041,12 @@ components:
           items: { $ref: "#/components/schemas/ComponentId" }
         published: { type: boolean }
         listed: { type: boolean }
+        cite:
+          type: boolean
+          description: true on a source component makes it a citation, and its version permanent.
+        fix:
+          const: true
+          description: Turns a live component into a fixed one on the version it draws. On a page it does the same, in one request and one transaction, to every item the caller owns.
 
     # ---------- page lists ----------
     OptionPage:
@@ -2758,8 +3166,47 @@ components:
       description: structuredContent of get_data. The facts page from route 8, the answer from route 4 or the job from route 12. For a dataset and a version, and after a job, the facts from route 10 with kept and expires_at from route 9's item.
       oneOf:
         - $ref: "#/components/schemas/McpFacts"
-        - $ref: "#/components/schemas/Answer"
+        - $ref: "#/components/schemas/McpAnswer"
         - $ref: "#/components/schemas/Job"
+
+    McpAnswer:
+      description: The MCP page of an answer (05 section 4, MCP tools), the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A CI test checks a cap of 6,000 characters [A].
+      allOf:
+        - $ref: "#/components/schemas/Answer"
+        - properties:
+            parts:
+              items:
+                not: { required: [open_axes] }
+                properties:
+                  alternatives:
+                    allOf:
+                      - items:
+                          not:
+                            anyOf:
+                              - required: [about]
+                              - required: [rows]
+                      - items:
+                          if:
+                            properties: { relation: { const: scope } }
+                            required: [relation]
+                          then:
+                            required: [active]
+                            properties: { active: { const: true } }
+                      - contains: { properties: { relation: { const: measure } }, required: [relation] }
+                        minContains: 0
+                        maxContains: 1
+                      - contains: { properties: { relation: { const: related } }, required: [relation] }
+                        minContains: 0
+                        maxContains: 1
+                      - contains: { properties: { relation: { const: nearest } }, required: [relation] }
+                        minContains: 0
+                        maxContains: 1
+                      - contains: { properties: { relation: { const: alternate } }, required: [relation] }
+                        minContains: 0
+                        maxContains: 1
+                      - contains: { properties: { relation: { const: edit } }, required: [relation] }
+                        minContains: 0
+                        maxContains: 1
 
     McpFacts:
       description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. A CI test checks a cap of 6,000 characters [A].

@@ -12,16 +12,16 @@ The API works and its domain rules are sound. It has three kinds of weight that 
 
 The target keeps the engine and rewrites what callers see:
 
-- **Six concepts under `/v2`:** answer, dataset, version, job, node, component. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Six more routes wait for a named trigger.
+- **Six concepts under `/v2`:** answer, dataset, version, job, node, component. 19 routes and one agent endpoint, against 87 today. Every question goes to one `POST` route, so no question text travels in a URL. Three more routes wait for a named trigger.
 - **One call for data.** A version request returns stored facts in the reply, or a job to wait on. An agent's `get_data` becomes one call.
-- **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from.
+- **Stable ids.** A dataset id is a hash of its definition and stops moving with graph releases. A version id is a hash of its content, and a derived version's id also hashes the versions it was built from. A definition read back and posted through any SDK gets the same id.
 - **Temporary by default.** A built version lasts 30 days. A signed-in caller's component keeps it, and citing it, an explicit act of a signed-in caller, makes it permanent. An expired version returns the request that rebuilds it, and a rebuild of unchanged data returns the same id.
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **API keys as shipped.** The website issues keys from the account panel, and a key is its account's credential on the signed-in tier.
 - **What readers use stays.** A feature a consumer acts on today stays in v2's shape. That brings back the answer's alternatives, open axes and licence, party totals and roll-up by level, enrichment columns in files, component history, stated scope and redirects from old ids. `05-target-contract.md` section 10 lists what goes, and why.
 - **Bounded cost.** Anonymous callers and guests get small builds, a daily limit and a separate share of the daily ceiling on model spend, so they cannot spend the share of signed-in callers.
 
-The plan is about 63 to 91 conventional engineer-weeks [estimate], nine to thirteen months for two engineers. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. Calendar time is an unmeasured estimate, with no floor and no launch date. The plan measures elapsed implementation, the lag between an `apis` release and every consumer's release, and the observation windows. The first three to five working days of step 0 go to a thin rehearsal of one question to one chart. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost. `07-migration.md` section 15 has the sizes by step. The sizes predate the journey-first order of the data path and the design changes that came with it, and are re-forecast from the first journey.
+The plan is about 63 to 91 conventional engineer-weeks [estimate]. At the measured pace of the team that built today's service it is about eight to twelve weeks of full-time work [estimate], roughly three times the first build. The plan states no calendar time, and has no floor and no launch date. The plan measures elapsed implementation, the lag between an `apis` release and every consumer's release, and the observation windows. The first three to five working days of step 0 go to a thin rehearsal of one question to one chart. Typing is close to free at that pace. Landing every piece on a running service with four consumers is the cost. `07-migration.md` section 15 has the sizes by step.
 
 | Part           | What                                                                                                                                                                                        | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
@@ -73,15 +73,9 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 **Numbers.** Every number in 05 to 07 is marked [M] measured, [E] estimated or [A] assumed. Latency targets are provisional until step 0 records per-call timings. Effort ranges are sums of estimated parts and are no firmer than the parts.
 
-**Review.** The target was reviewed nine ways before this version. A consultant who knew the design history reviewed it. A disposition traced everything the API does today, row by row. A walkthrough tested every quality scenario. Two reviews were adversarial and two looked for over-engineering. Two used the ponytail method, one on the design and one on today's code. `reviews/rulings.md` records the findings, where the reviews disagreed, what was taken and what was left, with reasons. The review round cut the plan from 40 to 90 engineer-weeks to 30 to 50 and the contract from 27 routes to 20. It also changed the design in substance: format in the URL, answers served from an origin memo, small builds kept in the API process, one token issuer, and no database or bucket merge.
+**Checks on the design.** `reviews/` has nine reviews of the target and the rulings on them, and `reviews/threat-model.md` lists the hardening items the public host is checked against. `experiments/README.md` gives the results of eight experiments on identity, rebuilds, inline builds, the answer shape, the platform, the eval gate, start time and freshness, and what needs production data to settle. In the contract trial, agents used the seven tools against a mock of the contract on sixteen tasks. Eleven tasks passed on every scored run, and the faults in the other five were in the tool text. Developer-role agents reached the pass line on all three quickstart tasks. Every step and deletion in the plan was checked against the code of `apis` and the four consumers.
 
-**Experiments.** Eight experiments then tested the assumptions most likely to force a change once building starts: identity, rebuilds, inline builds, the answer shape, the platform, the eval gate, start time and freshness. The shape of the design survived. Three mechanisms failed as written and were replaced: how a stored version is known to be out of date, how the eval gate replays, and which fields the answer has. The estimate rose from 30 to 50 engineer-weeks to 40 to 62. `experiments/README.md` has the results, and what needs production data to settle.
-
-**Trial.** An OpenAPI document and a mock of the contract were then built, and agents tried the seven tools on sixteen tasks. Eleven tasks passed on every scored run. The faults in the other five were in the tool text, and reworded text fixed the four that were retried. Developer-role agents reached the pass line on all three quickstart tasks. The contract kept its six concepts and twenty routes and gained the tested wording, tool input schemas and a fuller quickstart.
-
-**Claim check.** Every step and deletion in the plan was then checked against the code of `apis` and the four consumers. Most steps had dependants the plan had not named. Consumers release one at a time in the order their pins force, one deletion was deferred and one dropped. A cold read of the contract against its sibling documents removed thirteen contradictions. A threat model of the public surface found fifteen threats, and the design adopts its hardening list, a spend ceiling split by tier and guests on the anonymous tier (`reviews/threat-model.md`). The estimate rose from 40 to 62 engineer-weeks to 63 to 91.
-
-**Independent review.** An independent review of the design led to seven changes. They are the identity round-trip rule, the derived version id that hashes its inputs, shared recovery for inline builds, and a `hold` row for every live component. They are also withdrawal by reference, spend written before a model call, and the single `POST` entry point for answers, which leaves 19 routes.
+**How it is built.** The file format is named in the URL. Answers are served from a memo at the origin, shared by every instance. Small builds run in the API process and share one job state machine and one recovery with worker builds. The website is the one issuer of tokens and keys. Today's databases and buckets stay as they are. Every live component has a `hold` row on the version it draws, takedown walks references from the withdrawn version, and spend is reserved before every model call. Consumers release one at a time, in the order their pins force.
 
 **What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what goes, what changes and what waits, as in `05-target-contract.md` section 10.
 
@@ -108,15 +102,15 @@ The open decisions, with what every one covers and when it is needed, are in the
 
 ## Terms
 
-| Term        | Meaning                                                                                         |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| Answer      | What a question returns: one or more parts that name a dataset or give the reason there is none |
-| Dataset     | A definition of data (measure, places, periods, breakdowns). It has no rows                     |
-| Version     | The rows a dataset produced at one build, with stored facts                                     |
-| Job         | A build that outlived its request                                                               |
-| Node        | An entry in the knowledge graph: a place, source, indicator or grouping                         |
-| Component   | A saved chart, table, source citation or page. Saving one keeps the version it shows            |
-| Core, later | In the first programme, or waiting for a named trigger                                          |
-| Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                          |
-| Memo        | Stored answers in Postgres, shared by every instance                                            |
-| Eval gate   | The corpus of 671 questions that checks Search behaviour before a merge                         |
+| Term        | Meaning                                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answer      | What a question returns: one or more parts that name a dataset or give the reason there is none                                                |
+| Dataset     | A definition of data (measure, places, periods, breakdowns). It has no rows                                                                    |
+| Version     | The rows a dataset produced at one build, with stored facts                                                                                    |
+| Job         | A build that outlived its request                                                                                                              |
+| Node        | An entry in the knowledge graph: a place, source, indicator or grouping                                                                        |
+| Component   | A saved chart, table, source block or page. Saving one keeps the version it shows. A citation is a `source` component made with `"cite": true` |
+| Core, later | In the first programme, or waiting for a named trigger                                                                                         |
+| Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                                                                         |
+| Memo        | Stored answers in Postgres, shared by every instance                                                                                           |
+| Eval gate   | The corpus of 671 questions that checks Search behaviour before a merge                                                                        |

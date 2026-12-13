@@ -1,14 +1,14 @@
 {
  "largest_part_blocks_chars": [
-  1067,
-  950,
-  950,
-  934,
-  929,
-  822
+  1102,
+  1080,
+  1050,
+  978,
+  956,
+  956
  ],
- "six_part_stated_rule_chars": 6872,
- "six_part_with_cut_chars": 1891,
+ "six_part_stated_rule_chars": 7406,
+ "six_part_with_cut_chars": 1820,
  "six_part_cut_step": 7,
- "largest_corpus_answer_with_detail_stated_rule_chars": 6675
+ "largest_corpus_answer_stated_rule_chars": 7317
 }

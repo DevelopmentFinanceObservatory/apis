@@ -13,6 +13,8 @@
   "roles_cv": "cv_37fc49e2c7fef78358270470841bb66d",
   "big": "spec_2a21fe6d592a19b7de898b50eb53c429",
   "big_cv": "cv_e99b9682395c0ac5747e13a2b7e6dc78",
+  "cited": "spec_041ab86fbaaa651aba7ce051f1b5d2af",
+  "cited_cv": "cv_439725d4575e88fdf90be70851849f7d",
   "changed_dataset": "spec_d67e2e944994496c8d8ec76eed0cf9f0",
   "changed_old": "cv_cf46fa044f8002e532f250c590703b7f",
   "changed_new": "cv_0892616f30b8891e77489132c02e4036",
@@ -20,7 +22,919 @@
   "unknown_old": "cv_a517f0e643b1af8e3b60c175bb7cff8d",
   "unknown_new": "cv_0cd14c721b9b475f8fe0ffb1b530b0c6"
  },
- "answers": [],
+ "answers": [
+  {
+   "match": [
+    [
+     "one part with alternatives"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "alternatives": [
+       {
+        "relation": "measure",
+        "label": "Measure 0",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_974bb16eee556279aabede2503760db5",
+         "href": "/v2/datasets/spec_974bb16eee556279aabede2503760db5"
+        },
+        "rows": 20,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 1",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_99075f30be7198100d3bb5650266c32f",
+         "href": "/v2/datasets/spec_99075f30be7198100d3bb5650266c32f"
+        },
+        "rows": 21,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 2",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_629ec13b6a3a263df454d8821b5b8790",
+         "href": "/v2/datasets/spec_629ec13b6a3a263df454d8821b5b8790"
+        },
+        "rows": 22,
+        "rows_exact": true
+       },
+       {
+        "relation": "related",
+        "label": "Related 0",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_9ddcc791e3ffccb2eb4e327303d865c3",
+         "href": "/v2/datasets/spec_9ddcc791e3ffccb2eb4e327303d865c3"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 1",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_e8089c8679cb3c5504ff12834077a5b6",
+         "href": "/v2/datasets/spec_e8089c8679cb3c5504ff12834077a5b6"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 2",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_18037cd2cbcdc5ad99b56691b289f07f",
+         "href": "/v2/datasets/spec_18037cd2cbcdc5ad99b56691b289f07f"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Current USD",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant USD",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Euros",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "A",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "B",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+       "href": "/v2/datasets/spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
+      },
+      "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
+      "licence": {
+       "label": "OECD terms",
+       "url": "https://www.oecd.org/terms"
+      },
+      "open_axes": [
+       {
+        "axis": "flow_type",
+        "values": [
+         {
+          "value": "grants",
+          "count": 12
+         },
+         {
+          "value": "loans",
+          "count": 4
+         }
+        ],
+        "distinct": 2,
+        "unstated": 1
+       }
+      ]
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
+    "as_of": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "no data part"
+    ]
+   ],
+   "answer": {
+    "status": "no_data",
+    "parts": [
+     {
+      "index": 0,
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Nearest 0",
+        "sentence": "The nearest reading 0 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_9e7fe9fcb086c4e7a21fe051ecbc3c37",
+         "href": "/v2/datasets/spec_9e7fe9fcb086c4e7a21fe051ecbc3c37"
+        }
+       },
+       {
+        "relation": "nearest",
+        "label": "Nearest 1",
+        "sentence": "The nearest reading 1 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_2631cb6a7a8d053d464e50b9a012c9af",
+         "href": "/v2/datasets/spec_2631cb6a7a8d053d464e50b9a012c9af"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "Alternate reading",
+        "sentence": "The one other reading that has data.",
+        "reason": "only_alternate_has_data",
+        "dataset": {
+         "id": "spec_755e156f63d9970b7e743e20d0b9de92",
+         "href": "/v2/datasets/spec_755e156f63d9970b7e743e20d0b9de92"
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "no_data",
+      "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
+      "tokens": [
+       {
+        "kind": "entity",
+        "text": "Country 3",
+        "node": "country/C3"
+       }
+      ],
+      "refusal": {
+       "code": "no_member_has_data_at_place",
+       "action": "fix",
+       "detail": "ILO has no figure for women aged 15 to 24 there.",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "All ages",
+         "edit": {
+          "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+          "clear": [
+           "facets.age"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "as_of": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "six parts"
+    ]
+   ],
+   "answer": {
+    "status": "mixed",
+    "parts": [
+     {
+      "index": 0,
+      "alternatives": [
+       {
+        "relation": "measure",
+        "label": "Measure 0",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_84ebe4819431e453c498dc8adb1292ba"
+        },
+        "rows": 20,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 1",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_e09f7bd54a8cb08f0ca7eec8831b02ad"
+        },
+        "rows": 21,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 2",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_b70dd20b75b963d240d012cd85a5bec1"
+        },
+        "rows": 22,
+        "rows_exact": true
+       },
+       {
+        "relation": "related",
+        "label": "Related 0",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_f27963468bf28796b47aa66ba9ed2588"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 1",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_de5d9b5d0f2e88dadd07be13e0df78a4"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 2",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_6393d154e0b74e831f15b1648b456f03"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Current USD",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant USD",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Euros",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "A",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "B",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
+      },
+      "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
+      "licence": {
+       "label": "OECD terms",
+       "url": "https://www.oecd.org/terms"
+      },
+      "open_axes": [
+       {
+        "axis": "flow_type",
+        "values": [
+         {
+          "value": "grants",
+          "count": 12
+         },
+         {
+          "value": "loans",
+          "count": 4
+         }
+        ],
+        "distinct": 2,
+        "unstated": 1
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "alternatives": [
+       {
+        "relation": "measure",
+        "label": "Measure 0",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_bc318f660b06928338012a4df9bc2860"
+        },
+        "rows": 20,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 1",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_cd01a78646c52f88ac8010587c2d7e7d"
+        },
+        "rows": 21,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 2",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_d8d113addb28f95c7dfc4a2105e47020"
+        },
+        "rows": 22,
+        "rows_exact": true
+       },
+       {
+        "relation": "related",
+        "label": "Related 0",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_ecd9d607d137022b6d2b0f930834edb2"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 1",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_045b323ac6e4605d33cdc940bf4aa72c"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 2",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_948f55572ad4302425eb0753feb4db24"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Current USD",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant USD",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Euros",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "A",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "B",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_d811d71be13e90fc7792391fcaa87fa3"
+      },
+      "sentence": "Aid from Germany to country 1, 2022, in current US dollars, from OECD CRS.",
+      "licence": {
+       "label": "OECD terms",
+       "url": "https://www.oecd.org/terms"
+      },
+      "open_axes": [
+       {
+        "axis": "flow_type",
+        "values": [
+         {
+          "value": "grants",
+          "count": 12
+         },
+         {
+          "value": "loans",
+          "count": 4
+         }
+        ],
+        "distinct": 2,
+        "unstated": 1
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "alternatives": [
+       {
+        "relation": "measure",
+        "label": "Measure 0",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_7f0a0cbd26b15ea1a60789513f2b6de2"
+        },
+        "rows": 20,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 1",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_74d7ff957bf9745b35999642d08ac665"
+        },
+        "rows": 21,
+        "rows_exact": true
+       },
+       {
+        "relation": "measure",
+        "label": "Measure 2",
+        "axis": "measure",
+        "about": "Another measure of the same subject, with its definition text.",
+        "dataset": {
+         "id": "spec_d7a340c96170f66fd0f3f0ccb4e307a7"
+        },
+        "rows": 22,
+        "rows_exact": true
+       },
+       {
+        "relation": "related",
+        "label": "Related 0",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_a10dcd73d7542b878e1b01265e8d3383"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 1",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_2bdf6200eeed99f024f3ebb44619c834"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Related 2",
+        "reason": "ODA measures",
+        "about": "A member of the same group of measures.",
+        "dataset": {
+         "id": "spec_fed9fbdfca4ef6b7da8ad583a5ca6de6"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Current USD",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant USD",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Euros",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "A",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "B",
+        "active": false,
+        "available": true,
+        "about": "The measure this source would serve.",
+        "edit": {
+         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "set": {
+          "unit": {
+           "currency": "EUR"
+          }
+         }
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e"
+      },
+      "sentence": "Aid from Germany to country 2, 2022, in current US dollars, from OECD CRS.",
+      "licence": {
+       "label": "OECD terms",
+       "url": "https://www.oecd.org/terms"
+      },
+      "open_axes": [
+       {
+        "axis": "flow_type",
+        "values": [
+         {
+          "value": "grants",
+          "count": 12
+         },
+         {
+          "value": "loans",
+          "count": 4
+         }
+        ],
+        "distinct": 2,
+        "unstated": 1
+       }
+      ]
+     },
+     {
+      "index": 3,
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Nearest 0",
+        "sentence": "The nearest reading 0 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_90903d901f4466b57a34ad045c1f927f"
+        }
+       },
+       {
+        "relation": "nearest",
+        "label": "Nearest 1",
+        "sentence": "The nearest reading 1 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_e760fdd1f92f487b2ff0e24e99084730"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "Alternate reading",
+        "sentence": "The one other reading that has data.",
+        "reason": "only_alternate_has_data",
+        "dataset": {
+         "id": "spec_743f7b9fdf5c90aca898f9a167a59215"
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "no_data",
+      "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
+      "tokens": [
+       {
+        "kind": "entity",
+        "text": "Country 3",
+        "node": "country/C3"
+       }
+      ],
+      "refusal": {
+       "code": "no_member_has_data_at_place",
+       "action": "fix",
+       "detail": "ILO has no figure for women aged 15 to 24 there.",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "All ages",
+         "edit": {
+          "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
+          "clear": [
+           "facets.age"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "index": 4,
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Nearest 0",
+        "sentence": "The nearest reading 0 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_1de40ff4f4e4bb89bb0c696994fe3621"
+        }
+       },
+       {
+        "relation": "nearest",
+        "label": "Nearest 1",
+        "sentence": "The nearest reading 1 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_c025d3f4869cf0cca734f68a3fee236f"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "Alternate reading",
+        "sentence": "The one other reading that has data.",
+        "reason": "only_alternate_has_data",
+        "dataset": {
+         "id": "spec_258c970d1a05ac71a5114d7f6ab37589"
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "no_data",
+      "sentence": "Unemployment of women aged 15 to 24 in country 4, 2023, from ILO.",
+      "tokens": [
+       {
+        "kind": "entity",
+        "text": "Country 4",
+        "node": "country/C4"
+       }
+      ],
+      "refusal": {
+       "code": "no_member_has_data_at_place",
+       "action": "fix",
+       "detail": "ILO has no figure for women aged 15 to 24 there.",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "All ages",
+         "edit": {
+          "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
+          "clear": [
+           "facets.age"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "index": 5,
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Nearest 0",
+        "sentence": "The nearest reading 0 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_c292347b07cb90d727f902257a6fb3fb"
+        }
+       },
+       {
+        "relation": "nearest",
+        "label": "Nearest 1",
+        "sentence": "The nearest reading 1 that has data.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_aa10858213e6fa773fc741ee1f2dfed9"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "Alternate reading",
+        "sentence": "The one other reading that has data.",
+        "reason": "only_alternate_has_data",
+        "dataset": {
+         "id": "spec_5f3ead87c088ae106f065298ab89527f"
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "status": "no_data",
+      "sentence": "Unemployment of women aged 15 to 24 in country 5, 2023, from ILO.",
+      "tokens": [
+       {
+        "kind": "entity",
+        "text": "Country 5",
+        "node": "country/C5"
+       }
+      ],
+      "refusal": {
+       "code": "no_member_has_data_at_place",
+       "action": "fix",
+       "detail": "ILO has no figure for women aged 15 to 24 there.",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "All ages",
+         "edit": {
+          "base": "spec_88a151985345cb47f811a56e28248cf3",
+          "clear": [
+           "facets.age"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "as_of": "2026-12-12"
+   }
+  }
+ ],
  "datasets": {
   "spec_66cf5513b37462be52e7fe7b1791b7a6": {
    "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
@@ -114,6 +1028,43 @@
       }
      }
     ]
+   }
+  },
+  "spec_041ab86fbaaa651aba7ce051f1b5d2af": {
+   "sentence": "Official development assistance from Germany to Kenya, 2022, cited.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_439725d4575e88fdf90be70851849f7d",
+   "versions": [
+    "cv_439725d4575e88fdf90be70851849f7d"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
    }
   },
   "spec_2a21fe6d592a19b7de898b50eb53c429": {
@@ -262,6 +1213,31 @@
     "csv",
     "parquet"
    ]
+  },
+  "cv_439725d4575e88fdf90be70851849f7d": {
+   "dataset": "spec_041ab86fbaaa651aba7ce051f1b5d2af",
+   "sentence": "Official development assistance from Germany to Kenya, 2022, cited.",
+   "points": {
+    "Germany to Kenya": [
+     [
+      "2022",
+      301250000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": true,
+   "files": [
+    "csv",
+    "parquet"
+   ],
+   "permanent": true
   },
   "cv_e99b9682395c0ac5747e13a2b7e6dc78": {
    "dataset": "spec_2a21fe6d592a19b7de898b50eb53c429",

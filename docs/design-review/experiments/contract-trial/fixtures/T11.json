@@ -52,22 +52,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -148,22 +133,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -197,22 +167,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_8cf792378470c4d526492b9fed44f6db",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -293,22 +248,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current per capita",
-        "edit": {
-         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -361,22 +301,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -497,22 +422,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -571,22 +481,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_8cf792378470c4d526492b9fed44f6db",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -707,22 +602,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current per capita",
-        "edit": {
-         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -775,22 +655,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -871,22 +736,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -920,22 +770,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "edit": {
-         "base": "spec_8cf792378470c4d526492b9fed44f6db",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -1016,22 +851,7 @@
           }
          }
         },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current per capita",
-        "edit": {
-         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        },
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+        "detail": "Read from the question's words."
        }
       ],
       "coverage": {
@@ -1083,22 +903,7 @@
         }
        }
       },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-     },
-     {
-      "code": "unit_default",
-      "about": "unit",
-      "value": "USD current",
-      "edit": {
-       "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
-       "set": {
-        "unit": {
-         "currency": "EUR",
-         "prices": "current"
-        }
-       }
-      },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+      "detail": "Read from the question's words."
      }
     ],
     "coverage": {
@@ -1193,22 +998,7 @@
         }
        }
       },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-     },
-     {
-      "code": "unit_default",
-      "about": "unit",
-      "value": "USD current",
-      "edit": {
-       "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
-       "set": {
-        "unit": {
-         "currency": "EUR",
-         "prices": "current"
-        }
-       }
-      },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+      "detail": "Read from the question's words."
      }
     ],
     "coverage": {
@@ -1250,22 +1040,7 @@
         }
        }
       },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-     },
-     {
-      "code": "unit_default",
-      "about": "unit",
-      "value": "USD current",
-      "edit": {
-       "base": "spec_8cf792378470c4d526492b9fed44f6db",
-       "set": {
-        "unit": {
-         "currency": "EUR",
-         "prices": "current"
-        }
-       }
-      },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+      "detail": "Read from the question's words."
      }
     ],
     "coverage": {
@@ -1360,22 +1135,7 @@
         }
        }
       },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
-     },
-     {
-      "code": "unit_default",
-      "about": "unit",
-      "value": "USD current per capita",
-      "edit": {
-       "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
-       "set": {
-        "unit": {
-         "currency": "EUR",
-         "prices": "current"
-        }
-       }
-      },
-      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+      "detail": "Read from the question's words."
      }
     ],
     "coverage": {

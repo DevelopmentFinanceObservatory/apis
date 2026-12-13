@@ -5,7 +5,10 @@ Run: /home/user/apis/.venv/bin/python make_conformance_fixture.py
 R01 holds four datasets, each for one case of 05 section 4 that the task worlds T01 to T16 do not
 reach: an edit that is applied for real (roles merge by key, `clear`), a rebuild that ends as a
 job whose `result` carries `requested`, `rows_changed` and `changed`, the same with the old
-digest unknown, and a version of 501 series.
+digest unknown, and a version of 501 series. It also holds a permanent version (a citation made it
+so) and three answers for the MCP page of an answer: one definite part with alternatives, open
+axes and a licence, one `no_data` part with `nearest` and `alternate` alternatives, and the six-part
+answer of 05 section 4 with alternatives of every relation in every part.
 """
 
 from __future__ import annotations
@@ -84,11 +87,176 @@ def rebuilt_dataset(name: str, old_points: dict | None) -> tuple[str, dict, dict
     return sid, dataset, {old: expired, new: current}
 
 
+def dataset_ref(name: str, *, href: bool = True) -> dict:
+    sid = ident("spec_", name)
+    return {"id": sid, "href": f"/v2/datasets/{sid}"} if href else {"id": sid}
+
+
+def alternatives_of(name: str, status: str, *, href: bool = True) -> list[dict]:
+    """The alternatives of a part, with more than one of a relation so the MCP page has a cut to
+    make. A definite part has `measure` and `related` readings and scope options on two axes, one of
+    them active on each. A `no_data` part has `nearest` and `alternate` readings (05 section 5).
+    `href` False names a dataset by its id alone, as the abridged examples of 05 do."""
+    if status == "no_data":
+        out: list[dict] = [
+            {
+                "relation": "nearest",
+                "label": f"Nearest {n}",
+                "sentence": f"The nearest reading {n} that has data.",
+                "axis": "window",
+                "dataset": dataset_ref(f"{name}/nearest{n}", href=href),
+            }
+            for n in range(2)
+        ]
+        out.append(
+            {
+                "relation": "alternate",
+                "label": "Alternate reading",
+                "sentence": "The one other reading that has data.",
+                "reason": "only_alternate_has_data",
+                "dataset": dataset_ref(f"{name}/alternate", href=href),
+            }
+        )
+        return out
+    out = [
+        {
+            "relation": "measure",
+            "label": f"Measure {n}",
+            "axis": "measure",
+            "about": "Another measure of the same subject, with its definition text.",
+            "dataset": dataset_ref(f"{name}/measure{n}", href=href),
+            "rows": 20 + n,
+            "rows_exact": True,
+        }
+        for n in range(3)
+    ]
+    out += [
+        {
+            "relation": "related",
+            "label": f"Related {n}",
+            "reason": "ODA measures",
+            "about": "A member of the same group of measures.",
+            "dataset": dataset_ref(f"{name}/related{n}", href=href),
+        }
+        for n in range(3)
+    ]
+    for axis, labels in (("unit", ("Current USD", "Constant USD", "Euros")), ("source", ("A", "B"))):
+        out += [
+            {
+                "relation": "scope",
+                "axis": axis,
+                "label": label,
+                "active": n == 0,
+                "available": True,
+                **(
+                    {}
+                    if n == 0
+                    else {
+                        "about": "The measure this source would serve.",
+                        "edit": {"base": ident("spec_", name), "set": {"unit": {"currency": "EUR"}}},
+                    }
+                ),
+            }
+            for n, label in enumerate(labels)
+        ]
+    return out
+
+
+def corpus_part(index: int, *, href: bool = False) -> dict:
+    """A part of the six-part answer: definite for the first three, `no_data` for the rest.
+    Datasets are named by id alone unless `href`, which keeps the six parts within the 6,000
+    characters of the MCP page. 05 asks for every relation in every part. A part of that kind has
+    about 1,100 characters on the page, so six of them do not fit 6,000."""
+    name = f"corpus/{index}"
+    status = "definite" if index < 3 else "no_data"
+    base = {
+        "index": index,
+        "alternatives": alternatives_of(name, status, href=href),
+        "alternatives_truncated": False,
+    }
+    if index < 3:
+        return {
+            **base,
+            "status": "definite",
+            "dataset": dataset_ref(name, href=href),
+            "sentence": f"Aid from Germany to country {index}, 2022, in current US dollars, "
+            "from OECD CRS.",
+            "licence": {"label": "OECD terms", "url": "https://www.oecd.org/terms"},
+            "open_axes": [
+                {
+                    "axis": "flow_type",
+                    "values": [{"value": "grants", "count": 12}, {"value": "loans", "count": 4}],
+                    "distinct": 2,
+                    "unstated": 1,
+                }
+            ],
+        }
+    return {
+        **base,
+        "status": "no_data",
+        "sentence": f"Unemployment of women aged 15 to 24 in country {index}, 2023, from ILO.",
+        "tokens": [{"kind": "entity", "text": f"Country {index}", "node": f"country/C{index}"}],
+        "refusal": {
+            "code": "no_member_has_data_at_place",
+            "action": "fix",
+            "detail": "ILO has no figure for women aged 15 to 24 there.",
+            "alternatives": [
+                {
+                    "relation": "edit",
+                    "label": "All ages",
+                    "edit": {"base": ident("spec_", name), "clear": ["facets.age"]},
+                }
+            ],
+        },
+    }
+
+
+def answers() -> list[dict]:
+    one = {**corpus_part(0, href=True), "alternatives": alternatives_of("one", "definite")}
+    nodata = {
+        **corpus_part(3, href=True),
+        "index": 0,
+        "alternatives": alternatives_of("nodata", "no_data"),
+    }
+    return [
+        {
+            "match": [["one part with alternatives"]],
+            "answer": {
+                "status": "definite",
+                "parts": [one],
+                "guides": ["dfo"],
+                "sentence": one["sentence"],
+                "as_of": "2026-12-12",
+            },
+        },
+        {
+            "match": [["no data part"]],
+            "answer": {
+                "status": "no_data",
+                "parts": [nodata],
+                "guides": ["dfo"],
+                "as_of": "2026-12-12",
+            },
+        },
+        {
+            "match": [["six parts"]],
+            "answer": {
+                "status": "mixed",
+                "parts": [corpus_part(i) for i in range(6)],
+                "guides": ["dfo"],
+                "as_of": "2026-12-12",
+            },
+        },
+    ]
+
+
 def build() -> dict:
     roles = ident("spec_", "roles")
     roles_cv = ident("cv_", "roles/version")
     big = ident("spec_", "big")
     big_cv = ident("cv_", "big/version")
+    cited = ident("spec_", "cited")
+    cited_cv = ident("cv_", "cited/version")
     datasets = {
         roles: {
             "sentence": "Official development assistance from Germany to Kenya, 2022, in current "
@@ -118,6 +286,14 @@ def build() -> dict:
                 ]
             },
         },
+        cited: {
+            "sentence": "Official development assistance from Germany to Kenya, 2022, cited.",
+            "definition": definition("country/DEU", "country/KEN"),
+            "newest": cited_cv,
+            "versions": [cited_cv],
+            "stale": False,
+            "request": {"kind": "stored"},
+        },
         big: {
             "sentence": "Aid from every DAC member to every recipient, 2021 to 2022.",
             "definition": definition("dc/g/DAC", "dc/g/ODA_Recipients"),
@@ -132,6 +308,13 @@ def build() -> dict:
             roles,
             datasets[roles]["sentence"],
             {"Germany to Kenya": [["2022", 301250000]]},
+        ),
+        cited_cv: version(
+            cited,
+            datasets[cited]["sentence"],
+            {"Germany to Kenya": [["2022", 301250000]]},
+            kept=True,
+            permanent=True,
         ),
         big_cv: version(
             big,
@@ -160,9 +343,11 @@ def build() -> dict:
             "roles_cv": roles_cv,
             "big": big,
             "big_cv": big_cv,
+            "cited": cited,
+            "cited_cv": cited_cv,
             **{f"{k}_{m}": v[m] for k, v in names.items() for m in v},
         },
-        "answers": [],
+        "answers": answers(),
         "datasets": datasets,
         "versions": versions,
     }

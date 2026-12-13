@@ -33,6 +33,13 @@
                 "separate": {
                   "type": "boolean"
                 },
+                "open_roles": {
+                  "type": "array",
+                  "description": "The roles left open, per part.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "entities": {
                   "type": "object",
                   "propertyNames": {
@@ -224,6 +231,14 @@
                     "null"
                   ]
                 }
+              },
+              "party_totals": {
+                "type": "string",
+                "enum": [
+                  "kept",
+                  "left_out"
+                ],
+                "description": "Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default for a new definition is an open owner decision (07-migration.md section 14), with left_out as the recommended start. An invalid value answers 400 request_invalid."
               }
             }
           },
@@ -487,7 +502,7 @@
                     "input",
                     "by"
                   ],
-                  "description": "One line per member of by, totalled over the other roles.",
+                  "description": "One line per member of by, totalled over the other roles. A role at a level rolls its codes up to that level, and a sum that cannot be rolled up refuses 422 rollup_not_summable.",
                   "properties": {
                     "as": {
                       "type": "string"
@@ -499,7 +514,59 @@
                       "type": "string"
                     },
                     "by": {
-                      "type": "string"
+                      "description": "Roles, or a role at a level of its code hierarchy, such as {\"role\":\"sector\",\"level\":1}.",
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "role",
+                            "level"
+                          ],
+                          "properties": {
+                            "role": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "description": "A level of the role's code hierarchy."
+                            }
+                          }
+                        },
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "role",
+                                  "level"
+                                ],
+                                "properties": {
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "level": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "A level of the role's code hierarchy."
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -696,7 +763,7 @@
                     "input",
                     "where"
                   ],
-                  "description": "The rows of input that meet where.",
+                  "description": "The rows of input that meet where. in keeps the listed codes.",
                   "properties": {
                     "as": {
                       "type": "string"
@@ -708,7 +775,59 @@
                       "type": "string"
                     },
                     "where": {
-                      "type": "object"
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "column",
+                            "comparison",
+                            "value"
+                          ],
+                          "properties": {
+                            "column": {
+                              "type": "string"
+                            },
+                            "comparison": {
+                              "type": "string",
+                              "enum": [
+                                ">",
+                                ">=",
+                                "<",
+                                "<=",
+                                "=",
+                                "!="
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "column",
+                            "in"
+                          ],
+                          "properties": {
+                            "column": {
+                              "type": "string"
+                            },
+                            "in": {
+                              "type": "array",
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   }
                 }
@@ -780,6 +899,14 @@
             },
             "description": "Component ids, for a page."
           },
+          "cite": {
+            "type": "boolean",
+            "description": "On a source component with a version: make it a citation, which makes its version permanent. Needs a signed-in caller."
+          },
+          "fix": {
+            "const": true,
+            "description": "With component: turn a live component into a fixed one on the version it draws."
+          },
           "component": {
             "type": "string",
             "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -799,6 +926,9 @@
             "revision"
           ],
           "revision": [
+            "component"
+          ],
+          "fix": [
             "component"
           ]
         },
@@ -851,6 +981,29 @@
                 "required": [
                   "dataset"
                 ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "cite": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "cite"
+                ]
+              },
+              "then": {
+                "required": [
+                  "dataset",
+                  "version"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "source"
+                  }
+                }
               }
             }
           ]

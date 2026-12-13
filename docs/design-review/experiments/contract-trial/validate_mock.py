@@ -97,6 +97,8 @@ def check_http(record: dict) -> list[str]:
                 f"{record['method']} {path} {status}: Cache-Control {headers.get('cache-control')!r}, "
                 f"declared {const!r}"
             )
+    if "x-dfo-commit" in response.get("headers", {}) and "x-dfo-commit" not in headers:
+        errors.append(f"{record['method']} {path} {status}: no x-dfo-commit header")
     if "body" not in record:
         return errors
     media = headers.get("content-type", "").split(";")[0]

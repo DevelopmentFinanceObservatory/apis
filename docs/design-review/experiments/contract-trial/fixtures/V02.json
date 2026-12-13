@@ -112,27 +112,30 @@
       "label": "Kenya",
       "coverage": {
        "from": 1960,
-       "to": 2023,
-       "rows": 64
-      }
+       "to": 2023
+      },
+      "rows": 64,
+      "rows_exact": true
      },
      {
       "id": "country/UGA",
       "label": "Uganda",
       "coverage": {
        "from": 1962,
-       "to": 2023,
-       "rows": 62
-      }
+       "to": 2023
+      },
+      "rows": 62,
+      "rows_exact": true
      },
      {
       "id": "country/TZA",
       "label": "Tanzania",
       "coverage": {
        "from": 1961,
-       "to": 2023,
-       "rows": 63
-      }
+       "to": 2023
+      },
+      "rows": 63,
+      "rows_exact": true
      }
     ],
     "unit": [

@@ -283,17 +283,23 @@ DE_KE_DATASET = dataset(
             {
                 "id": "country/KEN",
                 "label": "Kenya",
-                "coverage": {"from": 1960, "to": 2023, "rows": 64},
+                "coverage": {"from": 1960, "to": 2023},
+                "rows": 64,
+                "rows_exact": True,
             },
             {
                 "id": "country/UGA",
                 "label": "Uganda",
-                "coverage": {"from": 1962, "to": 2023, "rows": 62},
+                "coverage": {"from": 1962, "to": 2023},
+                "rows": 62,
+                "rows_exact": True,
             },
             {
                 "id": "country/TZA",
                 "label": "Tanzania",
-                "coverage": {"from": 1961, "to": 2023, "rows": 63},
+                "coverage": {"from": 1961, "to": 2023},
+                "rows": 63,
+                "rows_exact": True,
             },
         ],
         "unit": [
@@ -862,7 +868,11 @@ task(
             source="World Bank IDS",
             built_at=datetime(2026, 12, 10, 6, 0),
             warnings=[
-                {"code": "not_refreshed", "detail": "Not checked for newer data since 2026-12-11."}
+                {
+                    "code": "not_refreshed",
+                    "severity": "warn",
+                    "detail": "Not checked for newer data since 2026-12-11.",
+                }
             ],
         )
     },
@@ -879,8 +889,13 @@ CHANNEL_S = (
     "Aid from Germany to Kenya by channel of delivery, 2022, in current US dollars, from OECD CRS."
 )
 GENDER_ALTS = [
-    {"label": "By sector", "edit": {"base": DE_KE, "set": {"open_roles": ["sector"]}}},
     {
+        "relation": "edit",
+        "label": "By sector",
+        "edit": {"base": DE_KE, "set": {"open_roles": ["sector"]}},
+    },
+    {
+        "relation": "edit",
         "label": "By channel of delivery",
         "edit": {"base": DE_KE, "set": {"open_roles": ["channel"]}},
     },
@@ -1026,6 +1041,7 @@ GNI_CV = cv("deu-gni-2022-v", "3f80")
 GNI_S = "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI."
 GNI_ALTS = [
     {
+        "relation": "edit",
         "label": "Gross national income of Germany, 2022",
         "ask": {"question": "Gross national income of Germany in 2022"},
     }
@@ -1416,10 +1432,7 @@ T11_TOPICS = [
         (49.0, 82.0),
     ),
 ]
-T11_ANS_DETAIL = (
-    "Read from the question's words. Change it with the edit if the user meant something else; the change "
-    "builds a new dataset."
-)
+T11_ANS_DETAIL = "Read from the question's words."
 t11_parts, t11_part_answers, t11_datasets, t11_versions, t11_ids = [], [], {}, {}, {}
 for i, (key, words, status, body, unit, source, ends) in enumerate(T11_TOPICS):
     if status == "definite":
@@ -1436,14 +1449,6 @@ for i, (key, words, status, body, unit, source, ends) in enumerate(T11_TOPICS):
                     "years",
                     "2010 to the latest year with data",
                     {"window": {"kind": "range", "from": 2010, "to": None}},
-                    T11_ANS_DETAIL,
-                ),
-                assumption(
-                    sid,
-                    "unit_default",
-                    "unit",
-                    unit,
-                    {"unit": {"currency": "EUR", "prices": "current"}},
                     T11_ANS_DETAIL,
                 ),
             ],
@@ -1938,14 +1943,134 @@ KE_UG_DEF = {
     "roles": {"provider": ["country/DEU"], "recipient": ["country/KEN", "country/UGA"]},
 }
 sector_points = {k: [["2022", v]] for k, v in SECTORS.items()}
+
+# Journey (a): the definite part of 05 section 5 with alternatives of three relations, open axes
+# and a licence, and journey (i): a no_data part with the reading DFO elected, its refusal's
+# edit and the `nearest` and `alternate` readings that have data.
+COMMITMENTS = spec("de-ke-commitments-2022", "7a10")
+GRANT_EQUIV = spec("de-ke-grant-equivalent-2022", "19d4")
+TUV_BASE, TUV_2016, TUV_ALL_AGES = (
+    spec("tuvalu-unemployment-f1524-2023", "6d20"),
+    spec("tuvalu-unemployment-f1524-2016", "6d21"),
+    spec("tuvalu-unemployment-f15plus-2023", "6d22"),
+)
+SECTOR_PART = {
+    **definite(
+        AID_SECTOR,
+        SECTOR_J_S,
+        warnings=[
+            {
+                "code": "binding_folded",
+                "severity": "info",
+                "detail": "The sector you named is one code in this source.",
+            }
+        ],
+    ),
+    "licence": {
+        "label": "OECD terms and conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html",
+    },
+    "open_axes": [
+        {
+            "axis": "flow_type",
+            "values": [{"value": "grants", "count": 12}, {"value": "loans", "count": 4}],
+            "distinct": 2,
+            "unstated": 1,
+        }
+    ],
+    "alternatives": [
+        {
+            "relation": "measure",
+            "label": "Commitments",
+            "axis": "measure",
+            "about": "Official development assistance committed in the year.",
+            "dataset": ref(COMMITMENTS),
+            "rows": 38,
+            "rows_exact": True,
+        },
+        {
+            "relation": "related",
+            "label": "Grant equivalent of ODA",
+            "reason": "ODA measures",
+            "dataset": ref(GRANT_EQUIV),
+        },
+        {
+            "relation": "scope",
+            "axis": "unit",
+            "label": "Current US dollars",
+            "active": True,
+            "available": True,
+        },
+        {
+            "relation": "scope",
+            "axis": "unit",
+            "label": "Constant 2022 US dollars",
+            "active": False,
+            "available": True,
+            "edit": {
+                "base": AID_SECTOR,
+                "set": {"unit": {"currency": "USD", "prices": "constant", "base_year": 2022}},
+            },
+        },
+        {
+            "relation": "scope",
+            "axis": "source",
+            "label": "OECD DAC2a",
+            "node": "dc/s/OECD_DAC2a",
+            "active": False,
+            "available": False,
+            "reason": "role_not_published",
+        },
+    ],
+    "alternatives_truncated": False,
+}
+TUV_S = "Unemployment rate of women aged 15 to 24 in Tuvalu, 2023, from ILO."
+TUV_ANSWER = answer(
+    [
+        {
+            "index": 0,
+            "status": "no_data",
+            "sentence": TUV_S,
+            "tokens": [{"kind": "entity", "text": "Tuvalu", "node": "country/TUV"}],
+            "refusal": {
+                "code": "no_member_has_data_at_place",
+                "action": "fix",
+                "detail": "ILO has no figure for women aged 15 to 24 in Tuvalu.",
+                "alternatives": [
+                    {
+                        "relation": "edit",
+                        "label": "All ages",
+                        "edit": {"base": TUV_BASE, "clear": ["facets.age"]},
+                    }
+                ],
+            },
+            "alternatives": [
+                {
+                    "relation": "nearest",
+                    "label": "Tuvalu, 2016",
+                    "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2016, from ILO.",
+                    "axis": "window",
+                    "dataset": ref(TUV_2016),
+                },
+                {
+                    "relation": "alternate",
+                    "label": "Women aged 15 and over",
+                    "sentence": "Unemployment rate of women aged 15 and over in Tuvalu, 2023, from ILO.",
+                    "reason": "only_alternate_has_data",
+                    "dataset": ref(TUV_ALL_AGES),
+                },
+            ],
+            "alternatives_truncated": False,
+        }
+    ],
+    ["dfo", "ilo"],
+)
 task(
     "J",
     "Journeys (a) to (i) of 05 section 6 and the quickstart of section 3.",
     answers=[
-        {
-            "match": [["sector"]],
-            "answer": answer([definite(AID_SECTOR, SECTOR_J_S)], ["dfo", "oecd-dac"]),
-        },
+        {"match": [["sector"]], "answer": answer([SECTOR_PART], ["dfo", "oecd-dac"])},
+        {"match": [["tuvalu"]], "answer": TUV_ANSWER},
         {"match": [["mortality"]], "answer": CHAD_ANSWER},
         {"match": [["congo"]], "answer": CONGO_ANSWER},
         {"match": [["new build"]], "answer": answer([definite(FRESH201, DE_KE_SENTENCE)], ["dfo"])},
@@ -1986,6 +2111,7 @@ task(
                 "pointer": "/set/open_roles",
                 "alternatives": [
                     {
+                        "relation": "edit",
                         "label": "By channel of delivery",
                         "edit": {"base": AID_SECTOR, "set": {"open_roles": ["channel"]}},
                     }
@@ -2022,17 +2148,26 @@ task(
                     {
                         "id": "country/KEN",
                         "label": "Kenya",
-                        "coverage": {"from": 1995, "to": 2023, "rows": 2911},
+                        "coverage": {"from": 1995, "to": 2023},
+                        "rows": 2911,
+                        "rows_exact": True,
+                        "parent": "africa",
                     },
                     {
                         "id": "country/UGA",
                         "label": "Uganda",
-                        "coverage": {"from": 1995, "to": 2023, "rows": 2740},
+                        "coverage": {"from": 1995, "to": 2023},
+                        "rows": 2740,
+                        "rows_exact": True,
+                        "parent": "africa",
                     },
                     {
                         "id": "country/TZA",
                         "label": "Tanzania",
-                        "coverage": {"from": 1995, "to": 2023, "rows": 2802},
+                        "coverage": {"from": 1995, "to": 2023},
+                        "rows": 2802,
+                        "rows_exact": True,
+                        "parent": "africa",
                     },
                 ]
             },
@@ -2046,6 +2181,29 @@ task(
             members=[("country/KEN", "Kenya"), ("country/UGA", "Uganda")],
         ),
         KE_ONLY: dataset(KE_ONLY, SECTOR_J_S, CRS_DEF, AID_SECTOR_CV),
+        # named by the alternatives of the answers above, stored with no version yet
+        COMMITMENTS: dataset(
+            COMMITMENTS, "Commitments from Germany to Kenya by sector, 2022.", CRS_DEF, None
+        ),
+        GRANT_EQUIV: dataset(
+            GRANT_EQUIV, "Grant equivalent of ODA from Germany to Kenya, 2022.", CRS_DEF, None
+        ),
+        TUV_BASE: dataset(
+            TUV_BASE,
+            TUV_S,
+            definition(
+                shape={"variable": "dc/Unemployment_f1524"},
+                roles={"place": ["country/TUV"]},
+                facets={"age": "Y15-24"},
+            ),
+            None,
+        ),
+        TUV_2016: dataset(
+            TUV_2016, TUV_S.replace("2023", "2016"), CRS_DEF, None
+        ),
+        TUV_ALL_AGES: dataset(
+            TUV_ALL_AGES, TUV_S.replace("15 to 24", "15 and over"), CRS_DEF, None
+        ),
         BIG: dataset(
             BIG,
             J_BIG_S,

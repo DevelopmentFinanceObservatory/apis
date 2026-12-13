@@ -18,7 +18,92 @@
        "id": "spec_8e41cf77043d2b254953b901440be1dc",
        "href": "/v2/datasets/spec_8e41cf77043d2b254953b901440be1dc"
       },
-      "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS."
+      "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
+      "warnings": [
+       {
+        "code": "binding_folded",
+        "severity": "info",
+        "detail": "The sector you named is one code in this source."
+       }
+      ],
+      "licence": {
+       "label": "OECD terms and conditions",
+       "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "open_axes": [
+       {
+        "axis": "flow_type",
+        "values": [
+         {
+          "value": "grants",
+          "count": 12
+         },
+         {
+          "value": "loans",
+          "count": 4
+         }
+        ],
+        "distinct": 2,
+        "unstated": 1
+       }
+      ],
+      "alternatives": [
+       {
+        "relation": "measure",
+        "label": "Commitments",
+        "axis": "measure",
+        "about": "Official development assistance committed in the year.",
+        "dataset": {
+         "id": "spec_7a10aa0589b85f334954843ce7cb4a68",
+         "href": "/v2/datasets/spec_7a10aa0589b85f334954843ce7cb4a68"
+        },
+        "rows": 38,
+        "rows_exact": true
+       },
+       {
+        "relation": "related",
+        "label": "Grant equivalent of ODA",
+        "reason": "ODA measures",
+        "dataset": {
+         "id": "spec_19d4d1921abe76f7945cf193d1de4c6c",
+         "href": "/v2/datasets/spec_19d4d1921abe76f7945cf193d1de4c6c"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Current US dollars",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant 2022 US dollars",
+        "active": false,
+        "available": true,
+        "edit": {
+         "base": "spec_8e41cf77043d2b254953b901440be1dc",
+         "set": {
+          "unit": {
+           "currency": "USD",
+           "prices": "constant",
+           "base_year": 2022
+          }
+         }
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "OECD DAC2a",
+        "node": "dc/s/OECD_DAC2a",
+        "active": false,
+        "available": false,
+        "reason": "role_not_published"
+       }
+      ],
+      "alternatives_truncated": false
      }
     ],
     "guides": [
@@ -32,6 +117,75 @@
       "method": "POST",
       "href": "/v2/datasets/spec_8e41cf77043d2b254953b901440be1dc/versions"
      }
+    ],
+    "as_of": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "tuvalu"
+    ]
+   ],
+   "answer": {
+    "status": "no_data",
+    "parts": [
+     {
+      "index": 0,
+      "status": "no_data",
+      "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2023, from ILO.",
+      "tokens": [
+       {
+        "kind": "entity",
+        "text": "Tuvalu",
+        "node": "country/TUV"
+       }
+      ],
+      "refusal": {
+       "code": "no_member_has_data_at_place",
+       "action": "fix",
+       "detail": "ILO has no figure for women aged 15 to 24 in Tuvalu.",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "All ages",
+         "edit": {
+          "base": "spec_6d201658c3b50a9bdbfd2b441232eec2",
+          "clear": [
+           "facets.age"
+          ]
+         }
+        }
+       ]
+      },
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Tuvalu, 2016",
+        "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2016, from ILO.",
+        "axis": "window",
+        "dataset": {
+         "id": "spec_6d21936183bff8e3000bbb3c761b82c0",
+         "href": "/v2/datasets/spec_6d21936183bff8e3000bbb3c761b82c0"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "Women aged 15 and over",
+        "sentence": "Unemployment rate of women aged 15 and over in Tuvalu, 2023, from ILO.",
+        "reason": "only_alternate_has_data",
+        "dataset": {
+         "id": "spec_6d22aa2f48f3dacc0b4d1881b5b8ecc5",
+         "href": "/v2/datasets/spec_6d22aa2f48f3dacc0b4d1881b5b8ecc5"
+        }
+       }
+      ],
+      "alternatives_truncated": false
+     }
+    ],
+    "guides": [
+     "dfo",
+     "ilo"
     ],
     "as_of": "2026-12-12"
    }
@@ -273,6 +427,7 @@
     "pointer": "/set/open_roles",
     "alternatives": [
      {
+      "relation": "edit",
       "label": "By channel of delivery",
       "edit": {
        "base": "spec_8e41cf77043d2b254953b901440be1dc",
@@ -344,27 +499,30 @@
       "label": "Kenya",
       "coverage": {
        "from": 1960,
-       "to": 2023,
-       "rows": 64
-      }
+       "to": 2023
+      },
+      "rows": 64,
+      "rows_exact": true
      },
      {
       "id": "country/UGA",
       "label": "Uganda",
       "coverage": {
        "from": 1962,
-       "to": 2023,
-       "rows": 62
-      }
+       "to": 2023
+      },
+      "rows": 62,
+      "rows_exact": true
      },
      {
       "id": "country/TZA",
       "label": "Tanzania",
       "coverage": {
        "from": 1961,
-       "to": 2023,
-       "rows": 63
-      }
+       "to": 2023
+      },
+      "rows": 63,
+      "rows_exact": true
      }
     ],
     "unit": [
@@ -493,27 +651,33 @@
       "label": "Kenya",
       "coverage": {
        "from": 1995,
-       "to": 2023,
-       "rows": 2911
-      }
+       "to": 2023
+      },
+      "rows": 2911,
+      "rows_exact": true,
+      "parent": "africa"
      },
      {
       "id": "country/UGA",
       "label": "Uganda",
       "coverage": {
        "from": 1995,
-       "to": 2023,
-       "rows": 2740
-      }
+       "to": 2023
+      },
+      "rows": 2740,
+      "rows_exact": true,
+      "parent": "africa"
      },
      {
       "id": "country/TZA",
       "label": "Tanzania",
       "coverage": {
        "from": 1995,
-       "to": 2023,
-       "rows": 2802
-      }
+       "to": 2023
+      },
+      "rows": 2802,
+      "rows_exact": true,
+      "parent": "africa"
      }
     ]
    }
@@ -608,6 +772,181 @@
    "versions": [
     "cv_6a90626c68953315010257f772728ee3"
    ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_7a10aa0589b85f334954843ce7cb4a68": {
+   "sentence": "Commitments from Germany to Kenya by sector, 2022.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "sector"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_19d4d1921abe76f7945cf193d1de4c6c": {
+   "sentence": "Grant equivalent of ODA from Germany to Kenya, 2022.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "sector"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_6d201658c3b50a9bdbfd2b441232eec2": {
+   "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2023, from ILO.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "variable": "dc/Unemployment_f1524"
+    },
+    "roles": {
+     "place": [
+      "country/TUV"
+     ]
+    },
+    "facets": {
+     "age": "Y15-24"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_6d21936183bff8e3000bbb3c761b82c0": {
+   "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2016, from ILO.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "sector"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_6d22aa2f48f3dacc0b4d1881b5b8ecc5": {
+   "sentence": "Unemployment rate of women aged 15 and over in Tuvalu, 2023, from ILO.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "sector"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
    "stale": false,
    "request": {
     "kind": "stored"

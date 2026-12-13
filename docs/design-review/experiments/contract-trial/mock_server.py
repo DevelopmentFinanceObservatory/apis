@@ -54,6 +54,7 @@ SCHEMA_REGISTRY = Registry().with_resource(
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
 )
 RELEASE = "rel-20261212-004"
+COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (05 section 7)
 NOW = datetime(2026, 12, 12, 12, 0, 0)
 FRESH_BUILD = timedelta(hours=1)
 CACHE = {
@@ -164,6 +165,7 @@ class World:
     derived: dict = field(default_factory=dict)
     derived_versions: dict = field(default_factory=dict)
     components: dict = field(default_factory=dict)
+    cited: set = field(default_factory=set)
     component_seq: int = 0
     conflicted: bool = False
     answer_times: deque = field(default_factory=deque)
@@ -233,6 +235,7 @@ class Ctx:
             "Trace-Id": self.trace_id,
             "X-Robots-Tag": "noindex",
             "Server-Timing": "total;dur=1",
+            "x-dfo-commit": COMMIT,
         }
         for k, v in (extra or {}).items():
             out[k] = (
@@ -494,27 +497,35 @@ def with_retention(world: World, vid: str, entry: dict, body: dict) -> dict:
         files[fmt] = {**f, "state": "pending" if pending else "stored"}
         if pending:
             files[fmt]["ready_in"] = 20
-    return {**body, "files": files, "kept": ref["kept"], "expires_at": ref["expires_at"]}
+    retention = {k: ref[k] for k in ("kept", "permanent", "expires_at") if k in ref}
+    return {**body, "files": files, **retention}
 
 
 def version_ref(world: World, vid: str, entry: dict) -> dict:
     ds = world.dataset(entry["dataset"]) or {}
     is_newest = newest_of(world, entry["dataset"]) == vid
-    return {
+    holders = [
+        c
+        for c in world.components.values()
+        if c.get("owner")
+        and c["revs"][-1].get("drawn_on", {}).get("version") == vid
+        and not c.get("withdrawn")
+    ]
+    # A citation makes a version permanent, and it stays when the citation is withdrawn.
+    permanent = entry.get("permanent", False) or vid in world.cited
+    out = {
         "version": vid,
         "built_at": entry["built_at"],
         "release": RELEASE,
         "stale": bool(ds.get("stale")) and is_newest,
-        "kept": entry.get("kept", False)
-        or any(
-            c.get("owner")
-            and c["revs"][-1].get("drawn_on", {}).get("version") == vid
-            and not c.get("withdrawn")
-            for c in world.components.values()
-        ),
+        "kept": entry.get("kept", False) or permanent or bool(holders),
+        "permanent": permanent,
         "expires_at": entry["expires_at"],
         "href": f"/v2/datasets/{entry['dataset']}/versions/{vid}",
     }
+    if permanent:
+        del out["expires_at"]
+    return out
 
 
 def newest_of(world: World, sid: str) -> str | None:
@@ -570,23 +581,30 @@ def answer_status(parts: list[dict]) -> str:
     return statuses.pop() if len(statuses) == 1 else "mixed"
 
 
-def answer_response(ctx: Ctx, body: dict) -> Response:
+STUDIO_OFFER = {"mode": "offer", "probability": 0.41}
+
+
+def answer_response(ctx: Ctx, body: dict, *, route: bool = False) -> Response:
+    """The answer, buffered or as the five-event stream. `route` is the request's `"route": true`,
+    which adds the Studio offer to the answer and to the `interpretation` event."""
     if body["status"] != "declined" and body["status"] != answer_status(body["parts"]):
         raise ValueError(f"answer status {body['status']!r} does not follow its parts")
+    if route:
+        body = {**body, "route": STUDIO_OFFER}
     if "text/event-stream" not in ctx.request.headers.get("accept", ""):
         return ctx.json(body)
     body = ctx.rewrite(body)
+    interpretation: dict = {
+        "parts": [
+            {"index": p["index"], "question": p.get("question", body["question"])}
+            for p in body["parts"]
+        ]
+    }
+    if route:
+        interpretation["route"] = STUDIO_OFFER
     events = [
         ("accepted", {"release": RELEASE, "trace_id": ctx.trace_id}),
-        (
-            "interpretation",
-            {
-                "parts": [
-                    {"index": p["index"], "question": p.get("question", body["question"])}
-                    for p in body["parts"]
-                ]
-            },
-        ),
+        ("interpretation", interpretation),
     ]
     events += [("part", p) for p in body["parts"]]
     events.append(("result", body))
@@ -627,6 +645,7 @@ def post_answers(ctx: Ctx) -> Response:
                         "question": data["text"],
                         **copy.deepcopy(entry["answer"]),
                     },
+                    route=bool(data.get("route")),
                 )
         return ctx.miss(f"no text edit of {data['base']} matches {data['text']!r}")
     if limited := rate_limit(ctx):
@@ -634,7 +653,7 @@ def post_answers(ctx: Ctx) -> Response:
     if "question" in data:
         body = answer_for(ctx, data["question"])
         return (
-            answer_response(ctx, body)
+            answer_response(ctx, body, route=bool(data.get("route")))
             if body
             else ctx.miss(f"no answer matches question={data['question']!r}")
         )
@@ -667,7 +686,7 @@ def post_answers(ctx: Ctx) -> Response:
                 "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
             }
         ]
-    return answer_response(ctx, body)
+    return answer_response(ctx, body, route=bool(data.get("route")))
 
 
 # ------------------------------------------------------------------ datasets
@@ -1494,6 +1513,12 @@ def post_components(ctx: Ctx) -> Response:
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
     owner = "user_trial" if ctx.token else None
+    if data.get("cite") and not owner:
+        return ctx.problem(
+            "request_invalid",
+            "A citation needs a signed-in caller's token or key.",
+            pointer="/cite",
+        )
     key = canonical({"owner": owner, "body": data})
     for component in ctx.world.components.values():
         if component["key"] == key and not component.get("withdrawn"):
@@ -1517,7 +1542,9 @@ def post_components(ctx: Ctx) -> Response:
         "id": cid,
         "kind": data["kind"],
         "revision": 1,
-        **{k: data[k] for k in ("title", "text", "source", "select", "items") if k in data},
+        **{
+            k: data[k] for k in ("title", "text", "source", "select", "items", "cite") if k in data
+        },
         **drawn,
         "published": data.get("published", True),
         "listed": False,
@@ -1528,6 +1555,7 @@ def post_components(ctx: Ctx) -> Response:
         body["warnings"] = [
             {
                 "code": "not_kept",
+                "severity": "warn",
                 "detail": (
                     f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
                     f"{expires[:10]}. A signed-in caller's component keeps it."
@@ -1537,6 +1565,8 @@ def post_components(ctx: Ctx) -> Response:
         ]
     component = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
     ctx.world.components[cid] = component
+    if data.get("cite"):
+        ctx.world.cited.add(drawn["drawn_on"]["version"])
     if not owner:
         ctx.world.components_today += 1
     response = ctx.json(
@@ -1637,6 +1667,9 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             pointer=pointer,
         )
     body = copy.deepcopy(component["revs"][-1])
+    if data.pop("fix", None) and body.get("source") and body.get("drawn_on"):
+        # A live component becomes a fixed one on the version it draws.
+        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
     for k, v in data.items():
         if v is None:
             body.pop(k, None)
@@ -1650,6 +1683,14 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         body.update(drawn)
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
+    if body.get("cite"):
+        if "version" not in body["source"] or body.get("published") is False:
+            return ctx.problem(
+                "request_invalid",
+                "A citation is a fixed, published source component.",
+                pointer="/cite",
+            )
+        ctx.world.cited.add(body["drawn_on"]["version"])
     component["revs"].append(body)
     component["revision"] = body["revision"]
     return ctx.json(component_view(component), etag=f'"r{component["revision"]}"')

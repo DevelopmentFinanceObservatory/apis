@@ -23,86 +23,46 @@
   "unsupported": 3,
   "out_of_scope": 13
  },
- "no_loss": 36,
- "no_loss_share": 0.038,
- "no_loss_share_if_small_members_added": 0.73,
+ "no_loss": 649,
+ "no_loss_share": 0.685,
+ "no_loss_share_if_small_members_added": 0.906,
  "envelopes_losing_each_gap_field": {
-  "SentenceToken.segment": 0.955,
-  "SentenceToken.binding_ref": 0.428,
-  "DownloadFacts.rows_exact": 0.326,
-  "Shape.member_digest": 0.301,
-  "ResolvedStatVars.member_count_exact": 0.252,
   "ResolvedFacet.account": 0.203,
-  "Departure.text": 0.153,
-  "Warning.params": 0.101,
-  "Assumption.text": 0.1,
   "NoData.elected_count": 0.067,
-  "Warning.spec_id": 0.061,
   "EntityGroup.total": 0.059,
-  "Operation.verb": 0.046,
-  "DefinitePart.operations": 0.046,
-  "Operation.phrase": 0.046,
   "ResolvedStatVars.sums_components": 0.045,
-  "ParsedPart.operations": 0.043,
-  "Slot.expansion": 0.042,
   "Expansion.added": 0.042,
+  "Slot.expansion": 0.042,
   "SourceMention.polarity": 0.035,
   "SourceCode.code": 0.031,
   "ResolvedStatVars.source_codes": 0.031,
   "SourceCode.exact": 0.027,
-  "Operation.over": 0.025,
-  "CandidatesPart.reading_assumptions": 0.011,
   "ResolvedFacet.selection": 0.01,
   "ResolvedStatVars.splices_components": 0.01,
-  "Operation.target_year": 0.006,
   "EntityGroup.sum_differs": 0.002
  },
- "no_gap_field_share": 0.04,
- "no_loss_share_excluding_offline": 0.014,
+ "no_gap_field_share": 0.691,
+ "no_loss_share_excluding_offline": 0.247,
  "issues": {
-  "departure display text": {
-   "envelopes": 145,
-   "example": "corpus/dataset-top-donors-imputed-aid-kenya (departures[].text)"
-  },
-  "warning params": {
-   "envelopes": 136,
-   "example": "corpus/crs-net-oda-kenya (bilateral_reading_unavailable)"
-  },
-  "assumption display text": {
-   "envelopes": 95,
-   "example": "corpus/carbon-emissions-per-capita (assumptions[].text)"
-  },
   "no_data elected count": {
    "envelopes": 63,
    "example": "corpus/agricultural-land-kenya (no_observations)"
   },
-  "part asks a computation": {
-   "envelopes": 44,
-   "example": "corpus/dataset-top-donors-imputed-aid-kenya (rank)"
+  "group facts": {
+   "envelopes": 58,
+   "example": "ai/evals/src/evals/planner_entry/cases/aggregate/aggregate-average-oda-kenya/recording.json#.searches[0].envelope (left_out, sum_differs or total)"
   },
   "publisher series codes": {
    "envelopes": 28,
    "example": "ai/evals/src/evals/planner_entry/cases/aggregate/aggregate-cumulative-debt-flows-china-kenya/answers/a6d28f1bcbb9ef4d.json#.answer.meta.org.one.dfo/search_envelope (stat_vars.source_codes)"
   },
-  "alternative is a new question, no base": {
-   "envelopes": 12,
-   "example": "corpus/ent-congo-ambiguous (entity_ambiguous)"
-  },
   "name ambiguity without datasets": {
-   "envelopes": 11,
-   "example": "corpus/ent-congo-ambiguous (entity_ambiguous)"
-  },
-  "per-candidate assumptions": {
-   "envelopes": 10,
-   "example": "corpus/cand-r3 (reading_assumptions)"
+   "envelopes": 3,
+   "example": "sdk/python/tests/data/probe-resubmit-restatement.json# (entity_ambiguous)"
   },
   "candidates share a sentence": {
    "envelopes": 2,
    "example": "corpus/cand-r3 (2)"
-  },
-  "group facts": {
-   "envelopes": 2,
-   "example": "ai/evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2020-2024/recording.json#.searches[0].envelope (left_out or sum_differs)"
   },
   "definite part without a sentence": {
    "envelopes": 2,
@@ -111,79 +71,27 @@
  },
  "gap_fields_present": [
   [
-   "SentenceToken.segment",
-   904
-  ],
-  [
-   "SentenceToken.binding_ref",
-   405
-  ],
-  [
-   "DownloadFacts.rows_exact",
-   309
-  ],
-  [
-   "Shape.member_digest",
-   285
-  ],
-  [
-   "ResolvedStatVars.member_count_exact",
-   239
-  ],
-  [
    "ResolvedFacet.account",
    192
-  ],
-  [
-   "Departure.text",
-   145
-  ],
-  [
-   "Warning.params",
-   96
-  ],
-  [
-   "Assumption.text",
-   95
   ],
   [
    "NoData.elected_count",
    63
   ],
   [
-   "Warning.spec_id",
-   58
-  ],
-  [
    "EntityGroup.total",
    56
-  ],
-  [
-   "Operation.verb",
-   44
-  ],
-  [
-   "DefinitePart.operations",
-   44
-  ],
-  [
-   "Operation.phrase",
-   44
   ],
   [
    "ResolvedStatVars.sums_components",
    43
   ],
   [
-   "ParsedPart.operations",
-   41
-  ],
-  [
-   "Slot.expansion",
+   "Expansion.added",
    40
   ],
   [
-   "Expansion.added",
+   "Slot.expansion",
    40
   ],
   [
@@ -203,14 +111,6 @@
    26
   ],
   [
-   "Operation.over",
-   24
-  ],
-  [
-   "CandidatesPart.reading_assumptions",
-   10
-  ],
-  [
    "ResolvedFacet.selection",
    9
   ],
@@ -219,267 +119,27 @@
    9
   ],
   [
-   "Operation.target_year",
-   6
-  ],
-  [
    "EntityGroup.sum_differs",
    2
   ]
  ],
  "dropped_fields_present": [
   [
-   "Warning.severity",
-   830
-  ],
-  [
    "ResolvedSpec.confidence",
    406
   ],
   [
-   "SlotOption.value",
-   405
-  ],
-  [
-   "ResolvedSpec.slot_options",
-   392
-  ],
-  [
-   "ResolvedSpec.inapplicable_slots",
-   327
-  ],
-  [
-   "ResolvedSpec.facet_options",
-   321
-  ],
-  [
-   "FacetOptions.options",
-   321
-  ],
-  [
-   "FacetOptions.axis",
-   321
-  ],
-  [
-   "DownloadFacts.licence",
-   272
-  ],
-  [
-   "DownloadLicence.label",
-   272
-  ],
-  [
-   "SlotOption.relation",
-   221
-  ],
-  [
-   "SlotOption.parent",
-   220
-  ],
-  [
-   "SlotOption.served_rows",
-   220
-  ],
-  [
-   "SlotOption.served_rows_exact",
-   214
-  ],
-  [
-   "PartSource.kind",
-   168
-  ],
-  [
-   "SpecAlternativeMeasure.axis",
-   122
-  ],
-  [
-   "ResolvedSpec.alternative_measures",
-   122
-  ],
-  [
-   "SpecAlternativeMeasure.served_rows",
-   122
-  ],
-  [
-   "SpecAlternativeMeasure.definition",
-   122
-  ],
-  [
-   "SpecAlternativeMeasure.measure_axis_values",
-   122
-  ],
-  [
-   "SpecAlternativeMeasure.label",
-   122
-  ],
-  [
-   "EntityOptions.role",
-   120
-  ],
-  [
-   "ResolvedSpec.entity_options",
-   120
-  ],
-  [
-   "SpecAlternativeMeasure.served_rows_exact",
-   119
-  ],
-  [
-   "EntityOptions.truncated",
-   100
-  ],
-  [
-   "PartSource.reason",
-   98
-  ],
-  [
-   "PartSource.caveats",
-   98
-  ],
-  [
-   "PartSource.measure_label",
-   92
-  ],
-  [
-   "ResolvedSpec.related_group",
-   78
-  ],
-  [
-   "RelatedMeasure.definition",
-   78
-  ],
-  [
-   "RelatedMeasure.stat_var",
-   78
-  ],
-  [
-   "ResolvedSpec.related_measures",
-   78
-  ],
-  [
-   "ResolvedSpec.scope_choices",
-   71
-  ],
-  [
-   "OpenConstraintAxisFact.property",
-   68
-  ],
-  [
-   "OpenConstraintAxisFact.values",
-   68
-  ],
-  [
-   "OpenAxisValueCount.value",
-   68
-  ],
-  [
-   "OpenConstraintAxisFact.distinct_count",
-   68
-  ],
-  [
-   "ResolvedSpec.open_axis_facts",
-   68
-  ],
-  [
-   "ScopeChoice.axis",
-   68
-  ],
-  [
-   "Option.option_id",
-   68
-  ],
-  [
-   "Option.availability",
-   68
-  ],
-  [
-   "PartScope.choices",
-   68
-  ],
-  [
-   "ScopeChoice.options",
-   68
-  ],
-  [
-   "ScopeChoice.active",
-   68
-  ],
-  [
-   "OpenConstraintAxisFact.varies",
-   66
-  ],
-  [
-   "Slot.summable",
-   65
-  ],
-  [
-   "NoData.flagged_match",
-   64
-  ],
-  [
-   "ParsedPart.open_roles",
-   60
-  ],
-  [
-   "OpenConstraintAxisFact.undeclared_count",
-   40
-  ],
-  [
-   "CatalogueAnswer.scope",
-   32
-  ],
-  [
-   "EntityGroup.side_classes",
-   32
-  ],
-  [
-   "EntityGroup.whole_of",
-   32
-  ],
-  [
    "ResolvedSpec.equivalent_readings",
    20
-  ],
-  [
-   "PartSource.measure_differs",
-   16
-  ],
-  [
-   "EntityGroup.holds_multilaterals",
-   10
-  ],
-  [
-   "Scope.place",
-   9
-  ],
-  [
-   "PartScope.dropped_entries",
-   8
-  ],
-  [
-   "NoData.nearest_real",
-   2
-  ],
-  [
-   "NearestRealSpec.relaxation",
-   2
-  ],
-  [
-   "Relaxation.axis",
-   2
-  ],
-  [
-   "SlotOption.coverage",
-   2
   ]
  ],
  "route_fields_present": [
   [
-   "Diagnostics.timing_ms",
+   "Diagnostics.trace_id",
    941
   ],
   [
-   "Diagnostics.trace_id",
+   "Diagnostics.timing_ms",
    941
   ],
   [
@@ -491,22 +151,6 @@
    905
   ],
   [
-   "BaseIdentity.shape",
-   421
-  ],
-  [
-   "BaseIdentity.requested_window",
-   421
-  ],
-  [
-   "IdentityShapeSchema.population_type",
-   421
-  ],
-  [
-   "IdentityWindowAll.kind",
-   421
-  ],
-  [
    "IdentityShapeSchema.stat_type",
    421
   ],
@@ -515,23 +159,39 @@
    421
   ],
   [
-   "IdentityShapeSchema.measured_property",
-   420
+   "IdentityWindowAll.kind",
+   421
   ],
   [
-   "SpecDefinition.identity",
-   414
+   "IdentityShapeSchema.population_type",
+   421
+  ],
+  [
+   "BaseIdentity.shape",
+   421
+  ],
+  [
+   "BaseIdentity.requested_window",
+   421
+  ],
+  [
+   "IdentityShapeSchema.measured_property",
+   420
   ],
   [
    "Spec.definition",
    414
   ],
   [
-   "DataCommonsRef.id",
-   412
+   "SpecDefinition.identity",
+   414
   ],
   [
    "IdentityBindingValue.state",
+   412
+  ],
+  [
+   "DataCommonsRef.id",
    412
   ],
   [
@@ -551,6 +211,10 @@
    411
   ],
   [
+   "IdentitySlot.property",
+   411
+  ],
+  [
    "Shape.data_commons",
    411
   ],
@@ -559,12 +223,16 @@
    411
   ],
   [
-   "IdentitySlot.property",
-   411
-  ],
-  [
    "ResolvedEntity.entity_type",
    407
+  ],
+  [
+   "SlotOption.value",
+   405
+  ],
+  [
+   "ResolvedSpec.slot_options",
+   392
   ],
   [
    "ResolutionTrace.slot_filters",
@@ -577,6 +245,18 @@
   [
    "BaseIdentity.entities",
    373
+  ],
+  [
+   "ResolvedSpec.facet_options",
+   321
+  ],
+  [
+   "FacetOptions.options",
+   321
+  ],
+  [
+   "FacetOptions.axis",
+   321
   ],
   [
    "ProvenanceRef.documentation",
@@ -607,41 +287,21 @@
    244
   ],
   [
-   "ResolvedSpec.unit_conversion",
-   208
+   "SlotOption.relation",
+   221
   ],
   [
-   "UnitConversion.default_base_year",
-   208
-  ],
-  [
-   "UnitConversion.currencies",
-   208
-  ],
-  [
-   "ConversionCurrency.current_years",
-   208
-  ],
-  [
-   "ConversionCurrency.base_year_max",
-   208
-  ],
-  [
-   "ConversionCurrency.code",
-   208
-  ],
-  [
-   "ConversionCurrency.noun",
-   208
+   "SlotOption.parent",
+   220
   ]
  ],
  "unclassified_present": [
   [
-   "Timing.total",
+   "QueryEcho.entry_path",
    943
   ],
   [
-   "QueryEcho.entry_path",
+   "Timing.total",
    943
   ],
   [
@@ -661,11 +321,11 @@
    622
   ],
   [
-   "ResubmitPlaceholderEntry.status",
+   "ResubmitPlaceholderEntry.warnings",
    541
   ],
   [
-   "ResubmitPlaceholderEntry.warnings",
+   "ResubmitPlaceholderEntry.status",
    541
   ],
   [
@@ -693,19 +353,19 @@
    414
   ],
   [
-   "Shape.shape_id",
-   412
-  ],
-  [
    "Shape.population_type",
    412
   ],
   [
-   "Shape.stat_type",
+   "Shape.slot_keys",
    412
   ],
   [
-   "Shape.slot_keys",
+   "Shape.shape_id",
+   412
+  ],
+  [
+   "Shape.stat_type",
    412
   ],
   [
@@ -729,7 +389,7 @@
    395
   ],
   [
-   "SlotOptions.source",
+   "SlotOptions.key",
    392
   ],
   [
@@ -737,15 +397,15 @@
    392
   ],
   [
-   "SlotOptions.key",
+   "SlotOptions.source",
    392
   ],
   [
-   "ResolvedFilter.provenance",
+   "ResolvedFilter.binding_kind",
    386
   ],
   [
-   "ResolvedFilter.binding_kind",
+   "ResolvedFilter.provenance",
    386
   ],
   [
@@ -809,11 +469,11 @@
    224
   ],
   [
-   "HeadlineYear.observations",
+   "HeadlineYear.year",
    224
   ],
   [
-   "HeadlineYear.year",
+   "HeadlineYear.series",
    224
   ],
   [
@@ -825,7 +485,7 @@
    224
   ],
   [
-   "HeadlineYear.series",
+   "HeadlineYear.observations",
    224
   ],
   [
@@ -837,15 +497,7 @@
    221
   ],
   [
-   "AskedMeasure.kind",
-   203
-  ],
-  [
    "AskedMeasure.axis",
-   203
-  ],
-  [
-   "PartAsked.window",
    203
   ],
   [
@@ -853,15 +505,23 @@
    203
   ],
   [
+   "PartAsked.window",
+   203
+  ],
+  [
+   "AskedMeasure.kind",
+   203
+  ],
+  [
    "SlotOptions.truncated",
    187
   ],
   [
-   "Skill.name",
+   "Skill.content_version",
    179
   ],
   [
-   "Skill.content_version",
+   "Skill.name",
    179
   ],
   [
@@ -885,10 +545,6 @@
    139
   ],
   [
-   "ResubmitIdentityEntry.origin",
-   135
-  ],
-  [
    "PartOrigin.asked",
    135
   ],
@@ -897,15 +553,19 @@
    135
   ],
   [
+   "ResubmitIdentityEntry.origin",
+   135
+  ],
+  [
+   "RoleAxisFact.members_available",
+   120
+  ],
+  [
    "EntityOptions.source",
    120
   ],
   [
    "RoleAxisFact.role",
-   120
-  ],
-  [
-   "RoleAxisFact.members_available",
    120
   ],
   [
@@ -917,15 +577,15 @@
    117
   ],
   [
+   "YearsWithData.start_year",
+   114
+  ],
+  [
    "ResolvedSpec.years_with_data",
    114
   ],
   [
    "YearsWithData.end_year",
-   114
-  ],
-  [
-   "YearsWithData.start_year",
    114
   ],
   [
@@ -961,7 +621,7 @@
    92
   ],
   [
-   "PriceBasisRoute.via",
+   "ResolvedSpec.price_bases",
    92
   ],
   [
@@ -969,7 +629,7 @@
    92
   ],
   [
-   "ResolvedSpec.price_bases",
+   "PriceBasisRoute.via",
    92
   ],
   [
@@ -977,15 +637,15 @@
    91
   ],
   [
-   "PartOrigin.publishers",
-   90
-  ],
-  [
    "OriginPublisher.label",
    90
   ],
   [
    "OriginPublisher.ref",
+   90
+  ],
+  [
+   "PartOrigin.publishers",
    90
   ],
   [
@@ -1001,6 +661,22 @@
    79
   ],
   [
+   "PartScope.compiled",
+   71
+  ],
+  [
+   "PartScope.base",
+   71
+  ],
+  [
+   "CompiledScope.spec_id",
+   71
+  ],
+  [
+   "PartScope.id",
+   71
+  ],
+  [
    "PartScope.rule_version",
    71
   ],
@@ -1009,31 +685,15 @@
    71
   ],
   [
-   "Component.identity",
-   71
-  ],
-  [
    "CompiledScope.components",
    71
   ],
   [
-   "CompiledScope.spec_id",
+   "Component.identity",
    71
   ],
   [
    "Component.role",
-   71
-  ],
-  [
-   "PartScope.compiled",
-   71
-  ],
-  [
-   "PartScope.id",
-   71
-  ],
-  [
-   "PartScope.base",
    71
   ],
   [
@@ -1049,7 +709,7 @@
    68
   ],
   [
-   "Option.label",
+   "SlotBinding.kind",
    68
   ],
   [
@@ -1061,19 +721,19 @@
    68
   ],
   [
-   "ScopeChoice.provenance",
-   68
-  ],
-  [
    "Option.binding",
    68
   ],
   [
-   "ScopeChoice.id",
+   "Option.label",
    68
   ],
   [
-   "SlotBinding.kind",
+   "ScopeChoice.provenance",
+   68
+  ],
+  [
+   "ScopeChoice.id",
    68
   ],
   [
@@ -1137,6 +797,10 @@
    35
   ],
   [
+   "Entry.origin",
+   34
+  ],
+  [
    "Entry.axis",
    34
   ],
@@ -1145,15 +809,11 @@
    34
   ],
   [
-   "Entry.option_id",
-   34
-  ],
-  [
    "TextOrigin.kind",
    34
   ],
   [
-   "Entry.origin",
+   "Entry.option_id",
    34
   ],
   [
@@ -1169,15 +829,15 @@
    32
   ],
   [
-   "SlotBinding.slot",
-   32
-  ],
-  [
    "SlotBinding.refs",
    32
   ],
   [
    "SlotBinding.state",
+   32
+  ],
+  [
+   "SlotBinding.slot",
    32
   ],
   [
@@ -1193,7 +853,7 @@
    30
   ],
   [
-   "AskedWarning.on",
+   "PartAsked.warnings",
    30
   ],
   [
@@ -1201,11 +861,11 @@
    30
   ],
   [
-   "AskedWarning.message",
+   "AskedWarning.code",
    30
   ],
   [
-   "PartAsked.warnings",
+   "AskedWarning.message",
    30
   ],
   [
@@ -1213,7 +873,7 @@
    30
   ],
   [
-   "AskedWarning.code",
+   "AskedWarning.on",
    30
   ],
   [
@@ -1241,10 +901,6 @@
    28
   ],
   [
-   "HeldBack.end_year",
-   28
-  ],
-  [
    "HeldBack.source",
    28
   ],
@@ -1254,6 +910,10 @@
   ],
   [
    "CoverageExact.held_back",
+   28
+  ],
+  [
+   "HeldBack.end_year",
    28
   ],
   [
@@ -1273,15 +933,15 @@
    17
   ],
   [
+   "AskedReading.reading",
+   17
+  ],
+  [
    "AskedQuestion.entity_readings",
    17
   ],
   [
    "AskedReading.total",
-   17
-  ],
-  [
-   "AskedReading.reading",
    17
   ],
   [
@@ -1321,11 +981,11 @@
    13
   ],
   [
-   "ShapeUpstream.data_commons",
+   "ShapeUpstream.source",
    13
   ],
   [
-   "ShapeUpstream.source",
+   "ShapeUpstream.data_commons",
    13
   ],
   [
@@ -1349,19 +1009,19 @@
    11
   ],
   [
-   "ResubmitCandidate.identity",
-   10
-  ],
-  [
    "ResubmitCandidatesEntry.candidates",
    10
   ],
   [
-   "ResubmitCandidate.asked",
+   "ResubmitCandidate.identity",
    10
   ],
   [
    "ResubmitCandidatesEntry.ordering",
+   10
+  ],
+  [
+   "ResubmitCandidate.asked",
    10
   ],
   [
@@ -1401,10 +1061,6 @@
    8
   ],
   [
-   "AskedSet.group",
-   7
-  ],
-  [
    "AskedSet.role",
    7
   ],
@@ -1414,6 +1070,10 @@
   ],
   [
    "AskedQuestion.named_sets",
+   7
+  ],
+  [
+   "AskedSet.group",
    7
   ],
   [
@@ -1441,11 +1101,11 @@
    6
   ],
   [
-   "AskedPopulation.parties",
+   "AskedPopulation.words",
    6
   ],
   [
-   "AskedPopulation.words",
+   "AskedPopulation.parties",
    6
   ],
   [
@@ -1473,19 +1133,7 @@
    3
   ],
   [
-   "AskedDirection.words",
-   3
-  ],
-  [
    "AskedDirection.axis",
-   3
-  ],
-  [
-   "AskedDirection.places",
-   3
-  ],
-  [
-   "AskedDirection.read_by",
    3
   ],
   [
@@ -1493,11 +1141,19 @@
    3
   ],
   [
-   "ResolvedEntity.multilateral",
-   2
+   "AskedDirection.read_by",
+   3
   ],
   [
-   "Relaxation.dropped_value_dcids",
+   "AskedDirection.places",
+   3
+  ],
+  [
+   "AskedDirection.words",
+   3
+  ],
+  [
+   "ResolvedEntity.multilateral",
    2
   ],
   [
@@ -1505,7 +1161,7 @@
    2
   ],
   [
-   "SeriesFacetRef.data_commons",
+   "Relaxation.dropped_value_dcids",
    2
   ],
   [
@@ -1513,11 +1169,15 @@
    2
   ],
   [
-   "ResolvedQualifier.selected",
+   "SeriesFacetRef.data_commons",
    2
   ],
   [
    "ResolvedQualifier.operation",
+   2
+  ],
+  [
+   "ResolvedQualifier.selected",
    2
   ],
   [
@@ -1533,7 +1193,7 @@
    1
   ],
   [
-   "DerivedWhole.axis",
+   "DerivedSide.spec_id",
    1
   ],
   [
@@ -1541,11 +1201,7 @@
    1
   ],
   [
-   "DerivedWhole.part",
-   1
-  ],
-  [
-   "PartScope.derived",
+   "DerivedWhole.alternatives",
    1
   ],
   [
@@ -1553,7 +1209,7 @@
    1
   ],
   [
-   "DerivedWhole.alternatives",
+   "DerivedWhole.axis",
    1
   ],
   [
@@ -1561,7 +1217,19 @@
    1
   ],
   [
+   "DerivedWhole.years",
+   1
+  ],
+  [
    "DerivedWhole.whole",
+   1
+  ],
+  [
+   "PartScope.derived",
+   1
+  ],
+  [
+   "DerivedWhole.part",
    1
   ],
   [
@@ -1569,23 +1237,11 @@
    1
   ],
   [
-   "DerivedWhole.years",
-   1
-  ],
-  [
-   "DerivedSide.spec_id",
-   1
-  ],
-  [
-   "TimeWindow.include",
-   1
-  ],
-  [
    "HeldBack.served",
    1
   ],
   [
-   "Cause.code",
+   "TimeWindow.include",
    1
   ],
   [
@@ -1594,6 +1250,10 @@
   ],
   [
    "NoData.cause",
+   1
+  ],
+  [
+   "Cause.code",
    1
   ]
  ],
@@ -1623,11 +1283,11 @@
    372
   ],
   [
-   "parts[].timing_ms.by_step.options",
+   "parts[].timing_ms.by_step.bind",
    362
   ],
   [
-   "parts[].timing_ms.by_step.bind",
+   "parts[].timing_ms.by_step.options",
    362
   ],
   [
@@ -1671,11 +1331,11 @@
    197
   ],
   [
-   "parts[].spec.resolved.headline.role_counts.financingRecipient",
+   "parts[].spec.resolved.headline.recent_years[].role_counts.financingRecipient",
    189
   ],
   [
-   "parts[].spec.resolved.headline.recent_years[].role_counts.financingRecipient",
+   "parts[].spec.resolved.headline.role_counts.financingRecipient",
    189
   ],
   [
@@ -1719,6 +1379,28 @@
    129
   ]
  ],
+ "parts_carrying_member": {
+  "tokens": 993,
+  "steps": 44,
+  "alternatives": 376,
+  "open_axes": 67,
+  "licence": 312,
+  "candidates_total": 14,
+  "members": 393,
+  "alternatives_truncated": 4,
+  "warnings_with_severity": 871,
+  "assumptions_with_detail": 104,
+  "departures_with_detail": 149,
+  "coverage_rows_exact": 333,
+  "tokens_with_about": 387,
+  "answers_with_route": 0
+ },
+ "alternatives_by_relation": {
+  "related": 139,
+  "scope": 1211,
+  "nearest": 2,
+  "measure": 178
+ },
  "size_v1_bytes": {
   "n": 947,
   "min": 443,
@@ -1735,92 +1417,93 @@
  },
  "size_v2_bytes": {
   "n": 947,
-  "min": 278,
-  "median": 1486,
-  "p90": 2362,
-  "max": 11074
+  "min": 289,
+  "median": 1857,
+  "p90": 5244,
+  "max": 25816
  },
  "size_v2_keys": {
   "n": 947,
-  "min": 17,
-  "median": 42,
-  "p90": 81,
-  "max": 262
+  "min": 18,
+  "median": 57,
+  "p90": 233,
+  "max": 926
  },
  "mcp_chars_stated_rule": {
   "n": 947,
   "min": 30,
-  "median": 728,
-  "p90": 961,
-  "max": 6157
+  "median": 734,
+  "p90": 1104,
+  "max": 7317
  },
- "mcp_over_limit_stated_rule": 3,
+ "mcp_over_limit_stated_rule": 6,
  "mcp_chars_with_cut": {
   "n": 947,
   "min": 30,
-  "median": 728,
-  "p90": 958,
-  "max": 1948
+  "median": 734,
+  "p90": 1104,
+  "max": 1997
  },
  "mcp_over_limit_with_cut": 0,
  "cut_steps_used": {
-  "full": 944,
-  "warnings as codes": 3
+  "full": 941,
+  "warnings as codes": 4,
+  "assumption and departure details left to structuredContent": 2
  },
  "largest_mcp": [
   [
-   6157,
+   7317,
    "ai/evals/src/evals/planner_entry/cases/share_of/share-nigeria-education-health-of-total-aid/recording.json#.searches[0].envelope",
-   1198,
-   1,
+   1840,
+   2,
    3
   ],
   [
-   2274,
-   "ai/evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/recording.json#.searches[0].envelope",
-   387,
-   1,
-   1
-  ],
-  [
-   2044,
+   3364,
    "ai/evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/recording.json#.searches[0].envelope",
-   1269,
-   1,
+   1911,
+   2,
    3
   ],
   [
-   1948,
+   2740,
    "ai/evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/recording.json#.searches[1].envelope",
-   1948,
-   0,
+   1997,
+   1,
    4
   ],
   [
-   1932,
+   2547,
+   "ai/evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/recording.json#.searches[0].envelope",
+   660,
+   1,
+   1
+  ],
+  [
+   2269,
    "ai/services/harness/tests/fixtures/pipeline/g7_share_of_total_aid/recording.json#.searches[0].envelope",
-   1932,
+   803,
+   1,
+   1
+  ],
+  [
+   2018,
+   "ai/evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/recording.json#.searches[4].envelope",
+   1119,
+   1,
+   3
+  ],
+  [
+   1980,
+   "ai/evals/src/evals/planner_entry/cases/rank/rank-dac-humanitarian-2023/recording.json#.searches[0].envelope",
+   1980,
    0,
    1
   ],
   [
-   1875,
+   1972,
    "corpus/exclusion-two-parts-each-own-dataset",
-   1875,
-   0,
-   2
-  ],
-  [
-   1610,
-   "ai/evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/recording.json#.searches[4].envelope",
-   1610,
-   0,
-   3
-  ],
-  [
-   1578,
-   "ai/evals/src/evals/planner_entry/cases/quotient_of/quotient-external-debt-gdp-kenya-nigeria/recording.json#.searches[2].envelope",
-   1578,
+   1972,
    0,
    2
   ]

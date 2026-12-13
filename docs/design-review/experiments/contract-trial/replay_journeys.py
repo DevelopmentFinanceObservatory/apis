@@ -124,7 +124,7 @@ def quickstart(r: Replay) -> str | None:
 
 
 def journey_a(r: Replay) -> str | None:
-    q = {"question": "aid from Germany to Kenya by sector 2022"}
+    q = {"question": "aid from Germany to Kenya by sector 2022", "route": True}
     s = r.call("POST", "/v2/search/resolve", json=q, headers={"Accept": "text/event-stream"})
     events = [
         (
@@ -143,6 +143,19 @@ def journey_a(r: Replay) -> str | None:
     buffered = r.call("POST", "/v2/search/resolve", json=q)
     r.check(buffered.headers["cache-control"] == "no-store", "buffered: no-store")
     r.check(events[-1][1] == buffered.json(), "result event equals the buffered body")
+    offer = {"mode": "offer", "probability": 0.41}
+    r.check(
+        dict(events)["interpretation"].get("route") == offer and buffered.json().get("route") == offer,
+        "route true -> the interpretation event and the answer have route",
+    )
+    part = buffered.json()["parts"][0]
+    relations = {a["relation"] for a in part["alternatives"]}
+    r.check(
+        relations == {"measure", "related", "scope"}
+        and part["open_axes"][0]["axis"] == "flow_type"
+        and part["licence"]["label"].startswith("OECD"),
+        "the definite part has alternatives (measure, related, scope), open_axes and licence",
+    )
     return None
 
 
@@ -328,7 +341,38 @@ def journey_h(r: Replay) -> str | None:
     r.check(c.status_code == 201, "source component with a token -> 201")
     listing = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions")
     kept = next(i for i in listing.json()["items"] if i["version"] == IDS["ke_ug_cv"])
-    r.check(kept["kept"] is True, "the versions list shows the version kept")
+    r.check(
+        kept["kept"] is True and kept["permanent"] is False and "expires_at" in kept,
+        "the versions list shows the version kept, not permanent, with its expires_at",
+    )
+    source = {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}
+    guest = r.call("POST", "/v2/components", json={"kind": "source", "source": source, "cite": True})
+    live = r.call(
+        "POST",
+        "/v2/components",
+        headers=TOKEN,
+        json={"kind": "source", "source": {"dataset": IDS["ke_ug"]}, "cite": True},
+    )
+    r.check(
+        guest.status_code == 400
+        and live.status_code == 400
+        and guest.json()["code"] == live.json()["code"] == "request_invalid",
+        "cite true from a guest, and on a live source -> 400 request_invalid",
+    )
+    cite = r.call(
+        "POST", "/v2/components", headers=TOKEN, json={"kind": "source", "source": source, "cite": True}
+    )
+    one = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"version": IDS["ke_ug_cv"]})
+    item = one.json()["items"][0]
+    r.check(
+        cite.status_code == 201
+        and cite.json()["cite"] is True
+        and item["permanent"] is True
+        and item["kept"] is True
+        and "expires_at" not in item,
+        "cite true on a fixed source with a token -> 201, versions?version= shows permanent, "
+        "kept, no expires_at",
+    )
     since = r.call(
         "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"since": IDS["ke_ug_cv"]}
     )
@@ -353,6 +397,18 @@ def journey_i(r: Replay) -> str | None:
     r.check(
         a.status_code == 200 and all(isinstance(c["dataset"], dict) for c in cands),
         "ambiguous name -> 200 candidates, each naming its dataset as a reference (ruling 7)",
+    )
+    nd = r.call("POST", "/v2/search/resolve", json={"question": "unemployment of young women in Tuvalu"})
+    part = nd.json()["parts"][0]
+    r.check(
+        nd.status_code == 200
+        and part["status"] == "no_data"
+        and "sentence" in part
+        and "tokens" in part
+        and {a["relation"] for a in part["alternatives"]} == {"nearest", "alternate"}
+        and part["refusal"]["alternatives"][0]["relation"] == "edit",
+        "a reading with no data -> 200, no_data part with sentence, tokens, refusal edits, "
+        "and nearest and alternate readings",
     )
     hammer = Replay(r.base + "r")
     status = 200

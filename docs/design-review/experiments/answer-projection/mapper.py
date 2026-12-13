@@ -8,8 +8,8 @@ section 4: the sentence, dataset id and assumptions of every part, candidates co
 three per part, data text fenced. `cut=False` applies the stated rule only. `cut=True` adds the
 cut rule this experiment proposes (see `CUT_STEPS`).
 
-Placeholders, because v1 does not carry them: `release` and `read_on` are null, a dataset id is
-`ds_` plus the hex of the v1 `spec_id`, and an edit's `set` names the v1 binding it clears.
+Placeholders, because v1 does not carry them: `release` and `as_of` are null, a dataset id is
+the v1 `spec_id` (the id prefix stays `spec_`), and an edit's `set` names the v1 binding it clears.
 """
 
 from __future__ import annotations
@@ -20,6 +20,9 @@ from typing import Any
 MAX_PARTS = 6
 MAX_CANDIDATES = 6
 MCP_LIMIT = 2000
+# The cap of every relation of alternatives (05 section 5, Answer).
+ALT_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
+OPEN_AXIS_VALUES = 10
 
 AXIS_KIND = {
     "where": "place",
@@ -36,8 +39,7 @@ ROLE_KIND = {"origin": "provider", "destination": "recipient"}
 def _ds(spec_id: str | None) -> dict[str, str] | None:
     if not spec_id:
         return None
-    ident = "ds_" + spec_id.removeprefix("spec_")
-    return {"id": ident, "href": f"/v2/datasets/{ident}"}
+    return {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}
 
 
 def _present(value: Any) -> bool:
@@ -47,14 +49,22 @@ def _present(value: Any) -> bool:
 def _tokens(plan: list[dict] | None, assumed: set[str]) -> list[dict]:
     out: list[dict] = []
     for tok in plan or []:
-        if (tok.get("segment") or "heading") != "heading":
-            continue
+        segment = tok.get("segment") or "heading"
         text = tok.get("text") or ""
         if tok.get("kind") == "text" or not tok.get("axis"):
-            if out and out[-1]["kind"] == "text":
+            if out and out[-1]["kind"] == "text" and out[-1]["segment"] == segment:
                 out[-1]["text"] += text
             elif text:
-                out.append({"kind": "text", "text": text, "node": None, "origin": None})
+                out.append(
+                    {
+                        "kind": "text",
+                        "text": text,
+                        "node": None,
+                        "origin": None,
+                        "about": None,
+                        "segment": segment,
+                    }
+                )
             continue
         if not text:
             continue
@@ -67,6 +77,8 @@ def _tokens(plan: list[dict] | None, assumed: set[str]) -> list[dict]:
                 "text": text,
                 "node": refs[0] if refs else None,
                 "origin": "assumed" if ref and ref in assumed else "asked",
+                "about": ref,
+                "segment": segment,
             }
         )
     return out
@@ -91,6 +103,7 @@ def _coverage(res: dict) -> dict | None:
         "to": window.get("end_year") or dates.get("end"),
         "series": dl.get("series") or sv.get("served_count") or head.get("series"),
         "rows": dl.get("rows") or cov.get("observation_count"),
+        "rows_exact": dl.get("rows_exact"),
         "held_back": missing,
         "gaps_known": cov.get("kind") == "exact" if cov else None,
     }
@@ -113,35 +126,186 @@ def _preview(res: dict) -> dict | None:
     return None
 
 
-def _warnings(items: list[dict] | None, spec_id: str | None, issues: list) -> list[dict]:
-    out = []
-    for w in items or []:
-        if w.get("spec_id") and spec_id and w["spec_id"] != spec_id:
-            issues.append(("warning about one candidate", w.get("code")))
+def _warning(w: dict) -> dict:
+    return {
+        "code": w.get("code"),
+        "severity": w.get("severity"),
+        "detail": w.get("message"),
+        "params": w.get("params") or None,
+    }
+
+
+def _warnings(items: list[dict] | None, spec_id: str | None) -> list[dict]:
+    """The warnings of a part or answer. One about another candidate belongs to that candidate."""
+    return [
+        _warning(w)
+        for w in items or []
+        if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
+    ]
+
+
+def _label(ref: dict | None) -> str | None:
+    return (ref or {}).get("label") or (ref or {}).get("ref")
+
+
+def _about(values: list[dict] | None) -> str | None:
+    """The definition text of a measure: the labels of the axis values that define it."""
+    labels = [_label(v.get("value")) for v in values or []]
+    return ", ".join(x for x in labels if x) or None
+
+
+def _alternatives(p: dict, res: dict, ds: dict | None) -> tuple[list[dict], bool]:
+    """The alternatives of a part (05 section 5, Answer), capped by relation."""
+    by_relation: dict[str, list[dict]] = {k: [] for k in ALT_CAPS}
+    scope_by_axis: dict[str, list[dict]] = {}
+    for m in res.get("alternative_measures") or []:
+        dataset = _ds((m.get("definition") or {}).get("spec_id"))
+        if m.get("axis") == "unit":
+            scope_by_axis.setdefault("unit", []).append(
+                {
+                    "relation": "scope",
+                    "axis": "unit",
+                    "label": m.get("label"),
+                    "active": False,
+                    "available": True,
+                    "edit": {"base": ds["id"] if ds else None, "set": {"unit": m.get("label")}},
+                }
+            )
             continue
-        out.append({"code": w.get("code"), "detail": w.get("message")})
-        if _present(w.get("params")):
-            issues.append(("warning params", w.get("code")))
-    return out
+        by_relation["measure"].append(
+            {
+                "relation": "measure",
+                "label": m.get("label"),
+                "axis": "measure",
+                "about": _about(m.get("measure_axis_values")),
+                "dataset": dataset,
+                "rows": m.get("served_rows"),
+                "rows_exact": m.get("served_rows_exact"),
+            }
+        )
+    group = _label(res.get("related_group"))
+    for m in res.get("related_measures") or []:
+        stat_var = m.get("stat_var") or {}
+        by_relation["related"].append(
+            {
+                "relation": "related",
+                "label": _label(stat_var),
+                "reason": group,
+                "about": stat_var.get("ref"),
+                "dataset": _ds((m.get("definition") or {}).get("spec_id")),
+            }
+        )
+    nd = p.get("no_data") or {}
+    nearest = nd.get("nearest_real") or []
+    for n in nearest if isinstance(nearest, list) else [nearest]:
+        r = n.get("resolved") or {}
+        by_relation["nearest"].append(
+            {
+                "relation": "nearest",
+                "label": (r.get("shape") or {}).get("label"),
+                "sentence": r.get("rendered_sentence"),
+                "axis": (n.get("relaxation") or {}).get("axis"),
+                "dataset": _ds(n.get("spec_id")),
+            }
+        )
+    other = nd.get("alternate_match")
+    for n in [other] if other else []:
+        r = n.get("resolved") or {}
+        by_relation["alternate"].append(
+            {
+                "relation": "alternate",
+                "label": (r.get("shape") or {}).get("label"),
+                "sentence": r.get("rendered_sentence"),
+                "reason": r.get("basis"),
+                "dataset": _ds(n.get("spec_id")),
+            }
+        )
+    scope = res.get("scope_choices") or {}
+    for choice in scope.get("choices") or []:
+        axis = choice.get("axis")
+        for opt in choice.get("options") or []:
+            avail = opt.get("availability") or {}
+            scope_by_axis.setdefault(axis, []).append(
+                {
+                    "relation": "scope",
+                    "axis": axis,
+                    "label": opt.get("label"),
+                    "node": None,
+                    "active": opt.get("option_id") == choice.get("active"),
+                    "available": avail.get("status") != "unavailable",
+                    "reason": avail.get("code"),
+                    "edit": {"base": ds["id"] if ds else None, "set": {axis: opt.get("option_id")}},
+                }
+            )
+    for src in p.get("sources") or []:
+        scope_by_axis.setdefault("source", []).append(
+            {
+                "relation": "scope",
+                "axis": "source",
+                "label": src.get("label"),
+                "node": src.get("key"),
+                "active": bool(src.get("current")),
+                "available": src.get("status") == "offered" or bool(src.get("current")),
+                "reason": src.get("reason"),
+                "about": src.get("measure_label") if src.get("measure_differs") else None,
+                "caveats": src.get("caveats") or None,
+                "edit": {"base": ds["id"] if ds else None, "set": {"source": src.get("key")}},
+            }
+        )
+    out: list[dict] = []
+    truncated = False
+    for relation, items in by_relation.items():
+        if relation == "scope":
+            continue
+        truncated |= len(items) > ALT_CAPS[relation]
+        out += items[: ALT_CAPS[relation]]
+    for items in scope_by_axis.values():
+        truncated |= len(items) > ALT_CAPS["scope"]
+        # The active option is always listed.
+        items.sort(key=lambda a: not a["active"])
+        out += items[: ALT_CAPS["scope"]]
+    return out, truncated
+
+
+def _open_axes(res: dict) -> list[dict]:
+    return [
+        {
+            "axis": f.get("property"),
+            "values": [
+                {"value": (v.get("value") or {}).get("ref"), "count": v.get("count")}
+                for v in (f.get("values") or [])[:OPEN_AXIS_VALUES]
+            ],
+            "distinct": f.get("distinct_count"),
+            "unstated": f.get("undeclared_count"),
+        }
+        for f in res.get("open_axis_facts") or []
+        if f.get("varies")
+    ]
 
 
 def _refusal_no_data(nd: dict, issues: list) -> dict:
     alternatives = []
     for opt in nd.get("options") or []:
-        alt = {"label": opt.get("label"), "node": None, "edit": None}
+        alt = {"relation": "edit", "label": opt.get("label"), "node": None, "edit": None}
         if opt.get("data_query"):
-            issues.append(("alternative is a new question, no base", nd.get("reason")))
-            alt["edit"] = {"base": None, "set": None}
+            alt["ask"] = opt["data_query"]
         alternatives.append(alt)
     for ua in nd.get("unit_alternatives") or []:
         alternatives.append(
-            {"label": ua.get("label"), "node": None, "edit": {"base": None, "set": {"unit": ua}}}
+            {
+                "relation": "edit",
+                "label": ua.get("label"),
+                "node": None,
+                "edit": {"base": None, "set": {"unit": ua}},
+            }
         )
         issues.append(("alternative is a new question, no base", "unit"))
-    if nd.get("ambiguous_entities") or nd.get("ambiguous_sources"):
+    if (nd.get("ambiguous_entities") or nd.get("ambiguous_sources")) and not nd.get("options"):
         issues.append(("name ambiguity without datasets", nd.get("reason")))
     if nd.get("data_query") and not nd.get("options"):
-        issues.append(("alternative is a new question, no base", "data_query"))
+        alternatives.append(
+            {"relation": "edit", "label": None, "node": None, "edit": None, "ask": nd["data_query"]}
+        )
     if nd.get("elected_count") is not None:
         issues.append(("no_data elected count", nd.get("reason")))
     return {
@@ -165,18 +329,46 @@ def _part(index: int, p: dict, top_plan: list | None, issues: list) -> dict:
     plan = p.get("sentence_plan") or res.get("sentence_plan")
     if plan is None and top_plan:
         plan = [t for t in top_plan if t.get("part_index") in (index, None)]
+    sentence = p.get("rendered_sentence") or res.get("rendered_sentence")
+    flagged = (p.get("no_data") or {}).get("flagged_match") or {}
+    if status == "no_data" and flagged:
+        # A no_data part states the reading DFO elected, beside its refusal.
+        elected = flagged.get("resolved") or {}
+        sentence = sentence or elected.get("rendered_sentence")
+        plan = plan or elected.get("sentence_plan")
+    stat_vars = res.get("stat_vars") or {}
+    members = None
+    if stat_vars.get("member_count") is not None:
+        members = {
+            "count": stat_vars["member_count"],
+            "exact": stat_vars.get("member_count_exact"),
+            "digest": (res.get("shape") or {}).get("member_digest"),
+        }
+    steps = [
+        {
+            "verb": o.get("verb"),
+            "phrase": o.get("phrase"),
+            "over": o.get("over"),
+            "period": o.get("target_year"),
+        }
+        for o in p.get("operations") or []
+    ]
+    alternatives, truncated = _alternatives(p, res, ds)
+    licence = (res.get("download") or {}).get("licence") or {}
     out: dict[str, Any] = {
         "index": index,
         "question": p.get("variable_text"),
         "status": status,
         "dataset": ds,
-        "sentence": p.get("rendered_sentence") or res.get("rendered_sentence"),
+        "sentence": sentence,
         "tokens": _tokens(plan, assumed),
+        "steps": steps or None,
         "assumptions": [
             {
                 "code": a.get("kind"),
                 "about": a.get("binding_ref"),
                 "value": a.get("refs") or None,
+                "detail": a.get("text"),
                 "edit": _edit(ds, a.get("binding_ref")),
             }
             for a in assumptions_v1
@@ -187,56 +379,63 @@ def _part(index: int, p: dict, top_plan: list | None, issues: list) -> dict:
                 "about": d.get("binding_ref"),
                 "asked": d.get("asked"),
                 "served": d.get("shown"),
+                "detail": d.get("text"),
                 "edit": _edit(ds, d.get("binding_ref")),
             }
             for d in p.get("departures") or []
         ],
         "coverage": _coverage(res) if status == "definite" else None,
-        "members": {"count": (res.get("stat_vars") or {}).get("member_count")}
-        if (res.get("stat_vars") or {}).get("member_count") is not None
-        else None,
+        "members": members,
         "candidates": None,
+        "candidates_total": None,
+        "alternatives": alternatives or None,
+        "alternatives_truncated": truncated,
+        "open_axes": _open_axes(res) or None if status == "definite" else None,
+        "licence": {"label": licence.get("label"), "url": licence.get("url")}
+        if status == "definite" and licence
+        else None,
         "preview": _preview(res) if status == "definite" else None,
         "refusal": None,
-        "warnings": _warnings(p.get("warnings"), spec.get("spec_id"), issues),
+        "warnings": _warnings(p.get("warnings"), spec.get("spec_id")),
         "partial": False,
     }
-    if any(_present(a.get("text")) for a in assumptions_v1):
-        issues.append(("assumption display text", "assumptions[].text"))
-    if any(_present(d.get("text")) for d in p.get("departures") or []):
-        issues.append(("departure display text", "departures[].text"))
-    if p.get("operations"):
-        issues.append(
-            ("part asks a computation", ",".join(o.get("verb", "") for o in p["operations"]))
-        )
     if status == "definite" and not out["sentence"]:
         issues.append(("definite part without a sentence", ""))
     groups = res.get("entity_groups") or []
     if isinstance(groups, dict):
         groups = [g for v in groups.values() for g in (v if isinstance(v, list) else [v])]
     groups = [g for g in groups if isinstance(g, dict)]
-    if any(_present(g.get("left_out")) or g.get("sum_differs") for g in groups):
-        issues.append(("group facts", "left_out or sum_differs"))
-    if _present((res.get("stat_vars") or {}).get("source_codes")):
+    if any(_present(g.get("left_out")) or g.get("sum_differs") or g.get("total") for g in groups):
+        issues.append(("group facts", "left_out, sum_differs or total"))
+    if _present(stat_vars.get("source_codes")):
         issues.append(("publisher series codes", "stat_vars.source_codes"))
     if status == "candidates":
         cs = p.get("candidates") or {}
         specs = cs.get("specs") or []
+        reading_assumptions = p.get("reading_assumptions") or {}
         out["candidates"] = [
             {
                 "dataset": _ds(s.get("spec_id")),
                 "sentence": (s.get("resolved") or {}).get("rendered_sentence"),
                 "reason": (s.get("resolved") or {}).get("basis"),
+                "assumptions": [
+                    {"code": a.get("kind"), "about": a.get("binding_ref"), "detail": a.get("text")}
+                    for a in reading_assumptions.get(s.get("spec_id")) or []
+                ]
+                or None,
+                "warnings": [
+                    _warning(w)
+                    for w in p.get("warnings") or []
+                    if w.get("spec_id") == s.get("spec_id")
+                ]
+                or None,
             }
             for s in specs[:MAX_CANDIDATES]
         ]
+        out["candidates_total"] = len(specs)
         sentences = [c["sentence"] for c in out["candidates"]]
         if len(set(sentences)) < len(sentences):
             issues.append(("candidates share a sentence", str(len(sentences))))
-        if len(specs) > MAX_CANDIDATES or cs.get("truncated"):
-            issues.append(("candidates beyond the cap", str(len(specs))))
-        if _present(p.get("reading_assumptions")):
-            issues.append(("per-candidate assumptions", "reading_assumptions"))
     if status == "no_data":
         out["refusal"] = _refusal_no_data(p.get("no_data") or {}, issues)
     if status == "unsupported":
@@ -264,11 +463,15 @@ def to_v2(env: dict) -> tuple[dict, list[tuple[str, str]]]:
         "sentence": None,
         "parts": [],
         "refusal": None,
-        "warnings": _warnings(diag.get("warnings"), None, issues),
+        "warnings": _warnings(diag.get("warnings"), None),
         "guides": None,
         "next": [],
-        "read_on": None,
+        "as_of": None,
+        "route": None,
     }
+    studio = env.get("route")
+    if isinstance(studio, dict):
+        answer["route"] = {"mode": studio.get("mode"), "probability": studio.get("probability")}
     kind = env.get("kind")
     if kind == "declined":
         reason = env.get("reason")
@@ -313,7 +516,9 @@ def to_v2(env: dict) -> tuple[dict, list[tuple[str, str]]]:
     answer["sentence"] = env.get("rendered_sentence")
     answer["parts"] = parts
     skills = env.get("skills") or []
-    answer["guides"] = (list(skills) if isinstance(skills, dict) else [x.get("id") for x in skills]) or None
+    answer["guides"] = (
+        list(skills) if isinstance(skills, dict) else [x.get("id") for x in skills]
+    ) or None
     for p, p1 in zip(parts, parts_v1, strict=True):
         for op in p1.get("operations") or []:
             answer["next"].append(
@@ -324,7 +529,9 @@ def to_v2(env: dict) -> tuple[dict, list[tuple[str, str]]]:
                     "body": {
                         "derive": {
                             "input": (p["dataset"] or {}).get("id"),
-                            "step": {k: op.get(k) for k in ("verb", "over", "target_year")},
+                            "step": {
+                                k: op.get(k) for k in ("verb", "phrase", "over", "target_year")
+                            },
                         }
                     },
                 }
@@ -346,6 +553,36 @@ def _assumption_line(a: dict, detail: bool) -> str:
         f": {value}" if value else ""
     )
     return line + (f". {a['detail']}" if detail and a.get("detail") else "")
+
+
+def _shown_alternatives(alternatives: list[dict]) -> list[dict]:
+    """The MCP page keeps the first alternative of every relation and, of the `scope` relation,
+    the active option of every axis (05 section 4)."""
+    shown, seen = [], set()
+    for a in alternatives:
+        if a["relation"] == "scope":
+            if a.get("active"):
+                shown.append(a)
+        elif a["relation"] not in seen:
+            seen.add(a["relation"])
+            shown.append(a)
+    return shown
+
+
+def _alternative_lines(alternatives: list[dict], *, labels: bool) -> list[str]:
+    shown = _shown_alternatives(alternatives)
+    lines = []
+    if labels:
+        lines = [
+            f"  - {a['relation']}"
+            + (f" on {a['axis']}" if a["relation"] == "scope" else "")
+            + f": {_data(a.get('label'))}"
+            for a in shown
+        ]
+    if len(alternatives) > len(shown) or (shown and not labels):
+        n = len(alternatives) if not labels else len(alternatives) - len(shown)
+        lines.append(f"  - {n} more alternatives")
+    return lines
 
 
 def _part_lines(p: dict, step: int = 0) -> list[str]:
@@ -384,6 +621,7 @@ def _part_lines(p: dict, step: int = 0) -> list[str]:
             )
     if len(cands) > 3:
         lines.append(f"  - and {len(cands) - 3} more candidates")
+    lines += _alternative_lines(p.get("alternatives") or [], labels=not ids_only)
     r = p.get("refusal")
     if r:
         lines.append(

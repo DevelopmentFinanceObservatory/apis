@@ -54,6 +54,7 @@
        "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
        "alternatives": [
         {
+         "relation": "edit",
          "label": "Gross national income of Germany, 2022",
          "ask": {
           "question": "Gross national income of Germany in 2022"
@@ -196,6 +197,7 @@
        "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
        "alternatives": [
         {
+         "relation": "edit",
          "label": "Gross national income of Germany, 2022",
          "ask": {
           "question": "Gross national income of Germany in 2022"
@@ -229,6 +231,7 @@
     "pointer": "/set/unit",
     "alternatives": [
      {
+      "relation": "edit",
       "label": "Gross national income of Germany, 2022",
       "ask": {
        "question": "Gross national income of Germany in 2022"
@@ -302,27 +305,30 @@
       "label": "Kenya",
       "coverage": {
        "from": 1960,
-       "to": 2023,
-       "rows": 64
-      }
+       "to": 2023
+      },
+      "rows": 64,
+      "rows_exact": true
      },
      {
       "id": "country/UGA",
       "label": "Uganda",
       "coverage": {
        "from": 1962,
-       "to": 2023,
-       "rows": 62
-      }
+       "to": 2023
+      },
+      "rows": 62,
+      "rows_exact": true
      },
      {
       "id": "country/TZA",
       "label": "Tanzania",
       "coverage": {
        "from": 1961,
-       "to": 2023,
-       "rows": 63
-      }
+       "to": 2023
+      },
+      "rows": 63,
+      "rows_exact": true
      }
     ],
     "unit": [

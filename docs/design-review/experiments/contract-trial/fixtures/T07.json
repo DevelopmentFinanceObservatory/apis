@@ -46,6 +46,7 @@
        "pointer": "/set/open_roles",
        "alternatives": [
         {
+         "relation": "edit",
          "label": "By sector",
          "edit": {
           "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -57,6 +58,7 @@
          }
         },
         {
+         "relation": "edit",
          "label": "By channel of delivery",
          "edit": {
           "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -152,6 +154,7 @@
        "pointer": "/set/open_roles",
        "alternatives": [
         {
+         "relation": "edit",
          "label": "By sector",
          "edit": {
           "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -163,6 +166,7 @@
          }
         },
         {
+         "relation": "edit",
          "label": "By channel of delivery",
          "edit": {
           "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -296,6 +300,7 @@
     "pointer": "/set/open_roles",
     "alternatives": [
      {
+      "relation": "edit",
       "label": "By sector",
       "edit": {
        "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -307,6 +312,7 @@
       }
      },
      {
+      "relation": "edit",
       "label": "By channel of delivery",
       "edit": {
        "base": "spec_5b0eb34175d95a52039ced27f24de73c",
@@ -378,27 +384,30 @@
       "label": "Kenya",
       "coverage": {
        "from": 1960,
-       "to": 2023,
-       "rows": 64
-      }
+       "to": 2023
+      },
+      "rows": 64,
+      "rows_exact": true
      },
      {
       "id": "country/UGA",
       "label": "Uganda",
       "coverage": {
        "from": 1962,
-       "to": 2023,
-       "rows": 62
-      }
+       "to": 2023
+      },
+      "rows": 62,
+      "rows_exact": true
      },
      {
       "id": "country/TZA",
       "label": "Tanzania",
       "coverage": {
        "from": 1961,
-       "to": 2023,
-       "rows": 63
-      }
+       "to": 2023
+      },
+      "rows": 63,
+      "rows_exact": true
      }
     ],
     "unit": [

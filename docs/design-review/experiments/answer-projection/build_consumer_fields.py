@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from fields import ALIASES, PREFETCHED, STUDIO, classify  # noqa: E402
+from fields import ALIASES, OPTIONS, classify  # noqa: E402
 
 SCRATCH = Path("/tmp/claude-0/s/798083557427/scratchpad/answer-projection")
 CLONES = Path("/home/user/developmentfinanceobservatory")
@@ -62,38 +62,32 @@ EVENT = {
     "kind": ("A", "event name", "", "every event"),
     "variables": ("A", "`interpretation` event: parts[].question", "", "interpretation"),
     "variable_index": ("A", "`part` event: index", "", "step, sentence"),
-    "step": (
-        "G",
-        "no v2 event carries a stage: say the website's single-part progress phrase reads "
-        "`accepted`, `interpretation` and `part` only",
-        "",
-        "step",
-    ),
-    "ran": ("G", "see step", "", "step"),
+    "step": ("A", "`part` events, counted (05 section 10, Changed: step progress)", "", "step"),
+    "ran": ("A", "`part` events, counted (05 section 10, Changed: step progress)", "", "step"),
     "sentence_plan": ("A", "`part` event: sentence and tokens", "", "sentence"),
     "response": ("A", "`result` event", "", "response"),
-    "route": ("D", "", STUDIO, "route"),
+    "route": ("A", "`interpretation` event and answer.route", "", "route"),
     "traceId": ("A", "`accepted` event: trace_id", "", "route"),
     "trace_id": ("A", "`accepted` event: trace_id; `error` event", "", "done, error"),
     "spec_id": ("A", "`part` event: dataset.id", "", "observations, options"),
     "observations": (
-        "G",
-        "no v2 event carries rows: say the website draws its preview chart from route 11 "
-        "`format=json` or facts `preview` after the answer",
+        "R",
+        "route 10 version facts: preview, or route 11 format=json, after the answer "
+        "(05 section 10, Changed: observation rows in the answer stream)",
         "",
         "observations",
     ),
     "headline": ("A", "`part` event: coverage and preview", "", "observations"),
     "late_departures": ("A", "`result`: parts[].departures (result waits for them)", "", "done"),
     "warnings": ("A", "`result`: warnings (result waits for them)", "", "done"),
-    "sources": ("D", "", PREFETCHED, "facet_options"),
-    "truncated": ("D", "", PREFETCHED, "options events"),
-    "key": ("D", "", PREFETCHED, "slot_options"),
-    "options": ("D", "", PREFETCHED, "options events"),
-    "entity_ref": ("D", "", PREFETCHED, "entity_options"),
-    "role": ("D", "", PREFETCHED, "entity_options, place_options"),
-    "scope": ("D", "", PREFETCHED, "place_options"),
-    "anchor_ref": ("D", "", PREFETCHED, "place_options"),
+    "sources": ("R", OPTIONS + " role=source, items", "", "facet_options"),
+    "truncated": ("R", OPTIONS + " page_token", "", "options events"),
+    "key": ("R", OPTIONS + " role=<facet>", "", "slot_options"),
+    "options": ("R", OPTIONS + " items", "", "options events"),
+    "entity_ref": ("R", OPTIONS + " role=", "", "entity_options"),
+    "role": ("R", OPTIONS + " role=", "", "entity_options, place_options"),
+    "scope": ("R", OPTIONS + " role=place", "", "place_options"),
+    "anchor_ref": ("R", OPTIONS + " role=place, item.parent", "", "place_options"),
     "detail": ("A", "`error` event: detail", "", "error"),
     "code": ("A", "`error` event: code", "", "error"),
     "status": ("A", "`error` event: status", "", "error"),
@@ -131,9 +125,23 @@ MANUAL_AI = {"alternatives": "ScopeChoice.alternatives"}
 # Names that, at the line read, are not a resolve-response member: request building, a
 # manifest, a problem body, a planner record or a local variable.
 NOT_RESOLVE = {
-    "add", "content_version", "name", "operation", "part", "recipe", "entity", "target",
-    "carried_entries", "user_message", "compiled", "members", "question", "whole", "entries",
-    "first", "alternatives",
+    "add",
+    "content_version",
+    "name",
+    "operation",
+    "part",
+    "recipe",
+    "entity",
+    "target",
+    "carried_entries",
+    "user_message",
+    "compiled",
+    "members",
+    "question",
+    "whole",
+    "entries",
+    "first",
+    "alternatives",
 }
 NOT_RESOLVE_TYPED = {"ProblemIssue.alternatives"}
 
@@ -297,7 +305,12 @@ def main() -> None:
     for r in out:
         f = per_field.setdefault(
             r["field"],
-            {"class": r["class"], "v2_target": r["v2_target"], "cite": r["cite"], "consumers": set()},
+            {
+                "class": r["class"],
+                "v2_target": r["v2_target"],
+                "cite": r["cite"],
+                "consumers": set(),
+            },
         )
         f["consumers"].add(r["consumer"])
     with (HERE / "field-classification.csv").open("w", newline="") as fh:
@@ -305,7 +318,9 @@ def main() -> None:
         w.writerow(["field", "class", "v2 target or smallest change", "dropped by", "read by"])
         for key in sorted(per_field, key=lambda k: (per_field[k]["class"], k)):
             f = per_field[key]
-            w.writerow([key, f["class"], f["v2_target"], f["cite"], " ".join(sorted(f["consumers"]))])
+            w.writerow(
+                [key, f["class"], f["v2_target"], f["cite"], " ".join(sorted(f["consumers"]))]
+            )
     tally = collections.Counter((r["consumer"], r["class"]) for r in out)
     for k, v in sorted(tally.items()):
         print(k, v)
