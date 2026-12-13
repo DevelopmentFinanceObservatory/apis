@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hashlib
+import json
 import logging
 import os
 import sys
@@ -64,6 +65,7 @@ from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, acquire_lease, release_lease
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.platform.publication.uri import (
     join_uri,
     read_uri_bytes,
@@ -96,6 +98,21 @@ def _uri(root: str, *, manifest: Manifest | None = None) -> str:
     catalogue = current_catalogue()
     key = hashlib.sha256(f"{catalogue.build_id}:{catalogue.un_system_enabled}".encode()).hexdigest()
     return join_uri(root, "graph-documents-v1", manifest.release_id, f"{key}.json.gz")
+
+
+def _publish_reference(
+    root: str, *, release_id: str, catalogue: CatalogueSnapshot, uri: str
+) -> None:
+    """Expose the completed pair to deployment checks without exporting the cache key recipe."""
+    variant = "un" if catalogue.un_system_enabled else "base"
+    pointer = join_uri(
+        root, "graph-documents-v1", "refs", release_id, catalogue.build_id, f"{variant}.json"
+    )
+    key = uri.removeprefix(root.rstrip("/") + "/")
+    data = json.dumps({"document": key}, sort_keys=True).encode()
+    created = write_uri_bytes_if_unchanged(pointer, data, expected_generation=None)
+    if not created and read_uri_bytes(pointer) != data:
+        raise ValueError("The published Graph document reference conflicts with this pair")
 
 
 def _build(catalogue: CatalogueSnapshot, *, allow_cold_un: bool) -> Documents:
@@ -183,6 +200,7 @@ def _prepare(
         if not write_uri_bytes_if_unchanged(uri, data, expected_generation=None):
             with bound_release(release), bound_catalogue(catalogue):
                 _read(root)
+        _publish_reference(root, release_id=release.release_id, catalogue=catalogue, uri=uri)
 
     return write
 
@@ -214,7 +232,14 @@ def prepare_catalogue(
         TemporaryDirectory() as directory,
         closing(CloudRunAdmin(service=os.environ["DATACOMMONS_SERVICE_NAME"])) as admin,
     ):
-        loaded = open_release(root, local_dir=Path(directory))
+        try:
+            loaded = open_release(root, local_dir=Path(directory))
+        except FileNotFoundError as exc:
+            if pointer is None or read_pointer(root) is None:
+                raise CataloguePublishDeferred(
+                    "release_pointer_missing", "Wait for a published Graph release"
+                ) from exc
+            raise
         revision = loaded.manifest.dc_serving_revision
         if admin.serving().token != revision:
             raise CataloguePublishDeferred(
@@ -319,7 +344,7 @@ def stage(deps: GraphDeps, manifest: Manifest) -> StagedDocuments:
         raise RuntimeError("GRAPH_RELEASE_URI is required to load Graph documents")
     generation = deps.generation
     # Search may have acquired the shared provider well before Graph startup.
-    if isinstance(generation, GraphGeneration) and not generation.refresh_for_swap():
+    if isinstance(generation, GraphGeneration) and not generation.refresh_for_swap(timeout_s=10.0):
         raise MixerMismatch("Could not verify the serving mixer")
     _check_mixer(deps, manifest)
     try:
@@ -390,6 +415,7 @@ async def load(deps: GraphDeps, *, startup: bool = True) -> None:
 if __name__ == "__main__":
     from dfo_data_tools.release.jobs import job
 
+    check_reader_formats()
     settings = job.JobSettings()
     if GraphSettings.from_env().dcp_base_url.rstrip("/") != settings.graph_base_url.rstrip("/"):
         raise ValueError("The Graph documents and release job must use the same mixer")

@@ -62,6 +62,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import time
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -199,6 +200,9 @@ _CARD_DETACHED_TIMEOUT_SECONDS = 30.0
 # Each facts driver has one DCP-read worker at a time, so two leave the rest for requests.
 _CARD_DRIVERS = 2
 
+# Also cap this wait when the skills build consumed very little time.
+_DOCUMENT_STARTUP_SECONDS = 45.0
+
 
 async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
     """Build the schema document and the UN terms body together, each waiting at most
@@ -245,6 +249,7 @@ def graph_surface(
     warm_before_ready: bool = False,
     cold_on_mixer_mismatch: bool = False,
     cold_on_missing: bool = False,
+    warm_deadline: float | None = None,
     graph: GraphNodeReader | None = None,
     resolver: EntityResolver | None = None,
     node_pool_size: int | None = None,
@@ -264,6 +269,7 @@ def graph_surface(
     surfaces reject this mismatch by default. The deployed app can also advance past
     a missing intermediate catalogue and release pair after both pointers moved.
     `cold_on_missing` also permits cold starts and swaps for absent or mismatched pairs.
+    `warm_deadline` lets the deployed service recover from optional cache failures.
     Inject `graph` or `resolver` to bypass their live startup resources.
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
@@ -671,35 +677,44 @@ def graph_surface(
                     release_pointer_moved,
                     stage,
                 )
+                from dfo_data_tools.indexes.binding.release import release_uri
+
+                if not release_uri():
+                    raise RuntimeError("GRAPH_RELEASE_URI is required to load Graph documents")
 
                 @contextmanager
-                def allow_cold_swap(*, catalogue_swap: bool = False) -> Generator[None]:
+                def allow_cold(
+                    *, startup: bool = False, catalogue_swap: bool = False
+                ) -> Generator[None]:
+                    # Only optional warm work belongs inside this boundary. Core
+                    # resources, settings and the swap guards must still succeed.
                     try:
                         yield
-                    except MixerMismatch:
-                        if not cold_on_mixer_mismatch:
+                    except Exception as exc:
+                        recover = (
+                            warm_deadline is not None
+                            or (isinstance(exc, MixerMismatch) and cold_on_mixer_mismatch)
+                            or (isinstance(exc, (MissingPair, PairMismatch)) and cold_on_missing)
+                            or (
+                                isinstance(exc, MissingPair)
+                                and cold_on_mixer_mismatch
+                                and catalogue_swap
+                                and release_pointer_moved()
+                            )
+                        )
+                        if not recover:
                             raise
-                        logger.warning("Graph mixer revision unknown or changed, swapping cold")
-                    except (MissingPair, PairMismatch) as exc:
-                        # Independent publishers may never have produced the intermediate pair.
-                        if not cold_on_missing and not (
-                            isinstance(exc, MissingPair)
-                            and cold_on_mixer_mismatch
-                            and catalogue_swap
-                            and release_pointer_moved()
-                        ):
-                            raise
-                        logger.warning("Graph documents unavailable, swapping cold (%s)", exc)
+                        action = "starting cold" if startup else "swapping cold"
+                        logger.warning("Graph cache warmup failed, %s", action, exc_info=True)
 
                 def stage_documents(manifest: Manifest) -> Callable[[Release], None]:
-                    snapshot = (
-                        catalogue.snapshot_current()
-                        if cold_on_mixer_mismatch and isinstance(catalogue, CatalogueService)
-                        else catalogue.snapshot()
-                    )
+                    snapshot = catalogue.snapshot()
                     bundle = None
-                    with bound_catalogue(snapshot), allow_cold_swap():
-                        bundle = stage(deps, manifest)
+                    with allow_cold():
+                        if cold_on_mixer_mismatch and isinstance(catalogue, CatalogueService):
+                            snapshot = catalogue.snapshot_current()
+                        with bound_catalogue(snapshot):
+                            bundle = stage(deps, manifest)
 
                     def commit(candidate: Release) -> None:
                         if (
@@ -709,7 +724,7 @@ def graph_surface(
                             raise RuntimeError("Graph catalogue changed during release preparation")
                         if bundle is None:
                             return
-                        with bound_catalogue(snapshot), bound_release(candidate), allow_cold_swap():
+                        with bound_catalogue(snapshot), bound_release(candidate), allow_cold():
                             asyncio.run(install(deps, bundle))
 
                     return commit
@@ -718,7 +733,7 @@ def graph_surface(
                     with (
                         bound_catalogue(candidate),
                         bound_served_release(release),
-                        allow_cold_swap(catalogue_swap=True),
+                        allow_cold(catalogue_swap=True),
                     ):
                         asyncio.run(load(deps, startup=False))
 
@@ -731,21 +746,19 @@ def graph_surface(
                 if isinstance(catalogue, CatalogueService):
                     stop_preparing.callback(catalogue.before_serve(prepare_catalogue))
                 with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
-                    try:
-                        await load(deps)
-                    except (MixerMismatch, MissingPair, PairMismatch) as exc:
-                        allow_cold = (
-                            cold_on_mixer_mismatch
-                            if isinstance(exc, MixerMismatch)
-                            else cold_on_missing
+                    warm_in_background = True
+                    with allow_cold(startup=True):
+                        budget = (
+                            None
+                            if warm_deadline is None
+                            else min(
+                                _DOCUMENT_STARTUP_SECONDS,
+                                max(0.0, warm_deadline - time.monotonic()),
+                            )
                         )
-                        if not allow_cold:
-                            raise
-                        logger.warning(
-                            "Graph documents unavailable, starting cold and warming in the background (%s)",
-                            exc,
-                        )
-                        warm_in_background = True
+                        async with asyncio.timeout(budget):
+                            await load(deps)
+                        warm_in_background = False
             if live_reader is not None and warm_in_background:
                 # Run beside serving, so the Datasets surface answers without waiting for the
                 # schema. A schema request joins the running build's flight, or answers a

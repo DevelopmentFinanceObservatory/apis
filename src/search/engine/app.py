@@ -1472,9 +1472,27 @@ def _timed_load[T](stage: str, load: Callable[[], T]) -> T:
     return result
 
 
+async def _warm_skills(index: SharedSkillsIndex, *, deadline: float | None) -> None:
+    """Wait for one build attempt without taking ownership of the refresh task."""
+    budget = None if deadline is None else min(45.0, max(0.0, deadline - time.monotonic()))
+    try:
+        async with asyncio.timeout(budget):
+            if await index.ready(timeout_s=SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS) is not None:
+                return
+    except Exception:
+        if deadline is None:
+            raise
+        logger.exception("Skills index warmup failed. Search will start cold.")
+        return
+    if deadline is None:
+        raise RuntimeError("The first skills index is unavailable")
+    logger.warning("Starting Search without a skills index while the background builder continues")
+
+
 def search_surface(
     *,
     warm_before_ready: bool = False,
+    warm_deadline: float | None = None,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -1550,11 +1568,7 @@ def search_surface(
                     conversion_catalogue=conversions if owns_conversion else None,
                 )
                 if warm_before_ready and deps.skills_index is not None:
-                    index = await deps.skills_index.ready(
-                        timeout_s=SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS
-                    )
-                    if index is None:
-                        raise RuntimeError("The first skills index is unavailable")
+                    await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)
                 variable_breadth = deps.variable_breadth
                 try:

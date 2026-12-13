@@ -34,8 +34,6 @@ one build when it fails (deploy/graph-release.md).
 
 from __future__ import annotations
 
-import json
-import os
 import sys
 import tempfile
 from collections.abc import Mapping
@@ -43,8 +41,8 @@ from pathlib import Path
 from typing import Final
 
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
-from dfo_data_tools.indexes.origin_catalogue.tables.schema import CATALOGUE_FORMAT_VERSION
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.release.format import (
     FORMAT,
     LoadedRelease,
@@ -75,11 +73,7 @@ def main() -> int:
     try:
         # A hold can waive the builder input check, but cannot change which
         # pointer paths the candidate image actually reads.
-        pins = os.environ.get("DFO_GRAPH_READER_FORMATS")
-        if pins is not None:
-            versions = {"release": FORMAT, "catalogue": CATALOGUE_FORMAT_VERSION}
-            if json.loads(pins) != versions:
-                raise ValueError(f"Update graph_reader_formats for this image to {versions}")
+        check_reader_formats()
         pointer = read_pointer(uri)
         if pointer is None:
             emit(

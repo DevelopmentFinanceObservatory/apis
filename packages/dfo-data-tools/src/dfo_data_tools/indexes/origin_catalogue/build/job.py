@@ -130,6 +130,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )
@@ -1421,7 +1422,12 @@ def _try_publish(
             if (
                 expected_generation is not None
                 or exc.reason
-                not in {"release_lease_held", "release_pointer_moved", "serving_revision_moved"}
+                not in {
+                    "release_lease_held",
+                    "release_pointer_moved",
+                    "release_pointer_missing",
+                    "serving_revision_moved",
+                }
                 or time.monotonic() + 30 > wait_until
             ):
                 emit("origin_catalogue_job_skipped", **fields)
@@ -1482,6 +1488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    check_reader_formats()
     logging.basicConfig(level=logging.INFO)
     overrides = {"artifact_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)

@@ -66,6 +66,7 @@ class _SurfaceFlags(BaseSettings):
     skills_surface: bool = False
     worker_surface: bool = False
     graph_cold_on_missing: bool = False
+    warm_cold_fallback: bool = False
     warm_before_ready: bool = False
     startup_timings: bool = False
 
@@ -76,6 +77,7 @@ class _SurfaceFlags(BaseSettings):
         "skills_surface",
         "worker_surface",
         "graph_cold_on_missing",
+        "warm_cold_fallback",
         "warm_before_ready",
         "startup_timings",
         mode="before",
@@ -113,6 +115,7 @@ class _Shared:
     datasets: DatasetsLink | None
     datasets_settings: DatasetsBuildSettings | None = None
     graph_cold_on_missing: bool = False
+    warm_deadline: float | None = None
     warm_before_ready: bool = False
 
 
@@ -136,6 +139,7 @@ def _graph_factory(shared: _Shared) -> Surface:
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
         cold_on_missing=shared.graph_cold_on_missing,
+        warm_deadline=shared.warm_deadline,
     )
 
 
@@ -218,14 +222,23 @@ def deployed_surfaces(*, datasets_settings: DatasetsBuildSettings | None = None)
     surface runs under `datasets_settings`, read from the environment when omitted."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
+    # Reserve the last minute of the startup probe for provisioning and required surfaces.
+    deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
         datasets=datasets_link() if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
+        warm_deadline=deadline,
     )
-    surfaces = [search_surface(rate_cache=rate_cache, warm_before_ready=flags.warm_before_ready)]
+    surfaces = [
+        search_surface(
+            rate_cache=rate_cache,
+            warm_before_ready=flags.warm_before_ready,
+            warm_deadline=deadline,
+        )
+    ]
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )

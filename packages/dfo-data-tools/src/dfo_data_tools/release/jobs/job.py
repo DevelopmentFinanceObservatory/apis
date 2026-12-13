@@ -101,6 +101,7 @@ from dfo_data_tools.platform.publication.jobs import (
     read_import_key,
     release_lease,
 )
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.platform.publication.uri import (
     ArtifactUriError,
     join_uri,
@@ -1125,6 +1126,7 @@ def main(argv: Sequence[str] | None = None, *, prepare: PrepareRelease | None = 
         help=f"while another run holds the lease, try again for up to {LEASE_WAIT_SECONDS:.0f}s",
     )
     args = parser.parse_args(argv)
+    check_reader_formats()
     logging.basicConfig(level=logging.INFO)
     overrides = {"release_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)

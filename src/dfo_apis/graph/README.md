@@ -13,6 +13,7 @@ skills index. Graph loads its schema, validation lookup, usage documents,
 UN terms, and variables before serving and before release or catalogue swaps.
 
 1. Bootstrap the graph release and origin catalogue with both pointers present.
+   Apply the planner grants with publishing off before enabling the checks.
    Deploy the new API image and both scheduled jobs with warm startup off.
    Match the API's mixer URL and UN settings in both jobs. Set
    `graph_publish_documents` in Terraform to supply `DFO_PUBLISH_DOCUMENTS=true`,
@@ -21,14 +22,17 @@ UN terms, and variables before serving and before release or catalogue swaps.
    release, scheduled catalogue and candidate executions started under the
    old configuration to finish. Execute `python -m dfo_data_tools.release.jobs.verify`
    on the release job with publishing enabled to check the reader versions
-   against Terraform before preparing the pair.
+   against Terraform before preparing the pair. Both producers and the
+   catalogue candidate also check the pins before building.
 2. Run `python -m dfo_apis.graph.doors.release_documents --current` with the
    release job's environment to prepare the existing pair. Subsequent
    catalogue publications stage immutable uploads and build the bundle
    before taking the release lease. Under the lease, the job rechecks the
    release and mixer, writes the bundle and checks lease ownership before
    committing the catalogue pointer. Both producers write a compressed file
-   under `GRAPH_RELEASE_URI/graph-documents-v1/` before moving its pointer.
+   under `GRAPH_RELEASE_URI/graph-documents-v1/` and then publish its key
+   in `refs/{release_id}/{build_id}/{variant}.json` under that directory.
+   The variant is `un` or `base`. Only then can the input pointer advance.
    These files need separate retention while the corresponding releases can
    still serve. During a UN outage the catalogue publisher can leave the
    UN terms cache empty. The terms endpoint retries on demand. The release
@@ -39,14 +43,17 @@ UN terms, and variables before serving and before release or catalogue swaps.
    routing traffic. Follow the zero-traffic rehearsal and cleanup in
    `infra/dfo-dev/apis/README.md`. Surface timings alone omit provisioning.
 
-   With warm startup enabled, a changed or unknown mixer revision makes
-   the deployed API start cold. Terraform also sets
-   `DFO_GRAPH_COLD_ON_MISSING=true` to allow a cold start or swap when
-   a document is absent or names a different pair. Without that setting,
-   an absent or mismatched current pair still fails with a matching mixer.
-   Corrupt payloads and storage access errors still fail validation.
-   A cold start logs `starting cold` and warms in the background. The
-   probe can succeed while schema requests return `schema_building` 503s.
+   Terraform sets `DFO_WARM_COLD_FALLBACK=true`. The service still needs
+   valid configuration and the core release and catalogue. A failed
+   skills warmup leaves the background retry running. Graph gives the
+   Admin poll ten seconds to confirm the mixer and limits the entire
+   optional Graph startup wait to 45 seconds. Skills can also wait up to
+   45 seconds. Both waits end by 180 seconds from service composition. A changed
+   or unknown revision, invalid bundle or failed read logs a warning and
+   leaves the service to build its caches cold. A cache failure during
+   a swap also allows cold reads. The probe can succeed while schema
+   requests return `schema_building` 503s. Inspect the warnings before
+   accepting a rehearsal.
 
    A release swap refreshes the catalogue and mixer, downloads the bundle
    and decodes the variables table before draining Datasets requests.

@@ -31,7 +31,8 @@ to the prior revision to back out. No database migration is needed.
    A required read can still refuse the request. Check the 503 rate
    alongside degraded answers and hedge volume before moving traffic.
 3. Follow [Graph warm startup](../src/dfo_apis/graph/README.md#warm-startup).
-   Apply `graph_publish_documents` after both manifests exist. Wait for
+   Apply planner grants first with publishing off. Enable
+   `graph_publish_documents` after both manifests exist. Wait for
    in-flight jobs with the previous settings to finish. Prepare
    documents for the current release and catalogue before enabling
    `warm_before_ready`. Record the slowest observed start in
