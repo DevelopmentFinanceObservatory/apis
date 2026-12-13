@@ -86,6 +86,7 @@ from dfo_apis.search.runtime.errors import (
     GroundingMiss,
     RoleEntityUnplaced,
 )
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
 from dfo_data_tools.indexes.code_index.views.members import offers_slot
@@ -135,10 +136,10 @@ from search.engine.spec_build import (
     pair_slot_drafts,
 )
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
+    from dfo_apis.search.scope.sources import SourceScope
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
@@ -146,7 +147,6 @@ if TYPE_CHECKING:
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.retrieval.role_scope import DiscoveredScope
-    from search.engine.source_scope import SourceScope
 
 logger = logging.getLogger(__name__)
 

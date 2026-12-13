@@ -143,6 +143,13 @@ from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_tra
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.basis import identity_basis_record
+from dfo_apis.search.scope.axes.provider import elect_latest_window
+from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.build import build_part_scope, refusal_error
+from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -216,13 +223,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.sources.wire import keeps_origin, listed_sources
-from search.scope.basis import identity_basis_record
-from search.scope.build import build_part_scope, refusal_error
-from search.scope.compile import Refusal
-from search.scope.provider import elect_latest_window
-from search.scope.region import region_groups
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
 
 logger = logging.getLogger(__name__)

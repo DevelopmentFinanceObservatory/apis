@@ -43,12 +43,12 @@ from search.engine.region.result import RegionResult, with_departure_facts
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.
     from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.place_options import PlaceOptionsPool
-    from search.scope.composite import CompositeMint
 
 
 def _resolve_standard_promote(

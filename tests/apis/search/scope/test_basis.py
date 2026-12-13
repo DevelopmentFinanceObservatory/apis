@@ -68,6 +68,16 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.scope.axes.basis import (
+    applicable_convention,
+    basis_binding,
+    basis_label,
+    deflation_phrase,
+    identity_basis_record,
+    window_class,
+    with_deflation_basis,
+)
+from dfo_apis.search.scope.edits import apply_binding
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -91,16 +101,6 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.scope.basis import (
-    applicable_convention,
-    basis_binding,
-    basis_label,
-    deflation_phrase,
-    identity_basis_record,
-    window_class,
-    with_deflation_basis,
-)
-from search.scope.edits import apply_binding
 from tests.apis.search.support._binders import (
     FakeAsk,
     FixedBinder,

@@ -24,6 +24,12 @@ from dfo_apis.search.runtime.budgets.deadline import _gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import (
+    SourceRefusal,
+    SourceScope,
+    compile_part_sources,
+    without_source_words,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -76,12 +82,6 @@ from search.engine.role_text import (
     role_axis_for_text,
 )
 from search.engine.source_code import PartCode, compile_part_code, without_code_words
-from search.engine.source_scope import (
-    SourceRefusal,
-    SourceScope,
-    compile_part_sources,
-    without_source_words,
-)
 from search.engine.sources.wire import listed_sources
 from search.engine.stated_scope import part_scope_intakes
 from search.engine.time_bind import parse_time_text, time_window_defaulted_warning

@@ -31,6 +31,8 @@ from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.search.families.values.bound_values import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars
+from dfo_apis.search.scope.composite import _stat_vars, served_components
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -44,8 +46,6 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from search.scope.composite import _stat_vars, served_components
-from search.scope.tables import ScopeFacts
 from tests._group_order import reverse_group_by
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

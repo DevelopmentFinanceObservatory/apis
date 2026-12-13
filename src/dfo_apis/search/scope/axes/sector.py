@@ -36,6 +36,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.scope.composite import table_document
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
+from dfo_apis.search.scope.vocabulary import sector_option_id
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -44,10 +48,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     grouping_of,
 )
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
-from search.scope.composite import table_document
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import AxisTable, ScopeFacts, allowed_values
-from search.scope.vocabulary import sector_option_id
 
 if TYPE_CHECKING:
     from search.engine.qualifier_match import QualifierMatch

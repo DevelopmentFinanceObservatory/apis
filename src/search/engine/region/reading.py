@@ -54,6 +54,9 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import Withheld, counted_source
+from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -82,9 +85,6 @@ from search.engine.region.scope_decision import (
 )
 from search.engine.region.state import MintedComposite
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.scope.provider import Withheld, counted_source
-from search.scope.state import ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft

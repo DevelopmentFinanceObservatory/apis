@@ -61,6 +61,10 @@ from dfo_apis.search.models.terms.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ScopeAxis,
 )
+from dfo_apis.search.scope.axes.provider import _window_days
+from dfo_apis.search.scope.axes.region import policy_members_between, policy_members_throughout
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -78,10 +82,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.region.coverage_series import series_held, series_span
 from search.engine.retrieval.whole_reading import identity_years, whole_reading
-from search.scope.provider import _window_days
-from search.scope.region import policy_members_between, policy_members_throughout
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, Conflict, ScopeFacts
 
 _SIDE_AXIS: dict[ScopeAxis, RoleAxis] = {"donor": "origin", "recipient": "destination"}
 _REBOUND = {row.dataset: row.rebound for row in BILATERAL_SOURCES}

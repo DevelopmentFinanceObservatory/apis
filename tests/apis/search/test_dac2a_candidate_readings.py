@@ -41,6 +41,7 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.scope.axes.provider import Withheld
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -60,7 +61,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.scope_decision import _withheld_warning
 from search.engine.region.state import ResolveState
-from search.scope.provider import Withheld
 from tests.apis.search.scope._axes import carried
 from tests.apis.search.support._builders import raise_answer_warnings, slow_related_reads
 from tests.apis.search.support._fake_coverage import (

@@ -119,6 +119,11 @@ from dfo_apis.search.models.terms.vocab import (
     QuantityForm,
 )
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.scope.axes.basis import identity_window
+from dfo_apis.search.scope.axes.provider import provider_total_code
+from dfo_apis.search.scope.axes.region import policy_members, without_residuals
+from dfo_apis.search.scope.axes.sector import sector_concept
+from dfo_apis.search.scope.sources import SourceScope, admitted_refs, source_label
 from dfo_data_tools.description.text.blocks import ranked_values
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -160,13 +165,8 @@ from search.engine.retrieval.whole_reading import (
     whole_groups_over_identity,
 )
 from search.engine.source_code import stands_for_code
-from search.engine.source_scope import SourceScope, admitted_refs, source_label
 from search.engine.unit.conversion import counted_conversion
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.scope.basis import identity_window
-from search.scope.provider import provider_total_code
-from search.scope.region import policy_members, without_residuals
-from search.scope.sector import sector_concept
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -179,13 +179,13 @@ if TYPE_CHECKING:
         BindingKind,
         BindingProvenance,
     )
+
+    # For its type alone: importing it at runtime closes the cycle download.py notes.
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.retrieval.read_plan import ReadPlan
-
-    # For its type alone: importing it at runtime closes the cycle download.py notes.
-    from search.scope.composite import CompositeMint
 
 
 def pair_slot_drafts(

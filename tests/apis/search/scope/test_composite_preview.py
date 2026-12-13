@@ -19,18 +19,18 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
-from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
-from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.scope.composite import (
+from dfo_apis.search.scope.composite import (
     ServedComponent,
     YearCounts,
     compose_observations,
     composite_download,
 )
-from search.scope.tables import ScopeFacts
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 

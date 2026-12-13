@@ -43,6 +43,10 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -50,10 +54,6 @@ from search.engine.bind import _UniversalBindOutput
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.scope.build import build_part_scope
-from search.scope.sector import read_sector, sector_concept, sector_rule
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import ScopeFacts
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

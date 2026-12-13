@@ -46,6 +46,7 @@ from dfo_apis.search.runtime.clients.llm import (
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.fake import (
@@ -70,7 +71,6 @@ from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
     bound_conversion_catalogue,
 )
-from search.scope.state import ScopeIntake
 from tests.apis.search.support._binders import KeyedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (

@@ -55,6 +55,10 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilateral_default
+from dfo_apis.search.scope.axes.region import published_residuals
+from dfo_apis.search.scope.composite import CompositeMint
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -88,10 +92,6 @@ from search.engine.region.resubmit_request import (
 from search.engine.retrieval.coverage import ServedRow
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
-from search.scope.composite import CompositeMint
-from search.scope.provider import elect_latest_window, with_bilateral_default
-from search.scope.region import published_residuals
-from search.scope.tables import PartFacts, ScopeFacts
 
 logger = logging.getLogger(__name__)
 

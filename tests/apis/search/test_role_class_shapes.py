@@ -73,6 +73,7 @@ from dfo_apis.search.runtime.errors import (
     FamilyNotResolvableError,
     RoleSignatureError,
 )
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -128,7 +129,6 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.role_text import DoorRole
 from search.engine.stated_words_read import StatedWordsOutput, restricting
-from search.scope.state import ScopeState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply

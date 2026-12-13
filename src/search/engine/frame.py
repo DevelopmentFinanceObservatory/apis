@@ -48,6 +48,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -56,7 +57,6 @@ from search.engine.extract import DateRequest
 from search.engine.qualifier_match import QualifierMatch, QualifierReadings, QualifierTie
 from search.engine.quantity import NamedDenominator, NamedNormalisation, QuantityRequirement
 from search.engine.role_text import DoorRole
-from search.engine.source_scope import SourceScope
 
 if TYPE_CHECKING:
     # The region package imports this module through `events`.

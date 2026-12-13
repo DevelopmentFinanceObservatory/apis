@@ -21,8 +21,8 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from search.scope.tables import AxisTable, CompileFacts, Conflict
-from search.scope.vocabulary import option_axis
+from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
+from dfo_apis.search.scope.vocabulary import option_axis
 
 SECTOR_SET = "sector:120+130"
 SECTOR_ONE = "sector:120"

@@ -11,11 +11,11 @@ from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.spec.scope import Option
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.vocab import ScopeAxis
+from dfo_apis.search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 
 
 @dataclass(frozen=True, kw_only=True)

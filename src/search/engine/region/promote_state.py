@@ -80,6 +80,7 @@ from search.engine.unit.bind import RequestBasis
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
     from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.scope.composite import CompositeMint
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.option_coverage import RoleServedFilter
 
@@ -91,7 +92,6 @@ if TYPE_CHECKING:
     from search.engine.region.related_read import PendingRelated
     from search.engine.region.requirements import Judgement
     from search.engine.region.state import Requirement
-    from search.scope.composite import CompositeMint
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)

@@ -52,6 +52,13 @@ from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.scope.sources import (
+    SourceReference,
+    SourceScope,
+    build_source_dictionary,
+    match_source_words,
+    source_label,
+)
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
@@ -103,13 +110,6 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
 from search.engine.source_scan import find_source_hits
-from search.engine.source_scope import (
-    SourceReference,
-    SourceScope,
-    build_source_dictionary,
-    match_source_words,
-    source_label,
-)
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

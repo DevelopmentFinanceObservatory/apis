@@ -49,6 +49,7 @@ from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -124,7 +125,6 @@ from search.engine.retrieval.standard import (
     _AdmittedStandardMembers,
     default_scope_members,
 )
-from search.scope.state import ScopeState
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

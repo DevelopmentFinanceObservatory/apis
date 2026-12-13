@@ -38,6 +38,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -70,7 +71,6 @@ from search.engine.region.resubmit import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.source_scope import SourceScope
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._facet_option_builds import wrap_facet_option_builds
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index

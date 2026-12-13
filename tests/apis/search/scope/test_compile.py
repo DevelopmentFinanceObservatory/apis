@@ -25,9 +25,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
-from search.scope.compile import Compiled, Refusal, compile
-from search.scope.edits import ScopeTableError, apply_binding
-from search.scope.tables import AxisTable, CompileFacts
+from dfo_apis.search.scope.compile import Compiled, Refusal, compile
+from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
+from dfo_apis.search.scope.tables import AxisTable, CompileFacts
 from tests.apis.search.scope._axes import (
     BASE,
     CONFLICTS,

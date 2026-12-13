@@ -121,6 +121,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (
         RoleAxis,
@@ -135,7 +136,6 @@ if TYPE_CHECKING:
     from search.engine.region.result import RegionResult
     from search.engine.region.scope_decision import ScopeDecision
     from search.engine.retrieval.read_plan import ReadPlan
-    from search.scope.composite import CompositeMint
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and
@@ -1839,9 +1839,9 @@ def _merged_composite(
     if reads is None:
         raise ValueError("a merge of composite answers needs the request's preview reads")
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
+    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.search.scope.tables import ScopeFacts
     from search.engine.region.composite_answer import composite_served
-    from search.scope.composite import CompositeMint
-    from search.scope.tables import ScopeFacts
 
     composite = identity.model_copy(update={"facets": member.definition.identity.facets})
     return CompositeMint(

@@ -61,6 +61,24 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.scope.axes import provider
+from dfo_apis.search.scope.axes.basis import BASIS_RULE
+from dfo_apis.search.scope.axes.provider import (
+    _not_offered,
+    _settled,
+    elect_latest_window,
+    inclusive_reach,
+    provider_rule,
+    settle_provider,
+    without_unoffered_multilateral,
+)
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.composite import composite_exclusions
+from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
+from dfo_apis.search.scope.rules import AXIS_RULES
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -91,24 +109,6 @@ from search.engine.region.scope_decision import (
     decide_scope,
     stated_scope_warnings,
 )
-from search.scope import provider
-from search.scope.basis import BASIS_RULE
-from search.scope.build import build_part_scope
-from search.scope.compile import Refusal
-from search.scope.composite import composite_exclusions
-from search.scope.edits import ScopeTableError, apply_binding
-from search.scope.provider import (
-    _not_offered,
-    _settled,
-    elect_latest_window,
-    inclusive_reach,
-    provider_rule,
-    settle_provider,
-    without_unoffered_multilateral,
-)
-from search.scope.rules import AXIS_RULES
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope._axes import carried, explicit, switch
 from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM

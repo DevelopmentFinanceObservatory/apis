@@ -53,6 +53,15 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import FixedAgreement
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.scope.sources import (
+    SourceCollection,
+    SourceDictionary,
+    SourceReference,
+    SourceRefusal,
+    SourceScope,
+    match_source_words,
+    source_dictionary,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -121,15 +130,6 @@ from search.engine.source_scan import (
     scan_sources,
     source_phrases,
     sources_alone,
-)
-from search.engine.source_scope import (
-    SourceCollection,
-    SourceDictionary,
-    SourceReference,
-    SourceRefusal,
-    SourceScope,
-    match_source_words,
-    source_dictionary,
 )
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

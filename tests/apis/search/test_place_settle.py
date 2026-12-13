@@ -32,6 +32,7 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -67,7 +68,6 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.role_text import DoorRole
-from search.scope.state import ScopeState
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 

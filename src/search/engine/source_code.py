@@ -41,9 +41,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
 )
+from dfo_apis.search.scope.sources import SourceReference, SourceScope, source_label
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
-from search.engine.source_scope import SourceReference, SourceScope, source_label
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import BaseIdentity

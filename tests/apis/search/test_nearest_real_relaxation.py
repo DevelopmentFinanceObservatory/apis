@@ -24,6 +24,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -47,7 +48,6 @@ from search.engine.retrieval.coverage import citable_source_ids
 from search.engine.retrieval.read_plan import facets_served
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.spec_build import NamedGroup
-from search.scope.state import ScopeState
 from tests.apis.search.support import _answer_invariants_world as fixture_world
 from tests.apis.search.support._builders import bound_place, subject_place_roles
 from tests.apis.search.support._fake_coverage import (

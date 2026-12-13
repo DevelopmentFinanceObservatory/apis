@@ -8,9 +8,9 @@ import pytest
 
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.scope.rules import AXIS_RULES
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.scope.rules import AXIS_RULES
-from search.scope.tables import ScopeFacts
 from tests.apis.search.scope.test_region import _LISTED, _RANK, _SUMMED
 from tests.apis.search.scope.test_region import _facts as _region_facts
 from tests.apis.search.scope.test_sector import _HEALTH, _base

@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import shape_part_datasets
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading, UndirectedRule
+from dfo_apis.search.scope.axes.region import policy_members
 from dfo_data_tools.indexes.code_index.model.declarations import TOTAL_GROUPS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
@@ -24,7 +25,6 @@ from search.engine.region.availability import undirected_series
 from search.engine.region.place_roles import directed_axes, operation_axes, undirected_set
 from search.engine.region.place_set import PlaceSet
 from search.engine.region.state import ResolveState
-from search.scope.region import policy_members
 
 
 def settle_undirected_axis(

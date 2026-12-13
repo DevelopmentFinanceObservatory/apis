@@ -10,23 +10,23 @@ from pydantic import ValidationError
 from dfo_apis.search.models.spec.scope import Entry, PartScope, TextOrigin
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
-from dfo_data_tools.indexes.binding.catalogue import current_source_scope, scoped_reads
-from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
-from dfo_data_tools.indexes.code_index.model import scope_conventions
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.scope_decision import stated_scope_warnings
-from search.scope import rules as scope_rules
-from search.scope.build import build_part_scope
-from search.scope.compile import Refusal
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import ScopeFacts
-from search.scope.vocabulary import (
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.search.scope.vocabulary import (
     MEASURE_BASIS_OPTIONS,
     PROVIDER_OPTIONS,
     REGION_OPTIONS,
     option_axis,
     sector_option_id,
 )
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope, scoped_reads
+from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
+from dfo_data_tools.indexes.code_index.model import scope_conventions
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.region.scope_decision import stated_scope_warnings
 from tests.apis.search.scope._axes import (
     BASE,
     CONFLICTS,

@@ -29,15 +29,15 @@ from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.scope import rules as scope_rules
-from search.scope.basis import SERVED_DIFFERS_RULE
-from search.scope.compile import Compiled, Refusal, compile
-from search.scope.composite import composite_components
-from search.scope.edits import applies_in_pass, apply_binding
-from search.scope.provider import elect_latest_window, unserved_provider_cause
-from search.scope.rules import AxisRule
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, CompileFacts, Conflict, ScopeFacts
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.axes.basis import SERVED_DIFFERS_RULE
+from dfo_apis.search.scope.axes.provider import elect_latest_window, unserved_provider_cause
+from dfo_apis.search.scope.compile import Compiled, Refusal, compile
+from dfo_apis.search.scope.composite import composite_components
+from dfo_apis.search.scope.edits import applies_in_pass, apply_binding
+from dfo_apis.search.scope.rules import AxisRule
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict, ScopeFacts
 
 
 def build_part_scope(

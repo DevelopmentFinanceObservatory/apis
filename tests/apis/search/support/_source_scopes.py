@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from dfo_apis.search.models.doors.request import SourceMention
+from dfo_apis.search.scope.sources import SourceReference, SourceScope, source_label
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.source_scope import SourceReference, SourceScope, source_label
 
 
 def part_scope(named: str | None = None, excluded: Collection[str] = ()) -> SourceScope | None:

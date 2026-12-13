@@ -1,7 +1,7 @@
 """A part's source scope as the region pipeline reads it.
 
 A part's source mentions compile into a `SourceScope` before the pipeline runs
-(`search.engine.source_scope`). This module has what the pipeline reads from it. That is
+(`dfo_apis.search.scope.sources`). This module has what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
 `idle_exclusion_warnings`, lifted where the mention withheld a composite the part was offered,
@@ -56,6 +56,15 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.scope.sources import (
+    NamedSource,
+    SourceCollection,
+    SourceRefusal,
+    SourceScope,
+    normalise_source_text,
+    read_provenances,
+    source_label,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -77,15 +86,6 @@ from search.engine.region.flow_governance import governs
 from search.engine.region.result import with_departure_facts
 from search.engine.retrieval.topics import is_topic_candidate
 from search.engine.source_code import PartCode, SeriesCodeMembers
-from search.engine.source_scope import (
-    NamedSource,
-    SourceCollection,
-    SourceRefusal,
-    SourceScope,
-    normalise_source_text,
-    read_provenances,
-    source_label,
-)
 
 if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact

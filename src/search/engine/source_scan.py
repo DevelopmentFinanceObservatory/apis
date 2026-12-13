@@ -82,6 +82,13 @@ from dfo_apis.search.models.doors.request import (
     _PARSED_MAX_SOURCE_MENTION_CHARS,
     SourceMention,
 )
+from dfo_apis.search.scope.sources import (
+    SourceCollection,
+    SourceDictionary,
+    SourceReference,
+    match_source_words,
+    normalise_source_text,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     is_organisation_name,
@@ -89,13 +96,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     written_as_stored,
 )
 from search.engine.qualifier_match import read_by_vocabulary
-from search.engine.source_scope import (
-    SourceCollection,
-    SourceDictionary,
-    SourceReference,
-    match_source_words,
-    normalise_source_text,
-)
 
 if TYPE_CHECKING:
     from search.engine.exclusion_read import ExcludedItem, LeftOut, SourceRequest

@@ -45,6 +45,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import compile_part_sources
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -74,7 +75,6 @@ from search.engine.same_shape import (
     collapse_same_shape,
     fold_key,
 )
-from search.engine.source_scope import compile_part_sources
 from search.engine.unit.bind import unit_text_naming
 from search.engine.unit.conversion import conversion_unavailable_warning
 

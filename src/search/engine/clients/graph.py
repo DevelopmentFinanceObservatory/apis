@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import pydantic
 
 from dfo_apis.search.families.series.code_reads import carried_values, reads_code
+from dfo_apis.search.scope.axes.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
@@ -32,7 +33,6 @@ from dfo_data_tools.indexes.code_index.views.members import is_opt_in
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient

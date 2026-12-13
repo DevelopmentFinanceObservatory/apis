@@ -45,6 +45,13 @@ from dfo_apis.search.runtime.clients.llm import (
     two_samples,
 )
 from dfo_apis.search.runtime.extraction_store import extraction_key
+from dfo_apis.search.scope.sources import (
+    SourceCollection,
+    SourceDictionary,
+    match_source_words,
+    normalise_source_text,
+)
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import (
@@ -61,14 +68,7 @@ from search.engine.source_scan import (
     item_refs,
     written_as_source,
 )
-from search.engine.source_scope import (
-    SourceCollection,
-    SourceDictionary,
-    match_source_words,
-    normalise_source_text,
-)
 from search.engine.stated_scope import part_scope_intakes, scope_phrase_spans
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 

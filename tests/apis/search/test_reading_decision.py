@@ -35,6 +35,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -57,8 +59,6 @@ from search.engine.region.scope_decision import (
     build_part_scope,
 )
 from search.engine.unit.conversion import ConversionPeriod
-from search.scope.state import ScopeState
-from search.scope.tables import ScopeFacts
 from tests.apis.search.support._builders import slow_related_reads
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

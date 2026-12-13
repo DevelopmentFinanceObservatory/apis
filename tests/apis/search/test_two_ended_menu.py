@@ -42,6 +42,8 @@ import pytest
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.search.scope.state import AxisRecord
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
@@ -59,8 +61,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
-from search.engine.source_scope import SourceScope
-from search.scope.state import AxisRecord
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

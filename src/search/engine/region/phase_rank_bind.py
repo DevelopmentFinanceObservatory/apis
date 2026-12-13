@@ -86,6 +86,8 @@ from dfo_apis.search.runtime.degraded_reads import (
     recording_degraded_reads,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -305,9 +307,7 @@ from search.engine.region.value_labels import (
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.role_text import names_flow_parties, role_axis_for_text
 from search.engine.source_code import SeriesCodeMembers, names_only_code
-from search.engine.source_scope import SourceScope
 from search.engine.time_bind import parse_time_text
-from search.scope.basis import entry_measure
 
 logger = logging.getLogger(__name__)
 

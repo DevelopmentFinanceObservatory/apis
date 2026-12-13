@@ -91,6 +91,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     NETTING_BASIS_SLOT,
     BasisMeasure,
@@ -104,8 +106,6 @@ from dfo_data_tools.platform.wire.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.scope.basis import entry_measure
-from search.scope.state import ScopeState
 
 from .qualifier_match import QualifierMatch
 

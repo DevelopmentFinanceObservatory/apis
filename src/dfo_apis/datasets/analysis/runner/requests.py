@@ -1452,7 +1452,7 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
 
 def policy_members(group: str) -> frozenset[str]:
     """The members the membership policy lists for `group`, empty when it lists none, as
-    `search.scope.region.policy_members` reads them. The policy is imported here, as
+    `dfo_apis.search.scope.axes.region.policy_members` reads them. The policy is imported here, as
     `dfo_apis.search.models.terms.role_kinds` imports it, since building it loads resolvekit, which importing
     `dfo_apis.datasets` must not."""
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy

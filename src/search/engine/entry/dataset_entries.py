@@ -40,6 +40,8 @@ from dfo_apis.search.runtime.budgets.deadline import (
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import elect_latest_window
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -65,8 +67,6 @@ from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
-from search.scope.provider import elect_latest_window
-from search.scope.tables import ScopeFacts
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:

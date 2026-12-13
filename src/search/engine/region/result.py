@@ -72,6 +72,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -90,7 +91,6 @@ from search.engine.region.facet_probe import FacetProbe
 from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.role_text import every_member_axis, every_member_breakdown
 from search.engine.source_code import SourceCodeRefusal
-from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:

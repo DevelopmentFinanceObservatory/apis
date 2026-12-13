@@ -29,6 +29,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
+from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -58,8 +60,6 @@ from search.engine.retrieval.read_plan import (
     plan_pairs,
 )
 from search.engine.spec_build import build_spec
-from search.scope.composite import CompositeMint, served_components
-from search.scope.tables import ScopeFacts
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

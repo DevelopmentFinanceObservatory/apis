@@ -64,6 +64,15 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
 )
+from dfo_apis.search.scope.axes.basis import identity_basis_record
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.sources import (
+    SourceScope,
+    compile_sources,
+    read_provenances,
+    source_label,
+)
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -189,16 +198,7 @@ from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.role_text import DoorRole
 from search.engine.source_code import SeriesCodeMembers, pin_binding
-from search.engine.source_scope import (
-    SourceScope,
-    compile_sources,
-    read_provenances,
-    source_label,
-)
 from search.engine.spec_build import measure_label_for_partition
-from search.scope.basis import identity_basis_record
-from search.scope.build import build_part_scope
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +318,7 @@ async def resolve_variable(
     `emit` adds `frame`, `shape` and `step` events concurrently with pipeline work.
     `variable_index` correlates them. The part's one `sentence` event goes out with the
     response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
-    (`search.engine.source_scope`). Shape candidacy and election read it
+    (`dfo_apis.search.scope.sources`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
     (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the

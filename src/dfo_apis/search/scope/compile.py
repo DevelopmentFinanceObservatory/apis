@@ -51,10 +51,10 @@ from dfo_apis.search.models.terms.vocab import (
     ChoiceProvenance,
     ScopeAxis,
 )
+from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
-from search.scope.edits import apply_binding
-from search.scope.tables import AxisTable, CompileFacts, Conflict
 
 RefusalCode = Literal["requested_option_unavailable", "conflicting_requested_options"]
 

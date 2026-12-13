@@ -16,6 +16,14 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.scope.composite import (
+    CompositeMint,
+    component_preview,
+    component_spec_id,
+    compose_observations,
+    served_components,
+    table_document,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.departures import spec_departure_facts
@@ -34,14 +42,6 @@ from search.engine.retrieval.read_plan import (
     serves_continuation,
 )
 from search.engine.spec_build import build_spec
-from search.scope.composite import (
-    CompositeMint,
-    component_preview,
-    component_spec_id,
-    compose_observations,
-    served_components,
-    table_document,
-)
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

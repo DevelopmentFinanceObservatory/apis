@@ -33,7 +33,7 @@ was not applied. Included words that match nothing refuse.
 The member provenances a part's excluded mentions remove (`SourceScope.excluded`) travel
 with the part (`ResolveState.excluded_sources`, `RegionResult.excluded_sources`, the scope
 rules' `PartFacts.excluded`), so a composite whose component reads an excluded table is not
-offered (`search.scope.composite.excluded_component`), though each component reads with no
+offered (`dfo_apis.search.scope.composite.excluded_component`), though each component reads with no
 source scope but its pin.
 """
 

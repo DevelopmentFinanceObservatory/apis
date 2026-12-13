@@ -41,6 +41,7 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -96,7 +97,6 @@ from search.engine.role_text import (
 from search.engine.stated_scope import intake_key_document, without_scope_phrases
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.written_phrase import written_phrase
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 

@@ -65,6 +65,14 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.render.facts.departure_fact import UndirectedRule
+from dfo_apis.search.scope.axes.region import (
+    REGION_RULE,
+    counts_oecd_region,
+    published_residuals,
+    sums_recipients,
+)
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
@@ -104,14 +112,6 @@ from search.engine.retrieval.whole_reading import (
     whole_reading,
 )
 from search.engine.role_text import asks_members, role_contradicted
-from search.scope.region import (
-    REGION_RULE,
-    counts_oecd_region,
-    published_residuals,
-    sums_recipients,
-)
-from search.scope.state import AxisRecord
-from search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

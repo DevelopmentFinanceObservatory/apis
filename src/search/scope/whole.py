@@ -52,19 +52,19 @@ from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal, RefusalCode
+from dfo_apis.search.scope.rules import AxisRule
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
+from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
-from search.scope import rules as scope_rules
-from search.scope.build import build_part_scope
-from search.scope.compile import Refusal, RefusalCode
-from search.scope.rules import AxisRule
 from search.scope.side import side_rule, summed_members
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, Conflict, ScopeFacts
-from search.scope.vocabulary import option_axis
 
 SIDE_RULES: Mapping[ScopeAxis, AxisRule] = {
     "donor": side_rule("donor"),

@@ -57,6 +57,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -72,8 +74,6 @@ from search.engine.region.facet_probe import facet_probe
 from search.engine.region.observations import dispatch as _observations_dispatch_mod
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.scope import rules as scope_rules
-from search.scope.tables import AxisTable
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

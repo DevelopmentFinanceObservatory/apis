@@ -47,6 +47,19 @@ from dfo_apis.search.runtime.clients.llm import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.search.scope.axes.basis import (
+    BASIS_RULE,
+    HEADLINE_OPTION,
+    SERVED_DIFFERS_RULE,
+    BasisElection,
+    elect_part_basis,
+    measure_of,
+    oda_flows,
+    sector_systems,
+)
+from dfo_apis.search.scope.axes.sector import SECTOR_PROPERTIES, read_sector
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.vocabulary import measure_basis_option_id
 from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
@@ -149,19 +162,6 @@ from search.engine.retrieval.standard import (
     holds_broader_reading,
 )
 from search.engine.written_phrase import written_phrase
-from search.scope.basis import (
-    BASIS_RULE,
-    HEADLINE_OPTION,
-    SERVED_DIFFERS_RULE,
-    BasisElection,
-    elect_part_basis,
-    measure_of,
-    oda_flows,
-    sector_systems,
-)
-from search.scope.sector import SECTOR_PROPERTIES, read_sector
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.vocabulary import measure_basis_option_id
 
 logger = logging.getLogger(__name__)
 

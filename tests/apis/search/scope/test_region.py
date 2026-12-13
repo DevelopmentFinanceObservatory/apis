@@ -13,6 +13,10 @@ from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.scope.axes.region import is_residual, published_residuals, without_residuals
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
     REGION_READINGS,
@@ -21,10 +25,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.scope.build import build_part_scope
-from search.scope.compile import Refusal
-from search.scope.region import is_residual, published_residuals, without_residuals
-from search.scope.tables import PartFacts, ScopeFacts
 from tests.apis.search.scope._axes import explicit, switch
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 

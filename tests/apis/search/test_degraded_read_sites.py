@@ -43,6 +43,7 @@ from dfo_apis.search.runtime.errors import (
     LLMInfraError,
     RoleSignatureError,
 )
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -66,7 +67,6 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval import derive
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.unit import refs
-from search.scope.state import ScopeState
 from tests.apis.search.support import _fail_open_deadline
 from tests.apis.search.support._fail_open_deadline import (
     FAIL_OPEN_REQUESTS,

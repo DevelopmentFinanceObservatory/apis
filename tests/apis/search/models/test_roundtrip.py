@@ -25,8 +25,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingExact,
     IdentityBindingValue,
 )
-from search.scope.build import served_scope
-from search.scope.compile import Compiled, compile
+from dfo_apis.search.scope.build import served_scope
+from dfo_apis.search.scope.compile import Compiled, compile
 from tests.apis.search.scope import _axes
 from tests.conftest import base_response, minimal_spec
 

@@ -82,6 +82,8 @@ from dfo_apis.search.render.parts.no_data import (
 )
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import plan_words, sentence_from_plan
+from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
+from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -103,8 +105,6 @@ from search.engine.departures import (
 )
 from search.engine.qualifier_match import _normalize
 from search.engine.skills import match_spec_skills
-from search.scope.basis import offers_basis_of, with_deflation_basis
-from search.scope.composite import composite_exclusions
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.spec.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.

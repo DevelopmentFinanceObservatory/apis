@@ -93,6 +93,8 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact, Undirecte
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
@@ -186,12 +188,11 @@ from search.engine.retrieval.role_resolve import role_members_served
 from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
 from search.engine.role_text import DoorRole
 from search.engine.source_code import SeriesCodeMembers, not_held
-from search.engine.source_scope import SourceScope
 from search.engine.unit.bind import BoundUnitRequest, RequestBasis
-from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.exclusion_read import LeftOut
     from search.engine.options.population_memo import OptionsPopulationMemo
@@ -213,7 +214,6 @@ if TYPE_CHECKING:
 
     # `requirements` imports this module.
     from search.engine.region.requirements import Judgement
-    from search.scope.composite import CompositeMint
 
 __all__ = [
     "EngineOptions",
@@ -1362,7 +1362,7 @@ class ResolveState:
     # Excludes dropped-only phrases, whose warning ownership belongs to raw-text entry.
     variable_matched_qualifier_phrases: frozenset[str] = frozenset()
     # The provenances the part may answer from, compiled from its source mentions
-    # (`search.engine.source_scope`), or `None` when it names and excludes none. Shape
+    # (`dfo_apis.search.scope.sources`), or `None` when it names and excludes none. Shape
     # candidacy (`phase_rank_bind._dataset_candidates`) and every election read it, and the
     # read applies it through the bound catalogue (`pipeline.resolve_variable`).
     scope: SourceScope | None = None

@@ -10,6 +10,7 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
@@ -29,7 +30,6 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.standard import Candidates, Keep, Narrow, breakdown_decision
 from search.engine.stated_words_read import StatedWordsOutput
 from search.engine.time_bind import parse_time_text
-from search.scope.state import ScopeState
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

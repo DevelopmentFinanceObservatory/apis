@@ -51,6 +51,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityWindowRange,
 )
+from dfo_apis.search.scope.composite import excluded_availability, table_document
+from dfo_apis.search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
+from dfo_apis.search.scope.vocabulary import measure_basis_option_id
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -71,11 +76,6 @@ from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
 from dfo_data_tools.indexes.unit_words.price_basis import deflation_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
-from search.scope.composite import excluded_availability, table_document
-from search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, ScopeFacts, allowed_values
-from search.scope.vocabulary import measure_basis_option_id
 
 BASIS_RULE = "measure_basis_convention"
 """The declared rule the measure-basis axis applies."""

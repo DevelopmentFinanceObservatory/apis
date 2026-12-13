@@ -18,6 +18,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
@@ -32,7 +33,6 @@ from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.retrieve import Materialised
-from search.engine.source_scope import SourceScope
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

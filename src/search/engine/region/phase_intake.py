@@ -21,6 +21,9 @@ from dfo_apis.search.runtime.degraded_reads import (
     recording_degraded_reads,
 )
 from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
+from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.axes.provider import CONTRIBUTIONS
+from dfo_apis.search.scope.axes.region import oecd_region_reading
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -71,9 +74,6 @@ from search.engine.region.whole_totals import (
 )
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.whole_reading import total_label
-from search.scope.basis import entry_measure
-from search.scope.provider import CONTRIBUTIONS
-from search.scope.region import oecd_region_reading
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.

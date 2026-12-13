@@ -83,6 +83,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.render.observations import composite_facet_ref, provenance_refs
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.scope.sources import read_provenances
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -122,8 +124,6 @@ from dfo_data_tools.materialise.run.composite import (
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.source_scope import read_provenances
-from search.scope.tables import ScopeFacts
 
 logger = logging.getLogger(__name__)
 

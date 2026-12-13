@@ -8,6 +8,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import bound_values as bound_values_module
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -20,7 +21,6 @@ from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.region.state import _elected_stat_vars
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
-from search.scope.state import ScopeState
 from tests.apis.search.support._builders import bound_place
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,

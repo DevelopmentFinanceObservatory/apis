@@ -11,12 +11,8 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
-from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine import source_scope
-from search.engine.source_scope import (
+from dfo_apis.search.scope import sources as source_scope
+from dfo_apis.search.scope.sources import (
     SourceCollection,
     SourceReference,
     SourceRefusal,
@@ -28,6 +24,10 @@ from search.engine.source_scope import (
     source_dictionary,
     without_source_words,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
+from scripts.stage_origin_catalogue_fixture import stage_fixture
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -38,7 +38,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-_EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "origin_catalogue_eval"
+_EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "origin_catalogue_eval"
 
 IDS = "provenance/WorldBankInternationalDebtStatistics"
 CRS = "provenance/OECDCreditorReportingSystem"

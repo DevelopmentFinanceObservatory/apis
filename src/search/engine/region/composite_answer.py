@@ -101,6 +101,15 @@ from dfo_apis.search.runtime.degraded_reads import (
     recording_degraded_reads,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.composite import (
+    ServedComponent,
+    component_preview,
+    component_spec_id,
+    compose_observations,
+    served_components,
+)
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
@@ -129,15 +138,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
 from search.engine.retrieval.held_back import window_held_back
-from search.scope.composite import (
-    ServedComponent,
-    component_preview,
-    component_spec_id,
-    compose_observations,
-    served_components,
-)
-from search.scope.region import region_groups
-from search.scope.tables import ScopeFacts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

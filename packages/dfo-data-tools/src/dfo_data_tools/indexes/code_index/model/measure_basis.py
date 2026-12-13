@@ -1,6 +1,6 @@
 """Sets an identity document's measure basis from the declared basis measures.
 
-Search's measure-basis option (`search.scope.edits`) and the OECD headline composite's
+Search's measure-basis option (`dfo_apis.search.scope.edits`) and the OECD headline composite's
 components (`dfo_data_tools.indexes.code_index.model.composites`) both edit an identity's measure here, so a basis binds the
 same shape and slots wherever it is chosen.
 """

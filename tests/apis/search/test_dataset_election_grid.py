@@ -118,6 +118,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
 )
+from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -227,7 +228,6 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import _admit_population, _AdmittedPopulation
 from search.engine.role_text import DoorRole
-from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

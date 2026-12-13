@@ -37,6 +37,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -46,7 +47,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.spec_build import build_spec
-from search.scope.state import ScopeState
 from tests.apis.search.support._builders import (
     bound_place,
     gref,

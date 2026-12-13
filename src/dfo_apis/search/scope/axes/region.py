@@ -40,6 +40,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, ScopeFacts
+from dfo_apis.search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -53,9 +56,6 @@ from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_po
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, ScopeFacts
-from search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 
 REGION_RULE = "region_residuals"
 """The declared rule the region axis applies: a summed region counts its residuals."""

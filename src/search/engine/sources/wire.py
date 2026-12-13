@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.runtime.budgets.deadline import _await_bounded
+from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -76,7 +77,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.envelope import now_ms, with_step_timing
-from search.scope.composite import composite_exclusions
 
 from .mint import GreyedSource, MintedSource, mint_sources, with_offers
 

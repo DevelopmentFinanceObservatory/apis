@@ -63,6 +63,15 @@ from dfo_apis.search.runtime.clients.llm import (
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
 from dfo_apis.search.runtime.errors import LLMOutputRefused
+from dfo_apis.search.scope.sources import (
+    SourceDictionary,
+    SourceRefusal,
+    SourceScope,
+    compile_sources,
+    normalise_source_text,
+    source_dictionary,
+)
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -198,21 +207,12 @@ from search.engine.source_scan import (
     source_phrases,
     sources_alone,
 )
-from search.engine.source_scope import (
-    SourceDictionary,
-    SourceRefusal,
-    SourceScope,
-    compile_sources,
-    normalise_source_text,
-    source_dictionary,
-)
 from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
 from search.engine.sources.wire import listed_sources, with_entry
 from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
 from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
 from search.engine.unit.bind import names_price_basis, names_unit_request
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 

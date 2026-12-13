@@ -35,6 +35,8 @@ from dfo_apis.search.runtime.budgets.deadline import _await_bounded, _cancel_tra
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
 from dfo_apis.search.runtime.clients.llm import SupportsLLM
 from dfo_apis.search.runtime.errors import RATE_TABLE_REFUSALS, EngineInfraError
+from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -78,10 +80,8 @@ from search.engine.source_code import (
     SourceCodeRefusal,
     without_code_words,
 )
-from search.engine.source_scope import SourceRefusal, SourceScope, without_source_words
 from search.engine.stated_scope import without_scope_phrases
 from search.engine.surface_resolution import resolve_names
-from search.scope.state import ScopeIntake
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions

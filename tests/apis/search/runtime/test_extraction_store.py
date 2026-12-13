@@ -29,6 +29,7 @@ from dfo_apis.search.runtime.extraction_store import (
     MemoryExtractionStore,
     extraction_key,
 )
+from dfo_apis.search.scope.sources import source_dictionary
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.exclusion_read import (
@@ -47,7 +48,6 @@ from search.engine.extract import (
     _extraction_system,
     extract,
 )
-from search.engine.source_scope import source_dictionary
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

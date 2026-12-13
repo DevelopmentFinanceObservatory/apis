@@ -79,7 +79,7 @@ SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
         # Flow axes lack a containment hierarchy for children scope.
         "directional_children_unsupported",
         # A posted scope entry names an option its part cannot serve, or two entries
-        # cannot apply together (`search.scope.compile`).
+        # cannot apply together (`dfo_apis.search.scope.compile`).
         "requested_option_unavailable",
         "conflicting_requested_options",
     }

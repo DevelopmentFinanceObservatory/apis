@@ -67,6 +67,7 @@ _MOVED_ENGINE_FILES = tuple(
         "runtime/errors.py",
         "runtime/extraction_store.py",
         "runtime/response_cache.py",
+        "scope/sources.py",
     )
 )
 

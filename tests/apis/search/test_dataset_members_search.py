@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import SourceScope, admitted_refs, compile_sources
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
@@ -60,7 +61,6 @@ from search.engine.region.resubmit_request import pinned_provenance_scope
 from search.engine.retrieval import read_plan
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.role_resolve import _role_plan
-from search.engine.source_scope import SourceScope, admitted_refs, compile_sources
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import ALAND, BLAND, World
 from tests.apis.search.support._fake_coverage import build_coverage_index

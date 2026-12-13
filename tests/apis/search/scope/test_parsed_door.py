@@ -25,10 +25,10 @@ from dfo_apis.search.models.spec.scope import (
     SlotBinding,
     TextOrigin,
 )
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import AxisTable
 from search.engine.region import phase_answer
-from search.scope import rules as scope_rules
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import AxisTable
 from tests.apis.search.support._harness import offline_resolve
 
 _HELD = "sector:1"

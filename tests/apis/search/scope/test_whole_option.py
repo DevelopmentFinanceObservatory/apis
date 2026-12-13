@@ -36,15 +36,16 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
+from dfo_apis.search.scope.axes import region
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.rules import AXIS_RULES, AxisRule
+from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import whole_totals
 from search.engine.region.resubmit_request import served_posted_identity
-from search.scope import region, side
-from search.scope.build import build_part_scope
-from search.scope.rules import AXIS_RULES, AxisRule
+from search.scope import side
 from search.scope.side import AGENCIES_COUNTED_TWICE
-from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole
 from tests.apis.search.scope import test_provider as provider_fixture
 from tests.apis.search.scope import test_region as region_fixture

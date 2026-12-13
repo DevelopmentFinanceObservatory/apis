@@ -27,6 +27,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.render.parts.no_data import no_data_phrase
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
@@ -37,7 +38,6 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.retrieval.retrieve import Materialised, materialise
-from search.engine.source_scope import SourceReference, SourceScope
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -46,6 +46,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
 )
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
+from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -100,7 +101,6 @@ from search.engine.source_code import (
     stands_for_code,
     without_code_words,
 )
-from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_shape_model
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

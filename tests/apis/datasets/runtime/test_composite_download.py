@@ -17,6 +17,15 @@ import pytest
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars
+from dfo_apis.search.scope.composite import (
+    CompositeMint,
+    ServedComponent,
+    component_years,
+    composite_download,
+    donor_years,
+    served_components,
+)
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     current_catalogue,
@@ -32,15 +41,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run import composite as composite_module
-from search.scope.composite import (
-    CompositeMint,
-    ServedComponent,
-    component_years,
-    composite_download,
-    donor_years,
-    served_components,
-)
-from search.scope.tables import ScopeFacts
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_definition_door import _client

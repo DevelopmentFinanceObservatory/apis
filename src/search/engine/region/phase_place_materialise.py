@@ -98,6 +98,7 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     RoleSignatureError,
 )
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -259,7 +260,6 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
 from search.engine.source_code import pin_binding, unit_refusal
-from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year
 from search.engine.unit.bind import (
     BoundUnitRequest,

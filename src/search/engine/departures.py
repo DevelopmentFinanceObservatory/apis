@@ -94,6 +94,8 @@ from dfo_apis.search.render.facts.departure_fact import (
 )
 from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.scope.axes.region import is_residual
+from dfo_apis.search.scope.edits import counted_bilateral_source
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite, provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, DeclaredParent
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
@@ -103,8 +105,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.scope.edits import counted_bilateral_source
-from search.scope.region import is_residual
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow

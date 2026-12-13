@@ -21,6 +21,8 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -33,8 +35,6 @@ from search.engine.region.resubmit_request import pinned_provenance_scope
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
-from search.scope.composite import CompositeMint, served_components
-from search.scope.tables import ScopeFacts
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation

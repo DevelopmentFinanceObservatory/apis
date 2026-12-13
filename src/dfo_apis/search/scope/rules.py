@@ -16,13 +16,13 @@ from collections.abc import Callable, Mapping
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import ScopeAxis
+from dfo_apis.search.scope.axes.basis import HEADLINE_OPTION, basis_rule
+from dfo_apis.search.scope.axes.provider import INCLUSIVE, provider_rule
+from dfo_apis.search.scope.axes.region import region_rule
+from dfo_apis.search.scope.axes.sector import sector_rule
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
 from dfo_data_tools.indexes.code_index.model import declarations, scope_conventions
-from search.scope.basis import HEADLINE_OPTION, basis_rule
-from search.scope.provider import INCLUSIVE, provider_rule
-from search.scope.region import region_rule
-from search.scope.sector import sector_rule
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, Conflict, ScopeFacts
 
 type AxisRule = Callable[[BaseIdentity, AxisRecord | None, ScopeFacts], AxisTable | None]
 

@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -92,7 +93,6 @@ from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
 from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from search.engine.role_text import DoorRole
-from search.scope.basis import BASIS_RULE, identity_basis_record
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage

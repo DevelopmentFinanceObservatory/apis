@@ -48,14 +48,9 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_degraded_read
-from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.departures import datasets_served
-from search.scope import build as scope_build
-from search.scope.basis import basis_dataset, unbound_basis_record
-from search.scope.edits import apply_binding
-from search.scope.provider import (
+from dfo_apis.search.scope import build as scope_build
+from dfo_apis.search.scope.axes.basis import basis_dataset, unbound_basis_record
+from dfo_apis.search.scope.axes.provider import (
     BILATERAL,
     CONTRIBUTIONS,
     NotOfferedWhy,
@@ -72,8 +67,13 @@ from search.scope.provider import (
     with_summed_provider,
     without_unoffered_multilateral,
 )
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from search.engine.departures import datasets_served
 
 logger = logging.getLogger(__name__)
 
@@ -439,7 +439,7 @@ def build_part_scope(
     such as one naming no place, states the scope of its identity where the measure-basis
     axis applies to it, with the stated or included basis that identity applies
     (`basis.unbound_basis_record`). A fresh search does not refuse its scope
-    (`search.scope.build.build_part_scope` with `refuse` false).
+    (`dfo_apis.search.scope.build.build_part_scope` with `refuse` false).
 
     Where the bilateral default applies, the scope's base is its composite, with or without
     a provider axis, and a part with no axis states a scope with no choice, whose compiled

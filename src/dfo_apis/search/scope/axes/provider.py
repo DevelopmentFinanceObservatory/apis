@@ -80,6 +80,24 @@ from dfo_apis.search.models.terms.role_kinds import entity_kind_of
 from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
+from dfo_apis.search.scope.axes.basis import held_measure, identity_part_shape
+from dfo_apis.search.scope.axes.region import policy_members, policy_members_between
+from dfo_apis.search.scope.composite import (
+    ServedComponent,
+    component_years,
+    donor_years,
+    excluded_availability,
+    served_components,
+)
+from dfo_apis.search.scope.edits import (
+    applies_in_pass,
+    apply_binding,
+    counted_bilateral_source,
+    rebound_destinations,
+)
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
+from dfo_apis.search.scope.vocabulary import measure_basis_option_id, provider_option_id
 from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
@@ -118,24 +136,6 @@ from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
 from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.catalogue.counts import COUNTRY_PREFIX
-from search.scope.basis import held_measure, identity_part_shape
-from search.scope.composite import (
-    ServedComponent,
-    component_years,
-    donor_years,
-    excluded_availability,
-    served_components,
-)
-from search.scope.edits import (
-    applies_in_pass,
-    apply_binding,
-    counted_bilateral_source,
-    rebound_destinations,
-)
-from search.scope.region import policy_members, policy_members_between
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import AxisTable, Conflict, ScopeFacts
-from search.scope.vocabulary import measure_basis_option_id, provider_option_id
 
 BILATERAL = provider_option_id("bilateral")
 """The bilateral provider option."""

@@ -16,9 +16,9 @@ from dfo_apis.search.render.parts.no_data import (
     no_data_sentence_plan,
 )
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.scope.sources import SourceReference
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.source_code import SourceCodeRefusal
-from search.engine.source_scope import SourceReference
 
 # Refusal wording by reason.
 

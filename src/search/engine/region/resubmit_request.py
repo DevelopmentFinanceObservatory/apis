@@ -63,6 +63,10 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
+from dfo_apis.search.scope.axes.region import without_residuals
+from dfo_apis.search.scope.sources import read_provenances
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -108,12 +112,8 @@ from search.engine.retrieval.whole_reading import (
     total_label,
     whole_groups_over_identity,
 )
-from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
-from search.scope.provider import without_uncounted_inclusive
-from search.scope.region import without_residuals
-from search.scope.tables import PartFacts, ScopeFacts
 
 logger = logging.getLogger(__name__)
 
