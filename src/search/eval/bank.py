@@ -18,6 +18,24 @@ from unittest.mock import patch
 import httpx
 
 
+def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
+    """Keep the refusals that Graph handles by splitting the batch."""
+    from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
+
+    path = request.url.path
+    if not (
+        (request.method == "POST" and path.endswith(NODE_PATH))
+        or (request.method == "GET" and path.endswith("/v2/observation"))
+    ):
+        return False
+    response.read()
+    return is_front_door_refusal(
+        status=response.status_code,
+        content_type=response.headers.get("content-type"),
+        body=response.text,
+    )
+
+
 def canonical(value: object) -> str:
     """Preserve list order except when forming an upstream read key."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -192,7 +210,7 @@ class Bank:
             with flight:
                 saved = self.lookup(key)
                 if saved is None:
-                    saved = self.remember(key, self._capture(key, fetch))
+                    saved = self.remember(key, self._capture(key, request, fetch))
         else:
             saved = self.lookup(key)
         return httpx.Response(
@@ -201,7 +219,9 @@ class Bank:
             stream=httpx.ByteStream(base64.b64decode(saved["body"], validate=True)),
         )
 
-    def _capture(self, key: str, fetch: Callable[[], httpx.Response]) -> dict[str, object]:
+    def _capture(
+        self, key: str, request: httpx.Request, fetch: Callable[[], httpx.Response]
+    ) -> dict[str, object]:
         # These are read-only graph and SDMX requests. A transient failure
         # must neither enter the archive nor force a restart of the corpus.
         for delay in (0, 1, 3):
@@ -213,7 +233,9 @@ class Bank:
                     if response.is_server_error:
                         failure = f"upstream HTTP {response.status_code} on {key}"
                         continue
-                    if response.status_code in {401, 403, 429}:
+                    if response.status_code in {401, 429} or (
+                        response.status_code == 403 and not _recoverable_refusal(request, response)
+                    ):
                         self.fail(f"upstream HTTP {response.status_code} on {key}")
                     body = response.read()
                     break
