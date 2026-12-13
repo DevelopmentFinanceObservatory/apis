@@ -2,7 +2,7 @@
 
 ## Verdict
 
-Partly holds. The consumers read 401 distinct members of today's resolve response and stream. 386 map to the v2 answer or to another v2 route, 1 is dropped on purpose and 14 have no place. A mapper written here projects all 947 recorded responses, and 649 (68.5%) project with no loss. With the 8 small members added, 858 (90.6%) do. What blocks the rest is two shape decisions (series codes, group facts) and two engine changes (distinct candidate sentences, datasets for an ambiguous name). 05 states a cut rule for MCP text. It holds every recorded answer and a synthetic six-part answer under 2,000 characters.
+Partly holds. The consumers read 401 distinct members of today's resolve response and stream. 387 map to the v2 answer or to another v2 route, none is dropped on purpose and 14 have no place. A mapper written here projects all 947 recorded responses, and 649 (68.5%) project with no loss. With the 8 small members added, 858 (90.6%) do. What blocks the rest is two shape decisions (series codes, group facts) and two engine changes (distinct candidate sentences, datasets for an ambiguous name). 05 states a cut rule for MCP text. It holds every recorded answer and a synthetic six-part answer under 2,000 characters.
 
 ## The claim
 
@@ -72,9 +72,9 @@ NODE_PATH=$S/tsx/node_modules SITE_TYPES='lib/search/(types|searchClient)\.ts$' 
 
 | Class | Members | Meaning                                               |
 | ----- | ------- | ----------------------------------------------------- |
-| A     | 266     | A v2 answer member                                    |
+| A     | 267     | A v2 answer member                                    |
 | R     | 120     | Another v2 route or header, one more call             |
-| D     | 1       | Dropped on purpose, section 10 entry cited            |
+| D     | 0       | Dropped on purpose, section 10 entry cited            |
 | G     | 6       | Neither, needs a shape change                         |
 | g     | 8       | Neither, one optional member or warning code fixes it |
 
@@ -83,19 +83,13 @@ By consumer, counting each pair:
 | Consumer       | Pairs | A   | R   | D   | G   | g   |
 | -------------- | ----- | --- | --- | --- | --- | --- |
 | website        | 331   | 219 | 110 | 0   | 1   | 1   |
-| `ai`           | 238   | 169 | 54  | 1   | 6   | 8   |
+| `ai`           | 238   | 170 | 54  | 0   | 6   | 8   |
 | Python SDK     | 214   | 155 | 55  | 0   | 4   | 0   |
 | TypeScript SDK | 195   | 151 | 41  | 0   | 3   | 0   |
 
 Of the 120 R members, 37 go to route 6 (the definition), 35 to route 7 (options), 28 to version facts (routes 8 and 10) and 12 to route 14 (node details). The other 8 go to headers, routes 1, 5, 10 and 15, and `get_skill`.
 
-One member is dropped.
-
-| Member                    | Read by | Section 10 entry                       |
-| ------------------------- | ------- | -------------------------------------- |
-| `ResolvedSpec.confidence` | `ai`    | Gone: Answer confidence (part of I-27) |
-
-`ai` prints it in its text (`ai/services/data-mcp/src/data_mcp/search/digest.py:720`). `ResolvedSpec.equivalent_readings` has no reader and goes under Gone: Equivalent readings in the answer.
+No member is dropped. `ResolvedSpec.confidence`, which `ai` prints in its text (`ai/services/data-mcp/src/data_mcp/search/digest.py:720`), maps to the warning `loose_match` on a part or a candidate (05 section 10, Changed: Answer confidence). `ResolvedSpec.equivalent_readings` has no reader and goes under Gone: Equivalent readings in the answer.
 
 The 14 gaps, with a reading line and the smallest change:
 

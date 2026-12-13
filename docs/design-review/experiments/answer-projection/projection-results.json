@@ -125,10 +125,6 @@
  ],
  "dropped_fields_present": [
   [
-   "ResolvedSpec.confidence",
-   406
-  ],
-  [
    "ResolvedSpec.equivalent_readings",
    20
   ]

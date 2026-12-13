@@ -83,7 +83,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## Decisions for the owner
 
-The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 43 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
+The one register of owner decisions, decided and open, is `07-migration.md` section 14. It has 45 decided and 8 open, and gives every open decision the step that needs it and a recommended starting value. Among those decided on 12 and 13 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, and API keys verified by `api`. A go or no-go check sits in front of it.
 - **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.

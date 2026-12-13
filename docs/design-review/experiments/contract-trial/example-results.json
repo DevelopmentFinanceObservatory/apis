@@ -9,7 +9,7 @@
   "negative": 17,
   "refused": 17,
   "accepted": 0,
-  "undefined_in_05_marks": 61
+  "undefined_in_05_marks": 60
  },
  "examples": [
   {
@@ -879,8 +879,8 @@
    "padded_ids": 0
   },
   {
-   "key": "818",
-   "line": 818,
+   "key": "821",
+   "line": 821,
    "route": "4 429",
    "schema": "Problem",
    "note": "i",
@@ -892,8 +892,8 @@
    "padded_ids": 0
   },
   {
-   "key": "inline:891",
-   "line": 891,
+   "key": "inline:894",
+   "line": 894,
    "route": "page lists",
    "schema": "Page",
    "note": "pagination",
@@ -1493,7 +1493,6 @@
   "#/components/schemas/VersionFactsBase/properties/trace",
   "#/components/schemas/VersionFactsBase/properties/inputs",
   "#/components/schemas/VersionFactsBase/properties/party_totals_left_out",
-  "#/components/schemas/VersionFactsBase/properties/resolved_periods",
   "#/components/schemas/Citation",
   "#/components/schemas/Job/properties/kind",
   "#/components/schemas/NodeDetail",

@@ -700,8 +700,12 @@ def audit_codes(spec, md):
         "pinned_variable",
         "concept_narrower",
         "overlapping_reporters",
-        # a warning code, not a problem code
+        # warning codes, not problem codes
         "not_kept",
+        "loose_match",
+        # projections of a group's membership on route 15
+        "other_states",
+        "former_states",
         # retired codes that 05 section 10 names as retired
         "artifact_not_found",
         "frame_expired",

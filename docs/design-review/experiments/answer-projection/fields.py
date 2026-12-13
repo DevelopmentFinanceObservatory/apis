@@ -16,7 +16,6 @@ generated types use the same names). Each value is `(class, target, cite)`:
 from __future__ import annotations
 
 S10 = "05 section 10, Gone: {}"
-GONE_CONFIDENCE = S10.format("Answer confidence (part of I-27)")
 GONE_EQUIVALENT = S10.format("Equivalent readings in the answer")
 
 DEF = "route 6 GET /v2/datasets/{id}: definition"
@@ -166,7 +165,11 @@ C: dict[str, tuple[str, str, str]] = {
     "ResolvedSpec.entity_options": ("R", OPTIONS + " items", ""),
     "ResolvedSpec.facet_options": ("R", OPTIONS + " items", ""),
     "ResolvedSpec.slot_options": ("R", OPTIONS + " items", ""),
-    "ResolvedSpec.confidence": ("D", "", GONE_CONFIDENCE),
+    "ResolvedSpec.confidence": (
+        "A",
+        "parts[].warnings and candidates[].warnings, code `loose_match`",
+        "",
+    ),
     "ResolvedSpec.inapplicable_slots": (
         "A",
         "parts[].open_axes (only axes that apply to the measure are listed)",

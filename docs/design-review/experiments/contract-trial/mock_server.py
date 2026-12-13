@@ -477,7 +477,8 @@ def facts(vid: str, entry: dict) -> dict:
         out["next_page_token"] = "500"
     if entry.get("inputs"):
         out["inputs"] = entry["inputs"]
-        out["resolved_periods"] = entry.get("resolved_periods", {})
+        if entry.get("resolved_periods"):
+            out["resolved_periods"] = entry["resolved_periods"]
     return out
 
 
@@ -960,12 +961,45 @@ def derive_sentence(world: World, derive: dict) -> str:
     return phrases[derive["steps"][-1]["as"]] + "."
 
 
-def point_at(points: list[list], period: Any) -> list | None:
+def half1(frames: dict[str, dict]) -> tuple[str | None, list[dict]]:
+    """The rule half1: the newest period that at least half of the series of every input
+    hold, and the series that hold no value at it."""
+    held: set[str] | None = None
+    for frame in frames.values():
+        series = frame["points"]
+        counts: dict[str, int] = {}
+        for pts in series.values():
+            for period in {pt[0] for pt in pts}:
+                counts[period] = counts.get(period, 0) + 1
+        mine = {period for period, n in counts.items() if 2 * n >= len(series)}
+        held = mine if held is None else held & mine
+    if not held:
+        return None, []
+    period = max(held, key=lambda p: (len(p), p))
+    left_out = [
+        {"input": name, "label": label}
+        for name, frame in frames.items()
+        for label, pts in frame["points"].items()
+        if all(pt[0] != period for pt in pts)
+    ]
+    return period, left_out
+
+
+def is_relative(period: Any) -> bool:
+    return period == "latest" or (isinstance(period, dict) and ("latest" in period or "last" in period))
+
+
+def point_at(points: list[list], period: Any, anchor: str | None = None) -> list | None:
+    """A relative period counts from the tree's anchor when there is one."""
     if period in (None, "latest"):
-        return points[-1]
-    if isinstance(period, dict) and "latest" in period:
-        k = -1 + period["latest"]
-        return points[k] if -len(points) <= k else None
+        if anchor is None:
+            return points[-1]
+        period = anchor
+    elif isinstance(period, dict) and "latest" in period:
+        if anchor is None:
+            k = -1 + period["latest"]
+            return points[k] if -len(points) <= k else None
+        period = str(int(anchor) + period["latest"])
     for p in points:
         if p[0] == str(period):
             return p
@@ -990,13 +1024,20 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         frames[name] = {"points": entry["points"], "unit": entry["unit"], "source": entry["source"]}
         inputs[name] = vid
         places = max(places, entry.get("places", 1))
+    anchor, left_out = half1(frames)
+    relative = any(
+        (step["op"] == "rank" and step.get("period") in (None, "latest"))
+        or (step["op"] == "rank" and is_relative(step.get("period")))
+        or (step["op"] == "growth" and is_relative((step.get("period") or {}).get("to", "latest")))
+        for step in derive["steps"]
+    )
     for i, step in enumerate(derive["steps"]):
         src = frames[step["input"]]
         op = step["op"]
         if op == "rank":
             scored = []
             for label, pts in src["points"].items():
-                if (pt := point_at(pts, step.get("period"))) is not None:
+                if (pt := point_at(pts, step.get("period"), anchor)) is not None:
                     scored.append((label, pt))
             scored.sort(key=lambda t: t[1][1], reverse=step.get("order", "desc") == "desc")
             out = {label: [pt] for label, pt in scored[: step.get("limit", 10)]}
@@ -1006,8 +1047,8 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             relative = step.get("operation") == "relative"
             span = step.get("period") or {}
             for label, pts in src["points"].items():
-                first = point_at(pts, span["from"]) if "from" in span else pts[0]
-                last = point_at(pts, span.get("to", "latest"))
+                first = point_at(pts, span["from"], anchor) if "from" in span else pts[0]
+                last = point_at(pts, span.get("to", "latest"), anchor)
                 if first is None or last is None or (relative and not first[1]):
                     continue
                 change = (last[1] - first[1]) / first[1] if relative else last[1] - first[1]
@@ -1084,8 +1125,9 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         "places": min(places, len(last["points"])),
         "files": ["csv", "parquet"],
         "inputs": inputs,
-        "resolved_periods": {s["as"]: str(s["period"]) for s in derive["steps"] if "period" in s},
     }
+    if relative and anchor is not None:
+        entry["resolved_periods"] = {"period": anchor, "rule": "half1", "left_out": left_out}
     ctx.world.derived_versions[vid] = entry
     return {"vid": vid, **entry}, None
 

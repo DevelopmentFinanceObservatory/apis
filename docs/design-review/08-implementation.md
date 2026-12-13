@@ -16,7 +16,7 @@ Work lands in three places.
 
 - `apis`, `ai`, `website` and `sdk` have a `v2` branch apiece, cut from the default branch: `dev` for `apis`, `ai` and `website`, and `main` for `sdk`. It is protected like `dev`, with the same required checks. Every piece of work is a short branch with one pull request into `v2`. Nobody pushes to `v2` directly.
 - `infra` works on `dev` as today. Its apply workflow runs only on `dev` and `main` and the Terraform state is shared, so the v2 environment is an additive stack on `infra`'s `dev`.
-- `spec-kit` stays on `dev` and is frozen there once step 2 starts, because step 2 folds it into `apis` on `v2`. Archiving it is a release after the merge. A change to `spec-kit` that an open pull request on `dev` needs, such as the declaration #764 waits on, lands before the freeze.
+- `spec-kit` has no `v2` branch. Step 2 moves its contents into `apis` on `v2`, and it stays editable for v1 contract fixes during the build. `apis/contract/SOURCE` on `v2` names the spec-kit commit last copied over, and the weekly merge copies any newer one. After the merge only the mirror job writes its `main`.
 - The SDK's release workflow publishes on any release tag from any branch. Release tags are made on the SDK's `main` only. The website's `v2` branch vendors a tarball built from the SDK's `v2` branch.
 - In `apis`, `ci.yml` (push), `migrations.yml` and `eval-request.yml` gain `v2` in their branch filters, so a pull request into `v2` can ask for a live eval run. `eval-gate.yml` follows the filter `dev` has: it gains `v2` while that filter lists `dev`. A `deploy-v2.yml` calls `deploy.yml` for the v2 environment as `deploy-dev.yml` does for dev. The consumers' CI gains `v2` in the same way.
 - `dev` is merged into `v2` at least weekly, and after any `dev` change to a module v2 touches. The update is a pull request with a merge commit, so the history of both branches stays. Rebasing `v2` is forbidden.
@@ -65,6 +65,7 @@ The table grows with the work. A pull request that adds a production-changing se
 - **A full copy.** The clone keeps accounts, API keys, conversations and question text, so every rehearsal reads production as it is. The v2 environment therefore has personal data and credentials in it, and four rules follow. Only people and service accounts with access to production data have access to it, and it stays IAM-only with no public address. Email and every other message sent on an account's behalf is turned off in it. Its logs, exports and test fixtures are treated as production data, so nothing from the clone is committed to a repository. Every clone is deleted when the next one is made, and the last one at the merge.
 - **Side by side.** Numbers from the v2 environment compare only with other numbers from it. Every gate that compares speed or cost runs v1 and v2 side by side on the v2 environment, sized like production.
 - **Nightly offline replay.** The recorded eval bank replays against the tip of `v2` every night.
+- **Model comparison.** The dev-only switch on route 4 that runs a second extraction model on the same question is admitted on the v2 environment as on dev, and off in production.
 - **Weekly traffic sample.** Step 0's sample of live traffic replays against v1 and v2 on the environment once a week. Latency, cost and answer differences go to the weekly review.
 
 ## 6. A pull request into `v2`
@@ -115,7 +116,7 @@ The owner signs the checklist in `docs/design-review/gates/merge.md`. The merge 
 
 1. The merge, with `/v2` live and every production-changing setting at its default.
 2. Step 1: the memo setting on.
-3. Step 2: `ai` and the website take the contract files from a tagged `apis` release, and `spec-kit` is archived.
+3. Step 2: the first mirror release writes the contract files to `spec-kit` under the `apis` tag, and `ai`, the SDK and the website move to that tag.
 4. Step 3: the registry rehearsal read again, then identity version 2 on.
 5. Step 4: the definition-row write, D6's invalidation and container concurrency 250, one at a time. Then Presentation's v1 doors on the keeping function, the retention migration and the first durable v2 id.
 6. Step 4's consumers switch in the order their pins force: the SDK, the website, then `ai`. The stored-reference rewrite runs. `ai`'s buckets go read-only once the back-fill check passes.

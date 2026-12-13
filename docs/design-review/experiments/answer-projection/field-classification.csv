@@ -162,6 +162,7 @@ ResolvedQualifier.disposition,A,departures[].code,,ai website
 ResolvedQualifier.text,A,departures[].asked,,ai sdk-python sdk-typescript website
 ResolvedSpec.alternative_measures,A,parts[].alternatives[relation=measure],,ai website
 ResolvedSpec.concept_label,A,parts[].tokens (kind measure).text,,ai
+ResolvedSpec.confidence,A,"parts[].warnings and candidates[].warnings, code `loose_match`",,ai
 ResolvedSpec.coverage,A,parts[].coverage,,ai sdk-python sdk-typescript website
 ResolvedSpec.download,A,parts[].coverage,,website
 ResolvedSpec.entities,A,parts[].tokens (place and role tokens),,ai sdk-python sdk-typescript website
@@ -265,7 +266,6 @@ stream.trace_id,A,`accepted` event: trace_id; `error` event,,website
 stream.variable_index,A,`part` event: index,,website
 stream.variables,A,`interpretation` event: parts[].question,,website
 stream.warnings,A,`result`: warnings (result waits for them),,website
-ResolvedSpec.confidence,D,,"05 section 10, Gone: Answer confidence (part of I-27)",ai
 EntityGroup.left_out,G,a warning `members_left_out` naming the members a group reading leaves out,,ai sdk-python
 EntityGroup.sum_differs,G,a warning `group_total_differs` on the part,,ai
 EntityGroup.total,G,"tokens[].node of the group's published total, or a warning",,ai

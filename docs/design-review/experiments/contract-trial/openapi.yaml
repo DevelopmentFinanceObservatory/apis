@@ -309,6 +309,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Answer" }
@@ -406,6 +410,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Dataset" }
@@ -414,6 +422,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
             Location: { $ref: "#/components/headers/Location" }
           content:
             application/json:
@@ -622,6 +634,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
             Content-Location: { $ref: "#/components/headers/Location" }
           content:
             application/json:
@@ -631,6 +647,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
             Location: { $ref: "#/components/headers/Location" }
             Preference-Applied:
               { $ref: "#/components/headers/PreferenceApplied" }
@@ -642,6 +662,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
             Location: { $ref: "#/components/headers/Location" }
             Retry-After: { $ref: "#/components/headers/RetryAfter" }
             Preference-Applied:
@@ -994,6 +1018,18 @@ paths:
           required: true
           schema:
             { type: string, enum: [includes, child, code, variable, dataset] }
+        - name: as_of
+          in: query
+          description: With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, pointer /as_of. It is in the URL, so the edge cache keys on it.
+          schema: { type: string, format: date }
+        - name: projection
+          in: query
+          description: With relation=includes only. Another relation refuses it with 400 request_invalid, pointer /projection.
+          schema:
+            type: string
+            enum:
+              [countries, other_states, territories, former_states, institutions]
+            default: countries
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
@@ -1474,6 +1510,15 @@ components:
       schema: { type: string }
     RetryAfter:
       schema: { type: integer, minimum: 0 }
+    RateLimitLimit:
+      description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
+      schema: { type: integer, minimum: 0 }
+    RateLimitRemaining:
+      description: What remains of the count that X-RateLimit-Limit names, on the same responses.
+      schema: { type: integer, minimum: 0 }
+    RateLimitReset:
+      description: Whole seconds to the end of the window of the count that X-RateLimit-Limit names, on the same responses.
+      schema: { type: integer, minimum: 0 }
     PreferenceApplied:
       schema: { type: string }
     LinkNext:
@@ -1487,6 +1532,10 @@ components:
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -1496,6 +1545,10 @@ components:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -1893,7 +1946,7 @@ components:
         detail: { type: string }
         params:
           type: object
-          description: The values a warning names, such as the version and expires_at of not_kept.
+          description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match.
 
     Alternative:
       description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of 05 section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
@@ -2618,9 +2671,28 @@ components:
           items: { $ref: "#/components/schemas/LabelledNode" }
         resolved_periods:
           type: object
-          description: What relative periods resolved to. A rebuild resolves them the same way.
-          x-undefined-in-05: true
-          x-note: Shape not given.
+          additionalProperties: false
+          required: [period, rule, left_out]
+          description: What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way.
+          properties:
+            period:
+              type: string
+              description: The latest period the relative periods count from.
+            rule:
+              type: string
+              description: The rule that chose the period, half1 for a derived dataset.
+            left_out:
+              type: array
+              description: The series that hold no value at the period.
+              items:
+                type: object
+                additionalProperties: false
+                required: [label]
+                properties:
+                  input:
+                    type: string
+                    description: The input name, in a derived version.
+                  label: { type: string }
 
     Series:
       type: object
