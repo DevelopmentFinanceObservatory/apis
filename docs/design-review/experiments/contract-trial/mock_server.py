@@ -1632,7 +1632,9 @@ def get_component(ctx: Ctx, id: str) -> Response:
 
 def plain_etag(ctx: Ctx, component: dict) -> str:
     """The ETag of the plain JSON read of a component, the one If-Match takes."""
-    return digest_tag(json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode())
+    return digest_tag(
+        json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode()
+    )
 
 
 def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
@@ -1656,7 +1658,7 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
     if match != current:
         return None, ctx.problem(
             "edit_conflict",
-            f"The component is at revision {component['revision']}. Read it again and reapply the change.",
+            "The component changed since you read it. Read it again, then send the change.",
             current=current,
             next=[{"tool": "describe", "method": "GET", "href": f"/v2/components/{id}"}],
         )

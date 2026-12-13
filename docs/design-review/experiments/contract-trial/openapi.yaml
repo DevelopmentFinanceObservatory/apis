@@ -1552,7 +1552,9 @@ components:
           type: string
           description: A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable.
         pointer: { type: string }
-        alternatives: { $ref: "#/components/schemas/AlternativeList" }
+        alternatives:
+          $ref: "#/components/schemas/AlternativeList"
+          description: On a 422 problem only, as in a refusal.
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
@@ -1562,6 +1564,11 @@ components:
           description: The current ETag, on 412.
           x-ruling: C1 ruling 8
         trace_id: { type: string }
+      if:
+        required: [alternatives]
+      then:
+        required: [status]
+        properties: { status: { const: 422 } }
 
     NextRequest:
       type: object
