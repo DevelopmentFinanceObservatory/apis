@@ -891,3 +891,6 @@ class NearestRealSpec(Spec):
     relaxation: Relaxation = Field(
         description="the definition part this suggestion relaxed, and the value(s) it dropped"
     )
+
+
+ResolvedSpec.model_rebuild()
