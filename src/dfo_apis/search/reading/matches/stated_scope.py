@@ -7,7 +7,7 @@ Two axes are read:
 
 - Provider scope. "bilateral" states `provider:bilateral`, as does "multilateral" under a
   negation or exclusion ("excluding multilateral", "not multilateral institutions",
-  `bind_repair.occurrence_negated`). "including multilateral" (also "incl.", "inclusive of",
+  `negation.occurrence_negated`). "including multilateral" (also "incl.", "inclusive of",
   "plus", and "bilateral plus imputed multilateral") states `provider:inclusive`. Where
   "bilateral plus multilateral" names no imputed share, the part's dataset reads it as the dataset's option that sums the two lines (`provider.with_summed_provider`): the inclusive
   composite on the CRS and DAC2a, total ODA (`provider:contributions`) on DAC1. Words
@@ -53,10 +53,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from dfo_apis.search.binding.bind_repair import occurrence_negated
 from dfo_apis.search.models.spec.scope import Entry, TextOrigin
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.negation import occurrence_negated
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.reading.words.time_bind import fold_accents, scan_named_years
 from dfo_apis.search.scope.state import ScopeIntake

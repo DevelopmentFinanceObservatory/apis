@@ -25,7 +25,6 @@ from dfo_apis.search.binding.bind_repair import (
     declared_default_slots_named,
     defaulted_slot_notes,
     defaulted_slots_named,
-    occurrence_negated,
 )
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
@@ -37,6 +36,9 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     admit_exclusions,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.negation import (
+    occurrence_negated,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
 from search.engine.region.phase_rank_bind import _slot_defaults

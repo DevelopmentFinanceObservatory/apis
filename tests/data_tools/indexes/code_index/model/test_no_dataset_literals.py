@@ -93,6 +93,7 @@ _MOVED_ENGINE_FILES = tuple(
         "reading/words/entity_text.py",
         "reading/words/extracted_date.py",
         "reading/words/function_words.py",
+        "reading/words/negation.py",
         "reading/words/normalise.py",
         "reading/words/role_text.py",
         "reading/words/time_bind.py",
