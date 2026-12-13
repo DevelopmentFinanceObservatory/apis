@@ -54,6 +54,7 @@ from dfo_apis.search.families.values.measure_families import (
     shape_family,
     shape_five_tuple,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.grammar import Expansion
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
@@ -95,7 +96,6 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 
 if TYPE_CHECKING:
-    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.models.terms.grammar import Slot
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
@@ -1200,7 +1200,6 @@ def _bind_sole_options(
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
     """`bindings` with each what or how slot of `shape` that `values` names bound to its
     value as a `sole_option` draft, and the drafts added, in slot-key order."""
-    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     added = [
         SlotBindingDraft(

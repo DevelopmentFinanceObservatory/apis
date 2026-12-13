@@ -49,6 +49,7 @@ from dfo_apis.search.families.shape import (
     ShapeDraft,
     is_role_bearing,
 )
+from dfo_apis.search.families.values.group_ids import group_shape_id
 from dfo_apis.search.families.values.measure_election import (
     _family_served,
     identity_query,
@@ -942,8 +943,6 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     A class with no member in recall or the catalogue leaves the shape with no member: the
     family's rows are listed, so the mint's walk elects them from the index
     (`elected_role_class_shape`)."""
-    # derive imports this module, so its shape id rule is read at call time.
-    from dfo_apis.search.families.values.group_ids import group_shape_id
 
     denominator = ratio_class.denominator
     five_tuple = shape_five_tuple(shape)._replace(meas_denom_dcid=denominator)

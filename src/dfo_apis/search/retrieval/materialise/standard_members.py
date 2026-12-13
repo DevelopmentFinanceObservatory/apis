@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_apis.search.binding.bind import normalised_key
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.member_facts import asserted_constraint_properties, member_name
 from dfo_apis.search.families.series.member_order import _bind_aware_order
@@ -23,11 +24,22 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.measure_families import (
     query_bound_values,
 )
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     held_family_exact,
 )
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
+from dfo_apis.search.retrieval.materialise.results import (
+    BoundValuesUnrealisable,
+    FamilyTotalAbsent,
+    Materialised,
+    MemberConflict,
+    MemberPopulation,
+    NoDataDraft,
+)
+from dfo_apis.search.retrieval.materialise.role_resolve import role_members_served
 from dfo_apis.search.retrieval.plans.plan_series import PlanYears
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import absent_readings
@@ -39,14 +51,8 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
-    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_apis.search.retrieval.clients.graph import Facet
-    from dfo_apis.search.retrieval.materialise.results import (
-        FamilyTotalAbsent,
-        Materialised,
-        NoDataDraft,
-    )
 
 
 # SV, its facets, and positive probe entities (None for single-entity probes).
@@ -71,7 +77,6 @@ class _Family:
     ) -> FamilyTotalAbsent | None:
         """Return the fact a result includes when ``shown`` is not the family's total.
         ``years`` is the read plan's window, in which the total has no point."""
-        from dfo_apis.search.retrieval.materialise.results import FamilyTotalAbsent
 
         if shown in self.totals:
             return None
@@ -381,12 +386,6 @@ def _admit_standard_members(
     member in election order among those asserting every bound property
     (``_elect_family``), or the bind-aware first member when none does.
     """
-    # Local imports avoid the retrieve/role_resolve cycle.
-    from dfo_apis.search.retrieval.materialise.results import (
-        BoundValuesUnrealisable,
-        MemberConflict,
-        NoDataDraft,
-    )
 
     if not shape.sv_arc_facts:
         return NoDataDraft(reason="variable_not_resolved")
@@ -511,7 +510,6 @@ def _served_under(
     serves from the family `_admit_standard_members` admits. Empty for a role-bearing
     population the code index decides, whose rows have no name, and for bindings that
     admit no family."""
-    from dfo_apis.search.retrieval.materialise.role_resolve import role_members_served
 
     if not is_role_bearing(shape):
         admitted = _admit_standard_members(shape, bindings, role_keys.bound)
@@ -598,8 +596,6 @@ def bind_named_member_values(
     Returns the bindings with each such slot bound as a `mentioned` value, since the
     phrase named the member that states it, and the bindings added, in the order they
     bound."""
-    from dfo_apis.search.binding.bind import normalised_key
-    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bound = list(bindings)
     added: list[SlotBindingDraft] = []
@@ -672,7 +668,6 @@ def bind_partition_values(
 
     Returns the bindings with each such slot bound as a `sole_option` value, and the
     bindings added, in the order they bound."""
-    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bound = list(bindings)
     added: list[SlotBindingDraft] = []
@@ -842,8 +837,6 @@ def _default_scope_short_circuit(
     ``family_total_absent`` when the representative is not the family's total.
     ``["Earth"]`` proceeds to the probe.
     """
-    from dfo_apis.search.models.spec.coverage import CoverageBare
-    from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 
     active = place_dcid is None and place_dcids is not None
     if not active:
@@ -907,8 +900,6 @@ def _no_entity_disambiguation(
     ``available_at_place=None``.
     Explicit windows are echoed, while latest requests leave the window unset.
     """
-    from dfo_apis.search.models.spec.coverage import CoverageBare
-    from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 
     no_entity_window = date_request.window if date_request is not None else None
     if not family.members:

@@ -29,7 +29,7 @@ def identity_pinned_properties(identity: BaseIdentity) -> frozenset[str]:
             index, identity.model_dump(mode="json", exclude_none=True)
         ).identity
     except PopulationUnavailable as exc:
-        # Importing search.engine runs its package init, which imports this module.
+        # Lazy: render.plan must not load runtime.config (test_render_plan_imports_without_the_engine).
         from dfo_apis.search.families.identity_edit import population_refusal
 
         raise population_refusal(exc, pointer="/input/identity") from exc

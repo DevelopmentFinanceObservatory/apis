@@ -32,10 +32,12 @@ from functools import cached_property
 from typing import cast
 
 from dfo_apis.search.families.identity_edit import open_within
+from dfo_apis.search.families.series.licences import provenance_licence
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
     Headline,
@@ -84,6 +86,7 @@ from dfo_apis.search.models.terms.vocab import (
     PreviewOrder,
 )
 from dfo_apis.search.render.observations import composite_facet_ref, provenance_refs
+from dfo_apis.search.render.parts.role_scope_warning import role_scope_defaulted_message
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -805,9 +808,6 @@ class CompositeMint:
         answer, counts that reading's parties and keeps its words. Each axis is named by the
         noun of the role the components declare on it (`_role_names`). An axis on which `spec`
         has no counted role axis fact keeps its warning, as does every other warning."""
-        # Deferred: grounding imports this module while it loads.
-        from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
-        from dfo_apis.search.render.parts.role_scope_warning import role_scope_defaulted_message
 
         counted = {
             fact.role: (fact.member_count, fact.residual_count or 0)
@@ -1083,9 +1083,6 @@ def _served_series(
 def _shared_licence(served: Sequence[ServedComponent]) -> DownloadLicence | None:
     """The licence every component table of `served` names (`licences.provenance_licence`),
     or None when they name different ones or one names none."""
-    # download.py imports the unit conversion catalogue, which imports the graph client,
-    # which imports scope.basis, which imports this module.
-    from dfo_apis.search.families.series.licences import provenance_licence
 
     licences = [provenance_licence(item.component.recipe.dataset) for item in served]
     first = licences[0] if licences else None

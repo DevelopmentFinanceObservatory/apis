@@ -29,6 +29,13 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
+from dfo_apis.search.retrieval.materialise.results import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MemberConflict,
+    MemberPopulation,
+    NoDataDraft,
+)
 from dfo_apis.search.retrieval.materialise.role_scope import (
     FACET_AXES,
     bulk_candidates,
@@ -81,13 +88,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-    from dfo_apis.search.retrieval.materialise.results import (
-        BoundValuesUnrealisable,
-        Materialised,
-        MemberConflict,
-        NoDataDraft,
-        UnsupportedDraft,
-    )
+    from dfo_apis.search.retrieval.materialise.results import UnsupportedDraft
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -209,7 +210,6 @@ def _mint_conflicts(
     A member with a declared constraint that does not resolve (`_constraints_resolve`) has
     no conflict here: no unbinding admits it. The result is empty when that is every member.
     """
-    from dfo_apis.search.retrieval.materialise.results import MemberConflict
 
     conflicts: dict[MemberConflict, None] = {}
     for member in member_facts.values():
@@ -245,7 +245,6 @@ def unrealisable_bound_values(
     place is read that the family has no member under the query (`MembershipResolution.no_member`)
     unbinds by this and settles the family again, so the members it then reads are the
     family of the bindings it answers under."""
-    from dfo_apis.search.retrieval.materialise.results import BoundValuesUnrealisable
 
     constraint_values = _constraint_values(bound_values_from_bindings(bindings))
     member_facts, _index_sourced = shape_member_facts(shape, query)
@@ -257,7 +256,6 @@ def unrealisable_bound_values(
 
 def _no_subject_outcome(*, names: dict[RoleAxis, str]) -> NoDataDraft:
     """Name the outcome for a request with no subject and no axis to discover."""
-    from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 
     if "destination" not in names and "origin" in names:
         # The variable resolved, but this deployment cannot place its role on a flow axis.
@@ -539,8 +537,6 @@ def _confirm_role_bearing(
     for that variable and facet. All matching facets are retained. This local
     table lookup has no read cap.
     """
-    # Import here to avoid a circular import at module level (retrieve imports role_resolve).
-    from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 
     destination = names.get("destination")
     if destination is None:
@@ -758,7 +754,6 @@ def _admit_population(
     ``role_signature_incompatible`` (survivors disagree on role names, or their
     roles share a flow axis).
     """
-    from dfo_apis.search.retrieval.materialise.results import BoundValuesUnrealisable, NoDataDraft
 
     constraint_values = _constraint_values(bound_values)
 
@@ -882,7 +877,6 @@ def _zero_observation_carrier(
     the region answers ``no_observations`` for the window. An open-origin result retains its
     discovered members so callers can report the defaulted axis even without observations.
     """
-    from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 
     # Only a range leaves data outside the years read: a latest or every-date read serves any
     # data stored, so stored data under one does not make any window answer.
@@ -942,7 +936,6 @@ def _assemble_materialised(
     confirmation's coverage index and every confirmed SV. No narrower winner is
     elected.
     """
-    from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 
     form = CoverageForm(facet_label=facet_label, obs_label=obs_label, variables=True)
     coverage = answer_coverage(plan, form)
@@ -1019,8 +1012,6 @@ def graph_confirm_resolve(
     with empty facets and ``population.confirmed == 0``. The other empty-member
     cases return named no-data outcomes.
     """
-    # Import here to avoid a circular import at module level (retrieve imports role_resolve).
-    from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 
     if not is_role_bearing(shape):
         raise ValueError(

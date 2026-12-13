@@ -15,8 +15,12 @@ from dfo_apis.search.families.series.reading_coverage import observed_years
 from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
 )
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import SlotOption, SlotOptions
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
+from dfo_apis.search.retrieval.download import pair_extent
+from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.materialise.standard_members import (
     _admit_standard_members,
     _AdmittedStandardMembers,
@@ -29,6 +33,7 @@ from dfo_apis.search.retrieval.materialise.standard_members import (
     _serving,
     _standard_probe_key,
 )
+from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, scope_members
 from dfo_apis.search.retrieval.plans.elected_dataset import (
     NO_DATASETS,
     ElectedDatasets,
@@ -74,9 +79,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
     from dfo_apis.search.retrieval.materialise.results import (
         FamilyTotalAbsent,
-        Materialised,
         MaterialisedCandidates,
-        MemberPopulation,
         NoDataDraft,
     )
     from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -344,8 +347,6 @@ def _no_data_at_place(
     flagged_match. ``family_total_absent`` is set when the representative is
     not its family's total.
     """
-    from dfo_apis.search.models.spec.coverage import CoverageBare
-    from dfo_apis.search.retrieval.materialise.results import Materialised
 
     return Materialised(
         sv_dcids=[representative_sv],
@@ -413,8 +414,6 @@ def _no_data_in_years(
     a range leaves data outside the years read: under a latest or every-date read it is the
     flagged-unavailable carrier (`_no_data_at_place`).
     ``family_total_absent`` is set when `member` is not its family's total."""
-    from dfo_apis.search.models.spec.coverage import CoverageBare
-    from dfo_apis.search.retrieval.materialise.results import Materialised
 
     sv, facets, _entities = member
     years = asked_years(date_request)
@@ -498,12 +497,6 @@ def _materialise_collected(
     emitted member at its places (`places_of`). This standard subject probe does not
     confirm a directional destination.
     """
-    from dfo_apis.search.retrieval.materialise.results import Materialised
-    from dfo_apis.search.retrieval.plans.coverage import (
-        CoverageForm,
-        answer_coverage,
-        scope_members,
-    )
 
     collected_svs = [sv for sv, _, _ in collected]
     plan = _standard_plan(
@@ -603,7 +596,6 @@ def standard_resolve(
     every member return its ``BoundValuesUnrealisable`` form. Shape-level candidate selection
     belongs to the caller. This function resolves one shape.
     """
-    from dfo_apis.search.retrieval.materialise.results import MemberPopulation
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 
@@ -888,11 +880,6 @@ def standard_option_coverage(
     uncounted. Without `pick_members` an option is probed over every member including its
     value, and includes coverage alone.
     """
-    from dfo_apis.search.retrieval.clients.materialise_bridge import (
-        observation_facets_via_materialise,
-    )
-    from dfo_apis.search.retrieval.download import pair_extent
-    from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 
