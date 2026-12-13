@@ -27,7 +27,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.asked import (
     AskedMeasure,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.scope.state import ScopeState
 from search.engine.asked import named_measure_values
 from tests.apis.search.scope._axes import carried

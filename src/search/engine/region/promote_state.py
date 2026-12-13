@@ -59,7 +59,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     FacetBasis,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.unit_text import RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

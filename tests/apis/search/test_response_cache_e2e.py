@@ -25,7 +25,8 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     Exclusion,
     ExclusionRead,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate, Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import TIME_TEXT_NOT_PARSED
 from dfo_apis.search.runtime.clients import jev_client
@@ -646,7 +647,7 @@ class _FixedExtractionLLM:
     candidate shape with no constraint bindings. Extraction, and everything
     derived from it, is byte-identical on every call. The only thing
     that can differ between two calls is the door's own reading of the raw
-    query text (`extract.veto_words`, `raw_text._states_direction`), which
+    query text (`extracted.veto_words`, `raw_text._states_direction`), which
     this double never touches.
     """
 

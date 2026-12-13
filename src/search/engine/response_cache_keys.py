@@ -58,7 +58,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     recall_text,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent

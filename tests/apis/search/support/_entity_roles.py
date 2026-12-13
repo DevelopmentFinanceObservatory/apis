@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
     _ground_roles,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole, Party

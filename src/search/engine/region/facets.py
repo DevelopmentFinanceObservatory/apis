@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     FacetBasis,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.unit_lexicon import CURRENCY_DISPLAY_NAMES
 from dfo_apis.search.render.observations import (
     CURRENCY_DCID_PREFIX,

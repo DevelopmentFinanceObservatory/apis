@@ -20,7 +20,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES

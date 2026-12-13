@@ -90,17 +90,19 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     stored_exclusion_read,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    DateRequest,
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+    extract,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    DateRequest,
+    ExtractedEntity,
     _dedupe_stripped,
     _ground_roles,
     _grounding_form,
     cue_grounded_in_form,
     cue_is_its_span,
     dates_to_request,
-    extract,
     scoped_measures,
     veto_words,
 )
@@ -546,11 +548,11 @@ def _entity_surfaces(entities: list[ExtractedEntity], *, query: str) -> dict[str
 
 def _states_direction(entity: ExtractedEntity, *, folded_query: str) -> bool:
     """Whether `entity`'s cue (`ExtractedEntity.cue`) states its direction, which it does
-    when the query contains it (`extract.cue_grounded`) and it reaches beyond the place's
+    when the query contains it (`extracted.cue_grounded`) and it reaches beyond the place's
     words (its span and its name, each as whole words), the article "the" and a possessive
     marker or "of" (`_MEASURE_READING_CUES`). If the cue is absent from the query, read
     the role from the measure. Share `folded_query` across the request's entities
-    (`extract._grounding_form`).
+    (`extracted._grounding_form`).
 
     "to", "funded by" and the case ending in "Norjasta" with the span "Norja" state it. A
     national adjective or an inflected name, whose cue is its span ("French aid",
@@ -573,7 +575,7 @@ def _part_positions(
     entities: Sequence[ExtractedEntity], *, measures: Sequence[str], variables: Sequence[str]
 ) -> list[list[int]]:
     """The positions in `entities` of each part's entities, parallel to `measures`. A part
-    includes an entity when its linked measures (`extract.scoped_measures`) include the
+    includes an entity when its linked measures (`extracted.scoped_measures`) include the
     part's measure. The entity links index the extracted `variables`. The `measures` are
     the parts' stripped distinct measures (`_ExtractionPrep.unique`). An entity
     that names no measure scopes every part.
@@ -610,12 +612,12 @@ def _entity_roles(
     does (`parsed._entity_roles_for_part`). `part` lists positions in `entities`
     (`_part_positions`). For each entity, `stated` records whether its cue states its
     direction (`_states_direction`) and `preceding` lists the words its role's veto reads
-    (`extract.veto_words`). The request reads both once for all its parts.
+    (`extracted.veto_words`). The request reads both once for all its parts.
 
     An entity's party word (`ExtractedEntity.role`) gives its axis through the parsed
     door's lexicon (`role_text.role_axis_for_text`), so a creditor is the origin and a
     debtor the destination. `extract` keeps a role only when the model cites a cue for it
-    (`extract._ground_roles`), so every role here has one, and `stated` records whether
+    (`extracted._ground_roles`), so every role here has one, and `stated` records whether
     `query` has the cue and it states the direction, or the role is read off the
     measure. `preceding` has the words before the occurrences of the place its cue ties
     it to, read beside the other roles of `entities`. An entity with no role is undirected.
@@ -1041,7 +1043,7 @@ class _ExtractionPrep:
     `per_variable_open_axes` runs parallel to `unique` too: the flow roles each part asks
     one value per member of (`role_text.breakdown_axis`), read off its operations'
     phrases (`every_member_breakdown_axis` for a verb other than `rank`), the request's
-    dropped phrases and the entities scoping its measure (`extract.scoped_measures`) that
+    dropped phrases and the entities scoping its measure (`extracted.scoped_measures`) that
     are such a breakdown, which leave those lists.
     `per_variable_date_requests` runs parallel to `unique` too: `date_request`, or a
     forecasting variable's window without its target years.
@@ -1882,7 +1884,7 @@ def _with_organisations(
 ) -> Extraction:
     """`extraction` with an entity for each organisation in `named` absent from the extraction,
     its words and the positions in `unique` of the measures it qualifies, its role grounded
-    as a returned entity's is (`extract._ground_roles`): "Global Fund" in "Global Fund
+    as a returned entity's is (`extracted._ground_roles`): "Global Fund" in "Global Fund
     disbursements to Kenya" stands straight before a measure word, so it is the provider
     (origin). Each scopes the extraction's variables that are those measures, every one when
     it qualifies them all. An organisation whose words, normalised
@@ -1926,10 +1928,10 @@ def _held_entities(extraction: Extraction) -> dict[str, str]:
 def _role_stated(extraction: Extraction, words: str, *, measure: str, query: str) -> bool:
     """Whether `extraction` states the role of the organisation `query` names by `words` in
     the part reading `measure`: an entity of the same words, normalised
-    (`normalise_source_text`), that scopes the measure (`extract.scoped_measures`), whose
-    cue differs from the entity's span (`extract.cue_is_its_span`), and that either keeps a
-    role, which `extract._ground_roles` keeps only with a cue, or includes a cue present in the query
-    (`extract.cue_grounded_in_form`). Either signal is enough: a kept role states it
+    (`normalise_source_text`), that scopes the measure (`extracted.scoped_measures`), whose
+    cue differs from the entity's span (`extracted.cue_is_its_span`), and that either keeps a
+    role, which `extracted._ground_roles` keeps only with a cue, or includes a cue present in the query
+    (`extracted.cue_grounded_in_form`). Either signal is enough: a kept role states it
     though the model misquotes the cue ("owes" for "owe" in "what does Zambia owe the
     IMF"), and a cue found in the query states it with no role ("through" in "How much goes through the
     World Bank?").

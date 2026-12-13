@@ -18,26 +18,29 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     match_qualifiers,
     recall_text,
 )
+from dfo_apis.search.reading.model_reads import extracted as model_reads_extracted
 from dfo_apis.search.reading.model_reads.extract import (
     _EXTRACTION_SYSTEM_PROMPT,
-    MAX_OPERATIONS,
     ExtractedDate,
-    ExtractedEntity,
-    ExtractedOperation,
     Extraction,
     ExtractionResult,
     _admit_operations,
     _applied_phrases,
-    _clamped_variables,
     _drop_forecast_years,
-    _ground_roles,
-    _occurs_in,
     _resolve_relative_dates,
     _target_forecasts,
     _widen_to_stored_names,
+    extract,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    MAX_OPERATIONS,
+    ExtractedEntity,
+    ExtractedOperation,
+    _clamped_variables,
+    _ground_roles,
+    _occurs_in,
     cue_grounded,
     dates_to_request,
-    extract,
     slot_default_answers,
 )
 from dfo_apis.search.reading.words.role_text import Party, role_axis_for_text
@@ -488,7 +491,7 @@ def test_ground_roles_logs_query_text_only_at_debug_level(caplog):
     id carries the extracted text."""
     query = "aid to Kenya with a secret-marker-phrase in it"
     entity = _entity("Kenya", "Kenya", "recipient")
-    with caplog.at_level(logging.DEBUG, logger="dfo_apis.search.reading.model_reads.extract"):
+    with caplog.at_level(logging.DEBUG, logger="dfo_apis.search.reading.model_reads.extracted"):
         _ground_roles(query, [entity], [])
     (warning,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     (debug,) = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
@@ -562,7 +565,7 @@ def test_ground_roles_logs_query_text_only_at_debug_level(caplog):
 def test_ground_roles_logs_how_each_entity_role_settled(
     caplog, query, entities, variables, expected, origin
 ):
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extract"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):
         grounded = _ground_roles(query, entities, variables, origin=origin)
     lines = [
         r.json_fields
@@ -1061,7 +1064,7 @@ def test_extract_clamps_oversized_variables_before_the_reattach_scan(
     from dfo_apis.search.runtime.clients.llm import LLM
 
     seen_lengths: list[int] = []
-    original = extract_module._variable_preceding
+    original = model_reads_extracted._variable_preceding
 
     def _spy(phrase, variables, normalized_query):
         seen_lengths.append(len(variables))
@@ -1322,7 +1325,7 @@ def test_extract_clears_the_places_of_a_question_past_a_cap_it_does_not_resolve(
     resolution may still answers with its kind, with no entities: the role scan gets an
     empty list."""
     scanned: list[list] = []
-    ground = extract_module._ground_roles
+    ground = model_reads_extracted._ground_roles
 
     def _recording(query, entities, variables):
         scanned.append(list(entities))
@@ -3160,7 +3163,7 @@ def test_an_organisation_the_raw_text_pass_adds_logs_its_origin(caplog):
     from search.engine.entry.raw_text import _with_organisations
 
     extraction = Extraction(kind="resolution", variables=["disbursements"], entities=[])
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extract"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):
         _with_organisations(
             extraction,
             [("Global Fund", (0,))],

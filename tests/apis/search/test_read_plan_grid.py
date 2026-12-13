@@ -44,7 +44,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised

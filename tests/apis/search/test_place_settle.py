@@ -32,7 +32,7 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved

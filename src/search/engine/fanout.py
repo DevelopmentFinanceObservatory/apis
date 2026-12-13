@@ -40,7 +40,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
 from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient

@@ -34,9 +34,11 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from dfo_apis.search.reading.model_reads.extract import (
     ExtractedDate,
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
-    Extraction,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.core import resolve_events

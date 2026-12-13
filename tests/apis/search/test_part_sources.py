@@ -76,7 +76,8 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     LeftOut,
     SourceRequest,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index

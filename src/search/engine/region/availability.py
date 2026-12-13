@@ -50,7 +50,7 @@ from dfo_apis.search.families.values.measure_families import (
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.materialise.standard_members import _facet_reads
 from dfo_apis.search.runtime.config import settings

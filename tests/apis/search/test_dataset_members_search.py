@@ -33,7 +33,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise.role_resolve import _role_plan
 from dfo_apis.search.retrieval.plans import plan_kinds, read_plan

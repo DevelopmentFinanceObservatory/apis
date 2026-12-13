@@ -33,9 +33,11 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     admit_exclusions,
 )
 from dfo_apis.search.reading.model_reads.extract import (
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
     EXTRACTION_CALLS,
     ExtractedEntity,
-    Extraction,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

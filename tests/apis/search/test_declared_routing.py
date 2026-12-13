@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key

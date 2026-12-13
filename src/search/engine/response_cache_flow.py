@@ -46,7 +46,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     qualifier_occurrences,
 )
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     every_member_axis,

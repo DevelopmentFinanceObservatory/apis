@@ -79,7 +79,7 @@ from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_apis.search.retrieval.materialise.results import (
         BoundValuesUnrealisable,

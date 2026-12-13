@@ -18,7 +18,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.runtime.errors import EngineInputError

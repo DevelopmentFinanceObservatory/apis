@@ -43,7 +43,7 @@ from dfo_apis.search.reading.matches.source_scan import (
     written_as_source,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes, scope_phrase_spans
-from dfo_apis.search.reading.model_reads.extract import _extract_version
+from dfo_apis.search.reading.model_reads.extracted import _extract_version
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, NEGATION_CUE
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.clients.llm import (

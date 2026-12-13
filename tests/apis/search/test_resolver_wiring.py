@@ -10,9 +10,11 @@ import pytest
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from search.engine.core import resolve_async
 from search.engine.region.pipeline import resolve_variable

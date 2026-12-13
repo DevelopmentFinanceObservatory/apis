@@ -41,7 +41,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage

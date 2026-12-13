@@ -6,7 +6,7 @@ only bilateral ones (`scope.provider.with_bilateral_default`), and that reading 
 rows of the table than the total does. `elect_reading` makes the part's provider choice
 from the part's pre-read state: its shape and bindings, the place the read is
 tried at, the scope entries and records its binders retain, the coverage snapshot, and the
-years the read reads (`extract.read_window`). The read can then read the composite's table
+years the read reads (`extracted.read_window`). The read can then read the composite's table
 within its population (`ReadingDecision.table`), and the answer's scope applies the same
 choice to the identity minted after the read (`scope_decision.build_part_scope`). What the
 composite's table read binds beyond the part's places, the population's total in place
@@ -52,7 +52,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.reading.model_reads.extract import read_window
+from dfo_apis.search.reading.model_reads.extracted import read_window
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -89,7 +89,7 @@ from search.engine.region.state import MintedComposite
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_apis.search.retrieval.materialise.standard import FacetBatch
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -231,7 +231,7 @@ def elect_reading(
     """The provider reading of the part read for `shape` under `bindings` at `place`, one
     settled place the read tries, with the scope entries and records of `selection`, judged
     in `facts`' coverage over the years the read reads for `date_request`
-    (`extract.read_window`). None where the document the part's pre-read state names
+    (`extracted.read_window`). None where the document the part's pre-read state names
     (`_pre_read_identity`) counts no published total with a bilateral source, such as
     DAC2a's aid type 206, by the rule the answer's scope reads after the read
     (`provider.counted_source`).
@@ -692,7 +692,7 @@ def _checked(
     """`decision`, built from the choice `reading` elected before the read, checked against
     the scope decided over `identity`, the reading's identity, itself under `selection`
     (`scope_decision.decide_scope`). The check decides nothing the reading states but one
-    thing: the reading was elected over the years the read reads (`extract.read_window`), so
+    thing: the reading was elected over the years the read reads (`extracted.read_window`), so
     where the election kept the table and the range the answer settled on reads a composite,
     the read window explains it when `identity` over those years chooses as the election
     chose (`_window_explains`). The answer then reads the table it read. Where the election
@@ -872,7 +872,7 @@ def _pre_read_identity(
 
 def _read_window(date_request: DateRequest | None) -> dict:
     """The identity's `requested_window` member for the years the part's read reads
-    (`extract.read_window`): for a trailing span, every range it can settle on; otherwise
+    (`extracted.read_window`): for a trailing span, every range it can settle on; otherwise
     the window the answer's identity requests (`grounding.requested_window_from_date_request`,
     which refuses a reversed window), the latest year, or every year."""
     if date_request is not None and date_request.trailing is not None:

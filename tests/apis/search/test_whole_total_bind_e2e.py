@@ -71,7 +71,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, ExtractedOperation
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -3962,7 +3962,7 @@ _TRAILING_GRID = [
     for lag in (0, 1)
 ] + [
     # The read's first year (`scope_min_year`) falls after the span would start, so the range
-    # settles from it (`extract.TrailingSpan.settled`), inside the marker's years or before them.
+    # settles from it (`extracted.TrailingSpan.settled`), inside the marker's years or before them.
     pytest.param(
         named,
         last,

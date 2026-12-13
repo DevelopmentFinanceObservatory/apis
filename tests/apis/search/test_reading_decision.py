@@ -248,7 +248,7 @@ def test_a_reading_elected_over_the_read_window_states_the_settled_range_s_scope
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """ "The last five years" reads a window wider than the range the answer settles on
-    after the read (`extract.read_window`), and the reading elected over the wider window
+    after the read (`extracted.read_window`), and the reading elected over the wider window
     states the settled range's scope."""
     sdmx = ragged(monkeypatch, years)
 

@@ -32,11 +32,13 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
 )
 from dfo_apis.search.reading.model_reads.extract import (
     EXTRACT_VERSION,
-    ExtractedEntity,
     Extraction,
-    _extract_version,
     _extraction_system,
     extract,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
+    _extract_version,
 )
 from dfo_apis.search.runtime.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused

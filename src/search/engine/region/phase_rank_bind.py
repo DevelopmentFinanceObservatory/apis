@@ -2944,7 +2944,7 @@ def _default_reading(
     A price basis is named by a free-axis match, or by a two-reading span ("PPP") whose
     measure reading one of `eligible_shapes` includes alone (`reading_for_shape`).
     `price_basis_order` ignores values of other axes. A trailing span's years are those its
-    newest year may lie in (`extract.DateRequest.judged`), as every judgement checks whether data falls within it.
+    newest year may lie in (`extracted.DateRequest.judged`), as every judgement checks whether data falls within it.
     """
     named = [match.code_dcid for match in free_matches]
     named += [

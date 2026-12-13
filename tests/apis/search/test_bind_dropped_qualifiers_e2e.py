@@ -17,7 +17,8 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import UNIT_REF
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_bind import (

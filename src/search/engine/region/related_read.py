@@ -51,7 +51,7 @@ from dfo_apis.search.families.values.measure_families import (
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import RequestedWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.graph_reads.related import Related, read_related, related_measures
 from dfo_apis.search.retrieval.materialise.results import Materialised

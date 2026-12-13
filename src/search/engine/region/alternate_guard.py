@@ -77,7 +77,7 @@ from dfo_apis.search.reading.matches.quantity import (
     serves_every_form,
     serves_quantity,
 )
-from dfo_apis.search.reading.model_reads.extract import _words
+from dfo_apis.search.reading.model_reads.extracted import _words
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

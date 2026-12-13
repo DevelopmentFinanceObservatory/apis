@@ -60,7 +60,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
 from dfo_apis.search.retrieval.plans.coverage import answer_coverage, answer_headline
 from dfo_apis.search.retrieval.plans.held_back import merged_held_back

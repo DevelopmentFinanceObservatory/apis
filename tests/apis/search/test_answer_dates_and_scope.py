@@ -45,7 +45,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     DateRange,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet

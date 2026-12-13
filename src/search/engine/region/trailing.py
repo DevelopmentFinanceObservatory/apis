@@ -1,12 +1,12 @@
 """Settle a span counted back from the newest year covered by an answer's admitted observations.
 
-A trailing request ("the last five years", `extract.DateRequest.trailing`) reads its
-`extract.read_window` through materialisation and the unit and facet admission. That window
+A trailing request ("the last five years", `extracted.DateRequest.trailing`) reads its
+`extracted.read_window` through materialisation and the unit and facet admission. That window
 has every N-year span ending in the judged years (`DateRequest.judged`), so the members,
 units and facets of whichever span the answer settles on were confirmed in that one read. Once
 admission has fixed what an answer serves, its newest year Y is the newest year any served
 observations cover (`read_plan.newest_served_year`), one year per Spec, and the answer reads the N
-years ending there, `[Y - N + 1, Y]` (`extract.TrailingSpan.settled`), over the plan it already
+years ending there, `[Y - N + 1, Y]` (`extracted.TrailingSpan.settled`), over the plan it already
 built (`ReadPlan.windowed`), so the request resolves once. A standard answer that elected one
 member starts after the newest year covered by a member ahead of it in election order
 (`Materialised.passed_over_newest_year`), so a resubmit of the range elects the same member,
@@ -27,7 +27,7 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.plans.plan_series import (
     has_points,
     year_of,

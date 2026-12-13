@@ -68,7 +68,7 @@ from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.retrieval.clients import materialise_bridge

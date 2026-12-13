@@ -58,9 +58,11 @@ from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.reading.model_reads import exclusion_read
 from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
 from dfo_apis.search.reading.model_reads.extract import (
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
-    Extraction,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module

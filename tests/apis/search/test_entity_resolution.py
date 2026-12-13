@@ -26,9 +26,11 @@ from dfo_apis.search.models.terms.grammar import (
     BindingValue,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase

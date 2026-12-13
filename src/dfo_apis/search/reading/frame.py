@@ -58,7 +58,7 @@ from dfo_apis.search.reading.matches.quantity import (
     NamedNormalisation,
     QuantityRequirement,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -73,7 +73,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     _normalize,
 )
 from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
-from dfo_apis.search.reading.model_reads.extract import slot_default_answers
+from dfo_apis.search.reading.model_reads.extracted import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.materialise.results import Materialised

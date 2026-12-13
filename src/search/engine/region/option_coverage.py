@@ -73,7 +73,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
     ValueKind,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.observations import facet_value_label
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, Facet
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient

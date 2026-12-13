@@ -20,7 +20,7 @@ from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SCOPE_PARTIAL
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.materialise import role_resolve

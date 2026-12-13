@@ -27,7 +27,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
 from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, ExtractedEntity
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.normalise import (
     normalise_query,
 )

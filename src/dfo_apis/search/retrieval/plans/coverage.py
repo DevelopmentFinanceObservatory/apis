@@ -78,7 +78,7 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -385,7 +385,7 @@ def answer_headline(
     counts of the observation groups with data in that year. The rows a conversion leaves out
     (`ReadPlan.omitted`) count for nothing. The clip keeps the count inside the years the
     headline names: a span counted back from now that keeps its request reads every span it
-    may settle on (`extract.read_window`), years before the ones it names. Under `latest` it
+    may settle on (`extracted.read_window`), years before the ones it names. Under `latest` it
     states the observation groups with no value in the served year
     (`latest_missing_year`), as the index dates them before any read. None for a plan that
     is not role-bearing."""

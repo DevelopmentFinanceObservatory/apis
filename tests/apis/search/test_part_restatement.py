@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.role_text import DoorRole, parsed_directions_contradicted
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient

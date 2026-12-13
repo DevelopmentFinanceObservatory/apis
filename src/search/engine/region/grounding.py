@@ -85,7 +85,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     EntityRoleKey,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.render.parts.role_scope_warning import (
     NO_ROLE_NAMES,

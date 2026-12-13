@@ -25,7 +25,7 @@ from dfo_apis.search.models.spec.options import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

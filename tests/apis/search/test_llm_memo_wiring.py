@@ -149,7 +149,7 @@ def wired(monkeypatch):
     """Wire the real app fallback to a replay client, avoiding credentials and network access.
 
     Patching `warm` and `_get_client` preserves the shared `LLM(memo=...)` path."""
-    import dfo_apis.search.reading.model_reads.extract as extract_module
+    import dfo_apis.search.reading.model_reads.extracted as extracted_module
     import dfo_apis.search.runtime.clients.llm as llm_module
     import search.engine.app as app_module
 
@@ -159,7 +159,7 @@ def wired(monkeypatch):
     # module so it follows the module. An existing handler skips the app's setLevel call, so set
     # INFO for capture.
     search_loggers = [
-        logging.getLogger(module.__name__) for module in (app_module, extract_module, llm_module)
+        logging.getLogger(module.__name__) for module in (app_module, extracted_module, llm_module)
     ]
     previous_levels = [search_logger.level for search_logger in search_loggers]
     for search_logger in search_loggers:

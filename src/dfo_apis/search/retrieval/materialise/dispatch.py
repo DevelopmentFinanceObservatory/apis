@@ -20,7 +20,7 @@ from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
-    from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 

@@ -50,7 +50,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.phrases.labels import join_labels

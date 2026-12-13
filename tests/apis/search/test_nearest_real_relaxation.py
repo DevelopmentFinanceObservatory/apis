@@ -23,7 +23,7 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.materialise import role_resolve as role_resolve_module
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.coverage import citable_source_ids

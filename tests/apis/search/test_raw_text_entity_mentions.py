@@ -13,9 +13,11 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency

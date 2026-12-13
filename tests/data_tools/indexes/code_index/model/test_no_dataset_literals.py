@@ -96,6 +96,7 @@ _MOVED_ENGINE_FILES = tuple(
         "reading/matches/surface_resolution.py",
         "reading/model_reads/exclusion_read.py",
         "reading/model_reads/extract.py",
+        "reading/model_reads/extracted.py",
         "reading/model_reads/quantity_read.py",
         "reading/model_reads/studio_router.py",
         "reading/words/entity_text.py",

@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from typing import Final
 
 from dfo_apis.search.reading.matches.qualifier_match import read_qualifiers
-from dfo_apis.search.reading.model_reads.extract import _span_occurrences
+from dfo_apis.search.reading.model_reads.extracted import _span_occurrences
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import (
     AMBIGUOUS_CURRENCY_NAMES,
@@ -60,7 +60,7 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
     copy of the same words ("Africa" in "Africa Finance Corporation") stays the phrase's
     alone.
 
-    A stretch is a whole-word occurrence, casing aside (`extract._span_occurrences`), that
+    A stretch is a whole-word occurrence, casing aside (`extracted._span_occurrences`), that
     starts and ends where a token of `text` does (`dfo_data_tools.indexes.code_index.tokens.tokenize`), so "US" in
     "US-funded" is no stretch, and that may end before a possessive ending its token contains
     ("UK's"), which the range then takes. It writes as the name does each word the name

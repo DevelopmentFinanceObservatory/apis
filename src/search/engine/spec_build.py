@@ -130,7 +130,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     QuantityForm,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
 from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
 from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs

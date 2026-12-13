@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import _requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
-from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence

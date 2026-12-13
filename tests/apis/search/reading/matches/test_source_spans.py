@@ -27,9 +27,11 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     ExclusionRead,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency

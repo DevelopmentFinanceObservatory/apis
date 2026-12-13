@@ -10,10 +10,12 @@ import pytest
 from dfo_apis.search.models.doors.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
-    ExtractedOperation,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
+    ExtractedOperation,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
@@ -1014,7 +1016,7 @@ def test_the_veto_reads_the_occurrences_a_role_is_tied_to(
     monkeypatch, query: str, entities: list[ExtractedEntity], part: int, reason: str | None
 ):
     """A raw-text leg's role query is the whole query, and its veto reads only the
-    occurrences of the place the role's cue is written with (`extract.veto_words`). A role
+    occurrences of the place the role's cue is written with (`extracted.veto_words`). A role
     the veto keeps binds its place on the origin axis its source names."""
     measures = ["aid", "exports"]
     index = patch_coverage(

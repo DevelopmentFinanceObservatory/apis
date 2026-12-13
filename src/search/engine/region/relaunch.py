@@ -12,7 +12,7 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.events import PlaceOptionsEvent

@@ -8,7 +8,7 @@ from typing import ClassVar
 import pytest
 
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.reading.model_reads.extract import DateRequest, dates_to_request
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import (
     TIME_TEXT_FORMS,
     TIME_TEXT_NOT_PARSED,

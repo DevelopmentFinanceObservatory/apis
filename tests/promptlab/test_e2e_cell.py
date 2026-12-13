@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from dfo_apis.search.reading.model_reads.extract import EXTRACTION_CALLS
+from dfo_apis.search.reading.model_reads.extracted import EXTRACTION_CALLS
 from promptlab.e2e_cell import _aggregate, _check_rates, _score_context, run_e2e_cell
 from promptlab.graphcache import GraphCache
 from promptlab.manifest import PROMPTLAB_ROOT, Rung, load_rung

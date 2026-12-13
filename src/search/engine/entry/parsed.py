@@ -27,7 +27,8 @@ from dfo_apis.search.reading.matches.entity_checks import (
     resolver_names,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
-from dfo_apis.search.reading.model_reads.extract import DateRequest, ExtractedDate, dates_to_request
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
     detect_entity_like_phrasing,

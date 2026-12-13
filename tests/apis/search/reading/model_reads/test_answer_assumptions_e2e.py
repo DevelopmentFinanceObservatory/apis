@@ -43,9 +43,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.reading.model_reads.extract import (
+    Extraction,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
-    Extraction,
 )
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_operations_e2e import (

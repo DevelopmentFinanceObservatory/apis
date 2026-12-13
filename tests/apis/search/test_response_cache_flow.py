@@ -34,7 +34,7 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     bound_conversion_catalogue,

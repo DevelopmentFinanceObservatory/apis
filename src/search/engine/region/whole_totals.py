@@ -62,7 +62,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindow,
 )
 from dfo_apis.search.models.terms.scope_window import first_read_year
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import (
     WHOLE_MEMBER_NOUNS,
@@ -98,7 +98,7 @@ if TYPE_CHECKING:
 def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -> YearsAsked | None:
     """The years a part asks for, `None` unless its window states both ends. A span counted
     back from now asks for the years its newest year may lie in
-    (`extract.DateRequest.judged`), short of a stale newest year, which departs, and its
+    (`extracted.DateRequest.judged`), short of a stale newest year, which departs, and its
     range starts no earlier than the first year a read over `horizon` lists
     (`scope_window.first_read_year`)."""
     judged = None if date_request is None else date_request.judged

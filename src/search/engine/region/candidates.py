@@ -57,7 +57,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.dispatch import (

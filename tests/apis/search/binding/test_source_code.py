@@ -78,7 +78,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
 from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_denominator
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import Facet
 from dfo_apis.search.retrieval.graph_reads import interpret

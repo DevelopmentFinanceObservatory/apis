@@ -18,7 +18,8 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
     ResolveResponse,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.core import resolve_async
 from tests.apis.search.support._binders import elected_reply

@@ -54,9 +54,11 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient

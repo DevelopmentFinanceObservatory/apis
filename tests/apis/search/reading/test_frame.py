@@ -26,7 +26,8 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.frame import Frame, door_frame, with_recall
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
-from dfo_apis.search.reading.model_reads.extract import DateRequest, ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, ExtractedEntity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
 from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse

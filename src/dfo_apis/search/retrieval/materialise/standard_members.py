@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.extract import DateRequest
+    from dfo_apis.search.reading.model_reads.extracted import DateRequest
     from dfo_apis.search.retrieval.clients.graph import Facet
     from dfo_apis.search.retrieval.materialise.results import (
         FamilyTotalAbsent,

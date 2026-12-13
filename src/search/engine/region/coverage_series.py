@@ -40,7 +40,7 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.retrieval.materialise.role_scope import _COVERAGE_ROLE_FOR_AXIS
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -56,8 +56,8 @@ if TYPE_CHECKING:
 def requested_window(date_request: DateRequest | None) -> TimeWindow | None:
     """The years a part judges whether data is stored in before its answer settles, `None`
     when it names none or asks for the latest: for a trailing span, the years its newest
-    year may lie in (`extract.DateRequest.judged`). It opts in to every excluded year the
-    request may serve (`extract.DateRequest.read`), which `series_held` counts."""
+    year may lie in (`extracted.DateRequest.judged`). It opts in to every excluded year the
+    request may serve (`extracted.DateRequest.read`), which `series_held` counts."""
     return None if date_request is None or date_request.latest else date_request.judged.read
 
 

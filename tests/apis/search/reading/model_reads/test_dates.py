@@ -6,8 +6,10 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extract import (
-    DateRequest,
     ExtractedDate,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    DateRequest,
     dates_to_request,
     read_window,
 )

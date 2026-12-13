@@ -68,9 +68,11 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     admit_exclusions,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un

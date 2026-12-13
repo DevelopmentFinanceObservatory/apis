@@ -12,9 +12,11 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedEntity,
     Extraction,
     ExtractionResult,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    ExtractedEntity,
 )
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_data_tools.indexes.entity_resolution.types import Resolution

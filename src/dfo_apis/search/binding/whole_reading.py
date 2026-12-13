@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
-from dfo_apis.search.reading.model_reads.extract import TrailingSpan
+from dfo_apis.search.reading.model_reads.extracted import TrailingSpan
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
     POPULATION_CLASS,
@@ -77,7 +77,7 @@ class WholeReading:
 class YearsAsked:
     """The years a whole-total marker must cover, `first` to `last`. `trailing` is the
     span counted back from now ("the last N years") whose years are those its newest year may
-    lie in (`extract.DateRequest.judged`), and None for a plain range. `first_read` is the
+    lie in (`extracted.DateRequest.judged`), and None for a plain range. `first_read` is the
     first year such a span's read lists (`scope_window.first_read_year`), where the range it
     settles on starts at the latest."""
 
@@ -106,7 +106,7 @@ def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
     check is provisional: the marker must cover the N years ending at the earlier of the
     span's last year and the marker's final year, starting no earlier than the first year the read
     lists (`YearsAsked.first_read`), the range the answer settles on when its data reach the
-    dataset's last published year (`extract.TrailingSpan.settled`, the rule the answer
+    dataset's last published year (`extracted.TrailingSpan.settled`, the rule the answer
     settles by), and that year must lie in the years the span's newest year may lie in. The Spec the answer builds then reads its
     whole populations again over the range it settled on (`identity_whole_groups`), as a
     resubmit of it does, so the provisional check decides only whether a side the request

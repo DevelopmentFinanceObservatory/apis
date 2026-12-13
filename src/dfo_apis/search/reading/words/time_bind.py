@@ -1,5 +1,5 @@
 """Parse time phrases into the ``ExtractedDate`` form used by the parsed door.
-The caller passes results to ``extract.dates_to_request`` for window semantics.
+The caller passes results to ``extracted.dates_to_request`` for window semantics.
 
 Input is stripped and casefolded. Four-digit years yield points. A bounded phrase is an
 optional lead, a start year, a separator and an end, and the lead fixes the separator:
@@ -12,7 +12,7 @@ Wording measured from now resolves against the caller-supplied ``current_year``.
 back ("last 5 years", "la última década", "au cours des dix dernières années") yield
 closed ranges that include the current year and include their count of years as
 ``trailing_years``: they ask for the newest years with data, which the resolver
-settles after reading the observations (`extract.DateRequest`). "This decade" runs from the
+settles after reading the observations (`extracted.DateRequest`). "This decade" runs from the
 decade's first year to the current one and trails nothing. Spans ahead ("the next 5
 years", "los próximos cinco años") start the year after the current one, so a forecast
 over them targets their last year and its window leaves the data years alone. "Last
@@ -258,7 +258,7 @@ _WARN_SEVERITY: WarningSeverity = "warn"
 def parse_time_text(text: str, *, current_year: int) -> tuple[list[ExtractedDate], Warning | None]:
     """Parse a free-form time phrase into zero or more ExtractedDate entries
     -- the same structured shape raw_text's LLM extraction produces -- so a
-    caller feeds the result through extract.dates_to_request() unchanged.
+    caller feeds the result through extracted.dates_to_request() unchanged.
     Pure and deterministic. Returns dates or a warning without I/O. ``current_year`` resolves
     wording measured from now: a span back ("last N years", "last decade", "recent years",
     "the past year") is a closed range ending at that year that trails its count of years,

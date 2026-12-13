@@ -24,7 +24,8 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from tests.apis.search.scope.test_basis import _member_node, _PickingLLM
 from tests.apis.search.scope.test_provider import (
     _ALL_YEARS,

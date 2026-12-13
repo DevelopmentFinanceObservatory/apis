@@ -22,7 +22,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedEntity, ExtractedOperation
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_data_tools.indexes.entity_resolution import resolver as entity_resolver
 from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
 from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded

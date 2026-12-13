@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extract import DateRequest
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.region.coverage_series import requested_window, series_held, series_span
