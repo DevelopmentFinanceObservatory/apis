@@ -33,3 +33,25 @@ def test_service_is_required_only_for_publication(monkeypatch):
     settings = job.JobSettings(**env, publish_documents=True)
     monkeypatch.delenv("DATACOMMONS_SERVICE_NAME")
     assert settings.datacommons_service == name
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("GRAPH_RELEASE_URI", "  "),
+        ("GRAPH_DCP_BASE_URL", "https://other.invalid"),
+    ],
+)
+def test_incomplete_graph_inputs_stop_before_clients(variable, value, monkeypatch):
+    monkeypatch.setenv("DFO_PUBLISH_DOCUMENTS", "true")
+    monkeypatch.setenv("ORIGIN_CATALOGUE_URI", "gs://catalogue/")
+    monkeypatch.setenv("ORIGIN_CATALOGUE_BQ_CONNECTION", "project.region.connection")
+    monkeypatch.setenv("DATASETS_GRAPH_BASE_URL", "https://graph.invalid")
+    monkeypatch.setenv("DATACOMMONS_SERVICE_NAME", "projects/p/locations/r/services/dc")
+    monkeypatch.setenv("GRAPH_RELEASE_URI", "gs://release/")
+    monkeypatch.setenv("GRAPH_DCP_BASE_URL", "https://graph.invalid/")
+    job.JobSettings().check_document_inputs()
+    monkeypatch.setenv(variable, value)
+    monkeypatch.setattr(job, "LiveBigQuery", lambda **kw: pytest.fail("opened BigQuery"))
+    with pytest.raises(ValueError, match=variable):
+        job.main([])

@@ -310,6 +310,8 @@ class JobSettings(AliasOnlySettings):
 
     publish_documents: bool = Field(False, alias="DFO_PUBLISH_DOCUMENTS")
     datacommons_service: str | None = Field(None, alias="DATACOMMONS_SERVICE_NAME")
+    document_graph_url: str | None = Field(None, alias="GRAPH_DCP_BASE_URL")
+    release_uri: str | None = Field(None, alias="GRAPH_RELEASE_URI")
     artifact_uri: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_URI")
     bq_connection: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_BQ_CONNECTION")
     bq_project: str = Field(default="", alias="ORIGIN_CATALOGUE_BQ_PROJECT")
@@ -349,6 +351,17 @@ class JobSettings(AliasOnlySettings):
                 "projects/PROJECT/locations/REGION/services/SERVICE"
             )
         return self
+
+    def check_document_inputs(self) -> None:
+        """Check the deployed publisher's inputs before opening clients or acquiring a lease."""
+        if not self.publish_documents or self.artifact_uri.startswith("file:"):
+            return
+        if not (self.release_uri or "").strip():
+            raise ValueError("Graph publication requires GRAPH_RELEASE_URI")
+        if (self.document_graph_url or "").rstrip("/") != self.graph_base_url.rstrip("/"):
+            raise ValueError(
+                "GRAPH_DCP_BASE_URL and DATASETS_GRAPH_BASE_URL must use the same mixer"
+            )
 
     @model_validator(mode="after")
     def _default_bq_project(self) -> Self:
@@ -1031,6 +1044,7 @@ def run(
     reading the UN deployment. It serves local runs only, and a
     `settings.artifact_uri` that is not `file://` raises
     `CatalogueBuildError` before any read."""
+    settings.check_document_inputs()
     _build(
         settings,
         bq=bq,
@@ -1515,6 +1529,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if settings.artifact_uri.startswith("file:") and settings.publish_documents:
         parser.error("Local catalogue builds require DFO_PUBLISH_DOCUMENTS=false")
 
+    settings.check_document_inputs()
     bq = LiveBigQuery(project=settings.bq_project)
     graph = GraphClient(
         base_url=settings.graph_base_url,
