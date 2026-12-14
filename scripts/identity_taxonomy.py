@@ -19,18 +19,20 @@ def export_taxonomy(payload: dict, release: str) -> dict:
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:
             datasets = sorted(family.datasets)
-            if not datasets:
-                raise ValueError(f"No dataset for {key}")
-            rules = [dict(index.datasets[name].invariants or {}) for name in datasets]
+            # A family has at most one unpublished group per five-tuple.
+            # An undeclared provenance cannot prove a fixed value.
+            declarations = [index.datasets.get(name) for name in datasets]
+            rules = [dict(decl.invariants or {}) for decl in declarations if decl is not None]
             if any(rule != rules[0] for rule in rules):
                 raise ValueError(f"Dataset invariants disagree for {key}")
+            invariants = rules[0] if rules and len(rules) == len(datasets) else {}
             families.append(
                 {
-                    "id": f"{datasets[0]}@{key}",
+                    "id": f"{datasets[0] if datasets else ''}@{key}",
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,
-                    "invariants": rules[0],
+                    "invariants": invariants,
                     "key_sets": sorted(sorted(keys) for keys in family.key_sets),
                 }
             )

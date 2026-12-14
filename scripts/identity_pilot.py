@@ -139,6 +139,14 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
             != expected
         ):
             raise ValueError("A node rename changed identity")
+    for i, role in enumerate(stored.get("open_roles", [])):
+        later_name = f"pilot/laterRole{i}"
+        renamed[later_name] = role
+        opened = list(stored["open_roles"])
+        opened[i] = later_name
+        rules = IdentityRules(baseline=frozen, working=frozen, aliases=renamed)
+        if canonicalize(dict(stored, open_roles=opened), rules=rules) != expected:
+            raise ValueError("An open role rename changed identity")
     for working, names in (
         (snapshot.working_taxonomy or frozen, aliases),
         (expanded, aliases),

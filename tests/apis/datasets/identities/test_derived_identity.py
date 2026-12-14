@@ -117,3 +117,24 @@ def test_bounds_and_names():
     ):
         with pytest.raises(IdentityError):
             restore(doc)
+
+
+@pytest.mark.parametrize(
+    ("step", "defaults"),
+    [
+        ({"op": "aggregate", "by": {"role": "sector", "level": 1}}, {"operation": "sum"}),
+        ({"op": "rank", "by": "value"}, {"order": "desc", "limit": 10, "period": "latest"}),
+        ({"op": "growth"}, {"operation": "difference", "period": {"to": "latest"}}),
+        ({"op": "growth", "period": {"from": 2015}}, {"period": {"from": 2015, "to": "latest"}}),
+    ],
+)
+def test_explicit_and_implicit_defaults_have_one_id(step, defaults):
+    assert restore(document(step)) == restore(document({**step, **defaults}))
+
+
+def test_v1_groupby_and_implicit_sum_match():
+    from dfo_apis.datasets.identities.import_v1 import grouped_definition
+
+    imported = grouped_definition(BASE, {"op": "sum", "by": ["sector"], "levels": {"sector": 1}})
+    fresh = document({"as": "total", "op": "aggregate", "by": {"role": "sector", "level": 1}})
+    assert restore(fresh) == restore(imported)
