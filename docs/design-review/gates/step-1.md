@@ -206,3 +206,25 @@ The flag rollback sent all traffic to `00009-87m` and retired the enabled revisi
 A second count after the shutdown revisions started still showed zero memo rows, operations and claims. All six schedules were paused, both service minimums were set to zero, all five temporary mixer grants were removed and both v2 provider versions were disabled. The operator deleted the temporary jobs, local workload, request records and used plans. Cloud SQL reported STOPPED with activation policy NEVER. Protected storage and two backups remain with Jorge for disposal. The retention and cost qualifications above still apply.
 
 Cloud Monitoring showed zero active and zero idle instances on the worker at 17:25 UTC and the API at 17:31 UTC.
+
+## Local diagnosis after the second stop
+
+[APIs #825](https://github.com/DevelopmentFinanceObservatory/apis/pull/825) targets v2. The gate remains stopped. No cloud services were restarted for this investigation.
+
+The pool treats a socket timeout as a broken connection. The adapter raised the same exception inside the transaction when its own deadline expired or a purge held the lock. A successful rollback therefore discarded a healthy connection. In a local PostgreSQL test with 140 ms added to every new connection, the base opened four connections and timed out four times. The patch opened one connection, timed out once and returned three hits under 3 ms each. Both versions returned four hits with a 60 ms delay.
+
+Cloud SQL recorded 59 new Datasets connections in 13 minutes with the memo off and 344 in 14 minutes with it on. These counts include other clients. Reconstructing request overlap from the second run's completion times and durations gives 10 faults in 354 timed lookups with no other resolve apparent on the process, and 87 in 136 with at least three others. The logs cannot attribute individual faults to a particular cause.
+
+The local comparison used the first 120 raw text cases from the recorded bank, a fresh PostgreSQL database per run, two warm connections and offline mode with backoff suppressed. The adapter retained its 100 ms timeout. Each row represents one diagnostic run. These cold answer lookups test contention and carry no evidence of real traffic hit rates.
+
+| Code | Concurrent requests | Connections used | Answer lookup p95 (ms) | Read faults on answers |
+| --- | ---: | ---: | ---: | ---: |
+| v2 at `8b49a9285` | 6 | 14 | 95.71 | 4 |
+| #825 at `9b9b8f92b` | 6 | 2 | 77.63 | 2 |
+| #825 at `9b9b8f92b` | 1 | 2 | 1.42 | 0 |
+
+Across answers and extractions with six requests on #825, 74 of 346 reads took at least 20 ms. In 37 of those the database worker had finished within 20 ms. The caller was still waiting for the event loop. Stack samples during these waits showed synchronous work in shape ranking, bind menu availability and shape event construction.
+
+A local experiment moved the calls to `_read_offer` in pruning and `_read_bind_menu` in binding to worker threads. At six concurrent requests answer lookup p95 was 29.93 ms with one fault. The p95 delay between worker completion and caller resumption across completed reads fell from 81.58 to 18.65 ms. This still misses the target. The experiment checked HTTP status and timings only. It is absent from #825. Before adopting any such change, isolate pure index reads from request state mutations, bound the parallel work and verify cancellation, release pinning and answer parity.
+
+Publication has a separate timing issue on both revisions. A controlled test delayed the model observation and answer insert. Publication returned after 102 ms and the worker started the answer commit at 145 ms. A single absolute publication deadline would let workers reject expired writes before commit. A commit already in progress can still succeed after a caller times out.
