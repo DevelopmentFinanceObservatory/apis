@@ -18,6 +18,7 @@ from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps.reread import _family_measurement_qualifier
 from dfo_apis.search.resolve.resubmit.steps.shape import _confirm_axes_against_family
 from dfo_apis.search.runtime.errors import EngineInfraError
+from tests.apis.search.end_to_end.test_resubmit_standard_widen import GENDER_FEMALE
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,
     axis_confirming_reader,
@@ -32,7 +33,6 @@ from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_resubmit_standard_widen import GENDER_FEMALE
 from tests.fixtures import FakeGraph, _load_json
 
 pytestmark = pytest.mark.usefixtures(

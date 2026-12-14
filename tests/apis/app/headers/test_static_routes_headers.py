@@ -12,11 +12,13 @@ from dfo_apis.app import create_app
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import build_capabilities as build_datasets_capabilities
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.search.service.surface.capabilities import (
+    build_capabilities as build_search_capabilities,
+)
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from search.engine.capabilities import build_capabilities as build_search_capabilities
 from tests.apis.search.support._search_app import with_fake_search_deps
 
 

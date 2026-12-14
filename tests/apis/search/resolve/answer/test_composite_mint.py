@@ -50,9 +50,9 @@ from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     patched_coverage,
 )
 from tests.apis.search.resolve.resubmit.steps.test_promote_shape_sample import USA, YEARS
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

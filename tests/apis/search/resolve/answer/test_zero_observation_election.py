@@ -44,12 +44,12 @@ from dfo_apis.search.resolve.parts.pipeline import (
 from dfo_apis.search.retrieval.clients.graph import force_full_facets
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.search.service.entry.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve, walk_options
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

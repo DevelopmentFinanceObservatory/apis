@@ -10,15 +10,15 @@ from pydantic import BaseModel
 
 from dfo_apis.search.resolve.grounding import state as state_module
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from tests.apis.search import test_aid_dataset_bind_e2e as aid
-from tests.apis.search.support._alternate_replay import observed
-from tests.apis.search.support._binders import ReplyBinder
+from tests.apis.search.service.entry import test_aid_dataset_bind_e2e as aid
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
-from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
     _coverage,
     _read_recorded_exclusions,
 )
+from tests.apis.search.support._alternate_replay import observed
+from tests.apis.search.support._binders import ReplyBinder
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

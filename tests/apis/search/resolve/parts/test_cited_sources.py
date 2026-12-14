@@ -44,7 +44,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from tests.apis.search import test_parsed_pipeline as parsed
+from tests.apis.search.service import test_parsed_pipeline as parsed
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,

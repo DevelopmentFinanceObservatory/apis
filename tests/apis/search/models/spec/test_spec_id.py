@@ -1008,7 +1008,7 @@ class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
         import asyncio
 
         from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
-        from search.engine.core import resolve_events
+        from dfo_apis.search.service.core import resolve_events
         from tests.apis.search.support._fake_sdmx import FakeSdmxClient
         from tests.fixtures import FakeGraph, FakeLLM
 

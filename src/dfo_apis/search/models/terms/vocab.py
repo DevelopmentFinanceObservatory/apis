@@ -243,7 +243,7 @@ by hand with `dfo_apis.search.models.parts.warning_codes`' own `OBSERVATIONS_*` 
 constants (this package cannot import the engine package; `NoDataReason`
 above is this same models/engine split's own precedent). Reason equals
 warning code: every one of these is also registered in
-`search.engine.codes.WARNING_CODES`, so a consumer reads one vocabulary
+`dfo_apis.search.service.codes.WARNING_CODES`, so a consumer reads one vocabulary
 regardless of whether it is looking at `omitted.reason` or a `Warning.code`
 that rides the same cause."""
 NoDataGate = Literal[

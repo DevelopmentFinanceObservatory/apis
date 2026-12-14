@@ -21,10 +21,10 @@ from dfo_apis.search.retrieval.clients.graph import (
     force_full_facets,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.service.core import resolve_async
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
-from search.engine.core import resolve_async
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 

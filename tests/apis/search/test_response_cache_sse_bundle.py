@@ -54,23 +54,23 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.cache_flow import flow as response_cache_flow
+from dfo_apis.search.service.cache_flow.keys import is_bundle_storable
+from dfo_apis.search.service.surface.app import create_app
+from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine import response_cache_flow
-from search.engine.app import create_app
-from search.engine.deps import SEARCH_DEPS_SLOT
-from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
+from tests.apis.search.service.surface.test_place_options_trailing import (
+    fertility_kenya_materialise_with_population,
+)
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     PINNED_DATE,
     build_materialise_double,
     member_walk_reader,
     offline_events,
-)
-from tests.apis.search.test_place_options_trailing import (
-    fertility_kenya_materialise_with_population,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

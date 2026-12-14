@@ -1,5 +1,5 @@
 {
- "_comment": "dc/g/SDG_17.13.1 (Macroeconomic Dashboard), its 20 members and their population types, with each member's facets at country/PAK, read from the dfo-dev Data Commons mixer (/v2/node ->* and <-memberOf, /v2/observation select variable, entity, facet) on 2026-10-03. Backs tests/apis/search/test_related_measures.py.",
+ "_comment": "dc/g/SDG_17.13.1 (Macroeconomic Dashboard), its 20 members and their population types, with each member's facets at country/PAK, read from the dfo-dev Data Commons mixer (/v2/node ->* and <-memberOf, /v2/observation select variable, entity, facet) on 2026-10-03. Backs tests/apis/search/service/test_related_measures.py.",
  "nodes": {
   "SDG_BN_CAB_XOKA_GD_ZS": {
    "arcs": {

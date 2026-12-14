@@ -11,9 +11,9 @@ from pydantic import BaseModel
 
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.app import create_app
+from dfo_apis.search.service.surface.app import search_surface
 from dfo_data_tools.platform.web.app import install_problem_details_openapi
 from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, ProblemDetails
-from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

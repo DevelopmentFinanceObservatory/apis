@@ -3,7 +3,7 @@
 from typing import get_args
 
 from dfo_apis.search.models.terms.vocab import EntryPath
-from search.engine.codes import WARNING_CODES
+from dfo_apis.search.service.codes import WARNING_CODES
 from search.eval.assertable_warnings import (
     ASSERTABLE_WARNINGS,
     CASE_DOORS,

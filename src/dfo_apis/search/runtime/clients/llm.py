@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from google.genai.types import GenerateContentConfig
 
     from dfo_apis.search.runtime.extraction_store import ExtractionStore
-    from search.engine.parser_replay import ReplayRecord
+    from dfo_apis.search.service.traces.parser_replay import ReplayRecord
 
 validate_stage_thinking_levels()
 
@@ -599,7 +599,7 @@ class LLM:
 
 
 class _ReplayLLM(LLM):
-    """An extraction client of a parser replay (`search.engine.parser_replay`): no memo,
+    """An extraction client of a parser replay (`dfo_apis.search.service.traces.parser_replay`): no memo,
     no extraction store, and one `ReplayRecord` entry per provider call. Only `_fetch_text`
     differs from `LLM`, so the request's second samples, reseeding and parsing stay the
     service's. `reseeded` changes only `_seed`, so a call under another seed than

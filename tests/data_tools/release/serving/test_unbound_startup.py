@@ -30,13 +30,13 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.search.service.surface.app import search_surface
 from dfo_apis.skills.app import skills_surface
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import ReleaseService
-from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body

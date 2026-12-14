@@ -88,15 +88,8 @@ from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
 )
 from tests.apis.search.resolve.parts.test_dac2a_destination_populations import HELD as _FRANCE_HELD
 from tests.apis.search.scope._axes import carried
-from tests.apis.search.support._builders import raise_answer_warnings, slow_related_reads
-from tests.apis.search.support._fake_coverage import (
-    FakeCoverageService,
-    build_coverage_index,
-    patch_coverage,
-)
-from tests.apis.search.support._harness import offline_events, offline_resolve
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
-from tests.apis.search.test_whole_total_bind_e2e import (
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import ScriptedLLM
+from tests.apis.search.service.entry.test_whole_total_bind_e2e import (
     ALL_RECIPIENTS,
     DAC2A,
     DAC2A_ATTRIBUTED,
@@ -108,6 +101,13 @@ from tests.apis.search.test_whole_total_bind_e2e import (
     VARIABLE,
     whole_total_graph,
 )
+from tests.apis.search.support._builders import raise_answer_warnings, slow_related_reads
+from tests.apis.search.support._fake_coverage import (
+    FakeCoverageService,
+    build_coverage_index,
+    patch_coverage,
+)
+from tests.apis.search.support._harness import offline_events, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

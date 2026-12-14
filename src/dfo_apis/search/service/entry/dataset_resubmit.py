@@ -197,6 +197,8 @@ from dfo_apis.search.scope.build import build_part_scope, refusal_error
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.search.service.cache_flow.flow import PartMemoScope
+from dfo_apis.search.service.codes import CODE_CATALOG
 from dfo_apis.search.service.entry.dataset_entries import (
     check_candidates_ceiling,
     resolve_candidates_entry,
@@ -225,8 +227,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
-from search.engine.codes import CODE_CATALOG
-from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)
 

@@ -90,6 +90,10 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service import fanout as fanout_mod
+from dfo_apis.search.service.cache_flow.flow import CacheScope
+from dfo_apis.search.service.cache_flow.memo import PartMemo
+from dfo_apis.search.service.core import ResolveRecord, resolve_async, resolve_events
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -105,10 +109,6 @@ from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine import fanout as fanout_mod
-from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.response_cache_flow import CacheScope
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -1053,7 +1053,7 @@ def resolve_log_lines() -> Iterator[list[dict]]:
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
     handler.emit = records.append
-    core_logger = logging.getLogger("search.engine.core")
+    core_logger = logging.getLogger("dfo_apis.search.service.core")
     core_logger.addHandler(handler)
     previous_level = core_logger.level
     core_logger.setLevel(logging.INFO)

@@ -14,7 +14,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueUri
 
 
 def _search() -> object:
-    from search.engine.app import search_surface
+    from dfo_apis.search.service.surface.app import search_surface
 
     return search_surface()
 
