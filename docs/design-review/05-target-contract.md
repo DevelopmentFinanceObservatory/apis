@@ -114,7 +114,7 @@ Retry-After: 3
 {"id":"job_01JF2...","status":"running","progress":{"rows_written":0,"rows_estimated":84000}}
 ```
 
-After a `202`, read the job at its `Location` until `status` is `succeeded` or `failed`. Those two are final, and `queued` and `running` mean the build goes on. A succeeded job's `result.href` is the version, and a failed job has the `problem`.
+Save the `Location` from the initial `202`. Read that same URL until `status` is `succeeded` or `failed`. A running job response need not repeat the header. Those two are final, and `queued` and `running` mean the build goes on. A succeeded job's `result.href` is the version, and a failed job has the `problem`.
 
 ```http
 GET /v2/jobs/job_01JF2Q8V5X3K7M9N4P6R2T8W0Y
