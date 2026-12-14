@@ -26,7 +26,7 @@ the pins before the first mirror release if the step is backed out.
 
 ## Implementation results, 14 December 2026
 
-**All five implementation PRs merged into v2. The gate remains open.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
+**Step 2 released the shared v2 deployment window on 14 December at 20:52 UTC. No Step 2 hold on Step 3 remains. All five implementation PRs merged into v2. The formal gate remains open.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
 
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
@@ -117,8 +117,26 @@ The isolated window ran from 18:25:55 to 19:01:03 UTC. Only the five temporary m
 
 SDK replay passed 1,017 Python and 693 TypeScript tests. The SDK follow-up verifies every recording at SOURCE and requires the core contract on the target. All 114 code generation tests passed. The changelogs distinguish the 14 renamed TypeScript exports since 0.10.0 from 18 renames and one removal since the unreleased v2 base. The website retains its original build pin `8be33a1`, an ancestor of `d4f1783`. [Website CI](https://github.com/DevelopmentFinanceObservatory/website/actions/runs/49361755173) passed on the second attempt after the SDK merge. The provenance check verified the pinned client against the integrated history. The SDK and website merge trees match their reviewed heads. Repository protections stayed in place.
 
-### Still required
+### Four-repository checks and local rollback, 14 December
 
-The four-repository journey run and the reviewed rollback drill through deploy.yml remain open. Recheck offline parity on the actual promotion tree at the gate. No v2-to-dev gate PR, tag or publication has been made.
+The Step 2 window is released. The memo team and Step 2 agreed to keep #825 merged and [#827](https://github.com/DevelopmentFinanceObservatory/apis/pull/827) unmerged. The isolated environment stayed shut down throughout this pass. No shared settings, deployments, interfaces or replay inputs changed. A subsequent v2 push can trigger deployment against stopped services. The next operator must check the graph publication against the candidate builder. The #825 snapshot hold has been cleared.
+
+**Offline parity.** Three fresh processes ran `PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay <bank>` from frozen installations with default settings. Each matched all 645 eligible answers with zero degradation. The bank was the existing Step 0 archive used by Step 1.
+
+| API revision | Result |
+| --- | --- |
+| dev `6b87cbd01` | 645 matched |
+| v2 `00a155db3` including #825 | 645 matched. The merge preview against dev had tree `01131642d7ab742ab4d9f35cbc37608742a6b3fd`, identical to v2. |
+| #827 `88da5178b` | 645 matched. Both the v2 merge preview and the dev preview had tree `4c698a3f0d338e4d6f2a8ad21fb2164e88046d69`, identical to Step 2 at `21946a756`. |
+
+**Local integration.** With AI `be253220`, SDK `a9acc13` and website `db78643`, the same checks passed against both API trees above. Each consumer checkout matched its merged v2 tree. The SDK's `scripts/local-stack-journeys.sh both` passed 14 initial Python cases and eight TypeScript cases. The Python crossing case skipped before TypeScript produced its reference and passed on the return trip. The `proxy` run passed analysis and card creation, share replacement and deletion, and caller accounting. During each proxy run the AI data MCP upstream client read the seeded German ODA manifest and description through the website, both HTTP 200, and validated the description with `VersionDescription`. The AI pin and fixture suite passed 15 tests.
+
+**Contract preview.** On each API tree `contract/v2/replay_journeys.py` passed the quickstart and all nine journeys, including refusal cases, with zero validation errors in 74 responses. The scripted mock trial ran 16 tasks, 47 tool calls and 75 HTTP requests without failure. The original Step 2 tree also passed all 55 trial conformance checks, packaged-data verification and served OpenAPI comparison. The preview uses the mock. The local four-repository checks used existing Datasets and Presentation routes. They do not establish that the future routes are live.
+
+**Local fold rollback.** On one disposable PostgreSQL 18 and storage emulator stack, start the Step 2 API at `21946a756` and seed five readings once. Stop only the API and switch to the pre-fold tree `0b3ecbcf4`. Run `verify-rollback` and `up` for both Datasets and Presentation. Both verified the ledgers and found no pending migrations. Switch back to Step 2 and repeat `up`. The same 33 smoke checks passed on all three starts without reseeding or replacing either store or the fixture publications. The stack was removed afterward. All 207 deployment and rollback tests passed in the matching Git checkout. An initial archive-only run lacked the Git index required by the Docker context test.
+
+### Still required at the promotion gate
+
+Run the integrated journeys on the isolated environment when the routes and clients exist. Repeat offline parity if the candidate or dev changes. Run the reviewed rollback and restoration through `deploy.yml` on the actual promotion candidate with the memo off. Record the previous, candidate and restored revisions and image digests, graph compatibility, four branch revisions, migration checks, probes, traffic and shutdown. #827 removes #825 and retains the fold, so it cannot prove removal of Step 2. Reassess the target after any intervening merges. No v2-to-dev gate PR, tag or publication has been made.
 
 Keep the mirror off. Freeze spec-kit dev at contract/SOURCE, reconcile its protected main with that commit and retire its old validator jobs first. Staging refuses workflows that still invoke removed tools. The publisher must be able to update main under ruleset 24499548. Current access does not permit that. Recheck deployed switches with `served_openapi.py --check-surfaces` before promotion. Only release commits on API main qualify. Credentials and owner enablement are separate release steps.
