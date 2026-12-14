@@ -2,11 +2,13 @@
 
 `request_version` runs, in order:
 
-1. The dataset must be registered (`spec_registry`). On a miss, a version 2 definition row an
-   answer stored (`stores.database.definition_rows`) is promoted (`promote_definition`).
-   Without one the request answers `404 dataset_unknown` with `next` naming
-   `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
-   dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
+1. An old id the id map has answers `308` to its identity version 2 dataset
+   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
+   On a miss, a version 2 definition row an answer stored (`stores.database.definition_rows`)
+   is promoted (`promote_definition`, `stored_dataset`). Without one the request answers
+   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
+   named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
+   or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
    dataset is not stale and the version has not expired. A withdrawn or replaced latest version
    answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
@@ -77,6 +79,7 @@ from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
+from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -107,14 +110,6 @@ class Building:
 
     job: Job
     requested: Version | None
-
-
-def dataset_unknown(dataset_id: str) -> ProblemError:
-    return ProblemError(
-        "dataset_unknown",
-        detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[DEFINITION_POST],
-    )
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
@@ -329,9 +324,22 @@ def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
     return True
 
 
-def _registered(runtime: DatasetsRuntime, dataset_id: str) -> bool:
+def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> KnownDataset:
+    """The registered dataset `dataset_id`, promoting its version 2 definition row
+    (`promote_definition`) when the registry does not record it.
+
+    Raises:
+        ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
+            row has the dataset.
+        DatasetMoved: the id map has `dataset_id`.
+    """
     with runtime.store.transaction() as tx:
-        return v2_versions.registered_identity_version(tx, dataset_id) is not None
+        found = registered_dataset(tx, dataset_id)
+    if found is not None:
+        return found
+    if not promote_definition(runtime, dataset_id):
+        raise dataset_unknown(dataset_id)
+    return KnownDataset(id=dataset_id, identity_version="2")
 
 
 def _stored_state(
@@ -339,8 +347,7 @@ def _stored_state(
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version."""
-    if not _registered(runtime, dataset_id) and not promote_definition(runtime, dataset_id):
-        raise dataset_unknown(dataset_id)
+    stored_dataset(runtime, dataset_id)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -402,8 +409,8 @@ __all__ = [
     "Building",
     "Served",
     "admit",
-    "dataset_unknown",
     "promote_definition",
     "refusal_problem",
     "request_version",
+    "stored_dataset",
 ]

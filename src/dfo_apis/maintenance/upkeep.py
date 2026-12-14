@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
-from typing import cast
+from pathlib import Path
+from typing import NamedTuple, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.identities.id_map import Reduction, reduce_outcomes
+from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
@@ -41,6 +45,7 @@ from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Ti
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import IdMapping, get_id_mapping, insert_id_mapping
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_data_tools.platform.memo import normalise_query
@@ -56,6 +61,8 @@ class MaintenanceSettings(BaseSettings):
     artifact_bucket_working: str = Field(min_length=1)
     artifact_bucket_pinned: str = Field(min_length=1)
 
+
+_REFERENCES = TypeAdapter(list[Reference])
 
 SWEEP_NAMES_PER_LEG = 20
 """The most object names, or digests, a sweep line carries for one leg."""
@@ -334,6 +341,88 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         ),
     )
     return 1 if outcome.failed_deletes else 0
+
+
+class IdMapLoad(NamedTuple):
+    """What one id-map load did: mappings it wrote, mappings the map already had as given,
+    mappings the map has with another target or support, and old ids the reduction dropped for
+    a `held` reference or for naming more than one target."""
+
+    loaded: int
+    already_present: int
+    conflicting: int
+    skipped_held: int
+    skipped_ambiguous: int
+
+
+def read_rehearsal(report: Path, snapshot: Path) -> Reduction:
+    """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
+    `report` over the references of the snapshot at `snapshot`.
+
+    Raises:
+        ValueError: a file is not JSON of the rehearsal's form, the two name different
+            releases, or the report lacks a reference's outcome.
+    """
+    try:
+        outcomes = json.loads(report.read_bytes())
+        source = json.loads(snapshot.read_bytes())
+        references = _REFERENCES.validate_python(source["references"])
+        release, outcome_map = outcomes["release"], outcomes["references"]
+        if release != source["release"]:
+            raise ValueError(
+                f"the report rehearses release {release!r} and the snapshot {source['release']!r}"
+            )
+        if not isinstance(outcome_map, dict):
+            raise ValueError("the report's references are not an object")
+        return reduce_outcomes(references, outcome_map)
+    except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
+        raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
+
+
+def load_id_map(store: DatasetStore, reduction: Reduction) -> IdMapLoad:
+    """Write each mapping of `reduction` to `datasets.id_map` with kind `spec_v1`, in one
+    transaction. A mapping the map already has is left as it is, so a second load writes
+    nothing."""
+    loaded = present = conflicting = 0
+    with store.transaction() as tx:
+        for old_id, target in sorted(reduction.mapped.items()):
+            mapping = IdMapping(
+                old_id=old_id, new_id=target.new_id, kind="spec_v1", support=target.support
+            )
+            if insert_id_mapping(tx, mapping):
+                loaded += 1
+            elif get_id_mapping(tx, old_id) == mapping:
+                present += 1
+            else:
+                conflicting += 1
+    return IdMapLoad(
+        loaded=loaded,
+        already_present=present,
+        conflicting=conflicting,
+        skipped_held=len(reduction.held),
+        skipped_ambiguous=len(reduction.ambiguous),
+    )
+
+
+def load_id_map_command(*, report: Path, snapshot: Path) -> int:
+    """Load the publishable bare-id mappings of a rehearsal into the id map (`load_id_map`).
+    Writes one `datasets_id_map_loaded` line with the counts, and exits 1 for a rehearsal it
+    cannot read or a mapping the map has with another target."""
+    try:
+        reduction = read_rehearsal(report, snapshot)
+    except ValueError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="load-id-map", error=str(exc))
+        return 1
+    try:
+        outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), reduction)
+    finally:
+        close_shared_pool()
+    emit(
+        "datasets_id_map_loaded",
+        severity="ERROR" if outcome.conflicting else "INFO",
+        **outcome._asdict(),
+    )
+    return 1 if outcome.conflicting else 0
 
 
 LABELLED = "'^({})$'".format(

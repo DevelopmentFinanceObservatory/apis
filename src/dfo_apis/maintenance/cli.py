@@ -38,6 +38,16 @@ more. The identity that runs it needs `storage.objects.delete` on both buckets. 
 pages drawn on the versions, and cached copies at the edge, are left as they are, as the line
 says. `--by` names who took it down, `datasets-maintenance` when not given.
 
+`admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
+(`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
+ids with one publishable target and no `held` reference, skipping references made with a
+rendering option (`datasets.identities.id_map.reduce_outcomes`), and writes each to
+`datasets.id_map` with kind `spec_v1` and its support. A mapping the map already has stays as
+it is, so a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
+loaded, already present, conflicting, skipped held and skipped ambiguous counts, and exits 1
+for a report or snapshot it cannot read, two that name different releases, or a mapping the
+map has with another target. `ops_` ids are not loaded.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -798,6 +808,7 @@ from dfo_apis.maintenance.references import (
 from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    load_id_map_command,
     purge_memo,
     recover_command,
     rewrite_warnings,
@@ -832,7 +843,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
-    admin = tasks.add_parser("admin", help="maintain the Search memo and take versions down")
+    admin = tasks.add_parser(
+        "admin", help="maintain the Search memo and the id map, and take versions down"
+    )
     admin_tasks = admin.add_subparsers(required=True)
     purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
     target = purge.add_mutually_exclusive_group(required=True)
@@ -848,6 +861,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.set_defaults(run=takedown_command)
+    load_id_map = admin_tasks.add_parser(
+        "load-id-map",
+        help="load an identity rehearsal's publishable bare-id mappings into the id map",
+    )
+    load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
+    load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
+    load_id_map.set_defaults(run=load_id_map_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

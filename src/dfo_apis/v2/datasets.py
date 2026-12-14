@@ -1,5 +1,12 @@
-"""The datasets and versions route group: routes 8 to 11, mounted by `DFO_V2_MOUNT_DATASETS`.
+"""The datasets and versions route group: routes 6 and 8 to 11, mounted by
+`DFO_V2_MOUNT_DATASETS`.
 
+- Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
+  the canonical public definition of an identity version 2 dataset, its latest version as a
+  route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
+  build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
+  version. A dataset known only through a definition row an answer stored is promoted first,
+  as route 8 promotes it (`builds.stored_dataset`).
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
@@ -27,7 +34,9 @@
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 (`versions.available_version`). A dataset id outside the `spec_` grammar answers
-`404 not_found` on every route. A token of another query answers `400 request_invalid`.
+`404 not_found` on every route. A token of another query answers `400 request_invalid`. An old
+id the id map has answers `308` to the same path on its identity version 2 dataset on every
+route, with the query kept (`known.DatasetMoved`).
 """
 
 from __future__ import annotations
@@ -48,7 +57,8 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.v2.builds import Served, dataset_unknown, request_version
+from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_apis.v2.builds import Served, request_version, stored_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -61,6 +71,7 @@ from dfo_apis.v2.jobs import (
     prefer_wait,
     wait_for_job,
 )
+from dfo_apis.v2.known import KnownDataset, check_moved, known_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -76,6 +87,7 @@ from dfo_apis.v2.versions import (
     stored_facts,
     version_href,
     version_ref,
+    wire_time,
 )
 
 DEFAULT_WAIT_SECONDS = 25
@@ -152,6 +164,18 @@ def datasets_router(
     if cell is None:
         return router
     checked_body = json_body(allowed_origins=allowed_origins)
+
+    @router.get("/v2/datasets/{dataset_id}")
+    def get_dataset(dataset_id: str, request: Request) -> Response:
+        runtime = cell.get()
+        _check_dataset_id(dataset_id)
+        known = stored_dataset(runtime, dataset_id)
+        with runtime.store.transaction() as tx:
+            body = dataset_body(tx, known)
+        response = cached_response(request, _dumps(body), CacheClass.SHORT)
+        if body["latest_version"] is not None:
+            response.headers["Cache-Tag"] = body["latest_version"]["version"]
+        return response
 
     @router.post("/v2/datasets/{dataset_id}/versions")
     async def post_version(
@@ -242,8 +266,7 @@ def datasets_router(
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
         with runtime.store.transaction() as tx:
-            if v2_versions.registered_identity_version(tx, dataset_id) is None:
-                raise dataset_unknown(dataset_id)
+            known_dataset(tx, dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
                 if (
@@ -291,6 +314,7 @@ def datasets_router(
         _check_dataset_id(dataset_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
+            check_moved(tx, dataset_id)
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
             later = later_files(tx, found)
         offset = 0 if page_token is None else series_offset(page_token, found)
@@ -312,6 +336,7 @@ def datasets_router(
         _check_dataset_id(dataset_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
+            check_moved(tx, dataset_id)
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
@@ -335,6 +360,34 @@ def datasets_router(
         )
 
     return router
+
+
+def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
+    """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
+    version 1 definition has no public form in the contract's schema."""
+    body: dict[str, Any] = {"id": known.id}
+    definition: dict[str, Any] | None = None
+    if known.identity_version == "2":
+        _, stored = read_stored_definitions(tx, [known.id])
+        if known.id in stored:
+            # The registry's identity version 2 bytes are the canonical public definition
+            # the id hashes (`runtime.registry_bytes`).
+            definition = json.loads(stored[known.id].identity_bytes)
+    derived = definition is not None and ("inputs" in definition or "steps" in definition)
+    body["kind"] = "derived" if derived else "base"
+    if definition is not None:
+        body["definition"] = definition
+    dataset = v2_versions.get_dataset(tx, known.id)
+    latest = None
+    if dataset is not None and dataset.latest_version is not None:
+        latest = v2_versions.get_version(tx, dataset.latest_version)
+        if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
+            latest = None
+    body["latest_version"] = None if latest is None else version_ref(latest)
+    if dataset is not None and dataset.checked_at is not None:
+        body["checked_at"] = wire_time(dataset.checked_at)
+    body["links"] = {"versions": f"/v2/datasets/{known.id}/versions"}
+    return body
 
 
 def _check_licences(tx: Transaction, version: Version) -> None:
@@ -465,4 +518,4 @@ def _json_rows(
     return response
 
 
-__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "datasets_router", "page_rows"]
+__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "dataset_body", "datasets_router", "page_rows"]
