@@ -265,7 +265,16 @@ def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> 
             )
         else:
             rows = tx.fetch_all(
-                "DELETE FROM datasets.memo WHERE %s = ANY(datasets) RETURNING 1", (dataset,)
+                """
+                WITH affected AS (
+                    SELECT question_hash FROM datasets.memo WHERE %s = ANY(datasets)
+                )
+                DELETE FROM datasets.memo
+                 WHERE %s = ANY(datasets)
+                    OR (kind = 'extraction' AND question_hash IN (SELECT * FROM affected))
+                RETURNING 1
+                """,
+                (dataset, dataset),
             )
         tx.execute("SELECT nextval('datasets.memo_purges')")
     return len(rows)

@@ -112,7 +112,9 @@ hit, miss, and fault counts and require a lookup p95 below 20 ms. Compare
 release changes with changes in content and the hit rate.
 
 The memo defaults to off. Switch it off to stop lookups and writes.
-The daily `age-operations` task deletes expired rows even after rollback.
+The daily `age-operations` task deletes expired rows with the switch off.
+Before rolling back to an image that predates Step 1, drain enabled
+instances and drop `datasets.memo`. Older images lack this cleanup task.
 Use `datasets-maintenance admin purge --question TEXT` or
 `datasets-maintenance admin purge --dataset ID` to remove a wrong answer.
 Use a private shell for questions. The argument can appear in shell history.

@@ -260,7 +260,7 @@ def _stored_key(query: str, llm: LLM) -> str:
     return extraction_key(
         query,
         version=EXCLUSION_READ_VERSION,
-        year=date.today().year,
+        year=memo.year if (memo := durable_memo.current()) is not None else date.today().year,
         identity=llm.sampling_identity(),
     )
 

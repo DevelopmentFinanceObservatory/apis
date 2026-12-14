@@ -63,7 +63,7 @@ def _source_digest(roots: tuple[Path, ...]) -> str:
     """Hash installed answer code, independent of checkout path and image id."""
     digest = hashlib.sha256()
     for root in roots:
-        files = sorted(root.rglob("*.py"))
+        files = sorted(p for p in root.rglob("*") if p.suffix in {".py", ".json", ".toml"})
         if not files:
             raise OSError(f"Missing answer sources under {root}")
         for path in files:

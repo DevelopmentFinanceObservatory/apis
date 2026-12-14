@@ -83,6 +83,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     served_dates_hull,
     year_of,
 )
+from dfo_apis.search.runtime import durable_memo
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -105,7 +106,7 @@ if TYPE_CHECKING:
 
 def current_year() -> int:
     """Read through `dfo_apis.search.reading.model_reads.extract.date` so tests share its pinned clock."""
-    return _extract.date.today().year
+    return memo.year if (memo := durable_memo.current()) is not None else _extract.date.today().year
 
 
 class NoYearsToRead(Exception):

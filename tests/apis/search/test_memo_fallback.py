@@ -200,3 +200,32 @@ def test_revision_change_abandons_both_leases_before_publishing():
         assert not rows.writes
 
     asyncio.run(run())
+
+
+def test_probe_failure_keeps_an_active_flight_until_recovery(monkeypatch):
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        rows = _Outage()
+        memo = Memo(rows)
+
+        async def sample():
+            req = MemoRequest(memo, {}, _QUERY, "2026-12-14")
+            await req.load()
+            return req
+
+        leader = await sample()
+        now += 1.1
+        follower = await sample()
+        assert rows.calls == 2
+        assert leader.unavailable and leader.local_generation == follower.local_generation
+        now += 1.1
+        memo.store = Rows()
+        recovered = await sample()
+        assert not recovered.unavailable
+        memo.store = rows
+        assert (await sample()).local_generation != leader.local_generation
+
+    asyncio.run(run())

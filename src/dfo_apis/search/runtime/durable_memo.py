@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import uuid
+import weakref
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -66,6 +67,10 @@ class Memo:
     failures: int = 0
     _retry_at: float = 0.0
     _epoch: str | None = None
+    outage_requests: weakref.WeakValueDictionary[int, MemoRequest] = field(
+        default_factory=weakref.WeakValueDictionary
+    )
+    pending_versions: dict[str, tuple[str | None, str]] = field(default_factory=dict)
     timeout: float = 0.1
     _skills: SkillsIndex | None = None
     _digest: str | None = None
@@ -76,10 +81,18 @@ class Memo:
 
     def back_off(self) -> str:
         if self.outage() is None:
-            self._epoch = uuid.uuid4().hex
+            # A failed retry must not split an overlapping model or answer flight.
+            if not self.outage_requests:
+                self._epoch = uuid.uuid4().hex
             self._retry_at = monotonic() + 1.0
         assert self._epoch is not None
         return self._epoch
+
+    def recovered(self) -> None:
+        if self._epoch is not None:
+            self._epoch = None
+            self._retry_at = 0
+            self.outage_requests.clear()
 
     def skills_digest(self, index: SkillsIndex | None) -> str | None:
         if index is None:
@@ -192,6 +205,8 @@ class MemoRequest:
             return
         if not cached:
             self._observed[model] = version
+            if version != self._shared.get(model):
+                self.memo.pending_versions[model] = (self._shared.get(model), version)
         self.memo.versions[model] = version
         if pinned is None:
             self.versions[model] = version
@@ -217,19 +232,34 @@ class MemoRequest:
             if (epoch := self.memo.outage()) is not None:
                 self.failed = True
                 self.outage_epoch = epoch
-                result = "fault"
+                self.memo.outage_requests[id(self)] = self
+                result = "backoff"
                 return None
             # The version returned by the provider is unknown to a cold instance.
             # Locate by configured inputs, then verify the full key before decoding.
             keys = tuple(self._key(reading, day, {}) for day in (None, self.today))
+            pending_at_lookup = self.memo.pending_versions.copy()
             async with asyncio.timeout(self.memo.timeout):
                 rows, generation, shared = await self.memo.store.candidates(
                     keys, models=self.models()
                 )
+            self.memo.recovered()
             # The first read pins the shared revisions. A concurrent flip invalidates
             # this request's ability to combine old and new readings or publish.
             if self.generation is None:
                 self._shared = shared
+                # A live reply can precede its database observation. Never let
+                # an older snapshot roll this process back in that interval.
+                for model in self.models():
+                    pending = self.memo.pending_versions.get(model) or pending_at_lookup.get(model)
+                    if pending is None:
+                        continue
+                    previous, observed = pending
+                    if shared.get(model) == previous:
+                        self._observed[model] = observed
+                        self.failed = True
+                        return None
+                    self.memo.pending_versions.pop(model, None)
                 for model, version in shared.items():
                     if (
                         self.memo.versions.get(model) != self._initial.get(model)
@@ -262,13 +292,17 @@ class MemoRequest:
             self.fault()
             if not self.memo.offline:
                 self.outage_epoch = self.memo.back_off()
+                self.memo.outage_requests[id(self)] = self
             result = "fault"
             _log.warning("Memo read failed, continuing without the memo")
             return None
         finally:
             elapsed = round(1000 * (monotonic() - started), 3)
             if reading is None:
-                _report(memo_result=result, memo_lookup_ms=elapsed)
+                if result == "backoff":
+                    _report(memo_result=result)
+                else:
+                    _report(memo_result=result, memo_lookup_ms=elapsed)
             else:
                 _report(memo_reading=result)
 
@@ -287,11 +321,18 @@ class MemoRequest:
             datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
             async def write(reading: str | None, payload: bytes) -> None:
+                # UN has no serving revision. Match its daily freshness boundary
+                # for answers while retaining independent extraction readings.
+                as_of = (
+                    self.today if reading is None and self.scope.get("un_system_enabled") else day
+                )
                 header = _Header(
-                    versions=self.versions, as_of=day, key=self._key(reading, day, self.versions)
+                    versions=self.versions,
+                    as_of=as_of,
+                    key=self._key(reading, as_of, self.versions),
                 )
                 await self.memo.store.put(
-                    self._key(reading, day, {}),
+                    self._key(reading, as_of, {}),
                     header.model_dump_json().encode() + b"\n" + payload,
                     question=self.query,
                     datasets=datasets,
@@ -307,6 +348,9 @@ class MemoRequest:
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
                 if changed and not await self.memo.store.observe(changed, expected=self._shared):
                     return
+                for model, version in changed.items():
+                    if self.memo.pending_versions.get(model) == (self._shared.get(model), version):
+                        self.memo.pending_versions.pop(model)
                 if self.failed or self.versions != self.known_versions():
                     return
                 if answer is not None:

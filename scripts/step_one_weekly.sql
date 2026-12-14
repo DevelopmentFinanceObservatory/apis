@@ -12,7 +12,7 @@ WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'request_metrics'
   AND JSON_VALUE(json_payload.search.memo_result) IS NOT NULL;
 
-SELECT day, instance, COUNT(*) AS attempts,
+SELECT day, instance, COUNT(ms) AS attempts, COUNTIF(result = 'backoff') AS backoff_skips,
   COUNTIF(result = 'hit') AS hits, COUNTIF(result = 'miss') AS misses,
   COUNTIF(result = 'fault') AS faults, COUNTIF(write_result = 'fault') AS write_faults,
   COUNT(DISTINCT content) AS contents,
@@ -20,12 +20,20 @@ SELECT day, instance, COUNT(*) AS attempts,
 FROM lookups GROUP BY GROUPING SETS ((day, instance), (day), ())
 ORDER BY day, instance;
 
--- Count each transition once across instances. A flip can reuse the same content.
+-- Distinct release pairs measure breadth. Count every swap per instance
+-- separately so repeated rollbacks on the same day remain visible.
 SELECT DATE(timestamp) AS day,
   COUNT(DISTINCT TO_JSON_STRING(STRUCT(JSON_VALUE(json_payload.from_release_id) AS prior,
-    JSON_VALUE(json_payload.to_release_id) AS next_id))) AS flips,
+    JSON_VALUE(json_payload.to_release_id) AS next_id))) AS distinct_transitions,
   COUNT(DISTINCT JSON_VALUE(json_payload.content_key)) AS destination_contents
 FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'graph_release_swapped'
 GROUP BY day ORDER BY day;
+
+SELECT DATE(timestamp) AS day, JSON_VALUE(json_payload.instance_id) AS instance,
+  COUNT(*) AS flips
+FROM `dfo_logs._AllLogs`
+WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
+  AND JSON_VALUE(json_payload.event) = 'graph_release_swapped'
+GROUP BY day, instance ORDER BY day, instance;

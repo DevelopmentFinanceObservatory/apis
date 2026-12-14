@@ -110,3 +110,27 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
     assert result.returncode == exit_code
     assert (tmp_path / "waits").read_text().splitlines() == ["wait", "wait"]
     assert output.read_text() == ("deploy_attempt=2\n" if deploy else "")
+
+
+@pytest.mark.parametrize("tip", ["abc", "newer"])
+def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
+    from tests.ci.test_deploy_workflows import _step
+
+    script = _step("target")["run"]
+    script = script.replace(
+        "${{ inputs.environment == 'v2' && github.event_name == 'push' }}", "true"
+    )
+    script = script.replace("${{ github.event_name }}", "push").replace("${{ github.sha }}", "abc")
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-c", 'gh() { echo "$TIP"; }\n' + script],
+        env={
+            "GITHUB_REPOSITORY": "org/apis",
+            "GITHUB_SHA": "abc",
+            "TIP": tip,
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+        timeout=5,
+    )
+    assert output.read_text() == ("sha=abc\n" if tip == "abc" else "sha=\n")

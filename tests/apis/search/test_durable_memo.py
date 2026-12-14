@@ -365,3 +365,53 @@ def test_latest_memberships_read_the_pinned_day_even_for_undated_extraction():
         assert await MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-31").load() is None
 
     asyncio.run(run())
+
+
+def test_lookup_while_new_revision_is_pending_cannot_restore_previous_version():
+    async def run():
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b'{"answer":"old"}')
+        observer = request()
+        assert await observer.reading("unused") is None
+        observer.note_model("engine", "v2")
+        assert await request().load() is None
+        assert app.versions == {"engine": "v2"}
+        await observer.publish(None)
+        assert await request().load() is None
+        assert rows.versions == app.versions
+
+    asyncio.run(run())
+
+
+def test_un_answers_expire_daily_even_when_extract_is_undated():
+    async def run():
+        app = Memo(Rows())
+        scope = {"un_system_enabled": True}
+        req = MemoRequest(app, scope, QUERY_A, "2026-12-13", dated=False)
+        req.stage_reading("extract", b"reading")
+        await req.publish(b'{"answer":"today"}')
+        assert await MemoRequest(app, scope, QUERY_A, req.today).load() == b'{"answer":"today"}'
+        tomorrow = MemoRequest(app, scope, QUERY_A, "2026-12-14")
+        assert await tomorrow.load() is None
+        assert await tomorrow.reading("extract") == b"reading"
+
+    asyncio.run(run())
+
+
+def test_read_plan_uses_request_year():
+    from dfo_apis.search.retrieval.plans.read_plan import current_year
+    from dfo_apis.search.runtime.durable_memo import active_request
+
+    req = MemoRequest(Memo(Rows()), {}, QUERY_A, "2040-12-31")
+    token = active_request.set(req)
+    try:
+        assert current_year() == 2040
+    finally:
+        active_request.reset(token)

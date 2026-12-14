@@ -303,3 +303,16 @@ def test_revision_changes_while_publisher_waits_for_shared_lock(store):
                 pending.result()
     finally:
         holder.close()
+
+
+def test_dataset_purge_removes_earlier_untagged_readings(store):
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+            await memo.put(EXTRACTION, b"reading", question="one", datasets=(), kind="extraction")
+            await memo.put(DATED, b"answer", question="one", datasets=("spec_a",))
+            await memo.put(UNDATED, b"other", question="two", datasets=(), kind="extraction")
+            assert purge(store, question=None, dataset="spec_a") == 2
+            assert await memo.get((DATED, EXTRACTION)) is None
+            assert await memo.get((UNDATED,)) == b"other"
+
+    asyncio.run(run())

@@ -152,3 +152,11 @@ def test_stage_policy_and_postprocessing_move_keys_without_a_version_bump(monkey
     assert first != changed
     monkeypatch.setitem(memo_keys.STAGE_THINKING_LEVELS, "extract", "high")
     assert _key(_scope()) != changed
+
+
+def test_registry_only_change_invalidates_answer(tmp_path):
+    registry = tmp_path / "equivalent_series.json"
+    registry.write_text('{"currency":"USD"}')
+    first = memo_keys._source_digest((tmp_path,))
+    registry.write_text('{"currency":"EUR"}')
+    assert first != memo_keys._source_digest((tmp_path,))
