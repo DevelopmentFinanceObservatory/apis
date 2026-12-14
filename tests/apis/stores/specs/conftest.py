@@ -144,11 +144,15 @@ class FakeTransaction:
             row = s.spec_registry.get(spec_id)
             return [{"identity_bytes": row["identity_bytes"]}] if row else []
 
-        if "SELECT spec_id, identity_bytes, identity_digest FROM datasets.spec_registry" in sql:
+        if (
+            "SELECT spec_id, identity_bytes, identity_digest, identity_version FROM datasets.spec_registry"
+            in sql
+        ):
             return [
                 {
                     "spec_id": spec_id,
                     "identity_bytes": row["identity_bytes"],
+                    "identity_version": row["identity_version"],
                     "identity_digest": row["identity_digest"],
                 }
                 for spec_id, row in s.spec_registry.items()
