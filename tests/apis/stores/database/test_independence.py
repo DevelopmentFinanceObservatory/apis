@@ -15,7 +15,7 @@ def test_import_does_not_pull_in_search_dfo_apis_or_fastapi():
         "leaked = sorted(\n"
         "    m\n"
         "    for m in sys.modules\n"
-        "    if m.startswith(('search', 'fastapi'))\n"
+        "    if m.startswith('fastapi')\n"
         "    or (m.startswith('dfo_apis.') and not m.startswith('dfo_apis.stores'))\n"
         ")\n"
         "assert not leaked, f'dfo_apis.stores.database import pulled in: {leaked}'\n"

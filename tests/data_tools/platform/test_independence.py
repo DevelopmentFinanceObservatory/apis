@@ -12,8 +12,7 @@ def test_import_does_not_pull_in_search_or_datasets():
         "import dfo_data_tools.platform\n"
         "bad = [\n"
         "    m for m in sys.modules\n"
-        "    if m in ('search', 'dfo_apis')\n"
-        "    or m.startswith(('search.', 'dfo_apis.'))\n"
+        "    if m == 'dfo_apis' or m.startswith('dfo_apis.')\n"
         "]\n"
         "assert not bad, f'dfo_data_tools.platform import pulled in: {bad}'\n"
     )

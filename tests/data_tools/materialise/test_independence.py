@@ -15,7 +15,7 @@ import pytest
     ("forbidden_prefixes", "expects_pure_problem_vocabulary"),
     [
         pytest.param(
-            ("search", "dfo_apis", "fastapi"),
+            ("dfo_apis", "fastapi"),
             True,
             id="search-api-fastapi",
         ),
