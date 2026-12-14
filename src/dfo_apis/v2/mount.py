@@ -18,10 +18,12 @@ from fastapi import FastAPI
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.jobs import jobs_router
-from dfo_apis.v2.problems import include_routes, install_problem_handlers
-from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, open_live_runtime
+from dfo_apis.v2.options import options_router
+from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, RuntimeNotStarted, open_live_runtime
 from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.web.app import within_prefix
@@ -61,7 +63,9 @@ def build_v2_app(
 
     The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
-    is unset, since that lifespan runs before this app's (`mount_v2`).
+    is unset, since that lifespan runs before this app's (`mount_v2`). Its options route
+    reads stored definitions from the Datasets runtime: `datasets`, or the live runtime built
+    from `datasets_deps` when given, and answers `503 service_unavailable` with neither.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -70,8 +74,9 @@ def build_v2_app(
     builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups
     origins = frozenset(allowed_origins)
     cell = RuntimeCell(datasets)
-    live = builds and datasets is None
     searches = RouteGroup.SEARCH in groups
+    # Route 7 reads stored definitions through the same runtime when the Datasets surface runs.
+    live = (builds or (searches and datasets_deps is not None)) and datasets is None
     if searches and search_deps is None:
         raise RuntimeError("the /v2 search group needs the Search surface's dependency cell")
 
@@ -105,8 +110,24 @@ def build_v2_app(
         include_routes(app, jobs_router(cell))
     if search_deps is not None and searches:
         include_routes(app, search_router(search_deps))
+        include_routes(app, options_router(search_deps, store=lambda: _dataset_store(cell)))
     app.state.route_groups = frozenset(groups)
     return app
+
+
+def _dataset_store(cell: RuntimeCell) -> DatasetStore:
+    """The dataset store of the runtime in `cell`.
+
+    Raises:
+        ProblemError: `service_unavailable` when no runtime is set, as when the search group
+            mounts without the Datasets surface.
+    """
+    try:
+        return cell.get().store
+    except RuntimeNotStarted:
+        raise ProblemError(
+            "service_unavailable", detail="The dataset store is not available on this service."
+        ) from None
 
 
 class _Dispatch:
