@@ -319,11 +319,11 @@ paths:
       operationId: postAnswer
       tags: [answers]
       summary: Route 4. Interpret a question, parts, or a text edit of a dataset
-      description: The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base and text. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.
+      description: The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base with or without text. Only a question body takes route. A base alone returns a one-part answer with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.
       x-route: 4
       x-cache-class: no-store
       x-caller: any
-      x-metered: answer
+      x-metered: answer for a question, parts or a base with text; read-heavy for a base with no text
       x-cors: first-party allow-list
       x-definition-rows: An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.
       x-reads-headers: [Accept, Authorization, X-API-Key, Content-Type, Origin]
@@ -520,7 +520,7 @@ paths:
         - name: role
           in: query
           required: true
-          description: recipient, provider, place, source, unit, or a facet name.
+          description: provider, recipient and place list the part's entity options, with coverage and no parent. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived or party_totals definition) answers 404 not_found.
           schema: { type: string }
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -2289,6 +2289,7 @@ components:
         pattern: "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
 
     AnswerRequest:
+      description: A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base with no text returns a one-part answer with no edit that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text is a text edit.
       oneOf:
         - type: object
           additionalProperties: false
@@ -2305,35 +2306,91 @@ components:
               type: array
               minItems: 1
               maxItems: 6
-              items:
-                type: object
-                additionalProperties: false
-                required: [text]
-                properties:
-                  text: { type: string }
-                  separate: { type: boolean }
-                  open_roles:
-                    type: array
-                    description: The roles left open, per part.
-                    items: { type: string }
-                  entities:
-                    type: object
-                    x-provisional: true
-                    x-note: Keys taken to be the wire roles. The example shows recipient only.
-                    propertyNames: { enum: [provider, recipient, place] }
-                    additionalProperties:
-                      type: array
-                      items: { $ref: "#/components/schemas/NodeId" }
-            route: { $ref: "#/components/schemas/RouteRequest" }
+              items: { $ref: "#/components/schemas/AnswerPartRequest" }
             skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
         - type: object
           additionalProperties: false
-          required: [base, text]
+          required: [base]
           properties:
             base: { $ref: "#/components/schemas/DatasetOrOldId" }
-            text: { type: string }
-            route: { $ref: "#/components/schemas/RouteRequest" }
+            text:
+              type: string
+              description: The change in words. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer.
             skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
+
+    AnswerPartRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The measure in words. Places, years, units and sources go in their own members.
+        separate: { type: boolean }
+        open_roles:
+          type: array
+          description: The roles left open, per part.
+          items: { type: string }
+        entities:
+          type: array
+          maxItems: 16
+          description: The places and parties the part names, in the order the words name them.
+          items:
+            type: object
+            additionalProperties: false
+            required: [text]
+            properties:
+              text:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: The entity as written. A sentence quotes it.
+              node:
+                $ref: "#/components/schemas/NodeId"
+                description: Pins the entity. Name resolution is skipped.
+              name:
+                type: string
+                description: The entity's name where the words could name more than one and no node pins it. Not allowed beside node.
+              role:
+                type: string
+                enum: [provider, recipient, place, creditor, debtor]
+                description: creditor and debtor are the debt-flow words for the provider and recipient sides. The engine reads them as those axes, skips the direction check, and echoes the word in the sentence. They are request words only, and answers and definitions keep provider, recipient and place.
+              members:
+                type: boolean
+                description: true asks for the members of the set the words name, one series each.
+            not: { required: [node, name] }
+        time:
+          type: string
+          maxLength: 100
+          description: The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years.
+        unit:
+          type: string
+          maxLength: 100
+          description: The unit in words, such as constant 2022 US dollars.
+        sources:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              text: { type: string, maxLength: 200 }
+              node: { $ref: "#/components/schemas/NodeId" }
+              exclude: { type: boolean, description: true leaves the source out. }
+            anyOf:
+              - required: [text]
+              - required: [node]
+        code:
+          type: string
+          maxLength: 64
+          description: A publisher series code. The part then reads that code's series.
+        steps:
+          type: array
+          maxItems: 8
+          description: The computations the question asks for over the part's data, as a part's steps return them.
+          items: { $ref: "#/components/schemas/AnswerStep" }
 
     RouteRequest:
       type: boolean
@@ -2769,7 +2826,7 @@ components:
         rows_exact: { type: boolean }
         parent:
           $ref: "#/components/schemas/NodeId"
-          description: The item's parent node in its hierarchy (F-07).
+          description: The item's parent node in its hierarchy (F-07). Only the options of a constraint slot have it, and entity options carry none.
 
     # ---------- version ----------
     VersionFacts:

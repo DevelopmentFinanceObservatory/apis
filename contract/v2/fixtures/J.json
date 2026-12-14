@@ -655,8 +655,7 @@
        "to": 2023
       },
       "rows": 2911,
-      "rows_exact": true,
-      "parent": "africa"
+      "rows_exact": true
      },
      {
       "id": "country/UGA",
@@ -666,8 +665,7 @@
        "to": 2023
       },
       "rows": 2740,
-      "rows_exact": true,
-      "parent": "africa"
+      "rows_exact": true
      },
      {
       "id": "country/TZA",
@@ -677,8 +675,7 @@
        "to": 2023
       },
       "rows": 2802,
-      "rows_exact": true,
-      "parent": "africa"
+      "rows_exact": true
      }
     ]
    }
