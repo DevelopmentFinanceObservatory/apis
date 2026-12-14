@@ -339,7 +339,7 @@
     directional_flow: na
     conjunction: none
   # Known failure: search leaves age open and serves all 14 UNICEF CME_MR age bands, three with Ethiopia data, as the closest match, where the question wants under five.
-  known_failure: {issue: 762, checks: [measure, materialisation]}
+  known_failure: {issue: 762, checks: [measure]}
   expect:
     definite:
       measure:
@@ -481,8 +481,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search refuses "access" as a qualifier the data does not record.
-  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: [base.internet_users, un.sdg_internet_use]}

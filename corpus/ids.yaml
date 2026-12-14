@@ -251,8 +251,6 @@
   tier: core
   reuse: panel/ids-027
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: "debt" binds the census Amount Of Debt series, drops the direction and refuses no_observations.
-  known_failure: {issue: 740, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -605,8 +603,6 @@
   query: What debt data do you have on Zambia?
   why: A catalogue request scoped to Zambia; the catalogue answer fits, and so do IDS stock or service series, as candidates or served outright.
   tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: "debt" binds the census Amount Of Debt series and refuses no_observations.
-  known_failure: {issue: 740, checks: [disposition]}
   expect:
     kind: [catalogue, resolution]
     candidates: {include_families: [ids.debt_stock, ids.debt_service]}

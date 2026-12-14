@@ -15,7 +15,7 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
   query: gender equality aid to Afghanistan
   why: Gender marker is dropped; only purpose codes 15170 and 15180 answer, or the qualifier is refused.
   tags: { theme: gender, entity: country, direction: destination_only }
-  known_failure: { issue: 1156, checks: [measure] }
+  known_failure: { issue: 757, checks: [measure] }
   expect:
     entities: [{ dcid: country/AFG, role: destination }]
     window: { kind: all }

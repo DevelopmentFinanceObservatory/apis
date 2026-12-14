@@ -313,11 +313,8 @@
 - id: dq-crs-026
   query: humanitarian aid to Yemen in 2023
   why: Humanitarian aid to Yemen is a plain recipient question, so DAC2a's humanitarian aid line (aid type 216) answers it.
-  tier: core
   reuse: panel/crs-030
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  # Known failure: search binds CRS humanitarian purpose codes 720-740 with no donor, not DAC2a line 216.
-  known_failure: {issue: 650, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: dac2a.humanitarian_aid}
