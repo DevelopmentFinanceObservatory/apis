@@ -11,7 +11,7 @@ from dfo_apis.presentation.store.connection import PresentationStoreSettings
 from dfo_apis.presentation.store.errors import PresentationStoreConfigError
 from dfo_apis.stores.database import connection as dataset_store_connection
 from dfo_apis.stores.database.errors import DatasetStoreError
-from dfo_apis.stores.database.migrate import apply_pending
+from dfo_apis.stores.database.migrate import apply_pending, verify_rollback
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "presentation"
@@ -23,9 +23,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.presentation.store.migrate")
-    parser.add_argument("command", choices=["up"])
+    parser.add_argument("command", choices=["up", "verify-rollback"])
     args = parser.parse_args(argv)
-    assert args.command == "up"
+    run = verify_rollback if args.command == "verify-rollback" else apply_pending
 
     try:
         settings = PresentationStoreSettings.from_env(
@@ -42,7 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         dataset_store_connection.build_connector() if settings.instance_connection_name else None
     )
     try:
-        applied = apply_pending(
+        applied = run(
             connect=settings.connect_callable(connector=connector),
             migrations_dir=MIGRATIONS_DIR,
             substitutions={"RUNTIME_DB_USER": runtime_user},
@@ -52,7 +52,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (DatasetStoreError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if applied:
+    if args.command == "verify-rollback":
+        print("rollback verified")
+    elif applied:
         print(f"applied: {', '.join(applied)}")
     else:
         print("nothing to apply")

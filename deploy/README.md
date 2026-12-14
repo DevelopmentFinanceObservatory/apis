@@ -164,6 +164,16 @@ A run that fails anywhere but a scheduled job's update or a warning step leaves 
 
 On `dev` a `slow`, `forbidden` or `unavailable` probe still moves traffic, so only `production` guarantees that a revision that answers an error or does not answer never serves.
 
+### Verify a database rollback
+
+Automatic deploys and ordinary manual runs use `up`. They stop if any applied file is missing, including the newest file. Check the rollback floors below first.
+
+Prepare the rollback through a reviewed change on the environment branch (`dev` or `main`). Keep this workflow, the `verify-rollback` command and the reviewed checksums. If the branch already checks the answer contract, retain `memo_keys.py` and bump the version for any changed contract. Keep applied migrations in the tree whenever possible. If the target image lacks a reviewed migration, the automatic run will stop at the migration check. Dispatch **Deploy dev** or **Deploy prod** from that branch with **rollback** selected and confirm the target commit.
+
+Both migration jobs run a read-only check for that execution. Each image file must already have a matching recorded SHA-256. Each omitted migration must have run strictly after all image files and match the exact bookkeeping table, filename and raw SQL digest in `_ROLLBACK_SAFE`. Review the SQL and older application's compatibility before adding a digest. Only Datasets' additive `1000_memo.sql` currently qualifies. A pending file, missing hash, ambiguous order or unreviewed migration stops deployment. Fix forward if verification fails.
+
+The check leaves the schema in place. It cannot infer runtime compatibility from SQL or detect unrelated manual schema edits. Other deployment steps such as maintenance still run.
+
 ### Keeping a manual rollback
 
 Every push deploys its commit while the environment's caller workflow is enabled, whatever traffic someone set by hand. The caller is `deploy-prod.yml` for `production` and `deploy-dev.yml` for `dev`. Disabling a workflow stops new runs from being triggered, but it does not cancel a run that has not completed (`pending` in the concurrency queue, `waiting` for approval, `queued` or `in_progress`), and such a run replaces the rollback when it moves traffic. To keep a rollback in `production`, disable the caller, then cancel or wait for every run the listing below prints, then roll back:

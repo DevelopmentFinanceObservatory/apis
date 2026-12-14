@@ -116,7 +116,7 @@ Migrations are SQL files in `src/dfo_apis/stores/database/migrations/` executed 
 
 1. Creates the `datasets` schema if missing.
 2. Creates the bookkeeping table `datasets.dataset_store_schema_migrations` tracking `version`, `applied_at`, and `content_sha256`.
-3. Verifies SHA-256 digests of applied files. During rollback, an earlier image may omit migrations applied strictly after all the files in the image. Every file in that image must already be applied with a matching checksum. An empty image, a gap in history or a tie across the rollback boundary raises `MigrationChecksumError` when files are missing.
+3. Verifies SHA-256 digests of all applied files. A modified, missing, or renamed migration raises `MigrationChecksumError`.
 4. Renders placeholder tokens (`{{KEY}}`) using supplied substitution values validated against `^[A-Za-z0-9@._-]+$`.
 5. Executes pending files within individual transactions and records their checksums.
 

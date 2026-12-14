@@ -1,8 +1,8 @@
 """Forward-only migrations. Fix an applied migration with a new file.
 
 SQL files run in filename order, each in its transaction. The bookkeeping
-table stores each file's raw-byte SHA-256 and application time. A rollback
-can omit the latest applied migrations. Placeholder values and bookkeeping identifiers
+table stores each file's raw-byte SHA-256 and detects edits, deletion, or
+renaming of applied files. Placeholder values and bookkeeping identifiers
 are validated before interpolation into DDL.
 
 Each file runs in one `cursor.execute()` call. With no parameters, pg8000
@@ -110,6 +110,16 @@ def _ensure_bookkeeping(
     conn.commit()
 
 
+def _applied_checksums(conn: DBAPIConnection, *, bookkeeping_table: str) -> dict[str, str | None]:
+    """Map recorded versions to their hash, using `None` for legacy rows."""
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"SELECT version, content_sha256 FROM {bookkeeping_table}")
+        return {cast(str, row[0]): cast("str | None", row[1]) for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+
+
 type _Applied = tuple[str, str | None, datetime]
 
 
@@ -133,6 +143,55 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
     return max(times[v] for v in on_disk) < min(times[v] for v in missing)
 
 
+# Review the raw SQL for compatibility with the earlier image before adding a digest.
+# The memo table, index and sequence introduce no changes to existing objects.
+_ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1000_memo.sql",
+    ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+}
+
+
+def verify_rollback(
+    *,
+    connect: Callable[[], DBAPIConnection],
+    migrations_dir: Path = MIGRATIONS_DIR,
+    substitutions: Mapping[str, str],
+    bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
+    bookkeeping_table: str = _BOOKKEEPING_TABLE,
+) -> list[str]:
+    """Check a rollback image without applying SQL or backfilling legacy checksums."""
+    _validate_bookkeeping_identifiers(
+        bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
+    )
+    conn = connect()
+    try:
+        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
+    finally:
+        conn.close()
+
+    recorded = {name: digest for name, digest, _ in history}
+    files = discover_migrations(migrations_dir)
+    on_disk = {path.name for path in files}
+    missing = recorded.keys() - on_disk
+    if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
+        raise MigrationChecksumError(
+            f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
+        )
+    if not on_disk:
+        raise MigrationChecksumError("empty rollback image")
+    for path in files:
+        if recorded.get(path.name) != migration_content_hash(path):
+            raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
+    for name in sorted(missing):
+        approved = _ROLLBACK_SAFE.get((bookkeeping_table, name))
+        if not approved or recorded[name] != approved:
+            raise MigrationChecksumError(f"unapproved rollback across {bookkeeping_table} {name}")
+        print(f"verified rollback across {bookkeeping_table} {name}")
+    return []
+
+
 def apply_pending(
     *,
     connect: Callable[[], DBAPIConnection],
@@ -144,10 +203,8 @@ def apply_pending(
     """Apply pending files in filename order, each in its transaction.
 
     Return applied filenames and open one connection. A failure rolls back
-    only its migration. An earlier image may omit a suffix of the application
-    history if every file it contains was applied and matches its checksum.
-    Other missing or changed applied files raise `MigrationChecksumError`.
-    Legacy rows with missing hashes are backfilled in
+    only its migration. Missing or changed applied files raise
+    `MigrationChecksumError`. Legacy rows with missing hashes are backfilled in
     their transaction. The bookkeeping schema and table can be set for
     a sibling package.
     """
@@ -159,15 +216,14 @@ def apply_pending(
         _ensure_bookkeeping(
             conn, bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
         )
-        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
-        already = {row[0]: row[1] for row in history}
+        already = _applied_checksums(conn, bookkeeping_table=bookkeeping_table)
         discovered = discover_migrations(migrations_dir)
         on_disk = {path.name for path in discovered}
-        missing = already.keys() - on_disk
-        if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
+        missing = sorted(set(already) - on_disk)
+        if missing:
             raise MigrationChecksumError(
                 f"recorded as applied but no longer in {migrations_dir}: "
-                f"{', '.join(sorted(missing))}; applied migrations stay in the tree "
+                f"{', '.join(missing)}; applied migrations stay in the tree "
                 "-- fix forward with a new migration instead of removing or "
                 "renaming one already applied"
             )
@@ -178,10 +234,6 @@ def apply_pending(
             if version in already:
                 stored_hash = already[version]
                 if stored_hash is None:
-                    if missing:
-                        raise MigrationChecksumError(
-                            f"cannot verify {version} during rollback without a recorded checksum"
-                        )
                     cursor = conn.cursor()
                     try:
                         cursor.execute(
@@ -224,11 +276,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     Configuration and migration errors exit 1.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
-    parser.add_argument("command", choices=["up"])
+    parser.add_argument("command", choices=["up", "verify-rollback"])
     parser.add_argument("--bookkeeping-schema", default=_BOOKKEEPING_SCHEMA)
     parser.add_argument("--bookkeeping-table", default=_BOOKKEEPING_TABLE)
     args = parser.parse_args(argv)
-    assert args.command == "up"
+    run = verify_rollback if args.command == "verify-rollback" else apply_pending
 
     try:
         settings = connection.ConnectionSettings.from_env(
@@ -244,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     connector = connection.build_connector() if settings.instance_connection_name else None
     try:
-        applied = apply_pending(
+        applied = run(
             connect=settings.connect_callable(connector=connector),
             substitutions={"RUNTIME_DB_USER": runtime_user, "WORKER_DB_USER": worker_user},
             bookkeeping_schema=args.bookkeeping_schema,
@@ -253,7 +305,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (DatasetStoreError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if applied:
+    if args.command == "verify-rollback":
+        print("rollback verified")
+    elif applied:
         print(f"applied: {', '.join(applied)}")
     else:
         print("nothing to apply")
