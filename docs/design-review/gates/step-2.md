@@ -26,7 +26,7 @@ the pins before the first mirror release if the step is backed out.
 
 ## Implementation results, 14 December 2026
 
-**Integration in progress.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
+**All five implementation PRs merged into v2. The gate remains open.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
 
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
@@ -34,8 +34,8 @@ the pins before the first mirror release if the step is backed out.
 | 2 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | Merged `4b30a74df` at `1817956a3` after [CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49356744895). The Graph concurrency test passed on rerun after recording 15 concurrent probes instead of 16. |
 | 3 | [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | Merged `a3d4d744a` at `21946a756` after [CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49356759108). The SDK reads `b77ea66bc` in its history. |
 | 4 | [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | Merged `5f29ed3a` at `be2532203` after [CI](https://github.com/DevelopmentFinanceObservatory/ai/actions/runs/49360881302). It pins the engine and packages at `d5e4678d6` in #811. |
-| 5 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | [CI](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49373193248) passed at `d4f1783`. The API pin is on v2. A reviewer other than the last pusher must approve. Release also checks main and production. |
-| 6 | [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `f355397` requires both upstream pins on v2. |
+| 5 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | [CI](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49373193248) passed at `d4f1783`. Jorge authorized an admin merge at `a9acc13` to bypass the independent approval requirement for this PR. [Push CI](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49377400970) passed. Release also checks main and production. |
+| 6 | [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | Merged `f355397` at `db78643` through normal protections after both upstream pins reached v2. |
 
 The old v1 pin already includes rank totals. The separate v1 change tightens checks on keyed shares and series points in spec-kit #167 and #168 and includes the #164 lock updates. The ten source declarations, six lock entries and installed distributions match `889d2dde0`. The frozen install and 129 focused tests passed. Before production, run `deploy/release_pair_check.py --expect-apis <sha>` from the serving AI revision against the exact dev API candidate. Restoring the old pins and lock backs out #822.
 
@@ -52,7 +52,7 @@ GitHub reports `pull_request.parameters.allowed_merge_methods` as `["merge"]` fo
 | website | 29457753 | dev 25151133 | Retained ci |
 | sdk | 29457754 | main 26458993 | Added the GitHub Actions check `ci` on both |
 
-Both SDK rulesets now have `required_status_checks: [{"context":"ci","integration_id":15368}]` and `strict_required_status_checks_policy: false`. SDK #88 includes the contract job in this aggregate and supports the v2 workflow trigger. The existing SDK v2 base still needs the trigger from #87 or an equivalent change. The SDK has no dev branch. These rules apply to other teams too.
+Both SDK rulesets now have `required_status_checks: [{"context":"ci","integration_id":15368}]` and `strict_required_status_checks_policy: false`. SDK #88 includes the contract job in this aggregate and supports the v2 workflow trigger. SDK #88 brought the v2 trigger into the base branch. The SDK has no dev branch. These rules apply to other teams too.
 
 ### Local evidence
 
@@ -113,9 +113,11 @@ The merged API tree at `21946a7561635a8016d3d253e319f3801b0cacfe` matches the re
 
 The isolated window ran from 18:25:55 to 19:01:03 UTC. Only the five temporary mixer grants were applied through Terraform. Both service minimums stayed zero and all six schedules stayed paused. The queue was empty and maintenance jobs completed. After shutdown the mixer had zero v2 memberships, both provider versions were disabled and SQL reported STOPPED with activation policy NEVER and deletion protection enabled. The standing allowance for the window was about USD 1.47, excluding jobs, storage, network and logs. Actual billing was unavailable. The Step 1 team received the handoff.
 
-### Still required
+### Consumer integration
 
-SDK replay passed 1,017 Python and 693 TypeScript tests. The SDK follow-up verifies every recording at SOURCE and requires the core contract on the target. All 114 code generation tests passed. The changelogs distinguish the 14 renamed TypeScript exports since 0.10.0 from 18 renames and one removal since the unreleased v2 base. The website retains its original build pin `8be33a1`, an ancestor of `d4f1783`. Merge SDK #88 after its required approval. [Website CI](https://github.com/DevelopmentFinanceObservatory/website/actions/runs/49361755173) passed tests, replay, bundles and workflow lint. Static checks stopped at the missing SDK ancestor. Rerun after SDK integration, then merge #423. Preserve merge commits.
+SDK replay passed 1,017 Python and 693 TypeScript tests. The SDK follow-up verifies every recording at SOURCE and requires the core contract on the target. All 114 code generation tests passed. The changelogs distinguish the 14 renamed TypeScript exports since 0.10.0 from 18 renames and one removal since the unreleased v2 base. The website retains its original build pin `8be33a1`, an ancestor of `d4f1783`. [Website CI](https://github.com/DevelopmentFinanceObservatory/website/actions/runs/49361755173) passed on the second attempt after the SDK merge. The provenance check verified the pinned client against the integrated history. The SDK and website merge trees match their reviewed heads. Repository protections stayed in place.
+
+### Still required
 
 The four-repository journey run and the reviewed rollback drill through deploy.yml remain open. Recheck offline parity on the actual promotion tree at the gate. No v2-to-dev gate PR, tag or publication has been made.
 
