@@ -36,11 +36,13 @@ def _clauses(condition: str) -> set[str]:
     return {clause.strip() for clause in condition.split("&&")}
 
 
-def test_neither_a_push_nor_a_label_starts_the_gate():
+def test_a_push_to_a_main_pr_starts_the_gate_and_a_label_does_not():
     pull_request = set(_TRIGGERS["pull_request"]["types"])
 
     assert set(_TRIGGERS) == {"pull_request", "workflow_dispatch"}
-    assert {"synchronize", "labeled", "edited"}.isdisjoint(pull_request)
+    assert _TRIGGERS["pull_request"]["branches"] == ["main"]
+    assert "synchronize" in pull_request
+    assert {"labeled", "edited"}.isdisjoint(pull_request)
     assert "ready_for_review" in pull_request
     pr_input = _TRIGGERS["workflow_dispatch"]["inputs"]["pr"]
     assert pr_input["required"] is True and pr_input["type"] == "number"
