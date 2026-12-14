@@ -30,10 +30,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowRange,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
+from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     provenance_datasets,
@@ -137,11 +139,17 @@ def _edit_shape(
     if not isinstance(identity.shape, IdentityShapeSchema):
         raise ScopeTableError("a pinned shape has no measure to set")
     edited = edit_basis(
-        identity.model_dump(mode="json"),
+        legacy_read_identity(identity).model_dump(mode="json"),
         measured_property=binding.measured_property,
         netting_basis=binding.netting_basis,
     )
-    return _with_source(BaseIdentity.model_validate(edited), binding.provenance, kind="spliced")
+    result = _with_source(BaseIdentity.model_validate(edited), binding.provenance, kind="spliced")
+    if identity.identity_version != 2:
+        return result
+    projection = import_search_query(result.model_dump(mode="json", exclude_none=True))
+    if identity.party_totals is not None:
+        projection["party_totals"] = identity.party_totals
+    return BaseIdentity.model_validate(projection)
 
 
 def _edit_provider(
@@ -251,7 +259,7 @@ def counted_bilateral_source(
     electing a dataset reads the code index. None where no row is."""
     bound = {
         (slot.property, slot.binding.ref)
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         if isinstance(slot.binding, IdentityBindingValue)
     }
     sources = [row for row in BILATERAL_SOURCES if (row.code_system, row.code) in bound]

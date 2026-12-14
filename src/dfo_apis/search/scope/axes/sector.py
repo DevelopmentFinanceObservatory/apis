@@ -34,12 +34,14 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
+    legacy_read_identity,
 )
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.composite import table_document
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
 from dfo_apis.search.scope.vocabulary import sector_option_id
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -268,7 +270,7 @@ def sector_concept(base: BaseIdentity, index: CodeIndex) -> str | None:
 def _sector_binding(base: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
     """The sector property `base` binds and the codes it binds there, None when it binds
     none."""
-    for slot in base.slots:
+    for slot in legacy_read_identity(base).slots:
         if slot.property not in SECTOR_PROPERTIES:
             continue
         if isinstance(slot.binding, IdentityBindingValue):
@@ -295,7 +297,7 @@ def _covered_values(base: BaseIdentity, prop: str, facts: ScopeFacts) -> frozens
     document = table_document(base, facts.index)
     if document is None:
         return frozenset()
-    query = identity_family_query(facts.index, document)
+    query = identity_family_query(facts.index, legacy_member_document(document))
     family = query_family(facts.index, query)
     if family is None:
         return frozenset()

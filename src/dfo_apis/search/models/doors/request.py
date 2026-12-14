@@ -18,7 +18,7 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityString
+from dfo_apis.search.models.terms.identity import IdentityString, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
     EntityRoleKey,
@@ -674,7 +674,7 @@ class ResubmitIdentityPayload(StrictModel):
     dump, and the part memo keys it (`response_cache_keys.part_memo_key`).
     """
 
-    identity: BaseIdentity = Field(
+    identity: WireIdentity = Field(
         description=(
             "the complete identity. Post a prior Spec.definition.identity "
             "byte-for-byte for a no-op resubmit; change nested members, including "
@@ -690,7 +690,7 @@ class ResubmitIdentityPayload(StrictModel):
             "the population's members; set by the engine alone"
         ),
     )
-    composite: BaseIdentity | None = Field(
+    composite: WireIdentity | None = Field(
         default=None,
         exclude=True,
         description=(
@@ -759,7 +759,7 @@ class PartOrigin(StrictModel):
     request rebuilds carries it back (`_PartBase.origin`), so every later switch, the way
     back included, starts from the same first answer. A client posts it as received."""
 
-    identity: BaseIdentity = Field(description="the first answer's Spec.definition.identity")
+    identity: WireIdentity = Field(description="the first answer's Spec.definition.identity")
     entity_groups: ResubmitEntityGroups
     assumptions: list[Assumption] = Field(
         default_factory=list,
@@ -812,7 +812,7 @@ class ResubmitIdentityEntry(StrictModel):
             "engine"
         ),
     )
-    identity: BaseIdentity = Field(
+    identity: WireIdentity = Field(
         description=(
             "the complete identity. Post a prior Spec.definition.identity "
             "byte-for-byte for a no-op resubmit; change nested members, including "
@@ -934,7 +934,7 @@ class ResubmitCandidate(StrictModel):
     """One candidate identity within a `candidates` dataset_resubmit entry. The
     engine derives its StatVar members as it does for an identity entry."""
 
-    identity: BaseIdentity = Field(description="this candidate's complete identity")
+    identity: WireIdentity = Field(description="this candidate's complete identity")
     entity_groups: ResubmitEntityGroups
     assumptions: list[Assumption] | None = Field(
         default=None,

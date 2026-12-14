@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.runtime import engine_bytes, legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -72,6 +73,16 @@ def check_no_exact_bindings(identity: BaseIdentity, *, pointer: str) -> None:
             )
 
 
+def require_legacy_member_query(identity: BaseIdentity, *, pointer: str) -> None:
+    """The legacy reader reverses the meanings of omitted and absent v2 slots."""
+    if identity.identity_version == 2:
+        raise EngineInputError(
+            "Version 2 identities require the v2 data path",
+            code="request_invalid",
+            pointer=pointer,
+        )
+
+
 def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/identity") -> None:
     """Validate a posted identity through the identity core.
 
@@ -90,7 +101,11 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
     """
     check_no_exact_bindings(identity, pointer=pointer)
     try:
-        _identity.validate_identity_core(identity.model_dump(exclude_none=True))
+        document = identity.model_dump(exclude_none=True)
+        if identity.identity_version == 2:
+            engine_bytes(document)
+        else:
+            _identity.validate_identity_core(document)
     except ValueError as exc:
         raise EngineInputError(
             f"identity is not a well-formed identity document: {cut(str(exc))}",
@@ -222,7 +237,7 @@ def composite_table_identity(
     ODA reads the destination (`_multilateral_destination`). Refuses any other composite whose
     components cannot be derived (`CompositeNotServable`) as `request_invalid`, at `pointer`
     joined with the member at fault."""
-    document = identity.model_dump(mode="json", exclude_none=True)
+    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
     index = get_index()
     try:
         table = table_identity(index, document)
