@@ -1,0 +1,329 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/frame-grammar/src/dfo_frame_grammar/vectors/frame/frame-vector.schema.json",
+  "title": "Frame grammar vector record",
+  "description": "One language-neutral conformance fixture for the frame grammar and content_version minting defined by docs/frame-grammar-v1.md: either a frame's role_keys/rows against its canonical bytes and minted content_version, or a frame_sha256 against its minted token -- or, for a negative vector, the same kind of input against the stable category it is refused under. See the README beside this schema for field semantics, the positive/negative split, the two record kinds, and the frozen failure_category vocabulary.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "name",
+    "description",
+    "kind",
+    "classification",
+    "coverage"
+  ],
+  "properties": {
+    "format_version": {
+      "description": "The vector record format's own version. Pinned to the version this schema validates; a vector claiming a different format_version must validate against that version's own schema instead. Distinct from FRAME_GRAMMAR_VERSION (the published grammar document's own semver) and from frame_version/identity_version (the byte-rule domain separators hashed into canonical bytes).",
+      "const": 2
+    },
+    "name": {
+      "description": "The vector's stable, unique, kebab-case id. Matches the stem of the file it lives in, so a file rename is a rename of the vector.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "description": {
+      "description": "One-line, human-readable statement of what the vector proves.",
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "description": "Which of the two record shapes this vector carries. \"frame\": role_keys/rows exercised through Frame.build and canonical_frame_bytes, then through content_version minting. \"content_version\": a frame_sha256 exercised through content_version minting alone, independent of any frame -- used for digest-level refusals that a full frame build would never reach.",
+      "enum": [
+        "frame",
+        "content_version"
+      ]
+    },
+    "classification": {
+      "description": "positive: the input builds (and, where applicable, mints a token) without refusal. negative: the input is refused, and no expected output exists to check.",
+      "enum": [
+        "positive",
+        "negative"
+      ]
+    },
+    "coverage": {
+      "description": "Non-normative dot-separated tags naming what this vector exercises (e.g. \"columns.reserved-collision\", \"rows.duplicate-key\"). Free to grow; not a frozen vocabulary like failure_category.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$"
+      }
+    },
+    "notes": {
+      "description": "Optional free-form context: why the vector is shaped this way, a pointer to the grammar rule it enforces, or a caveat for a reader of the fixture.",
+      "type": "string"
+    },
+    "role_keys": {
+      "description": "kind: \"frame\" only. The shape's declared entity role property references, in whatever order they were declared -- column order is a derived property, not an input.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rows": {
+      "description": "kind: \"frame\" only. The frame's input rows: a JSON array of objects, each keyed by column name. This is the frame's pre-canonicalisation input, in whatever order the vector author chose to type it in; input row order carries no meaning. A unit cell is null, a unit ref string, a unit-request object ({currency, prices, base_year, recipe, deflation_basis}), or a composed-unit object ({numerator, denominator}, each a unit ref string, a unit-request object, or {stat_var}). Cell shapes are not constrained by this schema: a negative vector's whole point is to carry a row the grammar refuses.",
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "expected_columns": {
+      "description": "kind: \"frame\", positive only. The exact columns array a conformant implementation must derive from role_keys.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "canonical_bytes": {
+      "description": "kind: \"frame\", positive only. The exact JCS bytes of expected_document, lossless hex-encoded.",
+      "type": "string",
+      "pattern": "^([0-9a-f]{2})+$"
+    },
+    "expected_document": {
+      "description": "kind: \"frame\", positive only. The fully normalised closed frame document ({frame_version, columns, rows}) canonical_bytes must be the JCS serialisation of -- present so a reader, or the standalone validator, can check canonical_bytes independently of any particular implementation's row-construction logic. Compared by structural JSON equality; key order here is not meaningful. Byte-for-byte comparison only enters at canonical_bytes itself.",
+      "type": "object",
+      "required": [
+        "frame_version",
+        "columns",
+        "rows"
+      ]
+    },
+    "expected_frame_sha256": {
+      "description": "kind: \"frame\", positive only. The full 64 lowercase hex SHA-256 digest of the bytes decoded from canonical_bytes -- also the frame_sha256 member a conformant content_version preimage must carry.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "frame_sha256": {
+      "description": "kind: \"content_version\" only. The frame_sha256 supplied directly as the content_version minting input. A positive vector carries 64 lowercase hex characters; a negative vector carries the malformed digest minting refuses.",
+      "type": "string"
+    },
+    "expected_preimage": {
+      "description": "kind: \"frame\" or \"content_version\" (positive only): the closed content_version preimage document, the identity_version separator and the frame digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity_version",
+        "frame_sha256"
+      ],
+      "properties": {
+        "identity_version": {
+          "const": "cv2"
+        },
+        "frame_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "expected_content_version": {
+      "description": "Positive only, any kind. The full public cv_-prefixed token minting must produce.",
+      "type": "string",
+      "pattern": "^cv_[0-9a-f]{32}$"
+    },
+    "failure_category": {
+      "description": "Negative only. The stable failure category the input is refused under. See the README beside this schema for the frozen vocabulary, each category's definition, and which module raises it.",
+      "enum": [
+        "schema_violation",
+        "lone_surrogate",
+        "non_finite_number",
+        "invalid_time_period",
+        "invalid_unit",
+        "duplicate_row_key",
+        "invalid_digest"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "frame"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "role_keys",
+          "rows"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "frame_sha256"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "content_version"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "frame_sha256"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "role_keys"
+              ]
+            },
+            {
+              "required": [
+                "rows"
+              ]
+            },
+            {
+              "required": [
+                "expected_columns"
+              ]
+            },
+            {
+              "required": [
+                "canonical_bytes"
+              ]
+            },
+            {
+              "required": [
+                "expected_document"
+              ]
+            },
+            {
+              "required": [
+                "expected_frame_sha256"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "frame"
+          },
+          "classification": {
+            "const": "positive"
+          }
+        },
+        "required": [
+          "kind",
+          "classification"
+        ]
+      },
+      "then": {
+        "required": [
+          "expected_columns",
+          "canonical_bytes",
+          "expected_document",
+          "expected_frame_sha256",
+          "expected_preimage",
+          "expected_content_version"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "content_version"
+          },
+          "classification": {
+            "const": "positive"
+          }
+        },
+        "required": [
+          "kind",
+          "classification"
+        ]
+      },
+      "then": {
+        "required": [
+          "expected_preimage",
+          "expected_content_version"
+        ],
+        "properties": {
+          "frame_sha256": {
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "classification": {
+            "const": "positive"
+          }
+        },
+        "required": [
+          "classification"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "failure_category"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "failure_category"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "expected_columns"
+              ]
+            },
+            {
+              "required": [
+                "canonical_bytes"
+              ]
+            },
+            {
+              "required": [
+                "expected_document"
+              ]
+            },
+            {
+              "required": [
+                "expected_frame_sha256"
+              ]
+            },
+            {
+              "required": [
+                "expected_preimage"
+              ]
+            },
+            {
+              "required": [
+                "expected_content_version"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

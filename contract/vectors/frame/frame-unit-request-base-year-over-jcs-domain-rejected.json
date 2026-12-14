@@ -1,0 +1,27 @@
+{
+  "format_version": 2,
+  "name": "frame-unit-request-base-year-over-jcs-domain-rejected",
+  "description": "A unit-request base_year of 2**53, one past the largest integer JCS can serialise exactly, is refused at validation rather than accepted into a unit request no canonical byte sequence could ever carry.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.unit-request-base-year-domain"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2015",
+      "value": 1000,
+      "unit": {
+        "currency": "USD",
+        "prices": "constant",
+        "base_year": 9007199254740992
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

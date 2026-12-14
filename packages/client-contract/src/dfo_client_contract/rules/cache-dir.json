@@ -1,0 +1,147 @@
+{
+  "format_version": 1,
+  "rule": "cache-dir",
+  "vectors": [
+    {
+      "name": "argument-wins",
+      "platform": "linux",
+      "home": "/home/ana",
+      "cache_dir": "/data/cache",
+      "env": {
+        "DFO_CACHE_DIR": "/env/dfo",
+        "BBLOCKS_CACHE_DIR": "/env/bblocks"
+      },
+      "root": "/data/cache",
+      "directory": "/data/cache/v1/dfo/cache1",
+      "legacy_directory": null
+    },
+    {
+      "name": "argument-with-home-expands",
+      "platform": "macos",
+      "home": "/Users/ana",
+      "cache_dir": "~/dfo-cache",
+      "env": {},
+      "root": "/Users/ana/dfo-cache",
+      "directory": "/Users/ana/dfo-cache/v1/dfo/cache1",
+      "legacy_directory": null
+    },
+    {
+      "name": "dfo-variable",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "DFO_CACHE_DIR": "/env/dfo",
+        "BBLOCKS_CACHE_DIR": "/env/bblocks"
+      },
+      "root": "/env/dfo",
+      "directory": "/env/dfo/v1/dfo/cache1",
+      "legacy_directory": null
+    },
+    {
+      "name": "family-variable",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "BBLOCKS_CACHE_DIR": "/env/bblocks"
+      },
+      "root": "/env/bblocks",
+      "directory": "/env/bblocks/v1/dfo/cache1",
+      "legacy_directory": null
+    },
+    {
+      "name": "empty-variables-count-as-unset",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "DFO_CACHE_DIR": "",
+        "BBLOCKS_CACHE_DIR": "",
+        "XDG_CACHE_HOME": ""
+      },
+      "root": "/home/ana/.cache/dfo",
+      "directory": "/home/ana/.cache/dfo/v1/dfo/cache1",
+      "legacy_directory": "/home/ana/.cache/readerkit/v1/dfo/cache1"
+    },
+    {
+      "name": "xdg-cache-home-on-linux",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "XDG_CACHE_HOME": "/home/ana/.xdg-cache"
+      },
+      "root": "/home/ana/.xdg-cache/dfo",
+      "directory": "/home/ana/.xdg-cache/dfo/v1/dfo/cache1",
+      "legacy_directory": "/home/ana/.xdg-cache/readerkit/v1/dfo/cache1"
+    },
+    {
+      "name": "platform-default-on-linux",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {},
+      "root": "/home/ana/.cache/dfo",
+      "directory": "/home/ana/.cache/dfo/v1/dfo/cache1",
+      "legacy_directory": "/home/ana/.cache/readerkit/v1/dfo/cache1"
+    },
+    {
+      "name": "platform-default-on-macos",
+      "platform": "macos",
+      "home": "/Users/ana",
+      "env": {
+        "XDG_CACHE_HOME": "/Users/ana/.xdg-cache"
+      },
+      "root": "/Users/ana/Library/Caches/dfo",
+      "directory": "/Users/ana/Library/Caches/dfo/v1/dfo/cache1",
+      "legacy_directory": "/Users/ana/Library/Caches/readerkit/v1/dfo/cache1"
+    },
+    {
+      "name": "platform-default-on-windows",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {
+        "LOCALAPPDATA": "C:\\Users\\ana\\AppData\\Local"
+      },
+      "root": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache",
+      "directory": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache\\v1\\dfo\\cache1",
+      "legacy_directory": "C:\\Users\\ana\\AppData\\Local\\readerkit\\Cache\\v1\\dfo\\cache1"
+    },
+    {
+      "name": "dfo-variable-on-windows",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {
+        "DFO_CACHE_DIR": "D:\\cache",
+        "LOCALAPPDATA": "C:\\Users\\ana\\AppData\\Local"
+      },
+      "root": "D:\\cache",
+      "directory": "D:\\cache\\v1\\dfo\\cache1",
+      "legacy_directory": null
+    },
+    {
+      "name": "platform-default-on-windows-without-local-app-data",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {},
+      "root": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache",
+      "directory": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache\\v1\\dfo\\cache1",
+      "legacy_directory": "C:\\Users\\ana\\AppData\\Local\\readerkit\\Cache\\v1\\dfo\\cache1"
+    },
+    {
+      "name": "legacy-manifest-and-artifact-copied-in",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {},
+      "root": "/home/ana/.cache/dfo",
+      "directory": "/home/ana/.cache/dfo/v1/dfo/cache1",
+      "legacy_directory": "/home/ana/.cache/readerkit/v1/dfo/cache1",
+      "legacy_reads": [
+        {
+          "from": "/home/ana/.cache/readerkit/v1/dfo/cache1/manifests/spec_cb5baa4161de718f18583060674dbca6/cv_bf242138f8d0a892c97da9373d1626f4/parquet.json",
+          "to": "/home/ana/.cache/dfo/v1/dfo/cache1/manifests/spec_cb5baa4161de718f18583060674dbca6/cv_bf242138f8d0a892c97da9373d1626f4/parquet.json"
+        },
+        {
+          "from": "/home/ana/.cache/readerkit/v1/dfo/cache1/files/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+          "to": "/home/ana/.cache/dfo/v1/dfo/cache1/files/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170"
+        }
+      ]
+    }
+  ]
+}

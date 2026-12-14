@@ -1,0 +1,521 @@
+{
+  "format_version": 1,
+  "name": "search-two-parts-place-ambiguous",
+  "description": "A two-part question naming a place that matches two countries answers no_data on both parts, each an entity_ambiguous choice gap with one option per country.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:38:02Z"
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "Congo's GDP, and ODA disbursements from Germany to Congo"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "Congo's GDP, and ODA disbursements from Germany to Congo"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "b697d655c9fc492f94830d394789122f"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "Congo's GDP, and ODA disbursements from Germany to Congo",
+            "normalized_query": "Congo's GDP, and ODA disbursements from Germany to Congo",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "b697d655c9fc492f94830d394789122f",
+            "warnings": [],
+            "timing_ms": {
+              "total": 5974,
+              "by_step": {
+                "coverage": 0,
+                "extract": 1047,
+                "exclusion_read": 644,
+                "sources": 0,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3754,
+              "output_tokens": 247,
+              "cached_tokens": 978
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [
+            {
+              "variable_text": "GDP",
+              "warnings": [],
+              "timing_ms": {
+                "total": 28,
+                "by_step": {
+                  "recall": 15,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 13
+                }
+              },
+              "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo's",
+                  "axis": "where",
+                  "segment": "heading",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "GDP",
+                "entities": [
+                  {
+                    "text": "Congo's",
+                    "name": "Congo"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Congo's",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "GDP",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo's"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo's",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            },
+            {
+              "variable_text": "ODA disbursements",
+              "warnings": [],
+              "timing_ms": {
+                "total": 28,
+                "by_step": {
+                  "recall": 28,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0
+                }
+              },
+              "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo's",
+                  "axis": "where",
+                  "segment": "heading",
+                  "role": "destination",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "ODA disbursements",
+                "entities": [
+                  {
+                    "text": "Germany",
+                    "role_text": "from"
+                  },
+                  {
+                    "text": "Congo's",
+                    "name": "Congo",
+                    "role_text": "to"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Germany",
+                  "refs": [
+                    "country/DEU"
+                  ]
+                },
+                {
+                  "text": "Congo's",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "ODA disbursements",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo's",
+                      "name": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo's",
+                      "name": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo's"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo's",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo's",
+                              "role_text": "to",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo's",
+                              "role_text": "to",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+          "sentence_plan": [
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Congo's",
+              "axis": "where",
+              "segment": "heading",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "Congo's",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            }
+          ],
+          "status": "no_data"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "answer": {
+        "kind": "resolution",
+        "status": "no_data",
+        "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+        "complete": false,
+        "specs": [],
+        "gaps": [
+          {
+            "part": 0,
+            "kind": "choice",
+            "options": 2
+          },
+          {
+            "part": 1,
+            "kind": "choice",
+            "options": 2
+          }
+        ]
+      }
+    }
+  ]
+}

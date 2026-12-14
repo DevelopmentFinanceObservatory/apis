@@ -1,0 +1,1186 @@
+{
+  "format_version": 1,
+  "name": "analysis-party-totals-cut",
+  "description": "Totalling a DAC2a read with its donors left open by donor, first at the version that keeps the donor group totals and then at the version that cuts them, answers fewer rows for the cut. A root read unsummed renders no version of its own, so neither answer lists derived_roots.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:39:27Z"
+  },
+  "call": [
+    {
+      "op": "analysis",
+      "tree": {
+        "verb": "aggregate",
+        "arguments": {
+          "group_by": [
+            "time_period",
+            "origin"
+          ],
+          "aggregation": "sum"
+        },
+        "inputs": {
+          "data": {
+            "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+            "content_version": "cv_6405444d04fda3b7ee8eb651528ab410",
+            "rendering": {
+              "without_party_totals": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "analysis",
+      "tree": {
+        "verb": "aggregate",
+        "arguments": {
+          "group_by": [
+            "time_period",
+            "origin"
+          ],
+          "aggregation": "sum"
+        },
+        "inputs": {
+          "data": {
+            "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+            "content_version": "cv_5da0981e9a904c5c372b19a4cb5aa103",
+            "rendering": {
+              "without_party_totals": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets/analysis",
+        "json": {
+          "tree": {
+            "verb": "aggregate",
+            "arguments": {
+              "group_by": [
+                "time_period",
+                "origin"
+              ],
+              "aggregation": "sum"
+            },
+            "inputs": {
+              "data": {
+                "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                "content_version": "cv_6405444d04fda3b7ee8eb651528ab410",
+                "rendering": {
+                  "without_party_totals": false
+                }
+              }
+            }
+          },
+          "latest": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "fd81fc291c64459a98832f9e884a8242"
+        },
+        "json": {
+          "status": "ready",
+          "ref": {
+            "members": [
+              {
+                "spec": {
+                  "recipe": {
+                    "replay_key": "rpk_8d863eac086c1552dc86030510c04b5e",
+                    "normal_form_hash": "rnf_269c09ad7e75f8e0ca1f161c895551d4"
+                  },
+                  "spec_id": "ops_7476b4055a33003974dd811cb09b15ac"
+                },
+                "parts": [],
+                "roots": [
+                  {
+                    "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                    "rendering": {
+                      "bundle": false,
+                      "format": "parquet",
+                      "layout": "frame"
+                    },
+                    "content_version": "cv_6405444d04fda3b7ee8eb651528ab410"
+                  }
+                ],
+                "artifact": {
+                  "digest": "sha256:971ea8bd415fd74bc81cd20067caa2a709326e4910d4d40816f518c2bca40d07",
+                  "rendering": {
+                    "bundle": false,
+                    "format": "parquet",
+                    "layout": "frame"
+                  }
+                },
+                "sentence": "Computed by DFO: aggregate.",
+                "output_digest": "out_1c7e9ed19f3c42e32d3fc8815e336cbc",
+                "content_version": "ocv_7a5b4634df766059cf3f9cd4ec65005d",
+                "resolved_periods": [],
+                "execution_identity": "0.9.2|1.3.0|0.3.0"
+              }
+            ],
+            "format_version": 2
+          },
+          "frame_content_version": "cv_98a446197cb1edaf99d838304b2af07e",
+          "output_digest": "out_1c7e9ed19f3c42e32d3fc8815e336cbc",
+          "summary": {
+            "rows": 111,
+            "time": {
+              "kind": "observation"
+            },
+            "verb": "aggregate",
+            "bounded": {
+              "warnings": [],
+              "entity_count": 111,
+              "period_label": null,
+              "resolved_unit": "CurrencyUSD",
+              "pooled_parties": [],
+              "group_summaries": [
+                {
+                  "value": 1230760311.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACCountriesTotal"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 291027996.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACEUMembers"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 416603051.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACEUMembersAndEUInstitutions"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 1401689084.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACMultilaterals"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 2639365184.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACOfficialDonors"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 259810689.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACOtherMultilateralOrganisations"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 320107717.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACPrivateDonors"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 73115623.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACUnitedNations"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 938795140.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "DACWorldBank"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 125575055.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "EuropeanUnionInstitutions"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 100812689.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GatesFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 230162811.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GlobalFund"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 1009734477.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GroupOfSeven"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 938795140.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 100268479.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "MastercardFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 938795140.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "WorldBankGroup"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 74954346.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/DEU"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 55388349.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/GBR"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 185715457.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/JPN"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 590766301.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                }
+              ],
+              "period_entities": [
+                [
+                  "2022",
+                  1
+                ]
+              ],
+              "facet_selections": [
+                {
+                  "ref": "provenance/ONEDAC2aBilateral",
+                  "axis": "provenance"
+                }
+              ],
+              "collapsed_periods": [
+                "2022"
+              ],
+              "present_cell_count": 111,
+              "skipped_cell_count": 0,
+              "expected_cell_count": 111,
+              "group_summary_count": 111,
+              "pooled_parties_count": 0,
+              "period_entities_count": 1,
+              "facet_selections_count": 1,
+              "collapsed_periods_count": 1,
+              "realised_coverage_fraction": 1.0
+            },
+            "derived": null,
+            "spec_id": "ops_7476b4055a33003974dd811cb09b15ac",
+            "list_cap": 20,
+            "named_cap": 5,
+            "role_keys": [
+              "financingProvider",
+              "financingProvider_party_class",
+              "financingProvider_party_kind",
+              "financingProvider_party_whole",
+              "financingProvider_type"
+            ],
+            "exclusions": [],
+            "move_facts": {
+              "rows": 111,
+              "calls": [
+                {
+                  "code": null,
+                  "verb": "rank",
+                  "arguments": {
+                    "rank_by": [
+                      "financingProvider"
+                    ],
+                    "window_end": "2022",
+                    "aggregation": "sum",
+                    "window_start": "2022"
+                  }
+                }
+              ],
+              "roles": [
+                {
+                  "count": 111,
+                  "column": "financingProvider",
+                  "sum_over": null
+                }
+              ],
+              "units": 1,
+              "ordinal": false,
+              "periods": {
+                "last": "2022",
+                "count": 1,
+                "first": "2022",
+                "complete_through": "2022"
+              },
+              "sum_all": "place_levels_mixed",
+              "version": 2,
+              "stat_vars": 1,
+              "summed_read": null,
+              "composed_unit": false,
+              "dimensionless": false,
+              "facets_uniform": true,
+              "additive_across_entities": true
+            },
+            "parameters": {
+              "unit": null,
+              "group_by": [
+                "financingProvider",
+                "time_period"
+              ],
+              "aggregation": "sum"
+            },
+            "period_cap": 100,
+            "stat_var_count": 1,
+            "content_version": "ocv_7a5b4634df766059cf3f9cd4ec65005d",
+            "dropped_key_count": 0,
+            "execution_identity": {
+              "engine_version": "0.9.2",
+              "frame_grammar_version": "1.3.0",
+              "reduction_policy_version": "0.3.0"
+            },
+            "ranked_before_limit": null,
+            "frame_content_version": "cv_98a446197cb1edaf99d838304b2af07e",
+            "right_dropped_key_count": 0
+          },
+          "rows": 111,
+          "role_keys": [
+            "financingProvider",
+            "financingProvider_party_class",
+            "financingProvider_party_kind",
+            "financingProvider_party_whole",
+            "financingProvider_type"
+          ],
+          "stat_var_count": 1,
+          "exclusions": [],
+          "time": {
+            "kind": "observation"
+          },
+          "execution_identity": {
+            "engine_version": "0.9.2",
+            "frame_grammar_version": "1.3.0",
+            "reduction_policy_version": "0.3.0"
+          },
+          "resolved_periods": [],
+          "derived_roots": [],
+          "stat_vars_summed": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets/analysis",
+        "json": {
+          "tree": {
+            "verb": "aggregate",
+            "arguments": {
+              "group_by": [
+                "time_period",
+                "origin"
+              ],
+              "aggregation": "sum"
+            },
+            "inputs": {
+              "data": {
+                "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                "content_version": "cv_5da0981e9a904c5c372b19a4cb5aa103",
+                "rendering": {
+                  "without_party_totals": true
+                }
+              }
+            }
+          },
+          "latest": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "abf26d04893b4b249b72de24003682c7"
+        },
+        "json": {
+          "status": "ready",
+          "ref": {
+            "members": [
+              {
+                "spec": {
+                  "recipe": {
+                    "replay_key": "rpk_b8f644eed45d7af99bc4ddb41cca8c1b",
+                    "normal_form_hash": "rnf_34a58809f55439eaa291c742358e4985"
+                  },
+                  "spec_id": "ops_d8d1e360638042a8d4224cd4c9026819"
+                },
+                "parts": [],
+                "roots": [
+                  {
+                    "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                    "rendering": {
+                      "bundle": false,
+                      "format": "parquet",
+                      "layout": "frame",
+                      "without_party_totals": true
+                    },
+                    "content_version": "cv_5da0981e9a904c5c372b19a4cb5aa103"
+                  }
+                ],
+                "artifact": {
+                  "digest": "sha256:698c5c03a9104232137fb1c734258a8fffb77358fb26ed63e8f48ae13e5db424",
+                  "rendering": {
+                    "bundle": false,
+                    "format": "parquet",
+                    "layout": "frame"
+                  }
+                },
+                "sentence": "Computed by DFO: aggregate.",
+                "output_digest": "out_ca2a070269f2bb26dc436473d3d2c27d",
+                "content_version": "ocv_2acc090c74ce2c2e439eca4a2926d21d",
+                "resolved_periods": [],
+                "execution_identity": "0.9.2|1.3.0|0.3.0"
+              }
+            ],
+            "format_version": 2
+          },
+          "frame_content_version": "cv_d7f8701a554715077fb83f892bdabe41",
+          "output_digest": "out_ca2a070269f2bb26dc436473d3d2c27d",
+          "summary": {
+            "rows": 96,
+            "time": {
+              "kind": "observation"
+            },
+            "verb": "aggregate",
+            "bounded": {
+              "warnings": [],
+              "entity_count": 96,
+              "period_label": null,
+              "resolved_unit": "CurrencyUSD",
+              "pooled_parties": [],
+              "group_summaries": [
+                {
+                  "value": 15029121.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "ChildrensInvestmentFundFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 125575055.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "EuropeanUnionInstitutions"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 100812689.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GatesFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 17081382.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "Gavi"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 230162811.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GlobalFund"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 26425628.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "IKEAFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 938795140.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 26954360.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalFundForAgriculturalDevelopment"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 100268479.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "MastercardFoundation"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 15242007.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/BEL"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 39419090.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/CAN"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 74954346.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/DEU"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 53542234.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/DNK"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 41989796.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/FRA"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 55388349.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/GBR"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 21501138.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/ITA"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 185715457.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/JPN"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 37053028.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/KOR"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 46947785.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/SWE"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 590766301.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                }
+              ],
+              "period_entities": [
+                [
+                  "2022",
+                  1
+                ]
+              ],
+              "facet_selections": [
+                {
+                  "ref": "provenance/ONEDAC2aBilateral",
+                  "axis": "provenance"
+                }
+              ],
+              "collapsed_periods": [
+                "2022"
+              ],
+              "present_cell_count": 96,
+              "skipped_cell_count": 0,
+              "expected_cell_count": 96,
+              "group_summary_count": 96,
+              "pooled_parties_count": 0,
+              "period_entities_count": 1,
+              "facet_selections_count": 1,
+              "collapsed_periods_count": 1,
+              "realised_coverage_fraction": 1.0
+            },
+            "derived": null,
+            "spec_id": "ops_d8d1e360638042a8d4224cd4c9026819",
+            "list_cap": 20,
+            "named_cap": 5,
+            "role_keys": [
+              "financingProvider",
+              "financingProvider_party_class",
+              "financingProvider_party_kind",
+              "financingProvider_party_whole",
+              "financingProvider_type"
+            ],
+            "exclusions": [],
+            "move_facts": {
+              "rows": 96,
+              "calls": [
+                {
+                  "code": null,
+                  "verb": "rank",
+                  "arguments": {
+                    "rank_by": [
+                      "financingProvider"
+                    ],
+                    "window_end": "2022",
+                    "aggregation": "sum",
+                    "window_start": "2022"
+                  }
+                }
+              ],
+              "roles": [
+                {
+                  "count": 96,
+                  "column": "financingProvider",
+                  "sum_over": null
+                }
+              ],
+              "units": 1,
+              "ordinal": false,
+              "periods": {
+                "last": "2022",
+                "count": 1,
+                "first": "2022",
+                "complete_through": "2022"
+              },
+              "sum_all": null,
+              "version": 2,
+              "stat_vars": 1,
+              "summed_read": null,
+              "composed_unit": false,
+              "dimensionless": false,
+              "facets_uniform": true,
+              "additive_across_entities": true
+            },
+            "parameters": {
+              "unit": null,
+              "group_by": [
+                "financingProvider",
+                "time_period"
+              ],
+              "aggregation": "sum"
+            },
+            "period_cap": 100,
+            "stat_var_count": 1,
+            "content_version": "ocv_2acc090c74ce2c2e439eca4a2926d21d",
+            "dropped_key_count": 0,
+            "execution_identity": {
+              "engine_version": "0.9.2",
+              "frame_grammar_version": "1.3.0",
+              "reduction_policy_version": "0.3.0"
+            },
+            "ranked_before_limit": null,
+            "frame_content_version": "cv_d7f8701a554715077fb83f892bdabe41",
+            "right_dropped_key_count": 0
+          },
+          "rows": 96,
+          "role_keys": [
+            "financingProvider",
+            "financingProvider_party_class",
+            "financingProvider_party_kind",
+            "financingProvider_party_whole",
+            "financingProvider_type"
+          ],
+          "stat_var_count": 1,
+          "exclusions": [],
+          "time": {
+            "kind": "observation"
+          },
+          "execution_identity": {
+            "engine_version": "0.9.2",
+            "frame_grammar_version": "1.3.0",
+            "reduction_policy_version": "0.3.0"
+          },
+          "resolved_periods": [],
+          "derived_roots": [],
+          "stat_vars_summed": [],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "analysis": {
+        "spec_id": "ops_7476b4055a33003974dd811cb09b15ac",
+        "content_version": "ocv_7a5b4634df766059cf3f9cd4ec65005d",
+        "rows": 111,
+        "stat_vars_summed": [],
+        "derived_roots": []
+      }
+    },
+    {
+      "analysis": {
+        "spec_id": "ops_d8d1e360638042a8d4224cd4c9026819",
+        "content_version": "ocv_2acc090c74ce2c2e439eca4a2926d21d",
+        "rows": 96,
+        "stat_vars_summed": [],
+        "derived_roots": []
+      }
+    }
+  ]
+}

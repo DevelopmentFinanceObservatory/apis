@@ -1,0 +1,1411 @@
+{
+  "format_version": 2,
+  "currency_prefixes": [
+    "",
+    "Currency"
+  ],
+  "currency_codes": [
+    "AED",
+    "AFN",
+    "ALL",
+    "AMD",
+    "ANG",
+    "AOA",
+    "ARS",
+    "AUD",
+    "AWG",
+    "AZN",
+    "BAM",
+    "BBD",
+    "BDT",
+    "BGN",
+    "BHD",
+    "BIF",
+    "BMD",
+    "BND",
+    "BOB",
+    "BOV",
+    "BRL",
+    "BSD",
+    "BTN",
+    "BWP",
+    "BYN",
+    "BZD",
+    "CAD",
+    "CDF",
+    "CHE",
+    "CHF",
+    "CHW",
+    "CLF",
+    "CLP",
+    "CNY",
+    "COP",
+    "COU",
+    "CRC",
+    "CUP",
+    "CVE",
+    "CZK",
+    "DJF",
+    "DKK",
+    "DOP",
+    "DZD",
+    "EGP",
+    "ERN",
+    "ETB",
+    "EUR",
+    "FJD",
+    "FKP",
+    "GBP",
+    "GEL",
+    "GHS",
+    "GIP",
+    "GMD",
+    "GNF",
+    "GTQ",
+    "GYD",
+    "HKD",
+    "HNL",
+    "HTG",
+    "HUF",
+    "IDR",
+    "ILS",
+    "INR",
+    "IQD",
+    "IRR",
+    "ISK",
+    "JMD",
+    "JOD",
+    "JPY",
+    "KES",
+    "KGS",
+    "KHR",
+    "KMF",
+    "KPW",
+    "KRW",
+    "KWD",
+    "KYD",
+    "KZT",
+    "LAK",
+    "LBP",
+    "LKR",
+    "LRD",
+    "LSL",
+    "LYD",
+    "MAD",
+    "MDL",
+    "MGA",
+    "MKD",
+    "MMK",
+    "MNT",
+    "MOP",
+    "MRU",
+    "MUR",
+    "MVR",
+    "MWK",
+    "MXN",
+    "MXV",
+    "MYR",
+    "MZN",
+    "NAD",
+    "NGN",
+    "NIO",
+    "NOK",
+    "NPR",
+    "NZD",
+    "OMR",
+    "PAB",
+    "PEN",
+    "PGK",
+    "PHP",
+    "PKR",
+    "PLN",
+    "PYG",
+    "QAR",
+    "RON",
+    "RSD",
+    "RUB",
+    "RWF",
+    "SAR",
+    "SBD",
+    "SCR",
+    "SDG",
+    "SEK",
+    "SGD",
+    "SHP",
+    "SLE",
+    "SOS",
+    "SRD",
+    "SSP",
+    "STN",
+    "SVC",
+    "SYP",
+    "SZL",
+    "THB",
+    "TJS",
+    "TMT",
+    "TND",
+    "TOP",
+    "TRY",
+    "TTD",
+    "TWD",
+    "TZS",
+    "UAH",
+    "UGX",
+    "USD",
+    "USN",
+    "UYI",
+    "UYU",
+    "UYW",
+    "UZS",
+    "VED",
+    "VES",
+    "VND",
+    "VUV",
+    "WST",
+    "XAD",
+    "XAF",
+    "XAG",
+    "XAU",
+    "XBA",
+    "XBB",
+    "XBC",
+    "XBD",
+    "XCD",
+    "XCG",
+    "XDR",
+    "XOF",
+    "XPD",
+    "XPF",
+    "XPT",
+    "XSU",
+    "XUA",
+    "YER",
+    "ZAR",
+    "ZMW",
+    "ZWG",
+    "ZWL"
+  ],
+  "currency_nouns": {
+    "AED": {
+      "plural": "UAE dirhams",
+      "singular": "UAE dirham"
+    },
+    "AFN": {
+      "plural": "Afghan afghanis",
+      "singular": "Afghan afghani"
+    },
+    "ALL": {
+      "plural": "Albanian leks",
+      "singular": "Albanian lek"
+    },
+    "AMD": {
+      "plural": "Armenian drams",
+      "singular": "Armenian dram"
+    },
+    "ANG": {
+      "plural": "Netherlands Antillean guilders",
+      "singular": "Netherlands Antillean guilder"
+    },
+    "AOA": {
+      "plural": "Angolan kwanzas",
+      "singular": "Angolan kwanza"
+    },
+    "ARS": {
+      "plural": "Argentine pesos",
+      "singular": "Argentine peso"
+    },
+    "AUD": {
+      "plural": "Australian dollars",
+      "singular": "Australian dollar"
+    },
+    "AWG": {
+      "plural": "Aruban florins",
+      "singular": "Aruban florin"
+    },
+    "AZN": {
+      "plural": "Azerbaijani manats",
+      "singular": "Azerbaijani manat"
+    },
+    "BAM": {
+      "plural": "Bosnia-Herzegovina convertible marks",
+      "singular": "Bosnia-Herzegovina convertible mark"
+    },
+    "BBD": {
+      "plural": "Barbadian dollars",
+      "singular": "Barbadian dollar"
+    },
+    "BDT": {
+      "plural": "Bangladeshi taka",
+      "singular": "Bangladeshi taka"
+    },
+    "BGN": {
+      "plural": "Bulgarian leva",
+      "singular": "Bulgarian lev"
+    },
+    "BHD": {
+      "plural": "Bahraini dinars",
+      "singular": "Bahraini dinar"
+    },
+    "BIF": {
+      "plural": "Burundian francs",
+      "singular": "Burundian franc"
+    },
+    "BMD": {
+      "plural": "Bermudian dollars",
+      "singular": "Bermudian dollar"
+    },
+    "BND": {
+      "plural": "Brunei dollars",
+      "singular": "Brunei dollar"
+    },
+    "BOB": {
+      "plural": "Bolivian bolivianos",
+      "singular": "Bolivian boliviano"
+    },
+    "BRL": {
+      "plural": "Brazilian reais",
+      "singular": "Brazilian real"
+    },
+    "BSD": {
+      "plural": "Bahamian dollars",
+      "singular": "Bahamian dollar"
+    },
+    "BTN": {
+      "plural": "Bhutanese ngultrums",
+      "singular": "Bhutanese ngultrum"
+    },
+    "BWP": {
+      "plural": "Botswana pula",
+      "singular": "Botswana pula"
+    },
+    "BYN": {
+      "plural": "Belarusian rubles",
+      "singular": "Belarusian ruble"
+    },
+    "BZD": {
+      "plural": "Belize dollars",
+      "singular": "Belize dollar"
+    },
+    "CAD": {
+      "plural": "Canadian dollars",
+      "singular": "Canadian dollar"
+    },
+    "CDF": {
+      "plural": "Congolese francs",
+      "singular": "Congolese franc"
+    },
+    "CHF": {
+      "plural": "Swiss francs",
+      "singular": "Swiss franc"
+    },
+    "CLP": {
+      "plural": "Chilean pesos",
+      "singular": "Chilean peso"
+    },
+    "CNY": {
+      "plural": "Chinese yuan",
+      "singular": "Chinese yuan"
+    },
+    "COP": {
+      "plural": "Colombian pesos",
+      "singular": "Colombian peso"
+    },
+    "CRC": {
+      "plural": "Costa Rican colones",
+      "singular": "Costa Rican colón"
+    },
+    "CUP": {
+      "plural": "Cuban pesos",
+      "singular": "Cuban peso"
+    },
+    "CVE": {
+      "plural": "Cape Verdean escudos",
+      "singular": "Cape Verdean escudo"
+    },
+    "CZK": {
+      "plural": "Czech korunas",
+      "singular": "Czech koruna"
+    },
+    "DJF": {
+      "plural": "Djiboutian francs",
+      "singular": "Djiboutian franc"
+    },
+    "DKK": {
+      "plural": "Danish kroner",
+      "singular": "Danish krone"
+    },
+    "DOP": {
+      "plural": "Dominican pesos",
+      "singular": "Dominican peso"
+    },
+    "DZD": {
+      "plural": "Algerian dinars",
+      "singular": "Algerian dinar"
+    },
+    "EGP": {
+      "plural": "Egyptian pounds",
+      "singular": "Egyptian pound"
+    },
+    "ERN": {
+      "plural": "Eritrean nakfas",
+      "singular": "Eritrean nakfa"
+    },
+    "ETB": {
+      "plural": "Ethiopian birr",
+      "singular": "Ethiopian birr"
+    },
+    "EUR": {
+      "plural": "euros",
+      "singular": "euro"
+    },
+    "FJD": {
+      "plural": "Fijian dollars",
+      "singular": "Fijian dollar"
+    },
+    "FKP": {
+      "plural": "Falkland Islands pounds",
+      "singular": "Falkland Islands pound"
+    },
+    "GBP": {
+      "plural": "British pounds",
+      "singular": "British pound"
+    },
+    "GEL": {
+      "plural": "Georgian lari",
+      "singular": "Georgian lari"
+    },
+    "GHS": {
+      "plural": "Ghanaian cedis",
+      "singular": "Ghanaian cedi"
+    },
+    "GIP": {
+      "plural": "Gibraltar pounds",
+      "singular": "Gibraltar pound"
+    },
+    "GMD": {
+      "plural": "Gambian dalasis",
+      "singular": "Gambian dalasi"
+    },
+    "GNF": {
+      "plural": "Guinean francs",
+      "singular": "Guinean franc"
+    },
+    "GTQ": {
+      "plural": "Guatemalan quetzales",
+      "singular": "Guatemalan quetzal"
+    },
+    "GYD": {
+      "plural": "Guyanese dollars",
+      "singular": "Guyanese dollar"
+    },
+    "HKD": {
+      "plural": "Hong Kong dollars",
+      "singular": "Hong Kong dollar"
+    },
+    "HNL": {
+      "plural": "Honduran lempiras",
+      "singular": "Honduran lempira"
+    },
+    "HTG": {
+      "plural": "Haitian gourdes",
+      "singular": "Haitian gourde"
+    },
+    "HUF": {
+      "plural": "Hungarian forints",
+      "singular": "Hungarian forint"
+    },
+    "IDR": {
+      "plural": "Indonesian rupiahs",
+      "singular": "Indonesian rupiah"
+    },
+    "ILS": {
+      "plural": "Israeli new shekels",
+      "singular": "Israeli new shekel"
+    },
+    "INR": {
+      "plural": "Indian rupees",
+      "singular": "Indian rupee"
+    },
+    "IQD": {
+      "plural": "Iraqi dinars",
+      "singular": "Iraqi dinar"
+    },
+    "IRR": {
+      "plural": "Iranian rials",
+      "singular": "Iranian rial"
+    },
+    "ISK": {
+      "plural": "Icelandic krónur",
+      "singular": "Icelandic króna"
+    },
+    "JMD": {
+      "plural": "Jamaican dollars",
+      "singular": "Jamaican dollar"
+    },
+    "JOD": {
+      "plural": "Jordanian dinars",
+      "singular": "Jordanian dinar"
+    },
+    "JPY": {
+      "plural": "Japanese yen",
+      "singular": "Japanese yen"
+    },
+    "KES": {
+      "plural": "Kenyan shillings",
+      "singular": "Kenyan shilling"
+    },
+    "KGS": {
+      "plural": "Kyrgyz soms",
+      "singular": "Kyrgyz som"
+    },
+    "KHR": {
+      "plural": "Cambodian riels",
+      "singular": "Cambodian riel"
+    },
+    "KMF": {
+      "plural": "Comorian francs",
+      "singular": "Comorian franc"
+    },
+    "KPW": {
+      "plural": "North Korean won",
+      "singular": "North Korean won"
+    },
+    "KRW": {
+      "plural": "South Korean won",
+      "singular": "South Korean won"
+    },
+    "KWD": {
+      "plural": "Kuwaiti dinars",
+      "singular": "Kuwaiti dinar"
+    },
+    "KYD": {
+      "plural": "Cayman Islands dollars",
+      "singular": "Cayman Islands dollar"
+    },
+    "KZT": {
+      "plural": "Kazakh tenge",
+      "singular": "Kazakh tenge"
+    },
+    "LAK": {
+      "plural": "Lao kip",
+      "singular": "Lao kip"
+    },
+    "LBP": {
+      "plural": "Lebanese pounds",
+      "singular": "Lebanese pound"
+    },
+    "LKR": {
+      "plural": "Sri Lankan rupees",
+      "singular": "Sri Lankan rupee"
+    },
+    "LRD": {
+      "plural": "Liberian dollars",
+      "singular": "Liberian dollar"
+    },
+    "LSL": {
+      "plural": "Lesotho maloti",
+      "singular": "Lesotho loti"
+    },
+    "LYD": {
+      "plural": "Libyan dinars",
+      "singular": "Libyan dinar"
+    },
+    "MAD": {
+      "plural": "Moroccan dirhams",
+      "singular": "Moroccan dirham"
+    },
+    "MDL": {
+      "plural": "Moldovan lei",
+      "singular": "Moldovan leu"
+    },
+    "MGA": {
+      "plural": "Malagasy ariary",
+      "singular": "Malagasy ariary"
+    },
+    "MKD": {
+      "plural": "Macedonian denars",
+      "singular": "Macedonian denar"
+    },
+    "MMK": {
+      "plural": "Myanmar kyats",
+      "singular": "Myanmar kyat"
+    },
+    "MNT": {
+      "plural": "Mongolian tugriks",
+      "singular": "Mongolian tugrik"
+    },
+    "MOP": {
+      "plural": "Macanese patacas",
+      "singular": "Macanese pataca"
+    },
+    "MRU": {
+      "plural": "Mauritanian ouguiyas",
+      "singular": "Mauritanian ouguiya"
+    },
+    "MUR": {
+      "plural": "Mauritian rupees",
+      "singular": "Mauritian rupee"
+    },
+    "MVR": {
+      "plural": "Maldivian rufiyaa",
+      "singular": "Maldivian rufiyaa"
+    },
+    "MWK": {
+      "plural": "Malawian kwachas",
+      "singular": "Malawian kwacha"
+    },
+    "MXN": {
+      "plural": "Mexican pesos",
+      "singular": "Mexican peso"
+    },
+    "MYR": {
+      "plural": "Malaysian ringgits",
+      "singular": "Malaysian ringgit"
+    },
+    "MZN": {
+      "plural": "Mozambican meticais",
+      "singular": "Mozambican metical"
+    },
+    "NAD": {
+      "plural": "Namibian dollars",
+      "singular": "Namibian dollar"
+    },
+    "NGN": {
+      "plural": "Nigerian naira",
+      "singular": "Nigerian naira"
+    },
+    "NIO": {
+      "plural": "Nicaraguan córdobas",
+      "singular": "Nicaraguan córdoba"
+    },
+    "NOK": {
+      "plural": "Norwegian kroner",
+      "singular": "Norwegian krone"
+    },
+    "NPR": {
+      "plural": "Nepalese rupees",
+      "singular": "Nepalese rupee"
+    },
+    "NZD": {
+      "plural": "New Zealand dollars",
+      "singular": "New Zealand dollar"
+    },
+    "OMR": {
+      "plural": "Omani rials",
+      "singular": "Omani rial"
+    },
+    "PAB": {
+      "plural": "Panamanian balboas",
+      "singular": "Panamanian balboa"
+    },
+    "PEN": {
+      "plural": "Peruvian soles",
+      "singular": "Peruvian sol"
+    },
+    "PGK": {
+      "plural": "Papua New Guinean kina",
+      "singular": "Papua New Guinean kina"
+    },
+    "PHP": {
+      "plural": "Philippine pesos",
+      "singular": "Philippine peso"
+    },
+    "PKR": {
+      "plural": "Pakistani rupees",
+      "singular": "Pakistani rupee"
+    },
+    "PLN": {
+      "plural": "Polish zlotys",
+      "singular": "Polish zloty"
+    },
+    "PYG": {
+      "plural": "Paraguayan guaranís",
+      "singular": "Paraguayan guaraní"
+    },
+    "QAR": {
+      "plural": "Qatari riyals",
+      "singular": "Qatari riyal"
+    },
+    "RON": {
+      "plural": "Romanian lei",
+      "singular": "Romanian leu"
+    },
+    "RSD": {
+      "plural": "Serbian dinars",
+      "singular": "Serbian dinar"
+    },
+    "RUB": {
+      "plural": "Russian rubles",
+      "singular": "Russian ruble"
+    },
+    "RWF": {
+      "plural": "Rwandan francs",
+      "singular": "Rwandan franc"
+    },
+    "SAR": {
+      "plural": "Saudi riyals",
+      "singular": "Saudi riyal"
+    },
+    "SBD": {
+      "plural": "Solomon Islands dollars",
+      "singular": "Solomon Islands dollar"
+    },
+    "SCR": {
+      "plural": "Seychellois rupees",
+      "singular": "Seychellois rupee"
+    },
+    "SDG": {
+      "plural": "Sudanese pounds",
+      "singular": "Sudanese pound"
+    },
+    "SEK": {
+      "plural": "Swedish kronor",
+      "singular": "Swedish krona"
+    },
+    "SGD": {
+      "plural": "Singapore dollars",
+      "singular": "Singapore dollar"
+    },
+    "SHP": {
+      "plural": "Saint Helena pounds",
+      "singular": "Saint Helena pound"
+    },
+    "SLE": {
+      "plural": "Sierra Leonean leones",
+      "singular": "Sierra Leonean leone"
+    },
+    "SOS": {
+      "plural": "Somali shillings",
+      "singular": "Somali shilling"
+    },
+    "SRD": {
+      "plural": "Surinamese dollars",
+      "singular": "Surinamese dollar"
+    },
+    "SSP": {
+      "plural": "South Sudanese pounds",
+      "singular": "South Sudanese pound"
+    },
+    "STN": {
+      "plural": "São Tomé and Príncipe dobras",
+      "singular": "São Tomé and Príncipe dobra"
+    },
+    "SVC": {
+      "plural": "Salvadoran colones",
+      "singular": "Salvadoran colón"
+    },
+    "SYP": {
+      "plural": "Syrian pounds",
+      "singular": "Syrian pound"
+    },
+    "SZL": {
+      "plural": "Swazi emalangeni",
+      "singular": "Swazi lilangeni"
+    },
+    "THB": {
+      "plural": "Thai baht",
+      "singular": "Thai baht"
+    },
+    "TJS": {
+      "plural": "Tajikistani somonis",
+      "singular": "Tajikistani somoni"
+    },
+    "TMT": {
+      "plural": "Turkmenistani manat",
+      "singular": "Turkmenistani manat"
+    },
+    "TND": {
+      "plural": "Tunisian dinars",
+      "singular": "Tunisian dinar"
+    },
+    "TOP": {
+      "plural": "Tongan paʻanga",
+      "singular": "Tongan paʻanga"
+    },
+    "TRY": {
+      "plural": "Turkish lira",
+      "singular": "Turkish lira"
+    },
+    "TTD": {
+      "plural": "Trinidad and Tobago dollars",
+      "singular": "Trinidad and Tobago dollar"
+    },
+    "TWD": {
+      "plural": "New Taiwan dollars",
+      "singular": "New Taiwan dollar"
+    },
+    "TZS": {
+      "plural": "Tanzanian shillings",
+      "singular": "Tanzanian shilling"
+    },
+    "UAH": {
+      "plural": "Ukrainian hryvnias",
+      "singular": "Ukrainian hryvnia"
+    },
+    "UGX": {
+      "plural": "Ugandan shillings",
+      "singular": "Ugandan shilling"
+    },
+    "USD": {
+      "plural": "US dollars",
+      "singular": "US dollar"
+    },
+    "UYU": {
+      "plural": "Uruguayan pesos",
+      "singular": "Uruguayan peso"
+    },
+    "UZS": {
+      "plural": "Uzbekistani soms",
+      "singular": "Uzbekistani som"
+    },
+    "VES": {
+      "plural": "Venezuelan bolívares",
+      "singular": "Venezuelan bolívar"
+    },
+    "VND": {
+      "plural": "Vietnamese dong",
+      "singular": "Vietnamese dong"
+    },
+    "VUV": {
+      "plural": "Vanuatu vatu",
+      "singular": "Vanuatu vatu"
+    },
+    "WST": {
+      "plural": "Samoan tala",
+      "singular": "Samoan tala"
+    },
+    "XAF": {
+      "plural": "Central African CFA francs",
+      "singular": "Central African CFA franc"
+    },
+    "XCD": {
+      "plural": "East Caribbean dollars",
+      "singular": "East Caribbean dollar"
+    },
+    "XOF": {
+      "plural": "West African CFA francs",
+      "singular": "West African CFA franc"
+    },
+    "XPF": {
+      "plural": "CFP francs",
+      "singular": "CFP franc"
+    },
+    "YER": {
+      "plural": "Yemeni rials",
+      "singular": "Yemeni rial"
+    },
+    "ZAR": {
+      "plural": "South African rand",
+      "singular": "South African rand"
+    },
+    "ZMW": {
+      "plural": "Zambian kwachas",
+      "singular": "Zambian kwacha"
+    },
+    "ZWL": {
+      "plural": "Zimbabwean dollars",
+      "singular": "Zimbabwean dollar"
+    }
+  },
+  "units": [
+    {
+      "ref": "CanadianDollar",
+      "kind": "money",
+      "currency": "CAD",
+      "prices": null,
+      "evidence": "Base Data Commons twin of CurrencyCAD; the ref does not state prices."
+    },
+    {
+      "ref": "ChainedUSDollarBaseYr2012",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "constant",
+      "base_year": 2012,
+      "chained": true,
+      "evidence": "Chained US dollars with base year 2012: chain-linking and the base year are both stated in the ref."
+    },
+    {
+      "ref": "ChainedUSDollarBaseYr2017",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "constant",
+      "base_year": 2017,
+      "chained": true,
+      "evidence": "Chained US dollars with base year 2017: chain-linking and the base year are both stated in the ref."
+    },
+    {
+      "ref": "ConstantPriceUSDollar2015",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "constant",
+      "base_year": 2015,
+      "chained": false,
+      "evidence": "Constant 2015 US dollars, stated in the ref."
+    },
+    {
+      "ref": "Euro",
+      "kind": "money",
+      "currency": "EUR",
+      "prices": null,
+      "evidence": "Base Data Commons twin of CurrencyEUR; the ref does not state prices."
+    },
+    {
+      "ref": "IndianRupee",
+      "kind": "money",
+      "currency": "INR",
+      "prices": null,
+      "evidence": "Base Data Commons twin of CurrencyINR; the ref does not state prices."
+    },
+    {
+      "ref": "Per100000Females",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "females",
+      "evidence": "Graph label 'Per 100k females', on series such as Count_Death_IntentionalSelfHarm_Female_AsFractionOf_Count_Person_Female."
+    },
+    {
+      "ref": "Per100000Males",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "males",
+      "evidence": "Graph label 'Per 100k males', on series such as Count_CriminalActivities_MurderAndNonNegligentManslaughter_Male_AsFractionOf_Count_Person_Male."
+    },
+    {
+      "ref": "Per100000Persons",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "Graph label 'Per 100k people', on series such as Count_Death_IntentionalSelfHarm_AsFractionOf_Count_Person."
+    },
+    {
+      "ref": "Per1000FemaleLiveBirths",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "female live births",
+      "evidence": "Graph label 'Per 1000 female live births', on series such as Count_Death_0Years_Female_AsFractionOf_Count_BirthEvent_LiveBirth_Female."
+    },
+    {
+      "ref": "Per1000LiveBirths",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "live births",
+      "evidence": "Graph label 'Per 1000 live births', on series such as Count_Death_0Years_AsFractionOf_Count_BirthEvent_LiveBirth."
+    },
+    {
+      "ref": "Per1000MaleLiveBirths",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "male live births",
+      "evidence": "Graph label 'Per 1000 male live births', on series such as Count_Death_0Years_Male_AsFractionOf_Count_BirthEvent_LiveBirth_Male."
+    },
+    {
+      "ref": "Per1000Persons",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people",
+      "evidence": "Graph label 'Per 1000 people', on series such as Count_BirthEvent_LiveBirth_AsFractionOf_Count_Person."
+    },
+    {
+      "ref": "Per100Persons",
+      "kind": "rate",
+      "count_base": 100,
+      "counted": "people",
+      "evidence": "Graph label 'Per 100 Persons', on series such as Count_Person_COVID19."
+    },
+    {
+      "ref": "Percent",
+      "kind": "percent",
+      "evidence": "Per cent of the denominator the variable names."
+    },
+    {
+      "ref": "RelativeChange",
+      "kind": "relative_change",
+      "evidence": "A change as a fraction of the window's start value, so a stored 0.05 is a rise of 5 per cent. No graph node."
+    },
+    {
+      "ref": "SDG_CON_USD",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "constant",
+      "base_year": null,
+      "chained": false,
+      "evidence": "SDG unit: constant US dollars; the ref states no base year."
+    },
+    {
+      "ref": "SDG_CU_USD",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "current",
+      "base_year": null,
+      "chained": false,
+      "evidence": "SDG unit: current US dollars."
+    },
+    {
+      "ref": "SDG_NUMBER",
+      "kind": "count",
+      "evidence": "SDG unit: a number of things."
+    },
+    {
+      "ref": "SDG_PERCENT",
+      "kind": "percent",
+      "evidence": "SDG unit: per cent."
+    },
+    {
+      "ref": "SDG_PER_1000000_POP",
+      "kind": "rate",
+      "count_base": 1000000,
+      "counted": "people",
+      "evidence": "Graph label 'Per million population', on series such as sdg/GB_POP_SCIERD."
+    },
+    {
+      "ref": "SDG_PER_100000_EMP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "employees",
+      "evidence": "Graph label 'Per 100,000 employees', on series such as sdg/SL_EMP_FTLINJUR."
+    },
+    {
+      "ref": "SDG_PER_100000_LIVE_BIRTHS",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "live births",
+      "evidence": "Graph label 'Per 100,000 live births', on series such as sdg/SH_STA_MORT.SEX--F."
+    },
+    {
+      "ref": "SDG_PER_100000_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "Graph label 'Per 100,000 population', on series such as sdg/SM_POP_REFG_OR."
+    },
+    {
+      "ref": "SDG_PER_10000_POP",
+      "kind": "rate",
+      "count_base": 10000,
+      "counted": "people",
+      "evidence": "Graph label 'Per 10,000 population', on series such as sdg/SH_MED_DEN.OCCUPATION--ISCO08_2261."
+    },
+    {
+      "ref": "SDG_PER_1000_LIVE_BIRTHS",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "live births",
+      "evidence": "Graph label 'Per 1,000 live births', on series such as sdg/SH_DYN_IMRT.AGE--Y0__SEX--F."
+    },
+    {
+      "ref": "SDG_PER_1000_POP",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people",
+      "evidence": "Graph label 'Per 1,000 population', on series such as sdg/SP_DYN_ADKL.AGE--Y10T14__SEX--F."
+    },
+    {
+      "ref": "SDG_PER_1000_UNINFECTED_POP",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "uninfected people",
+      "evidence": "Graph label 'Per 1,000 uninfected population', on series such as sdg/SH_HIV_INCD.SEX--F."
+    },
+    {
+      "ref": "USDollar",
+      "kind": "money",
+      "currency": "USD",
+      "prices": null,
+      "evidence": "Base Data Commons twin of CurrencyUSD; the ref does not state prices."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_BIRTHS",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_CASES",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_DALY",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_DEATHS",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_INFECTIONS",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_PERSONS",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_PERSONS_CHILD",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_PERSONS_F",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_PERSONS_PRISONER",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_STILLBIRTHS",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_WORKPLACES",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_YLD",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-COUNT_YLL",
+      "kind": "count",
+      "evidence": "UN count unit; what is counted is on the variable."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-CR_EUR",
+      "kind": "money",
+      "currency": "EUR",
+      "prices": null,
+      "evidence": "UN unit in euros; the ref does not state prices."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-CR_USD",
+      "kind": "money",
+      "currency": "USD",
+      "prices": null,
+      "evidence": "UN unit 'United States dollars'; the ref does not state prices. Its pair CR_USD_K is constant, so current is an inference and stays unstated."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-CR_USD_K",
+      "kind": "money",
+      "currency": "USD",
+      "prices": "constant",
+      "base_year": null,
+      "chained": false,
+      "evidence": "UN unit 'United States dollars at constant prices'; _K marks constant prices, and neither ref nor label states the base year."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATE_DEATH_PER_100000_COUNT",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": null,
+      "evidence": "UN label 'Death rate per 100,000', on series such as undata/who/AIR_DEATH_R_AS.AIR_POL_TYPE--HH__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATE_DEATH_PER_1000_COUNT",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": null,
+      "evidence": "UN label 'Death rate per 1,000', on series such as undata/who/LT_NMX.AGE--Y45T49__SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATE_MORTALITY_PER_100000_COUNT",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": null,
+      "evidence": "UN label 'Mortality rate per 100,000', on series such as undata/undphdro/GII_mmr.SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATE_MORTALITY_PER_1000_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "live births",
+      "evidence": "UN label 'Mortality rate per 1,000 live births', on series such as undata/who/MORT_U5_CAUSE_RATE.AGE--Y0T4__GHE_CAUSE--PRETERM_LBW."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATE_MORTALITY_PER_1000_COUNT_POP_AGECOHORT",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people in the age cohort",
+      "evidence": "UN label 'Mortality rate per 1,000 age-specific cohort', on series such as undata/who/MORT_CHILD_ADO_RATE.AGE--Y15T19__SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_BIRTHS_PER_1000_COUNT_POP_F",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "women",
+      "evidence": "UN label 'Births per 1,000 women', on series such as undata/undphdro/GII_abr.AGE--Y15T19__SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_BIRTHS_PER_1000_COUNT_POP_F_Y15T19",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "women aged 15-19 years",
+      "evidence": "UN label 'Births per 1,000 women aged 15-19 years', on series such as undata/who/FERT_ADO.AGE--Y15T19__EDUCATION_LEVEL--AGG_1__SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_CASES_PER_100000_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "live births",
+      "evidence": "UN label 'Cases per 100,000 live births', on series such as undata/who/CSYPH_RATE."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_CASES_PER_COUNT_1000000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 1000000,
+      "counted": "people",
+      "evidence": "UN label 'Cases per million persons', on series such as undata/who/NTD_CASE_R.NTD_DISEASE--LEPROSY."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_CASES_PER_COUNT_1000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people",
+      "evidence": "UN label 'Cases per 1,000 persons', on series such as undata/who/MAL_EST_INCID."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DALY_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'DALYs per 100,000 persons', on series such as undata/who/AIR_DALY_R_AS.AIR_POL_TYPE--HH__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_100000_COUNT_BIRTHS",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "births",
+      "evidence": "UN label 'Deaths per 100,000 births', on series such as undata/unicef/MNCH_MMR.SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_100000_COUNT_PERSONS_INCARCERATED",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "incarcerated people",
+      "evidence": "UN label 'Number of deaths per 100,000 incarcerated persons', on series such as undata/who/PRISON_DEATH_RATE.GHE_CAUSE--COVID19."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'Deaths per 100,000 persons', on series such as undata/who/AIR_DEATH_R.AIR_POL_TYPE--HH__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "live births",
+      "evidence": "UN label 'Deaths per 1,000 live births', on series such as undata/unicef/CME_MR.AGE--M0."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people",
+      "evidence": "UN label 'Deaths per 1,000 persons', on series such as undata/unaids/AIDS_MORT.SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_M1",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "children aged 1 month",
+      "evidence": "UN label 'Deaths per 1,000 children aged 1 month', on series such as undata/unicef/CME_MR.AGE--M1T59."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_Y1",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "children aged 1",
+      "evidence": "UN label 'Deaths per 1,000 children aged 1', on series such as undata/unicef/CME_MR.AGE--Y1T4__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_Y10",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "children aged 10",
+      "evidence": "UN label 'Deaths per 1,000 children aged 10', on series such as undata/unicef/CME_MR.AGE--Y10T19."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_Y15",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "youths aged 15",
+      "evidence": "UN label 'Deaths per 1,000 youths aged 15', on series such as undata/unicef/CME_MR.AGE--Y15T19."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_Y20",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people aged 20",
+      "evidence": "UN label 'Deaths per 1,000 children aged 20', on series such as undata/unicef/CME_MR.AGE--Y20T24__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_POP_Y5",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "children aged 5",
+      "evidence": "UN label 'Deaths per 1,000 children aged 5', on series such as undata/unicef/CME_MR.AGE--Y5T9__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_FTE_PER_1000_COUNT_PERSONS_PRISONER",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "prisoners",
+      "evidence": "UN label 'Number of full-time-equivalent staff per 1,000 prisoners', on series such as undata/who/PRISON_HWF_RATIO.HWF_TYPE--MED_DOCTOR."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_M_PER_100_COUNT_F",
+      "kind": "rate",
+      "count_base": 100,
+      "counted": "females",
+      "evidence": "UN label 'Males per 100 females', on series such as undata/unfpa/SEX_RATIO_CHILD.NATIVITY--NATIVE_BORN."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_NEWCASES_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'New cases per 100,000 persons', on series such as undata/who/ORAL_CANCER_INC_R.SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_NEWCASES_PER_1000_COUNT_POP_UNINFECTED",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "uninfected people",
+      "evidence": "UN label 'New cases per 1,000 uninfected persons', on series such as undata/unaids/HIV_INC.SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PERSONS_PRISONER_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'Prisoners per 100,000 persons', on series such as undata/who/PRISON_POP_R."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 1000000,
+      "counted": "people",
+      "evidence": "UN label 'Count per million persons', on series such as undata/sdg/GB_POP_SCIERD."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_100000_COUNT_EMPLOYEES",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "employees",
+      "evidence": "UN label 'Count per 100,000 employees', on series such as undata/sdg/SL_EMP_INJUR.AGE--Y_GE15."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_100000_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "live births",
+      "evidence": "UN label 'Count per 100,000 live births', on series such as undata/sdg/SH_STA_MORT.SEX--F."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'Count per 100,000 persons', on series such as undata/sdg/FB_ATM_TOTL.AGE--Y_GE15."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_10000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 10000,
+      "counted": "people",
+      "evidence": "UN label 'Count per 10,000 persons', on series such as undata/sdg/SH_MED_DEN.OCCUPATION--ISCO08_2262."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": null,
+      "evidence": "UN label 'Count per 1,000', on series such as undata/unicef/MG_RFGS_CNTRY_ASYLM_PER1000."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "live births",
+      "evidence": "UN label 'Count per 1,000 live births', on series such as undata/sdg/SH_DYN_MORT.AGE--Y0T4__SEX--M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "people",
+      "evidence": "UN label 'Count per 1,000 persons', on series such as undata/sdg/SH_STA_MALR."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_POP_F_Y15T49",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "women aged 15-49 years",
+      "evidence": "UN label 'Count per 1,000 women aged 15-49 years', on series such as undata/who/ABORTION_RATE."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_1000_COUNT_POP_UNINFECTED",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "uninfected people",
+      "evidence": "UN label 'Count per 1,000 uninfected population', on series such as undata/sdg/SH_HIV_INCD."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_100_COUNT_LIVEBIRTHS",
+      "kind": "rate",
+      "count_base": 100,
+      "counted": "live births",
+      "evidence": "UN label 'Count per 100 live births', on series such as undata/who/PRETERMBIRTH_R."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_100_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100,
+      "counted": "people",
+      "evidence": "UN label 'Count per 100 persons', on series such as undata/itu/I992B.INTERNET_SPEED--MBPS2T10."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_PER_5000000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 5000000,
+      "counted": "people",
+      "evidence": "UN label 'Count per 5 million persons', on series such as undata/who/TB_LAB_CUL_5M."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_STILLBIRTHS_PER_1000_COUNT_BIRTHS",
+      "kind": "rate",
+      "count_base": 1000,
+      "counted": "total births",
+      "evidence": "UN label 'Stillbirths per 1,000 total births', on series such as undata/unicef/CME_SBR."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_YLD_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'YLDs per 100,000 persons', on series such as undata/who/FB_YLD_RATE.AGE--Y_GE5__FB_HAZARD--FBH_II_B_3."
+    },
+    {
+      "ref": "undata/UNIT_MEASURE-RATIO_COUNT_YLL_PER_100000_COUNT_POP",
+      "kind": "rate",
+      "count_base": 100000,
+      "counted": "people",
+      "evidence": "UN label 'YLLs per 100,000 persons', on series such as undata/who/GHE_YLL_RATE.AGE--Y60T69__GHE_CAUSE--GHE2019_II__SEX--F."
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "id": "steps-undeclared-totals-without-unranked-members-rejected",
+  "description": "A rank's party_total entry stating undeclared_totals without unranked_members is rejected by the schema, since a producer states both counts or neither.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "retrieve",
+      "input": {
+        "id": "spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
+        "content_version": "cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "label": "Gross ODA disbursements"
+      },
+      "options": {}
+    },
+    {
+      "id": "s2",
+      "op": "rank",
+      "input": "s1",
+      "policy": "rank_what_is_present",
+      "params": {
+        "rank_by": [
+          "financingProvider"
+        ],
+        "limit": 2,
+        "order": "descending"
+      },
+      "kept": {
+        "entities": 2
+      },
+      "left_out": [
+        {
+          "reason": "party_total",
+          "count": 2,
+          "of": "pooled_entities",
+          "role": "financingProvider",
+          "undeclared_totals": 1
+        }
+      ],
+      "entity_coverage": [
+        {
+          "entity": {
+            "ref": "country/GBR",
+            "label": "United Kingdom"
+          },
+          "periods": 15,
+          "of": 15
+        },
+        {
+          "entity": {
+            "ref": "country/FRA",
+            "label": "France"
+          },
+          "periods": 15,
+          "of": 15
+        }
+      ],
+      "unit": {
+        "ref": "USDollar",
+        "label": "US dollars"
+      }
+    }
+  ],
+  "error": {
+    "by": "schema"
+  }
+}

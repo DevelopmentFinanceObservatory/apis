@@ -58,6 +58,12 @@ on:
       - .github/workflows/sdmx-live.yml
       - pyproject.toml
       - uv.lock
+      - packages/spec-kit/**
+      - packages/frame-grammar/**
+      - packages/descriptions/**
+      - packages/provenance-docs/**
+      - packages/client-contract/**
+      - packages/dfo-spec-kit-components/**
   schedule:
     # 06:17 UTC, weekdays. GitHub cron is always UTC and never shifts for DST,
     # and a scheduled run can be delayed or dropped under load, so this bounds

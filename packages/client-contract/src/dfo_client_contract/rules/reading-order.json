@@ -1,0 +1,1618 @@
+{
+  "format_version": 1,
+  "rule": "reading-order",
+  "reading_columns": [
+    [
+      "time_period"
+    ],
+    [
+      "financingProvider_label",
+      "financingProvider",
+      "financingExtender_label",
+      "financingExtender"
+    ],
+    [
+      "financingRecipient_label",
+      "financingRecipient"
+    ],
+    [
+      "observationAbout_label",
+      "observationAbout"
+    ],
+    [
+      "crsPurpose_label",
+      "stat_var_crsPurpose"
+    ],
+    [
+      "value"
+    ],
+    [
+      "unit_label",
+      "unit"
+    ],
+    [
+      "crsTypeOfFlow_label",
+      "stat_var_crsTypeOfFlow",
+      "dac2aAidType_label",
+      "stat_var_dac2aAidType"
+    ],
+    [
+      "provenance_label",
+      "provenance"
+    ]
+  ],
+  "vectors": [
+    {
+      "name": "varying-column-follows-reading-columns",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingRecipient",
+            "financingRecipient_label",
+            "crsCooperationModality",
+            "crsCooperationModality_label",
+            "crsPurpose",
+            "crsPurpose_label",
+            "crsTypeOfFlow",
+            "crsTypeOfFlow_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "A02",
+              "Sector budget support",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2021,
+              5.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ],
+            [
+              "dc/sv/oda_health_loan",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "C01",
+              "Project-type interventions",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2020,
+              7.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ],
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "A02",
+              "Sector budget support",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2020,
+              4.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ],
+            [
+              "dc/sv/oda_health_loan",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "C01",
+              "Project-type interventions",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2021,
+              8.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingProvider_label",
+        "financingRecipient_label",
+        "crsPurpose_label",
+        "value",
+        "unit_label",
+        "crsTypeOfFlow_label",
+        "provenance_label",
+        "crsCooperationModality",
+        "crsCooperationModality_label",
+        "financingProvider",
+        "financingRecipient",
+        "crsPurpose",
+        "crsTypeOfFlow",
+        "unit",
+        "currency",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2020,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          4.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "A02",
+          "Sector budget support",
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USDollar",
+          "USD",
+          "provenance/CRS",
+          "dc/sv/oda_health_grant"
+        ],
+        [
+          2021,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          5.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "A02",
+          "Sector budget support",
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USDollar",
+          "USD",
+          "provenance/CRS",
+          "dc/sv/oda_health_grant"
+        ],
+        [
+          2020,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          7.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "C01",
+          "Project-type interventions",
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USDollar",
+          "USD",
+          "provenance/CRS",
+          "dc/sv/oda_health_loan"
+        ],
+        [
+          2021,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          8.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "C01",
+          "Project-type interventions",
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USDollar",
+          "USD",
+          "provenance/CRS",
+          "dc/sv/oda_health_loan"
+        ]
+      ]
+    },
+    {
+      "name": "all-constant-table",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "stat_var_label",
+            "observationAbout",
+            "observationAbout_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "base_year",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2023,
+              108.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              113.4,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "observationAbout_label",
+        "value",
+        "unit_label",
+        "provenance_label",
+        "stat_var_label",
+        "observationAbout",
+        "unit",
+        "currency",
+        "base_year",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2022,
+          "Kenya",
+          113.4,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          2023,
+          "Kenya",
+          108.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ]
+      ]
+    },
+    {
+      "name": "one-row-table-is-constant",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingRecipient",
+            "financingRecipient_label",
+            "crsCooperationModality",
+            "crsCooperationModality_label",
+            "crsPurpose",
+            "crsPurpose_label",
+            "crsTypeOfFlow",
+            "crsTypeOfFlow_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "A02",
+              "Sector budget support",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2021,
+              5.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingProvider_label",
+        "financingRecipient_label",
+        "crsPurpose_label",
+        "value",
+        "unit_label",
+        "crsTypeOfFlow_label",
+        "provenance_label",
+        "financingProvider",
+        "financingRecipient",
+        "crsCooperationModality",
+        "crsCooperationModality_label",
+        "crsPurpose",
+        "crsTypeOfFlow",
+        "unit",
+        "currency",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2021,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          5.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "country/DEU",
+          "country/NGA",
+          "A02",
+          "Sector budget support",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USDollar",
+          "USD",
+          "provenance/CRS",
+          "dc/sv/oda_health_grant"
+        ]
+      ]
+    },
+    {
+      "name": "empty-table",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingRecipient",
+            "financingRecipient_label",
+            "crsCooperationModality",
+            "crsCooperationModality_label",
+            "crsPurpose",
+            "crsPurpose_label",
+            "crsTypeOfFlow",
+            "crsTypeOfFlow_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": []
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingProvider_label",
+        "financingRecipient_label",
+        "crsPurpose_label",
+        "value",
+        "unit_label",
+        "crsTypeOfFlow_label",
+        "provenance_label",
+        "financingProvider",
+        "financingRecipient",
+        "crsCooperationModality",
+        "crsCooperationModality_label",
+        "crsPurpose",
+        "crsTypeOfFlow",
+        "unit",
+        "currency",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": []
+    },
+    {
+      "name": "frame-layout-codes",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingRecipient",
+            "time_period",
+            "value",
+            "unit",
+            "measurementMethod",
+            "provenance",
+            "status",
+            "stat_var_crsCooperationModality",
+            "stat_var_crsPurpose",
+            "stat_var_crsTypeOfFinance",
+            "stat_var_crsTypeOfFlow"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "country/NGA",
+              2021,
+              5.0,
+              "USDollar",
+              "Gross",
+              "provenance/CRS",
+              null,
+              "A02",
+              "CRSPurposeCode12220",
+              "CRSTypeOfFinance110",
+              "CRSTypeOfFlow10"
+            ],
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "country/NGA",
+              2020,
+              4.0,
+              "USDollar",
+              "Gross",
+              "provenance/CRS",
+              "provisional",
+              "A02",
+              "CRSPurposeCode12220",
+              "CRSTypeOfFinance110",
+              "CRSTypeOfFlow10"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingProvider",
+        "financingRecipient",
+        "stat_var_crsPurpose",
+        "value",
+        "unit",
+        "stat_var_crsTypeOfFlow",
+        "provenance",
+        "status",
+        "measurementMethod",
+        "stat_var_crsCooperationModality",
+        "stat_var_crsTypeOfFinance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2020,
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          4.0,
+          "USDollar",
+          "CRSTypeOfFlow10",
+          "provenance/CRS",
+          "provisional",
+          "Gross",
+          "A02",
+          "CRSTypeOfFinance110",
+          "dc/sv/oda_health_grant"
+        ],
+        [
+          2021,
+          "country/DEU",
+          "country/NGA",
+          "CRSPurposeCode12220",
+          5.0,
+          "USDollar",
+          "CRSTypeOfFlow10",
+          "provenance/CRS",
+          null,
+          "Gross",
+          "A02",
+          "CRSTypeOfFinance110",
+          "dc/sv/oda_health_grant"
+        ]
+      ]
+    },
+    {
+      "name": "null-sorts-last",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingProvider_kind",
+            "financingRecipient",
+            "financingRecipient_label",
+            "dac2aAidType",
+            "dac2aAidType_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_dac2a",
+              null,
+              null,
+              "unallocated",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2022,
+              1.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ],
+            [
+              "dc/sv/oda_dac2a",
+              "country/FRA",
+              "France",
+              "official",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2022,
+              2.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ],
+            [
+              "dc/sv/oda_dac2a",
+              "country/DEU",
+              "Germany",
+              "official",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2022,
+              3.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ],
+            [
+              "dc/sv/oda_dac2a",
+              "country/DEU",
+              "Germany",
+              "official",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2021,
+              4.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingProvider_label",
+        "financingRecipient_label",
+        "value",
+        "unit_label",
+        "dac2aAidType_label",
+        "provenance_label",
+        "financingProvider",
+        "financingProvider_kind",
+        "financingRecipient",
+        "dac2aAidType",
+        "unit",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2022,
+          "France",
+          "Kenya",
+          2.0,
+          "US dollars",
+          "ODA: Total Net",
+          "OECD DAC2a",
+          "country/FRA",
+          "official",
+          "country/KEN",
+          "DAC2aAidType206",
+          "USDollar",
+          "provenance/DAC2a",
+          "dc/sv/oda_dac2a"
+        ],
+        [
+          2021,
+          "Germany",
+          "Kenya",
+          4.0,
+          "US dollars",
+          "ODA: Total Net",
+          "OECD DAC2a",
+          "country/DEU",
+          "official",
+          "country/KEN",
+          "DAC2aAidType206",
+          "USDollar",
+          "provenance/DAC2a",
+          "dc/sv/oda_dac2a"
+        ],
+        [
+          2022,
+          "Germany",
+          "Kenya",
+          3.0,
+          "US dollars",
+          "ODA: Total Net",
+          "OECD DAC2a",
+          "country/DEU",
+          "official",
+          "country/KEN",
+          "DAC2aAidType206",
+          "USDollar",
+          "provenance/DAC2a",
+          "dc/sv/oda_dac2a"
+        ],
+        [
+          2022,
+          null,
+          "Kenya",
+          1.0,
+          "US dollars",
+          "ODA: Total Net",
+          "OECD DAC2a",
+          null,
+          "unallocated",
+          "country/KEN",
+          "DAC2aAidType206",
+          "USDollar",
+          "provenance/DAC2a",
+          "dc/sv/oda_dac2a"
+        ]
+      ]
+    },
+    {
+      "name": "stat-var-varying-keys-series",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "stat_var_label",
+            "observationAbout",
+            "observationAbout_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "base_year",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/gdp_ppp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              120.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2021,
+              110.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp_ppp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2021,
+              118.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              113.4,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "observationAbout_label",
+        "value",
+        "unit_label",
+        "provenance_label",
+        "stat_var_label",
+        "observationAbout",
+        "unit",
+        "currency",
+        "base_year",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2021,
+          "Kenya",
+          110.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          2022,
+          "Kenya",
+          113.4,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          2021,
+          "Kenya",
+          118.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp_ppp"
+        ],
+        [
+          2022,
+          "Kenya",
+          120.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp_ppp"
+        ]
+      ]
+    },
+    {
+      "name": "ties-keep-served-order",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "stat_var_label",
+            "observationAbout",
+            "observationAbout_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "base_year",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              2.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              1.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ],
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2021,
+              3.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "observationAbout_label",
+        "value",
+        "unit_label",
+        "provenance_label",
+        "stat_var_label",
+        "observationAbout",
+        "unit",
+        "currency",
+        "base_year",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2021,
+          "Kenya",
+          3.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          2022,
+          "Kenya",
+          2.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          2022,
+          "Kenya",
+          1.0,
+          "US dollars",
+          "World Bank WDI",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          "USD",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ]
+      ]
+    },
+    {
+      "name": "stack-crs-and-dac2a",
+      "members": [
+        {
+          "part": "health ODA",
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingRecipient",
+            "financingRecipient_label",
+            "crsCooperationModality",
+            "crsCooperationModality_label",
+            "crsPurpose",
+            "crsPurpose_label",
+            "crsTypeOfFlow",
+            "crsTypeOfFlow_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "A02",
+              "Sector budget support",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2021,
+              5.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ],
+            [
+              "dc/sv/oda_health_grant",
+              "country/DEU",
+              "Germany",
+              "country/NGA",
+              "Nigeria",
+              "A02",
+              "Sector budget support",
+              "CRSPurposeCode12220",
+              "Basic health care",
+              "CRSTypeOfFlow10",
+              "ODA",
+              2020,
+              4.0,
+              "USDollar",
+              "US dollars",
+              "USD",
+              "provenance/CRS",
+              "OECD CRS"
+            ]
+          ]
+        },
+        {
+          "part": "total ODA",
+          "columns": [
+            "stat_var",
+            "financingProvider",
+            "financingProvider_label",
+            "financingProvider_kind",
+            "financingRecipient",
+            "financingRecipient_label",
+            "dac2aAidType",
+            "dac2aAidType_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/oda_dac2a",
+              "country/DEU",
+              "Germany",
+              "official",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2021,
+              40.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ],
+            [
+              "dc/sv/oda_dac2a",
+              "country/DEU",
+              "Germany",
+              "official",
+              "country/KEN",
+              "Kenya",
+              "DAC2aAidType206",
+              "ODA: Total Net",
+              2020,
+              30.0,
+              "USDollar",
+              "US dollars",
+              "provenance/DAC2a",
+              "OECD DAC2a"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "part",
+        "time_period",
+        "financingProvider_label",
+        "financingRecipient_label",
+        "crsPurpose_label",
+        "value",
+        "unit_label",
+        "crsTypeOfFlow_label",
+        "provenance_label",
+        "financingRecipient",
+        "crsCooperationModality",
+        "crsCooperationModality_label",
+        "crsPurpose",
+        "crsTypeOfFlow",
+        "currency",
+        "provenance",
+        "financingProvider_kind",
+        "dac2aAidType",
+        "dac2aAidType_label",
+        "financingProvider",
+        "unit",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          "health ODA",
+          2020,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          4.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "country/NGA",
+          "A02",
+          "Sector budget support",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USD",
+          "provenance/CRS",
+          null,
+          null,
+          null,
+          "country/DEU",
+          "USDollar",
+          "dc/sv/oda_health_grant"
+        ],
+        [
+          "health ODA",
+          2021,
+          "Germany",
+          "Nigeria",
+          "Basic health care",
+          5.0,
+          "US dollars",
+          "ODA",
+          "OECD CRS",
+          "country/NGA",
+          "A02",
+          "Sector budget support",
+          "CRSPurposeCode12220",
+          "CRSTypeOfFlow10",
+          "USD",
+          "provenance/CRS",
+          null,
+          null,
+          null,
+          "country/DEU",
+          "USDollar",
+          "dc/sv/oda_health_grant"
+        ],
+        [
+          "total ODA",
+          2020,
+          "Germany",
+          "Kenya",
+          null,
+          30.0,
+          "US dollars",
+          null,
+          "OECD DAC2a",
+          "country/KEN",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "provenance/DAC2a",
+          "official",
+          "DAC2aAidType206",
+          "ODA: Total Net",
+          "country/DEU",
+          "USDollar",
+          "dc/sv/oda_dac2a"
+        ],
+        [
+          "total ODA",
+          2021,
+          "Germany",
+          "Kenya",
+          null,
+          40.0,
+          "US dollars",
+          null,
+          "OECD DAC2a",
+          "country/KEN",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "provenance/DAC2a",
+          "official",
+          "DAC2aAidType206",
+          "ODA: Total Net",
+          "country/DEU",
+          "USDollar",
+          "dc/sv/oda_dac2a"
+        ]
+      ]
+    },
+    {
+      "name": "stack-constant-per-member-varies-in-stack",
+      "members": [
+        {
+          "part": "GDP in dollars",
+          "columns": [
+            "stat_var",
+            "stat_var_label",
+            "observationAbout",
+            "observationAbout_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "base_year",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              113.4,
+              "USDollar",
+              "US dollars",
+              "USD",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ]
+          ]
+        },
+        {
+          "part": "GDP in shillings",
+          "columns": [
+            "stat_var",
+            "stat_var_label",
+            "observationAbout",
+            "observationAbout_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "currency",
+            "base_year",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/gdp",
+              "GDP",
+              "country/KEN",
+              "Kenya",
+              2022,
+              15.1,
+              "USDollar",
+              "US dollars",
+              "KES",
+              null,
+              "provenance/WDI",
+              "World Bank WDI"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "part",
+        "time_period",
+        "observationAbout_label",
+        "value",
+        "unit_label",
+        "provenance_label",
+        "currency",
+        "stat_var_label",
+        "observationAbout",
+        "unit",
+        "base_year",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          "GDP in dollars",
+          2022,
+          "Kenya",
+          113.4,
+          "US dollars",
+          "World Bank WDI",
+          "USD",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ],
+        [
+          "GDP in shillings",
+          2022,
+          "Kenya",
+          15.1,
+          "US dollars",
+          "World Bank WDI",
+          "KES",
+          "GDP",
+          "country/KEN",
+          "USDollar",
+          null,
+          "provenance/WDI",
+          "dc/sv/gdp"
+        ]
+      ]
+    },
+    {
+      "name": "integer-and-float-are-one-value",
+      "members": [
+        {
+          "columns": [
+            "time_period",
+            "value",
+            "currency",
+            "base_year"
+          ],
+          "rows": [
+            [
+              2021,
+              5,
+              "USD",
+              2020
+            ],
+            [
+              2020,
+              4,
+              "USD",
+              2020.0
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "value",
+        "currency",
+        "base_year"
+      ],
+      "rows": [
+        [
+          2020,
+          4,
+          "USD",
+          2020.0
+        ],
+        [
+          2021,
+          5,
+          "USD",
+          2020
+        ]
+      ]
+    },
+    {
+      "name": "nested-cells-compare-by-value",
+      "members": [
+        {
+          "columns": [
+            "time_period",
+            "value",
+            "meta",
+            "tags",
+            "flags"
+          ],
+          "rows": [
+            [
+              2021,
+              5,
+              {
+                "a": 1,
+                "b": 2
+              },
+              [
+                1
+              ],
+              [
+                true
+              ]
+            ],
+            [
+              2020,
+              4,
+              {
+                "b": 2,
+                "a": 1
+              },
+              [
+                1.0
+              ],
+              [
+                false
+              ]
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "value",
+        "flags",
+        "meta",
+        "tags"
+      ],
+      "rows": [
+        [
+          2020,
+          4,
+          [
+            false
+          ],
+          {
+            "b": 2,
+            "a": 1
+          },
+          [
+            1.0
+          ]
+        ],
+        [
+          2021,
+          5,
+          [
+            true
+          ],
+          {
+            "a": 1,
+            "b": 2
+          },
+          [
+            1
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "extender-frame-reads-in-the-provider-slot",
+      "members": [
+        {
+          "columns": [
+            "stat_var",
+            "financingExtender",
+            "financingExtender_label",
+            "financingRecipient",
+            "financingRecipient_label",
+            "time_period",
+            "value",
+            "unit",
+            "unit_label",
+            "provenance",
+            "provenance_label"
+          ],
+          "rows": [
+            [
+              "dc/sv/iati_disbursement",
+              "org/XM-DAC-44000",
+              "World Bank",
+              "country/NGA",
+              "Nigeria",
+              2021,
+              5.0,
+              "USDollar",
+              "US dollars",
+              "provenance/IATI",
+              "IATI"
+            ],
+            [
+              "dc/sv/iati_disbursement",
+              "org/XM-DAC-44000",
+              "World Bank",
+              "country/NGA",
+              "Nigeria",
+              2020,
+              4.0,
+              "USDollar",
+              "US dollars",
+              "provenance/IATI",
+              "IATI"
+            ]
+          ]
+        }
+      ],
+      "columns": [
+        "time_period",
+        "financingExtender_label",
+        "financingRecipient_label",
+        "value",
+        "unit_label",
+        "provenance_label",
+        "financingExtender",
+        "financingRecipient",
+        "unit",
+        "provenance",
+        "stat_var"
+      ],
+      "rows": [
+        [
+          2020,
+          "World Bank",
+          "Nigeria",
+          4.0,
+          "US dollars",
+          "IATI",
+          "org/XM-DAC-44000",
+          "country/NGA",
+          "USDollar",
+          "provenance/IATI",
+          "dc/sv/iati_disbursement"
+        ],
+        [
+          2021,
+          "World Bank",
+          "Nigeria",
+          5.0,
+          "US dollars",
+          "IATI",
+          "org/XM-DAC-44000",
+          "country/NGA",
+          "USDollar",
+          "provenance/IATI",
+          "dc/sv/iati_disbursement"
+        ]
+      ]
+    }
+  ]
+}

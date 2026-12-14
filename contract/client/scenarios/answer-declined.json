@@ -1,0 +1,99 @@
+{
+  "format_version": 1,
+  "name": "answer-declined",
+  "description": "A question that asks for analysis answers declined, with no parts and no sentence, and is not complete. Fetching it raises DeclinedError with no request.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:37:38Z"
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "should donors give more aid to Kenya?"
+    },
+    {
+      "op": "fetch"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "should donors give more aid to Kenya?"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "700bb42614094f58807b9d445563bbdf"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "should donors give more aid to Kenya?",
+            "normalized_query": "should donors give more aid to Kenya?",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "700bb42614094f58807b9d445563bbdf",
+            "warnings": [],
+            "timing_ms": {
+              "total": 755,
+              "by_step": {
+                "coverage": 0,
+                "extract": 753,
+                "exclusion_read": 560,
+                "source_scan": 1,
+                "entity_check": 0,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3742,
+              "output_tokens": 73,
+              "cached_tokens": 0
+            },
+            "timed_out": false
+          },
+          "kind": "declined",
+          "reason": "requires_analysis",
+          "scope": {
+            "place": {
+              "ref": "country/KEN",
+              "label": "Kenya"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "answer": {
+        "kind": "declined",
+        "sentence": null,
+        "complete": false,
+        "specs": [],
+        "gaps": []
+      }
+    },
+    {
+      "error": {
+        "class": "DeclinedError",
+        "code": "answer_declined",
+        "trace_id": "700bb42614094f58807b9d445563bbdf"
+      }
+    }
+  ]
+}

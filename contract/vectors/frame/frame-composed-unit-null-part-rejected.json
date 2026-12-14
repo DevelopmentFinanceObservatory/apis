@@ -1,0 +1,26 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-null-part-rejected",
+  "description": "A composed unit whose denominator is null is refused: a part is never null.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.composed-unit-null-part"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": null
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

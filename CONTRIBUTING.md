@@ -15,14 +15,7 @@ just check    # lint, type check, workflow lint, the full test suite, and the pa
 
 `just` lists every recipe. `just setup` asks for a Gemini key and looks for one in ONE's Secret Manager. Press enter to skip it. The tests do not use the key.
 
-`just check` also runs the identity vector suite (`tests/apis/search/models/terms/test_identity_vectors.py`), which is in the `spec-kit` repository. Clone it beside this checkout:
-
-```bash
-git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit
-git -C ../dfo-spec-kit checkout <rev>   # the dfo-spec-kit rev in pyproject.toml
-```
-
-`just check` and `just test` find the checkout at that path. `just check` requires the `dfo-spec-kit` revision in `pyproject.toml`, which CI also uses, and prints the checkout command if the revision differs. Set `DFO_SPEC_KIT_DIR` in a git worktree or to use a checkout elsewhere. The sibling path resolves relative to the worktree.
+`just check` runs the identity vector suite from `contract/vectors/identity/`.
 
 Running the server (`just dev`) needs Gemini and ONE's Data Commons graph, so it is not part of the contributor workflow.
 

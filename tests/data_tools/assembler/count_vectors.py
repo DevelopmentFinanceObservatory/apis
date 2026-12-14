@@ -8,7 +8,7 @@ request through `write_component`, the code a create runs, and records the serie
 rows beside the refusal or acceptance the write returns. A change to a resolve rule changes
 the vectors, and `test_the_chart_count_vectors_are_current` fails until the file is
 regenerated with `just count-vectors`
-(`python -m tests.data_tools.assembler.count_vectors`, with `DFO_SPEC_KIT_DIR` set)."""
+(`python -m tests.data_tools.assembler.count_vectors`)."""
 
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
     continuation_leads,
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from tests.data_tools.assembler._catalogue import resolved_catalogue_dir
 from tests.data_tools.assembler._pipeline_support import computed_record
+from tests.spec_kit_bundle import resolved_catalogue_dir
 
 VECTORS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "chart_count_vectors.json"
 REGENERATE_COMMAND = "just count-vectors"
@@ -1182,7 +1182,7 @@ def _format(value: object, *, depth: int) -> str:
 def main() -> None:
     catalogue_dir = resolved_catalogue_dir()
     if not (catalogue_dir / "manifest.json").is_file():
-        sys.exit(f"no presentation catalogue bundle under {catalogue_dir}; set DFO_SPEC_KIT_DIR")
+        sys.exit(f"no presentation catalogue bundle under {catalogue_dir}")
     release = load_release(catalogue_dir=catalogue_dir)
     VECTORS_PATH.write_text(render_vectors(build_vectors(release=release)), encoding="utf-8")
     print(f"wrote {VECTORS_PATH}")

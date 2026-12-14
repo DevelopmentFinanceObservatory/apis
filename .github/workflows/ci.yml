@@ -166,6 +166,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      - name: Check the workspace lock
+        run: uv lock --check
+
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group lint --group typecheck --extra engine --extra eval --extra datasets --extra graph
 
@@ -209,34 +212,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ matrix.group == 1 && '0' || '1' }}
           persist-credentials: false
-
-      # The vector suite must come from the exact commit pyproject.toml pins,
-      # never a separately-tracked ref, or the vectors and the kit code they
-      # exercise can drift apart.
-      - name: Resolve the pinned dfo-spec-kit revision
-        id: spec-kit-rev
-        run: |
-          rev=$(python3 - <<'PY'
-          import re, sys
-          text = open("pyproject.toml").read()
-          match = re.search(r'^dfo-spec-kit = .*rev = "([0-9a-f]+)"', text, re.MULTILINE)
-          if not match:
-              sys.exit("could not resolve the dfo-spec-kit pin from pyproject.toml")
-          print(match.group(1))
-          PY
-          )
-          echo "rev=$rev" >> "$GITHUB_OUTPUT"
-
-      # The identity vector suite is the normative conformance target and lives
-      # in the public spec-kit repository.
-      - name: Check out the identity vector suite
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: DevelopmentFinanceObservatory/spec-kit
-          ref: ${{ steps.spec-kit-rev.outputs.rev }}
-          path: .spec-kit
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -285,11 +262,6 @@ jobs:
           name: shard-split-durations
 
       - name: Run tests
-        env:
-          DFO_SPEC_KIT_DIR: ${{ github.workspace }}/.spec-kit
-          # Turns a missing or moved vector suite into a failure rather than a
-          # silent module-level skip.
-          DFO_SPEC_KIT_REQUIRED: "1"
         # -n auto lives here rather than in [tool.pytest.ini_options] addopts
         # so it never applies to a targeted single-test run, where it would
         # interleave output and break pdb. `--shard` runs this group's test
@@ -310,6 +282,28 @@ jobs:
       - name: Run the analysis engine tests
         if: matrix.group == 1
         run: uv run pytest -q -n auto packages/dfo-analysis-engine
+
+      - name: Run the moved contract package suites
+        if: matrix.group == 1
+        run: |
+          for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
+            (cd "packages/$package" && "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest -q -o addopts=) || exit 1
+          done
+
+      - name: Validate the published registry, vectors and client contract
+        if: matrix.group == 1
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: uv run --no-sync bash contract/tools/validate_all.sh "$BASE"
+
+      - name: Check the served schema, mirror and v2 preview
+        if: matrix.group == 1
+        run: uv run --no-sync bash contract/tools/check_preview.sh
+
+      - name: Run the moved contract validator tests
+        env:
+          TOOLS_TESTS_SHARD: ${{ matrix.group }}/${{ strategy.job-total }}
+        run: uv run pytest -q contract/tools/tests
 
       - name: Upload this shard's durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
@@ -335,7 +329,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, test-shard]
+    needs: [passed-tree, test-shard, package-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -343,16 +337,40 @@ jobs:
         env:
           PASSED: ${{ needs.passed-tree.outputs.passed }}
           SHARDS: ${{ needs.test-shard.result }}
+          PACKAGES: ${{ needs.package-install.result }}
         run: |
-          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ]; then
+          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
             echo "this tree has a record of passing; see the passed-tree job"
             exit 0
+          fi
+          if [ "$PACKAGES" != "success" ]; then
+            echo "standalone package checks reported $PACKAGES"
+            exit 1
           fi
           if [ "$SHARDS" != "success" ]; then
             echo "test shards reported: $SHARDS"
             exit 1
           fi
           echo "all test shards passed"
+
+      # A passing tree records the contents of HEAD, not the registry the
+      # current PR or push must preserve. Recheck that comparison on cache hits.
+      - name: Fetch registry history for the cached tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.passed-tree.outputs.passed == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install uv for the cached registry check
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: needs.passed-tree.outputs.passed == 'true'
+        with:
+          version: "0.13.13"
+      - name: Check the registry against this event's baseline
+        if: needs.passed-tree.outputs.passed == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash contract/tools/validate_all.sh "$BASE" --registry-only
 
       # A push to dev whose shards ran saves their timings for the next runs
       # to split by; a push that passed on a record has none to save. The
@@ -509,6 +527,11 @@ jobs:
 
       - name: Install dfo-data-tools as a standalone git dependency and check its imports
         run: scripts/smoke_package_install.sh
+
+      - name: Run standalone contract packages with their own locks
+        run: |
+          bash contract/tools/test_distributions.sh packages 3.12
+          bash contract/tools/test_distributions.sh packages 3.13
 
   docker:
     needs: passed-tree

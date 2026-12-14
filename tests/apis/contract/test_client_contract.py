@@ -364,11 +364,17 @@ def test_every_action_names_an_active_registry_code():
     assert [code for code in codes if not _is_active(code)] == []
 
 
-def test_the_contract_package_pins_spec_kits_commit():
-    """uv forces dfo-data-tools's spec-kit pins onto `dfo-spec-kit`'s commit and nothing forces
-    the contract package's, so this test does."""
+def test_spec_kit_dependencies_are_workspace_members():
     sources = tomllib.loads(_PYPROJECT.read_text())["tool"]["uv"]["sources"]
-    assert sources["dfo-spec-kit-client-contract"]["rev"] == sources["dfo-spec-kit"]["rev"]
+    for name in (
+        "dfo-spec-kit",
+        "dfo-spec-kit-client-contract",
+        "dfo-spec-kit-components",
+        "dfo-spec-kit-descriptions",
+        "dfo-spec-kit-frame-grammar",
+        "dfo-spec-kit-provenance-docs",
+    ):
+        assert sources[name] == {"workspace": True}
 
 
 def test_the_role_keys_columns_are_the_role_axes():

@@ -1,0 +1,2173 @@
+{
+  "format_version": 1,
+  "rule": "output-comparison",
+  "vectors": [
+    {
+      "name": "same-derived-ref",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": true,
+      "same_data": true
+    },
+    {
+      "name": "sentence-and-file-differ",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Another sentence for the same frame.",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:fe0f5e3c97d3d02c67422f55b887768edee4670f82971fce48579e3cb326e509",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": true,
+      "same_data": true
+    },
+    {
+      "name": "rolling-and-fixed-recipe-same-output",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_a41f297b3f33f2a7c2ac6b3cedd4d3ad",
+              "recipe": {
+                "normal_form_hash": "rnf_5f5a142beef739694b06899a7f0426a7",
+                "replay_key": "rpk_4f697e3235da4b9ae1404f112c2c78b6"
+              }
+            },
+            "content_version": "ocv_62a72043403b8a2497cc184623df87df",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": true
+    },
+    {
+      "name": "engine-release-moves-no-number",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_f0b5865b2d90ff6a89f196b5d046bce6"
+              }
+            },
+            "content_version": "ocv_8f0cd00ac4727431f3a3cbae4abc35e3",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.1|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": true
+    },
+    {
+      "name": "newer-data-moves-the-output",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2021 to 2024. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_16602b92e22d0aaaf8f7e2cf41bcc925",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1ea0c543030b65a5680e7c653d6865a0"
+              }
+            },
+            "content_version": "ocv_846c87c1b91ea260e927b34ab0f96775",
+            "output_digest": "out_a258ff67f0d7e61a18b8105da50821a0",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_06fe2b28793f70d868d047201166c31d",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2021"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2024"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:79fef3b30a845b187dfb0363282ffe64546fa77f72d75ca2dec2647da17f9304",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": false
+    },
+    {
+      "name": "upstream-rebuild-moves-no-number",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_b4b38a6defb8a169442aada645297e5c",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_7ff8c2c2aacbc373e07f60dc51d614bf"
+              }
+            },
+            "content_version": "ocv_845384eedabdd3f0ff6c637694981faf",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_ddc47df6c1e8526631c61fbe12affc09",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": true
+    },
+    {
+      "name": "derived-file-format-differs",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:78892fc7549d08ac2af6f4be5362f9b232db89a2482980df97204655ba6ef97a",
+              "rendering": {
+                "format": "csv",
+                "bundle": false
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": true
+    },
+    {
+      "name": "same-dataset-ref",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "equal": true,
+      "same_data": true
+    },
+    {
+      "name": "dataset-layout-differs",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame",
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": true
+    },
+    {
+      "name": "dataset-party-totals-differ",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": false
+    },
+    {
+      "name": "dataset-party-totals-spelled-apart",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "party_totals": false
+              }
+            }
+          }
+        ]
+      },
+      "equal": true,
+      "same_data": true
+    },
+    {
+      "name": "dataset-party-totals-request-spelling-against-plain",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "party_totals": false
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": false
+    },
+    {
+      "name": "dataset-party-totals-both-against-one",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true,
+                "party_totals": false
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "equal": true,
+      "same_data": true
+    },
+    {
+      "name": "dataset-and-derived",
+      "left": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2020,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+            "artifact": {
+              "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": false
+    },
+    {
+      "name": "member-count-differs",
+      "left": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "right": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_e1edc6acb97615bdd9e813730378ce19",
+              "recipe": {
+                "normal_form_hash": "rnf_4e2298354b4323699033912586859aa7",
+                "replay_key": "rpk_1185a76368dca1b0301c899170c7dff3"
+              }
+            },
+            "content_version": "ocv_3187efa2294f182bfe7cab296659b74f",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [
+              {
+                "anchor": "latest",
+                "offset": -3,
+                "rule": "half1",
+                "period": "2020"
+              },
+              {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1",
+                "period": "2023"
+              }
+            ],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          },
+          {
+            "parts": [],
+            "sentence": "Change in Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Computed by DFO from OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "ops_a41f297b3f33f2a7c2ac6b3cedd4d3ad",
+              "recipe": {
+                "normal_form_hash": "rnf_5f5a142beef739694b06899a7f0426a7",
+                "replay_key": "rpk_4f697e3235da4b9ae1404f112c2c78b6"
+              }
+            },
+            "content_version": "ocv_62a72043403b8a2497cc184623df87df",
+            "output_digest": "out_82b81c6278499b468aa3d6a9c5a6aa6b",
+            "roots": [
+              {
+                "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+                "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame",
+                  "without_party_totals": true
+                }
+              }
+            ],
+            "execution_identity": "0.9.0|1.1.0|0.2.0",
+            "resolved_periods": [],
+            "artifact": {
+              "digest": "sha256:4c8fec27543c7bedbe9d2c436f42c5a65f721106c128d0a55d2962c2c67de033",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "equal": false,
+      "same_data": false
+    }
+  ]
+}

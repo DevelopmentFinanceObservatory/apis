@@ -1,0 +1,41 @@
+{
+  "format_version": 1,
+  "entries": [
+    {
+      "role": "creditor",
+      "axis": "origin"
+    },
+    {
+      "role": "debtor",
+      "axis": "destination"
+    },
+    {
+      "role": "financingExtender",
+      "axis": "origin"
+    },
+    {
+      "role": "financingProvider",
+      "axis": "origin"
+    },
+    {
+      "role": "financingRecipient",
+      "axis": "destination"
+    },
+    {
+      "role": "provider",
+      "axis": "origin"
+    },
+    {
+      "role": "recipient",
+      "axis": "destination"
+    },
+    {
+      "role": "source",
+      "axis": "origin"
+    },
+    {
+      "role": "target",
+      "axis": "destination"
+    }
+  ]
+}

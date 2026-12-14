@@ -10,7 +10,6 @@ order, and a row of an operation that writes under its own variable leaves `stat
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import pytest
@@ -28,10 +27,10 @@ from tests.apis.datasets._analysis_doubles import (
     FakeRootSource,
     dataset,
 )
-from tests.spec_kit_bundle import spec_kit_dir
+from tests.spec_kit_bundle import REPO_ROOT
 
 _VECTORS = (
-    spec_kit_dir() / "python/client-contract/src/dfo_client_contract/rules/operation-outputs.json"
+    REPO_ROOT / "packages/client-contract/src/dfo_client_contract/rules/operation-outputs.json"
 )
 _MEASURES = ("stat_var", "time_period", "value", "unit")
 # Columns a frame row carries and the contract's rows leave out, as the output digest does.
@@ -39,19 +38,7 @@ _UNCOMPARED = frozenset({"measurementMethod", "provenance", "status"})
 
 
 def _vectors() -> list[dict[str, Any]]:
-    if _VECTORS.is_file():
-        return json.loads(_VECTORS.read_text())["vectors"]
-    if os.environ.get("DFO_SPEC_KIT_REQUIRED"):
-        raise RuntimeError(
-            f"DFO_SPEC_KIT_REQUIRED is set but {_VECTORS} is missing -- the spec-kit checkout "
-            "is missing, or the client contract's rules have moved"
-        )
-    pytest.skip(
-        "client contract rules not found -- set DFO_SPEC_KIT_DIR or check out dfo-spec-kit "
-        "as a sibling of dfo-apis",
-        allow_module_level=True,
-    )
-    return []
+    return json.loads(_VECTORS.read_text())["vectors"]
 
 
 def _frame(rows: list[dict[str, Any]]) -> Frame:
