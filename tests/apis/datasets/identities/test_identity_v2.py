@@ -325,3 +325,80 @@ def test_non_nfc_alias_cannot_silently_drop_absent():
         canonical(doc, aliases={"x": "secte\u0301"})
     encoded = canonical(doc, aliases={"x": "secté"})
     assert json.loads(encoded)["shape"]["slots"] == {"secté": {"absent": True}}
+
+
+@pytest.mark.parametrize(
+    ("role", "party"),
+    [("creditor", "provider"), ("debtor", "recipient"), ("financingProvider", "provider")],
+)
+def test_open_party_axes_are_canonical_and_cannot_also_be_bound(role, party):
+    doc = {"identity_version": 2, "shape": {"measure": "amount"}, "open_roles": [role]}
+    assert canonical(doc) == canonical(dict(doc, open_roles=[party]))
+    assert json.loads(canonical(doc))["party_totals"] == "left_out"
+    with pytest.raises(IdentityError):
+        canonical(dict(doc, roles={party: ["country/FRA"]}))
+    with pytest.raises(IdentityError):
+        canonical(dict(doc, roles={role: ["country/FRA"]}, open_roles=[party]))
+
+
+@pytest.mark.parametrize("role", ["sector", "provider", "creditor", "place"])
+def test_pinned_shape_refuses_all_open_roles(role):
+    with pytest.raises(IdentityError):
+        canonical(
+            {"identity_version": 2, "shape": {"variable": "Count_Person"}, "open_roles": [role]}
+        )
+
+
+def test_open_property_rename_restores_and_checks_bound_names():
+    doc = {"identity_version": 2, "shape": {"measure": "amount"}, "open_roles": ["sector"]}
+    dataset_id, data = prepare_definition(doc, rules=rules_for())
+    renamed = rules_for(aliases={"subSector": "sector"})
+    later = dict(doc, open_roles=["subSector"])
+    assert prepare_definition(later, rules=renamed, supplied_id=dataset_id) == (dataset_id, data)
+    with pytest.raises(IdentityError):
+        canonicalize(dict(later, roles={"sector": ["Health"]}), rules=renamed)
+    with pytest.raises(IdentityError):
+        canonicalize(dict(doc, roles={"subSector": ["Health"]}), rules=renamed)
+
+
+def test_unpublished_family_keeps_properties_and_no_fixed_values():
+    import gzip
+
+    from scripts.identity_taxonomy import export_taxonomy
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    with gzip.open(fixture, "rt", encoding="utf-8") as file:
+        payload = json.load(file)
+    row = dict(
+        payload["statvars"][0], dcid="Unpublished", measured_property="unpublished", datasets=[]
+    )
+    payload["statvars"].append(row)
+    exported = export_taxonomy(payload, "fixture")
+    (family,) = (
+        f for f in Taxonomy.model_validate(exported).families if "|unpublished|" in f.five_tuple
+    )
+    assert not family.datasets
+    assert family.properties == frozenset(row["constraint_properties"])
+    assert family.invariants == {}
+    assert export_taxonomy(payload, "fixture") == exported
+
+
+def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monkeypatch):
+    from types import SimpleNamespace
+
+    from dfo_data_tools.indexes.code_index.model.five_tuples import FiveTuple
+    from scripts import identity_taxonomy
+
+    shape = FiveTuple("FinancialFlow", "amount", "measuredValue", None, None)
+    family = SimpleNamespace(
+        datasets=["provenance/Undeclared", "known"], properties={"sector"}, key_sets=[{"sector"}]
+    )
+    index = SimpleNamespace(
+        families_by_five_tuple={shape: [family]},
+        datasets={"known": SimpleNamespace(invariants={"sector": "Health"})},
+    )
+    monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
+    result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")
+    (family,) = Taxonomy.model_validate(result).families
+    assert family.datasets == {"provenance/Undeclared", "known"}
+    assert not family.invariants

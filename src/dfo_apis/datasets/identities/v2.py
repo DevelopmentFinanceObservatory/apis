@@ -12,9 +12,15 @@ from unicodedata import normalize
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
-from dfo_apis.datasets.identities.definition import PARTIES, engine_definition, public_definition
+from dfo_apis.datasets.identities.definition import (
+    PARTIES,
+    ROLES,
+    engine_definition,
+    public_definition,
+)
 from dfo_apis.datasets.identities.derived import canonical_derived
 from dfo_apis.stores.specs.identity import _refuse_bound_open_axes
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 IDENTITY_VERSION = 2
 PARTY_TOTALS_DEFAULT = "left_out"
@@ -230,6 +236,29 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
     return projection
 
 
+def _role_names(document: dict, rules: IdentityRules) -> dict:
+    """Resolve aliases before separating graph properties from party axes."""
+
+    def resolve(name: str) -> str:
+        if not isinstance(name, str) or not name:
+            raise _invalid("Invalid role name")
+        name = normalize("NFC", name)
+        name = rules.aliases.get(name, name)
+        if name in ROLES:
+            raise _invalid("Use public role names")
+        axis = role_key_axis(name)
+        return ROLES[axis] if axis else name
+
+    result = dict(document)
+    if isinstance(opened := document.get("open_roles"), list):
+        result["open_roles"] = sorted({resolve(role) for role in opened})
+    if isinstance(bound := document.get("roles"), dict):
+        result["roles"] = {resolve(role): refs for role, refs in bound.items()}
+        if len(result["roles"]) != len(bound):
+            raise _invalid("Several bindings name the same role")
+    return result
+
+
 def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> bytes:
     """Return RFC 8785 bytes for a public definition."""
     if (
@@ -246,7 +275,10 @@ def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> byte
     null_provenance = (
         isinstance(unbound_provenance, dict) and unbound_provenance.get("provenance", False) is None
     )
+    definition = _role_names(definition, rules)
     internal = engine_definition(definition)
+    if internal["shape"]["kind"] == "stat_var" and definition.get("open_roles"):
+        raise _invalid("Pinned variables cannot have open roles")
     if null_provenance:
         # The v1 validator only accepts null for measurement method and unit.
         del internal["facets"]["provenance"]
@@ -254,14 +286,9 @@ def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> byte
     result = public_definition(projection)
     if null_provenance:
         result.setdefault("facets", {})["provenance"] = None
-    extra = {
-        normalize("NFC", role) for role in definition.get("open_roles", []) if role not in PARTIES
-    }
+    extra = set(definition.get("open_roles", [])) - PARTIES
     if extra:
-        if (
-            extra & {"origin", "destination", "observationAbout"}
-            or extra & result.get("roles", {}).keys()
-        ):
+        if extra & result.get("roles", {}).keys():
             raise _invalid("Invalid or bound open role")
         result["open_roles"] = sorted(extra | set(result.get("open_roles", [])))
     try:

@@ -146,7 +146,15 @@ def canonical_derived(document: dict) -> bytes:
             raise invalid("Duplicate input or step name")
         available.add(step["as"])
         match step["op"]:
+            case "rank":
+                step.setdefault("order", "desc")
+                step.setdefault("limit", 10)
+                step.setdefault("period", "latest")
+            case "growth":
+                step.setdefault("operation", "difference")
+                step.setdefault("period", {}).setdefault("to", "latest")
             case "aggregate":
+                step.setdefault("operation", "sum")
                 if not isinstance(step["by"], list):
                     step["by"] = [step["by"]]
                 roles = [item if isinstance(item, str) else item["role"] for item in step["by"]]
