@@ -68,6 +68,15 @@ name: Eval gate
 #
 # The path check runs in a job the verdict job needs, so a PR that touches
 # nothing the eval reads still reports a passing check.
+#
+# A run whose verdict judged the PR (0 or 1) uploads the artifact
+# `eval-judged-<scope>-<head sha>-<base sha>`, kept 30 days. Before a run, the
+# changes job looks for one through the GitHub API: a core run accepts a core
+# or full record, a full run only a full one. When it finds one, the run and
+# report jobs skip, the verdict passes with a notice naming the earlier run,
+# and the PR comment is left as it is. A dispatch with `force` set runs the
+# eval anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
+# -f force=true`.
 
 on:
   pull_request:
@@ -94,6 +103,13 @@ on:
         default: core
         type: choice
         options: [core, full]
+      # eval-request.yml never sends it, so a head branch whose gate predates
+      # the input still takes the labels.
+      force:
+        description: Run the eval even when an earlier run judged this head on this base
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -135,9 +151,14 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      # The lookup of an earlier run's eval-judged artifact.
+      actions: read
     outputs:
       eval: ${{ steps.filter.outputs.eval }}
       merge: ${{ steps.merge.outputs.sha }}
+      base: ${{ steps.merge.outputs.base }}
+      judged: ${{ steps.judged.outputs.judged }}
+      judged_run: ${{ steps.judged.outputs.run }}
       shards: ${{ steps.shards.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,6 +186,7 @@ jobs:
             exit 1
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Detect eval-relevant changes
         id: filter
@@ -180,6 +202,46 @@ jobs:
             echo "eval=false" >> "$GITHUB_OUTPUT"
             echo "Eval skipped: no eval-relevant changes." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # A failed lookup leaves the eval to run.
+      - name: Look for an earlier run that judged this head on this base
+        id: judged
+        if: steps.filter.outputs.eval == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ steps.merge.outputs.base }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          if [ "$FORCE" = true ]; then
+            echo "Forced: the eval runs whatever an earlier run judged."
+            echo "judged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A full record covers a core run; a core record does not cover a full one.
+          case "$EVAL_SCOPE" in
+            core) scopes="core full" ;;
+            full) scopes="full" ;;
+            *) echo "judged=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          for scope in $scopes; do
+            name="eval-judged-$scope-$HEAD_SHA-$BASE_SHA"
+            if ! run_id="$(gh api "repos/$REPO/actions/artifacts?name=$name" \
+              --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')"; then
+              echo "::warning::Could not look up the artifact $name; the eval runs unless another record turns up."
+              continue
+            fi
+            if [ -n "$run_id" ]; then
+              url="$GITHUB_SERVER_URL/$REPO/actions/runs/$run_id"
+              echo "judged=true" >> "$GITHUB_OUTPUT"
+              echo "run=$url" >> "$GITHUB_OUTPUT"
+              echo "Eval skipped: $url judged head $HEAD_SHA on base $BASE_SHA at scope $scope." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "judged=false" >> "$GITHUB_OUTPUT"
 
       - name: Note changes to the eval itself
         if: steps.filter.outputs.eval == 'true'
@@ -210,6 +272,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.eval == 'true' &&
+      needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
@@ -517,6 +580,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.changes.outputs.eval == 'true' &&
+      needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
@@ -595,6 +659,8 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           EVAL: ${{ needs.changes.outputs.eval }}
+          JUDGED: ${{ needs.changes.outputs.judged }}
+          JUDGED_RUN: ${{ needs.changes.outputs.judged_run }}
           RUN: ${{ needs.run.result }}
         run: |
           set -euo pipefail
@@ -603,6 +669,11 @@ jobs:
             exit 1
           fi
           if [ "$EVAL" != "true" ]; then
+            echo "eval=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$JUDGED" = "true" ]; then
+            echo "::notice::$JUDGED_RUN already judged this head on this base; this run skipped the eval."
             echo "eval=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -621,6 +692,7 @@ jobs:
           path: ${{ runner.temp }}/shards
 
       - name: Check that every shard judged the PR
+        id: combine
         if: steps.jobs.outputs.eval == 'true'
         env:
           SHARDS_DIR: ${{ runner.temp }}/shards
@@ -652,6 +724,7 @@ jobs:
             echo "::error::No shard code to combine; EVAL_SHARDS is '$EVAL_SHARDS'."
             exit 1
           fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
           case "$CODE" in
             0) echo "The eval judged the PR and reported no regression." ;;
             1) echo "::notice::The eval found something to review; see the PR comment. It does not block the merge." ;;
@@ -661,15 +734,45 @@ jobs:
               ;;
           esac
 
+      # The changes job of a later run for this head and base finds this record
+      # and skips the eval.
+      - name: Write the judgement record
+        if: steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'
+        env:
+          RECORD: ${{ runner.temp }}/eval-judged/judged.json
+          CODE: ${{ steps.combine.outputs.code }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ needs.changes.outputs.base }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$RECORD")"
+          jq -n --arg scope "$EVAL_SCOPE" --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
+            --argjson code "$CODE" --arg run "$RUN_URL" \
+            '{scope: $scope, head: $head, base: $base, code: $code, run: $run}' > "$RECORD"
+
+      # A re-run of the verdict uploads the same name again in the same run.
+      - name: Upload the judgement record
+        if: steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-judged-${{ env.EVAL_SCOPE }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ needs.changes.outputs.base }}
+          path: ${{ runner.temp }}/eval-judged/judged.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
   # Posts the report as one sticky PR comment. It checks nothing out and runs no
   # PR code: it reads the report as a file and sends it with `-F body=@`.
   comment:
     name: Eval comment
     needs: [changes, report, verdict]
     # !cancelled(), as in the report job: a cancelled run leaves the comment to
-    # the newer run that cancelled it.
+    # the newer run that cancelled it. A run that found an earlier judgement
+    # leaves that run's comment in place.
     if: >-
       !cancelled() &&
+      needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
