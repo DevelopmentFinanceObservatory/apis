@@ -262,6 +262,15 @@ def select_family(
     return smallest[0]
 
 
+def import_v1_slots(doc: dict, family: Family) -> None:
+    """Translate a legacy member query once, before applying sparse v2 rules."""
+    doc["family"] = family.id
+    missing = family.properties - {slot["property"] for slot in doc["slots"]}
+    doc["slots"].extend(
+        {"property": prop, "binding": {"state": "absent"}} for prop in sorted(missing)
+    )
+
+
 def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     """Encode absent as temporary unbound entries so validation sees every slot."""
     v1 = dict(definition, identity_version=identity.IDENTITY_VERSION)

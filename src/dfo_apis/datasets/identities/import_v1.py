@@ -13,6 +13,7 @@ from dfo_apis.stores.specs.v2 import (
     Taxonomy,
     canonical_projection,
     canonicalize,
+    import_v1_slots,
     project_v1,
     select_family,
 )
@@ -68,9 +69,7 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
             family = select_family(doc, families)
         except identity.IdentityError as error:
             raise Held("placement_error") from error
-        doc["family"] = family.id
-        missing = family.properties - {slot["property"] for slot in doc["slots"]}
-        doc["slots"].extend({"property": prop, "binding": {"state": "absent"}} for prop in missing)
+        import_v1_slots(doc, family)
     return doc
 
 

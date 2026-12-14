@@ -89,9 +89,37 @@ def _check_services():
         assert spec_id == identity_spec_id(document)
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
+        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.runtime.errors import EngineInputError
+        from search.engine.region.resubmit import resolve_spec_resubmit
+
+        with pytest.raises(EngineInputError, match="v2 data path") as refusal:
+            resolve_spec_resubmit(
+                inp=ResubmitIdentityPayload(identity=document, entity_groups=None),
+                graph=None,
+                sdmx=None,
+                coverage=None,
+            )
+        assert refusal.value.code == "request_invalid"
         assert stored.identity["family"] == "test-flow"
         assert stored.identity["party_totals"] == "left_out"
-        assert stored.identity["slots"] == []
+        assert stored.identity["slots"] == [
+            {"property": prop, "binding": {"state": "absent"}}
+            for prop in ("nettingBasis", "sector")
+        ]
+        legacy_query = {
+            "identity_version": 2,
+            "shape": shape,
+            "entities": {},
+            "requested_window": {"kind": "all"},
+            "slots": [],
+        }
+        excluded = runtime.import_search_query(legacy_query)
+        unbound = runtime.import_search_query(
+            {**legacy_query, "slots": [{"property": "sector", "binding": {"state": "unbound"}}]}
+        )
+        assert recompute_identity(excluded).spec_id != recompute_identity(unbound).spec_id
+        assert runtime.search_projection(legacy_query)["slots"] == []
         assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
         assert recompute_identity(stored.identity) == stored
         from dfo_apis.datasets.identities.adapter import (

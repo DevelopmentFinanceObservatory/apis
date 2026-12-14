@@ -73,6 +73,16 @@ def check_no_exact_bindings(identity: BaseIdentity, *, pointer: str) -> None:
             )
 
 
+def require_legacy_member_query(identity: BaseIdentity, *, pointer: str) -> None:
+    """The legacy reader reverses the meanings of omitted and absent v2 slots."""
+    if identity.identity_version == 2:
+        raise EngineInputError(
+            "Version 2 identities require the v2 data path",
+            code="request_invalid",
+            pointer=pointer,
+        )
+
+
 def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/identity") -> None:
     """Validate a posted identity through the identity core.
 

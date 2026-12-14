@@ -22,6 +22,9 @@ from dfo_apis.stores.specs.v2 import (
     Taxonomy,
     canonical_projection,
     canonicalize,
+    import_v1_slots,
+    project_v1,
+    select_family,
 )
 
 
@@ -55,6 +58,17 @@ def enabled_rules() -> IdentityRules:
             "unsupported_identity_version", "Identity version 2 is disabled"
         )
     return runtime_rules()
+
+
+def import_search_query(document: Mapping[str, Any]) -> dict:
+    """Translate the legacy query behind a fresh read, never a saved definition."""
+    rules = enabled_rules()
+    query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
+    families = rules.working.families_for(query["shape"])
+    if families:
+        import_v1_slots(query, select_family(query, families, allow_composite=True))
+    query["identity_version"] = 2
+    return search_projection(query)
 
 
 def search_projection(document: Mapping[str, Any]) -> dict:

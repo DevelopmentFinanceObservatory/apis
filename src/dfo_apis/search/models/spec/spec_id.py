@@ -74,7 +74,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.stores.specs.runtime import engine_bytes, mint_version, search_projection
+from dfo_apis.stores.specs.runtime import (
+    engine_bytes,
+    import_search_query,
+    mint_version,
+    search_projection,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -262,7 +267,7 @@ def build_identity_projection(
     if facets:
         projection["facets"] = facets
     if projection["identity_version"] == 2:
-        return search_projection(projection)
+        return import_search_query(projection)
     return dict(canonical_identity(get_index(), projection))
 
 
