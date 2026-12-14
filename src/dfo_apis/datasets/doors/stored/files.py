@@ -51,6 +51,11 @@ refuses `artifact_expired` only when neither the file's bytes nor the frame's su
 render's refusals answer as those of the definition GET do: an `xlsx` over a sheet's limit refuses
 `excel_limit` (422). A bundle render reads graph metadata for its citations.
 
+A version the v1 records do not have resolves from its `datasets.v2_version` row
+(`serving.builds.stored_v2`): a link naming the digest of its canonical Parquet or CSV is signed
+in hand, a withdrawn version refuses `snapshot_revoked`, an expired one `artifact_expired`, and
+any other digest `artifact_not_found`. Nothing renews a v2 file, which expires with its version.
+
 The read and the signing run on the read executor. Presentation reads frames in process and
 never calls these routes.
 """
@@ -97,6 +102,7 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.runtime.config import DOWNLOAD_SIGNED_URL_TTL
 from dfo_apis.datasets.runtime.delivery import record_file
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
+from dfo_apis.datasets.serving.builds.stored_v2 import V2FileLocation, v1_or_v2
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -307,6 +313,20 @@ def _read(
     return stored, subject_ids, stored.servable_digest(digest)
 
 
+def _v2_file(stored: ServableVersion, *, id: str, digest: str) -> StoredArtifactLocation:
+    """The file of the v2 version `stored` whose digest is `digest`.
+
+    Raises:
+        ArtifactNotFound: The version has no file of that digest.
+    """
+    location = stored.servable_digest(digest)
+    if location is None:
+        raise ArtifactNotFound(
+            id=id, content_version=stored.version.content_version, artifact_digest=digest
+        )
+    return location
+
+
 def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> ResolvedLink | None:
     """The signed URL and tier a servable link redirects to, or `None` when the digest's
     working location is past retention and must renew first (`renew_and_resolve`). A working
@@ -316,11 +336,19 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
     Raises `SpecNotFound`, `SnapshotNotFound`, `SnapshotRevoked`, `ArtifactExpired` or
     `ArtifactNotFound` before any signing.
     """
-    stored, _subject_ids, location = _read(
-        id=id, content_version=content_version, digest=digest, deps=deps
+    stored, _subject_ids, location = v1_or_v2(
+        lambda: _read(id=id, content_version=content_version, digest=digest, deps=deps),
+        lambda stored: (stored, (), _v2_file(stored, id=id, digest=digest)),
+        files=lambda: deps.v2_files,
+        id=id,
+        content_version=content_version,
+        now=deps.now,
     )
     if location is None:
         return None
+    if isinstance(location, V2FileLocation):
+        # A v2 version's files expire with the version, which the read checked, so none renews.
+        return _resolved_link(location, stored=stored, artifact_store=deps.artifact_store)
     renew_if_expiring(
         deps, location, subject_id=stored.version.subject_id, content_version=content_version
     )

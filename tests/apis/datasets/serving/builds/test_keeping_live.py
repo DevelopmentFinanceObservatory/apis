@@ -5,6 +5,7 @@ directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import os
@@ -22,13 +23,17 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from dfo_apis.datasets.admission.principals import Principal
+from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
+from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
+from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
@@ -45,6 +50,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
     manifest_facts_from_document,
 )
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
@@ -63,6 +69,7 @@ from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
     NoV1Artifacts,
     build_deps,
+    graph,
     register_definition,
 )
 from tests.apis.presentation.frames.test_frame_store import FakeReferenceWriter
@@ -815,3 +822,234 @@ def test_a_pin_door_pin_of_a_v2_version_takes_the_v1_path_while_the_setting_is_o
     assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
     version, holds = _read(store)
     assert (version.kept_at, holds, copies.copied) == (None, [], [])
+
+
+# -- The v1 version, observations and download doors over a v2 version -----------------------
+
+
+class _Signer:
+    """An artefact store whose signed URL names the bucket and object it signs."""
+
+    def signed_location_url(
+        self, digest, *, tier, bucket, object_name, ttl, response_type, response_disposition
+    ) -> str:
+        return f"https://storage.test/{bucket}/{object_name}?type={response_type}"
+
+
+class _NoV2Store:
+    """A dataset store every transaction of which fails the test."""
+
+    def transaction(self):
+        raise AssertionError("the door read datasets.v2_version for a v1 version")
+
+
+def _v1_snapshot_reader(v1: _V1Snapshot) -> FakeSnapshotReader:
+    state = v1.read_version_state(v1.version.subject_id, v1.version.content_version)
+    key = (v1.version.subject_id, v1.version.content_version)
+    return FakeSnapshotReader(versions={key: v1.version}, locations={key: state.locations})
+
+
+def _door_clients(deps: dict[str, object]) -> dict[str, TestClient]:
+    cell = fake_deps_cell(graph=graph(), **deps)
+    return {
+        "version": make_client_for_door(build_snapshot_door(deps=cell)),
+        "observations": make_client_for_door(build_observations_door(deps=cell)),
+        "files": make_client_for_door(build_files_door(deps=cell)),
+    }
+
+
+def _v2_doors(store: LiveDatasetStore, copies: DirectoryCopies) -> dict[str, TestClient]:
+    """The three doors with v1 records that have no version, over the v2 rows and buckets."""
+    return _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": FakeSnapshotReader(),
+            "artifact_store": _Signer(),
+            "v2_files": V2Files(
+                store=store, objects={Tier.working: copies.source, Tier.pinned: copies.target}
+            ),
+        }
+    )
+
+
+def _get(clients: dict[str, TestClient], door: str, version: v2.Version) -> Response:
+    path = f"/api/datasets/{version.dataset_id}/{version.version_id}"
+    if door == "observations":
+        path += "/observations"
+    elif door == "files":
+        path += f"/files/{_digest(version, 'csv')}"
+    return clients[door].get(path, follow_redirects=False)
+
+
+def _without(body: dict, *keys: str) -> dict:
+    return {key: value for key, value in body.items() if key not in keys}
+
+
+def test_the_v1_version_door_lists_a_v2_version_s_files_under_their_digests(store, working, copies):
+    version = _built(store, working)
+    parquet = (working.root / version.files["parquet"].object_name).read_bytes()
+    v1 = _V1Snapshot(version, parquet)
+    clients = _v2_doors(store, copies)
+    v1_clients = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": _v1_snapshot_reader(v1),
+            "artifact_store": v1,
+        }
+    )
+
+    response = _get(clients, "version", version)
+    expected = _get(v1_clients, "version", version)
+
+    assert response.status_code == expected.status_code == 200, response.text
+    body = response.json()
+    base = f"/api/datasets/{version.dataset_id}/{version.version_id}/files"
+    assert [
+        (artifact["rendering"], artifact["artifact_digest"], artifact["url"], artifact["bytes"])
+        for artifact in body["artifacts"]
+    ] == [
+        (
+            {"format": "csv", "bundle": False, "layout": "frame"},
+            _digest(version, "csv"),
+            f"{base}/{_digest(version, 'csv')}",
+            version.files["csv"].bytes,
+        ),
+        (
+            {"format": "frame"},
+            _digest(version, "parquet"),
+            f"{base}/{_digest(version, 'parquet')}",
+            version.files["parquet"].bytes,
+        ),
+    ]
+    assert body["retention"] == {
+        "pinned": False,
+        "held_until": cast("datetime", version.expires_at).isoformat().replace("+00:00", "Z"),
+    }
+    # Every fact the v1 record of the same build states, the v2 version states too.
+    assert _without(body, "artifacts", "retention") == _without(
+        expected.json(), "artifacts", "retention"
+    )
+
+    # Each listed link redirects to its object, whose bytes hash to the listed digest.
+    for artifact in body["artifacts"]:
+        followed = clients["files"].get(artifact["url"], follow_redirects=False)
+        assert followed.status_code == 302, followed.text
+        location = followed.headers["location"]
+        assert location.startswith("https://storage.test/working/")
+        object_name = location.removeprefix("https://storage.test/working/").split("?")[0]
+        data = (working.root / object_name).read_bytes()
+        assert f"sha256:{hashlib.sha256(data).hexdigest()}" == artifact["artifact_digest"]
+    other = clients["files"].get(f"{base}/sha256:{'0' * 64}", follow_redirects=False)
+    assert (other.status_code, other.json()["code"]) == (404, "artifact_not_found")
+
+
+def test_the_v1_observations_door_reads_a_v2_version_s_rows_as_v1_reads_its_frame(
+    store, working, copies
+):
+    version = _built(store, working)
+    parquet = (working.root / version.files["parquet"].object_name).read_bytes()
+    v1 = _V1Snapshot(version, parquet)
+    v1_clients = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": _v1_snapshot_reader(v1),
+            "artifact_store": v1,
+        }
+    )
+
+    response = _get(_v2_doors(store, copies), "observations", version)
+    expected = _get(v1_clients, "observations", version)
+
+    assert response.status_code == expected.status_code == 200, response.text
+    assert response.json() == expected.json()
+    assert response.json()["total_obs"] == 2
+
+
+def test_a_kept_v2_version_is_read_from_the_pinned_bucket_once_its_working_object_has_gone(
+    store, working, copies
+):
+    version = _built(store, working)
+    keeping.keep(store, copies, version_id=version.version_id, holder=_HOLDER)
+    for format_ in version.files:
+        (working.root / version.files[format_].object_name).unlink()
+    clients = _v2_doors(store, copies)
+
+    listed = _get(clients, "version", version)
+    observations = _get(clients, "observations", version)
+
+    assert listed.status_code == observations.status_code == 200, listed.text
+    assert listed.json()["retention"] == {"pinned": True}
+    assert {artifact["tier"] for artifact in listed.json()["artifacts"]} == {"pinned"}
+    assert observations.json()["total_obs"] == 2
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+@pytest.mark.parametrize(
+    ("state", "refusal"),
+    [("withdrawn", (410, "snapshot_revoked")), ("expired", (410, "artifact_expired"))],
+)
+def test_a_v1_door_refuses_a_withdrawn_v2_version_revoked_and_an_expired_one_expired(
+    store, working, copies, door, state, refusal
+):
+    version = _built(store, working)
+    with store.transaction() as tx:
+        if state == "withdrawn":
+            v2.insert_withdrawal(
+                tx,
+                version_id=version.version_id,
+                withdrawn_by="operator",
+                reason="bad rows",
+                replaced_by=None,
+            )
+        else:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' "
+                "WHERE id = %s",
+                (version.version_id,),
+            )
+
+    response = _get(_v2_doors(store, copies), door, version)
+
+    assert (response.status_code, response.json()["code"]) == refusal
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+def test_a_v1_door_reads_a_v1_version_from_the_v1_records_alone(store, working, door):
+    version = _built(store, working)
+    parquet = (working.root / version.files["parquet"].object_name).read_bytes()
+    v1 = _V1Snapshot(version, parquet)
+    clients = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": _v1_snapshot_reader(v1),
+            "artifact_store": _V1Store(v1),
+            "v2_files": V2Files(store=_NoV2Store(), objects={}),  # ty: ignore[invalid-argument-type]
+        }
+    )
+    if door == "files":
+        path = f"/api/datasets/{version.dataset_id}/{version.version_id}/files/{v1.digest}"
+        response = clients["files"].get(path, follow_redirects=False)
+    else:
+        response = _get(clients, door, version)
+
+    assert response.status_code == (302 if door == "files" else 200), response.text
+
+
+def test_a_v1_door_refuses_a_version_neither_record_has_as_before(store, working, copies):
+    version = _built(store, working)
+    unknown = dataclasses.replace(version, version_id="cv_" + "e" * 32)
+    clients = _v2_doors(store, copies)
+
+    for door in ("version", "observations", "files"):
+        response = _get(clients, door, unknown)
+        assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+
+
+class _V1Store(_Signer):
+    """The v1 record's artefact store: its bytes by digest, and signed URLs."""
+
+    def __init__(self, v1: _V1Snapshot) -> None:
+        self._v1 = v1
+
+    def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
+        return self._v1.get(artifact_digest=artifact_digest, tier=tier)

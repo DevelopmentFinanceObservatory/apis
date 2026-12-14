@@ -16,12 +16,14 @@ from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.render.retention import with_retention
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
+from dfo_apis.datasets.serving.builds.stored_v2 import v1_or_v2, v2_retention
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.serving.reads.move_facts_refill import deliver_manifest
 from dfo_apis.datasets.serving.reads.snapshots import (
     read_snapshot_manifest,
     read_stored_version,
     read_under_served_id,
+    servable_snapshot_manifest,
 )
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
@@ -30,6 +32,7 @@ from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
+    ServableVersion,
     SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,
@@ -130,18 +133,35 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 now=current.now(),
             )
 
+        def _read_v2(stored: ServableVersion) -> Manifest:
+            manifest = servable_snapshot_manifest(
+                stored,
+                id=id,
+                content_version=content_version,
+                now=current.now(),
+                settings=current.settings,
+                rendering_keys=None,
+                enrichment_digest=current.code_index.enrichment_digest,
+                move_facts_stamp=serving_facts_stamp(current.code_index),
+                code_index=current.code_index,
+            )
+            return manifest.model_copy(update={"retention": v2_retention(stored)})
+
+        def _read_version() -> Manifest:
+            return v1_or_v2(
+                lambda: read_under_served_id(id=id, spec_reader=current.spec_reader, read=_read),
+                _read_v2,
+                files=lambda: current.v2_files,
+                id=id,
+                content_version=content_version,
+                now=current.now,
+            )
+
         with door_call("snapshot", logger=logger, delivers=True) as call:
             # The move facts refill create the delivery offers runs before the response.
             async with joining_creates(call.timings):
                 manifest = await current.read_executor.run(
-                    functools.partial(
-                        run_with_timings,
-                        read_under_served_id,
-                        call.timings,
-                        id=id,
-                        spec_reader=current.spec_reader,
-                        read=_read,
-                    ),
+                    functools.partial(run_with_timings, _read_version, call.timings),
                     refuse=SnapshotBackpressure,
                 )
                 deliver_manifest(manifest, deps=current)
