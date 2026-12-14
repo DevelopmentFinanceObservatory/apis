@@ -1,8 +1,8 @@
 # dfo-spec-kit-frame-grammar (Python)
 
-This package provides canonical frame bytes, `content_version` minting, and the published `FRAME_GRAMMAR_VERSION`. See the [repo README](../../README.md) for how this package fits with the rest of `dfo-spec-kit`, and `docs/frame-grammar-v1.md` for the normative specification this package implements.
+This package provides canonical frame bytes, `content_version` minting, and the published `FRAME_GRAMMAR_VERSION`. See the [contract README](../../contract/README.md) for how this package fits with the rest of `dfo-spec-kit`, and `contract/docs/frame-grammar-v1.md` for the normative specification this package implements.
 
-The import name is `dfo_frame_grammar`. It depends on `dfo-spec-kit` (a path source to `../spec-kit`, developed together in this repo) for the identity canonicalisation primitives it reuses, plus `pyarrow` and `rfc8785` directly.
+The import name is `dfo_frame_grammar`. It depends on `dfo-spec-kit` for the identity canonicalisation primitives it reuses, plus `pyarrow` and `rfc8785` directly.
 
 ## Installation
 

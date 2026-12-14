@@ -9,12 +9,12 @@
 """Validate registries/flow-role-axes.json against
 schemas/registry/flow-role-axis-registry.schema.json.
 
-Run with: uv run tools/validate_flow_role_axes.py
+Run with: uv run contract/tools/validate_flow_role_axes.py
 
 Beyond schema conformance, this checks what the schema cannot express:
 entries are sorted by `role`, each `role` appears once, and the packaged
-mirrors (`python/spec-kit/src/dfo_spec_kit/registry/flow-role-axes.json` and
-`python/descriptions/src/dfo_descriptions/registry/flow-role-axes.json`) are
+mirrors (`packages/spec-kit/src/dfo_spec_kit/registry/flow-role-axes.json` and
+`packages/descriptions/src/dfo_descriptions/registry/flow-role-axes.json`) are
 byte-identical to the canonical file. It does not import `dfo_spec_kit`.
 """
 

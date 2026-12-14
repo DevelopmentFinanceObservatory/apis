@@ -7,7 +7,7 @@ transport serves the recorded responses, and the Parquet shape reader is
 replaced, so rows and columns are the one part of a dataset outcome these
 tests leave to the recording.
 
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest tools/tests -q
+Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
 """
 
 from __future__ import annotations

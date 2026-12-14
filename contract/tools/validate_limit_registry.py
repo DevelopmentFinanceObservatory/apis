@@ -9,11 +9,11 @@
 """Validate registries/limit-names.json against
 schemas/registry/limit-name-registry.schema.json.
 
-Run with: uv run tools/validate_limit_registry.py
+Run with: uv run contract/tools/validate_limit_registry.py
 
 Beyond schema conformance, this checks what the schema cannot express:
 entries are sorted by `name`, each `name` appears once, and the packaged
-mirror (`python/spec-kit/src/dfo_spec_kit/registry/limit-names.json`) is
+mirror (`packages/spec-kit/src/dfo_spec_kit/registry/limit-names.json`) is
 byte-identical to the canonical file. It does not import `dfo_spec_kit`.
 """
 

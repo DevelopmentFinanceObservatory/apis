@@ -7,10 +7,10 @@
 # exclude-newer = "7 days"
 # ///
 """Validate the step and description schemas, the operation list, and every
-vector under `python/descriptions/src/dfo_descriptions/vectors/`.
+vector under `packages/descriptions/src/dfo_descriptions/vectors/`.
 
 Usage:
-    uv run tools/validate_descriptions_vectors.py
+    uv run contract/tools/validate_descriptions_vectors.py
 
 Checks that the three schemas are valid draft 2020-12, that `operations.json`
 validates against `operations.schema.json` and names each op once, the nine
@@ -23,7 +23,7 @@ Then what the record schema cannot express: each file name matches its `id`,
 ids are unique, the suite meets its floor, every structure reason has a
 rejection vector, and each of the two schemas has an accepting and a rejecting
 vector. It does not import `dfo_descriptions`, so the structure rules
-themselves are checked by `python/descriptions/tests/test_vectors.py`.
+themselves are checked by `packages/descriptions/tests/test_vectors.py`.
 """
 
 from __future__ import annotations

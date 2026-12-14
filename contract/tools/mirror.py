@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 
 import check_package_data
+from standalone import SIBLINGS as SIBLINGS
+from standalone import standalone_sources
 
 ROOT = check_package_data.CONTRACT.parent
 DISTRIBUTIONS = (
@@ -24,23 +26,6 @@ VALIDATORS = (
     "validate_client_contract.py",
     "client_contract_jcs.py",
 )
-
-
-# The apis workspace resolves these imports centrally. The standalone
-# distributions in spec-kit resolve them from neighbouring directories.
-SIBLINGS = {
-    "frame-grammar": ("dfo-spec-kit", "spec-kit"),
-    "dfo-spec-kit-components": ("dfo-spec-kit-descriptions", "descriptions"),
-}
-
-
-def standalone_sources(staging: Path) -> None:
-    for distribution, (dependency, sibling) in SIBLINGS.items():
-        path = staging / "python" / distribution / "pyproject.toml"
-        with path.open("a") as manifest:
-            manifest.write(
-                f'\n[tool.uv.sources]\n{dependency} = {{ path = "../{sibling}", editable = true }}\n'
-            )
 
 
 def check_order(target: Path) -> None:

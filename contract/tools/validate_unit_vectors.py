@@ -10,13 +10,13 @@
 `schemas/vectors/unit-vector.schema.json`.
 
 Usage:
-    uv run tools/validate_unit_vectors.py
+    uv run contract/tools/validate_unit_vectors.py
 
 Beyond schema conformance, this checks what the schema cannot express: each
 file name matches its record's `name`, names are unique, the suite meets its
 floor, every classification and every compare outcome has a vector, and
 every typed-unit kind appears in some vector's `expected`. It does not import
-`dfo_spec_kit`. `python/spec-kit/tests/test_units.py` runs the
+`dfo_spec_kit`. `packages/spec-kit/tests/test_units.py` runs the
 implementation against the same files.
 """
 

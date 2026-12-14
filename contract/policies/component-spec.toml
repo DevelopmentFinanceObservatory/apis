@@ -1,17 +1,17 @@
 # Compatibility policy for the component-spec family's Python-packaged
 # artifacts: the presentation catalogue bundle in
-# python/dfo-spec-kit-components/ (envelope schema, component schemas, the
+# packages/dfo-spec-kit-components/ (envelope schema, component schemas, the
 # intent grammar, intents, and fixtures), and the step and description
-# schemas with the operation list in python/descriptions/, which the
+# schemas with the operation list in packages/descriptions/, which the
 # envelope references by $id.
 #
 # "Released" below means reachable from the published release: the most
 # recent git tag on this repo (pattern v*, found the same way
 # `git describe --tags --abbrev=0` does), or, while no tag exists,
 # `origin/main`. This is the release point dataset-spec.toml uses.
-# `tools/validate_registry.py` diffs the working registry against
+# `contract/tools/validate_registry.py` diffs the working registry against
 # `--baseline <ref>`, or else that tag, and refuses to run with neither;
-# CI passes `--baseline origin/main`.
+# CI compares the PR base or the previous push tip.
 #
 # The code registry entries this family adds (the presentation write
 # surface's refusal codes) are governed by the existing registry-wide
@@ -24,12 +24,12 @@ family = "component-spec"
 mechanism = "git tag, pattern v*, the most recent one reachable from HEAD"
 
 # ---------------------------------------------------------------------------
-# The presentation catalogue bundle (python/dfo-spec-kit-components/)
+# The presentation catalogue bundle (packages/dfo-spec-kit-components/)
 # ---------------------------------------------------------------------------
 
 [artifacts.catalogue_bundle]
-path = "python/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue/"
-governed_by = "python/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue/README.md"
+path = "packages/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue/"
+governed_by = "packages/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue/README.md"
 description = """
 The envelope schema, the per-member component schemas, the write-side
 intent grammar (schemas/intent.v0.json), minimal and worked intents, and
@@ -67,12 +67,12 @@ patch = [
 ]
 
 # ---------------------------------------------------------------------------
-# Step records and descriptions (python/descriptions/)
+# Step records and descriptions (packages/descriptions/)
 # ---------------------------------------------------------------------------
 
 [artifacts.descriptions]
-path = "python/descriptions/src/dfo_descriptions/schemas/"
-governed_by = "python/descriptions/README.md"
+path = "packages/descriptions/src/dfo_descriptions/schemas/"
+governed_by = "packages/descriptions/README.md"
 description = """
 steps.schema.json, description.schema.json, operations.json and
 operations.schema.json. The envelope references the description schema by

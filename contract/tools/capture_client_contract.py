@@ -10,8 +10,8 @@
 """Capture the client contract's served document and record its scenarios.
 
 Usage:
-    uv run tools/capture_client_contract.py openapi --dfo-apis PATH
-    uv run tools/capture_client_contract.py record [--base-url URL]
+    uv run contract/tools/capture_client_contract.py openapi --dfo-apis PATH
+    uv run contract/tools/capture_client_contract.py record [--base-url URL]
         [--only NAME ...] [--offline] [--cloud-run-token] [--scenarios-dir DIR]
 
 `openapi` builds the composed dfo-apis app from the checkout at PATH, with

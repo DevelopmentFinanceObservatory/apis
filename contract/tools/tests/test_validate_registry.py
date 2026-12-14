@@ -29,7 +29,7 @@ registry) or when the corrections file names it, refused otherwise; the
 corrections file's own checks; the explicit baseline; and that every endpoint
 in the schema's vocabulary has exactly one operation rule.
 
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest tools/tests -q
+Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
 (importing tools/validate_registry.py imports jsonschema at module scope,
 so a plain interpreter needs it on the path; `--with` provisions it for the
 one invocation without a project-level dependency).

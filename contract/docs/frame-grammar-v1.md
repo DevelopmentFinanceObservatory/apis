@@ -6,7 +6,7 @@ This document specifies the byte-level grammar for a materialised frame and for 
 
 ## Precedence
 
-`python/frame-grammar/src/dfo_frame_grammar/vectors/frame/` publishes a golden vector suite: one JSON record per case, each carrying an input frame (or a frame digest) and its exact expected output bytes and tokens. Where this document and the vector suite disagree, **the vector suite wins**, and the disagreement is a release blocker — a defect in this document's prose, not in the vectors. See `python/frame-grammar/src/dfo_frame_grammar/vectors/frame/README.md` for the vector record format.
+`packages/frame-grammar/src/dfo_frame_grammar/vectors/frame/` publishes a golden vector suite: one JSON record per case, each carrying an input frame (or a frame digest) and its exact expected output bytes and tokens. Where this document and the vector suite disagree, **the vector suite wins**, and the disagreement is a release blocker — a defect in this document's prose, not in the vectors. See `packages/frame-grammar/src/dfo_frame_grammar/vectors/frame/README.md` for the vector record format.
 
 Every vector's expected output is captured from this repository's own implementation, not from an independent second implementation of this document. The suite is therefore a regression pin — proof that this implementation's output has not silently drifted from a previously recorded value — rather than independent conformance evidence that this document itself is a correct, sufficient specification for a second implementation to reproduce. That independent conformance evidence waits on a second implementation, in a different language, producing the identical bytes and tokens from this document alone.
 
