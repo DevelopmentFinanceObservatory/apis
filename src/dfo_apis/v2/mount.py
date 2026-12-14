@@ -71,9 +71,9 @@ def build_v2_app(
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
     is unset, since that lifespan runs before this app's (`mount_v2`). Route 4 reads
     `search_answers`, built from the environment when omitted (`search.search_router`), and
-    `allowed_origins` too. The options route reads stored definitions from the Datasets
-    runtime: `datasets`, or the live runtime built from `datasets_deps` when given, and
-    answers `503 service_unavailable` with neither.
+    `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
+    from the Datasets runtime: `datasets`, or the live runtime built from `datasets_deps` when
+    given. With neither they answer `503 service_unavailable`.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -117,10 +117,17 @@ def build_v2_app(
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
     if search_deps is not None and searches:
+
+        def store() -> DatasetStore:
+            return _dataset_store(cell)
+
         include_routes(
-            app, search_router(search_deps, answers=search_answers, allowed_origins=origins)
+            app,
+            search_router(
+                search_deps, store=store, answers=search_answers, allowed_origins=origins
+            ),
         )
-        include_routes(app, options_router(search_deps, store=lambda: _dataset_store(cell)))
+        include_routes(app, options_router(search_deps, store=store))
     app.state.route_groups = frozenset(groups)
     return app
 

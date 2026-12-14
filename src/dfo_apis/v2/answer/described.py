@@ -40,14 +40,29 @@ touches, well under an instance's memory."""
 
 @dataclass(frozen=True, slots=True)
 class DescribedPart:
-    """One dataset's described part. `coverage` is true when the engine ran the option
-    coverage probes for it, and `cut` when a read behind it was cut or failed, so the part
-    may lack options or counts a complete read would give."""
+    """One dataset's described part, with the one-part `resolution` it came from, which an
+    answer projects. `coverage` is true when the engine ran the option coverage probes for
+    it, and `cut` when a read behind it was cut or failed, so the part may lack options or
+    counts a complete read would give."""
 
     dataset_id: str
-    part: Part
+    resolution: Resolution
     coverage: bool
     cut: bool
+
+    @property
+    def part(self) -> Part:
+        (part,) = self.resolution.parts
+        return part
+
+
+class DefinitionWithheld(ProblemError):
+    """`not_found` for a quarantined definition, one of two definitions that hash to the
+    same id."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__("not_found", detail=f"The definition of {dataset_id} is withheld.")
+        self.dataset_id = dataset_id
 
 
 type _Key = tuple[str, str, bool]
@@ -103,7 +118,8 @@ async def described_part(
 
     Raises:
         ProblemError: `dataset_unknown` when the registry does not record the dataset;
-            `not_found` when its definition is quarantined, unread, or cannot be described
+            `not_found` when its definition is quarantined (`DefinitionWithheld`), unread, or
+            cannot be described
             (an identity version 2, derived or `party_totals` definition, or one the engine
             refuses outright).
     """
@@ -118,9 +134,8 @@ async def described_part(
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise _not_describable(dataset_id) from exc
-    (part,) = resolution.parts
     described = DescribedPart(
-        dataset_id=dataset_id, part=part, coverage=coverage, cut=_cut(resolution)
+        dataset_id=dataset_id, resolution=resolution, coverage=coverage, cut=_cut(resolution)
     )
     parts.keep(stamp, described)
     return described
@@ -131,7 +146,7 @@ def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition
         known_dataset(tx, dataset_id)
         quarantined, found = read_stored_definitions(tx, [dataset_id])
     if quarantined:
-        raise ProblemError("not_found", detail=f"The definition of {dataset_id} is withheld.")
+        raise DefinitionWithheld(dataset_id)
     stored = found.get(dataset_id)
     if stored is None:
         raise ProblemError("not_found", detail=f"No stored definition of {dataset_id}.")

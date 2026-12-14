@@ -8,12 +8,13 @@ route 4, `POST /v2/search/resolve`.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter
 
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.problems import ProblemError
 from search.engine.deps import SearchDeps, SearchDepsCell
 
@@ -41,14 +42,16 @@ async def bound_search_deps(cell: SearchDepsCell) -> AsyncGenerator[SearchDeps]:
 def search_router(
     cell: SearchDepsCell,
     *,
+    store: Callable[[], DatasetStore],
     answers: AnswerServices | None = None,
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
     """The search group's routes, reading Search's dependencies from `cell`: route 4
-    (`dfo_apis.v2.answer.route`). `answers` is what route 4 reads besides them, its callers
-    read from the environment when omitted, and `allowed_origins` the first-party allow-list
-    its `Origin` check reads."""
+    (`dfo_apis.v2.answer.route`). `store` returns the dataset store a `base` body's stored
+    definition is read from, `answers` is what route 4 reads besides them, its callers read
+    from the environment when omitted, and `allowed_origins` the first-party allow-list its
+    `Origin` check reads."""
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
 
     services = answers or AnswerServices(callers=AnswerCallers.from_env())
-    return answer_router(cell, services, allowed_origins=allowed_origins)
+    return answer_router(cell, services, store=store, allowed_origins=allowed_origins)

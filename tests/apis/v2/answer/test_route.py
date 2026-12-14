@@ -624,9 +624,18 @@ def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
     assert reply.json()["code"] == "capacity_exhausted"
 
 
-def test_a_base_body_reaches_the_base_answer_which_is_not_built_yet():
+def test_a_text_edit_reaches_the_base_answer_which_does_not_serve_it_yet():
+    from tests.apis.v2.options_support import StoredDatasets
+
+    body = {"base": "spec_" + "a" * 32, "text": "only Kenya"}
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        datasets=StoredDatasets({}).runtime(),
+        search_deps=_cell(),
+        search_answers=_services(Namer(), Ledger()),
+    )
     with _recorded({}):
-        reply = asyncio.run(call(_app(_services(Namer(), Ledger())), {"base": "spec_" + "a" * 32}))
+        reply = asyncio.run(call(app, body))
     assert reply.status == 500
     assert reply.json()["code"] == "internal_error"
 

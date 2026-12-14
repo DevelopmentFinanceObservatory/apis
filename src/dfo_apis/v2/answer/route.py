@@ -51,7 +51,7 @@ from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.models.terms.definition import SCHEMA_VERSION
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.provider import shared_pool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.registry import DefinitionNamer, LiveSpecRegistry, NamedDefinition
 from dfo_apis.v2.answer.base import base_answer
 from dfo_apis.v2.answer.expand import expand_candidates
@@ -118,10 +118,12 @@ async def answer_events(
     namer: DefinitionNamer,
     ledger: SpendLedger,
     release: str,
+    store: Callable[[], DatasetStore],
     user_agent: str | None = None,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
-    schema, as its events (module docstring).
+    schema, as its events (module docstring). A `base` body reads its stored definition
+    from the dataset store `store` returns.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -137,7 +139,9 @@ async def answer_events(
     spend = RequestSpend(ledger=ledger, caller=caller)
     if isinstance(request, BaseRequest):
         with spending(spend):
-            projected = await base_answer(request, deps=deps, release=release, as_of=as_of)
+            projected = await base_answer(
+                request, deps=deps, store=store(), release=release, as_of=as_of
+            )
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         projected = await _engine_answer(
@@ -445,9 +449,14 @@ async def _frames(first: AnswerEvent, run: _Run, streams: OpenStreams) -> AsyncI
 
 
 def answer_router(
-    cell: SearchDepsCell, services: AnswerServices, *, allowed_origins: frozenset[str]
+    cell: SearchDepsCell,
+    services: AnswerServices,
+    *,
+    store: Callable[[], DatasetStore],
+    allowed_origins: frozenset[str],
 ) -> APIRouter:
-    """Route 4 over the Search dependencies in `cell`."""
+    """Route 4 over the Search dependencies in `cell`, reading the stored definition a
+    `base` body names from the dataset store `store` returns."""
     router = APIRouter()
     checked_body = json_body(allowed_origins=allowed_origins)
 
@@ -465,6 +474,7 @@ def answer_router(
                 namer=services.namer(),
                 ledger=ledger,
                 release=release,
+                store=store,
                 user_agent=user_agent,
             )
             async with aclosing(events):
