@@ -18,6 +18,9 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol
 
+import pg8000.dbapi
+import pg8000.legacy
+
 from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError, DatasetStoreError
@@ -112,7 +115,7 @@ class LiveDatasetStore:
         )
 
     @contextmanager
-    def transaction(self) -> Generator[Transaction, None, None]:
+    def transaction(self, *, simple_commit: bool = False) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread."""
         if getattr(self._local, "in_transaction", False):
             # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
@@ -139,6 +142,19 @@ class LiveDatasetStore:
                         ) from rollback_exc
                     raise
                 else:
-                    conn.commit()
+                    # pg8000.commit() uses three protocol exchanges. The memo
+                    # has a short deadline and always opens a transaction, so
+                    # it can issue COMMIT in one simple query.
+                    if simple_commit and isinstance(
+                        conn, (pg8000.dbapi.Connection, pg8000.legacy.Connection)
+                    ):
+                        try:
+                            _LiveTransaction(conn).execute("COMMIT")
+                        except Exception as exc:
+                            raise DatasetStoreConnectionError(
+                                "memo commit outcome unknown"
+                            ) from exc
+                    else:
+                        conn.commit()
         finally:
             self._local.in_transaction = False

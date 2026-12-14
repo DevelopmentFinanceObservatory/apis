@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from dfo_data_tools.platform.memo import normalise_query
+from dfo_data_tools.platform.memo import memo_deadline, normalise_query
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _log = logging.getLogger(__name__)
@@ -352,6 +352,8 @@ class MemoRequest:
         if self.unavailable or not self._current():
             return
         day = self.today if self.dated or self.read_day else None
+        deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
+        token = memo_deadline.set(deadline)
         try:
             datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
@@ -379,7 +381,10 @@ class MemoRequest:
                     kind="answer" if reading is None else "extraction",
                 )
 
-            async with asyncio.timeout(self.memo.timeout), asyncio.TaskGroup() as tasks:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining), asyncio.TaskGroup() as tasks:
                 # A live call can discover a new revision even when we cannot store
                 # its answer. A slow call must preserve any newer observation.
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
@@ -400,6 +405,8 @@ class MemoRequest:
                 self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")
+        finally:
+            memo_deadline.reset(token)
 
 
 def _datasets(value: object) -> tuple[str, ...]:

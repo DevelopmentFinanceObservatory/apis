@@ -3,10 +3,12 @@
 import asyncio
 import threading
 from contextlib import aclosing
+from typing import cast
 
 import pytest
 
 from dfo_apis.stores.database import answer_memo
+from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
 from dfo_apis.stores.database.pool import ConnectionPool
 from tests.apis.stores.database.conftest import RecordingConnection
@@ -104,3 +106,92 @@ def test_only_transport_or_rollback_failure_discards_the_connection(monkeypatch,
                 assert (next_conn is first) is (not broken)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("stage", ["in_budget", "model_lock", "insert"])
+def test_publication_spends_one_budget_on_observation_and_write(monkeypatch, stage):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 0.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+    monkeypatch.setattr(answer_memo, "monotonic", lambda: now)
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
+
+    def execute(sql, params):
+        nonlocal now
+        if "pg_try_advisory" in sql:
+            conn.description = [("locked",)]
+        elif "WITH ready" in sql:
+            conn.description = [("valid",)]
+            if conn.commits == 0:
+                now = 0.6
+            elif stage == "model_lock":
+                now = 1.01
+        elif "INSERT" in sql and now < 1:
+            now = 1.01 if stage == "insert" else 0.99
+
+    conn = RecordingConnection(fetchall_result=[(True,)], on_execute=execute)
+    pool = ConnectionPool(connect=lambda: cast(DBAPIConnection, conn), size=1)
+    monkeypatch.setattr(answer_memo, "shared_pool", lambda: pool)
+    monkeypatch.setattr(answer_memo, "close_shared_pool", pool.close_all)
+
+    async def run():
+        nonlocal now
+        async with aclosing(answer_memo.AnswerMemo()) as store:
+            memo = durable_memo.Memo(store, timeout=1.0)
+            request = durable_memo.MemoRequest(memo, {}, "query", "2026-01-01")
+            request.note_model("engine", "v1")
+            await request.publish(b"{}")
+            assert conn.commits == (2 if stage == "in_budget" else 1)
+            assert conn.rollbacks == memo.failures == (0 if stage == "in_budget" else 1)
+            assert any("INSERT" in sql for sql, _ in conn.executed) is (stage != "model_lock")
+            # A later operation in the caller's task inherits no spent publication budget.
+            now = 2.0
+            await store.put("other", b"answer", question="other", datasets=())
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("stage", ["dial", "insert"])
+def test_cancelled_waiter_stops_worker_before_commit(monkeypatch, stage):
+    entered = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 30.0)
+
+    def pause():
+        entered.set()
+        assert release.wait(5)
+
+    def execute(sql, params):
+        if stage == "insert" and "INSERT" in sql:
+            pause()
+
+    conn = RecordingConnection(
+        description=("locked",), fetchall_result=[(True,)], on_execute=execute
+    )
+
+    def connect():
+        if stage == "dial":
+            pause()
+        return conn
+
+    pool = ConnectionPool(connect=connect, size=1)
+    monkeypatch.setattr(answer_memo, "shared_pool", lambda: pool)
+    monkeypatch.setattr(answer_memo, "close_shared_pool", pool.close_all)
+
+    async def run():
+        async with aclosing(answer_memo.AnswerMemo()) as memo:
+            task = asyncio.create_task(memo.put("key", b"value", question="q", datasets=()))
+            try:
+                assert await asyncio.to_thread(entered.wait, 5)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
+
+    asyncio.run(run())
+    assert conn.commits == 0
+    assert conn.rollbacks == 1
+    if stage == "dial":
+        assert not conn.executed

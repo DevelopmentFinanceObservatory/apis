@@ -281,6 +281,7 @@ from search.engine.region.availability import (
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
+from search.engine.region.index_reads import read_part_index
 from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
@@ -1764,7 +1765,7 @@ async def _prune_and_rank(
     # eligible readings, and stays open when none does (`settle_undirected_axis`), so the
     # rules below, the house policies and the measure basis read the part as its directed
     # twin.
-    state.undirected = settle_undirected_axis(state, eligible_shapes)
+    state.undirected = await read_part_index(settle_undirected_axis, state, eligible_shapes)
     # A reading that could place that place only beside a place named with a direction
     # leaves, so the binder cannot elect one that merges the two (`on_undirected_axis`).
     eligible_shapes = on_undirected_axis(state, eligible_shapes)
@@ -1772,7 +1773,9 @@ async def _prune_and_rank(
     # the part (`_read_offer`), and writes them to it only once the menu seats one, so a
     # part that offers none contains nothing they read.
     with timed_step(state, "shape_rank"):
-        offer, ranked_shapes = _read_offer(state, eligible_shapes, sources, reading_owned_phrases)
+        offer, ranked_shapes = await read_part_index(
+            _read_offer, state, eligible_shapes, sources, reading_owned_phrases
+        )
     refused_on_pinned = _refused_on_pinned(judged, excluding)
     top_k = settings().bind_top_k
     # The menu seats the hits in rank order under ``bind_top_k``, a topic root with every
@@ -1795,7 +1798,8 @@ async def _prune_and_rank(
             # does not offer them, so they leave nothing on it: the offer is read from the
             # eligible shapes less every leaf of those roots.
             unseated = {shape.expansion_root for shape in ranked_shapes}
-            offer, _ = _read_offer(
+            offer, _ = await read_part_index(
+                _read_offer,
                 state,
                 [
                     shape
@@ -6566,8 +6570,9 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     menu = state.capped_shapes
     state.bind_menu_size = len(menu)
     await read_held_families([*menu, *state.basis_siblings])
+    per_shape, availability = await read_part_index(_initial_bind_menu, state, menu)
     series = series_at_places(state) if names_a_place(state) else None
-    per_shape = _read_bind_menu(state, menu, series=series)
+    _apply_bind_menu(state, per_shape, availability)
     candidate_menus = [_candidate_menus(state, shape) for shape in menu]
     admitted_qualifiers = [matches for matches, _ties, _unheld in per_shape]
     admitted_ties = [ties for _matches, ties, _unheld in per_shape]
@@ -6811,24 +6816,32 @@ def _write_menu(state: ResolveState, menu: Sequence[ShapeDraft]) -> None:
     )
 
 
+def _initial_bind_menu(
+    state: ResolveState, menu: Sequence[ShapeDraft]
+) -> tuple[list[_ShapeRead], list[bool | None]]:
+    series = series_at_places(state) if names_a_place(state) else None
+    return _read_bind_menu(state, menu, series=series)
+
+
 def _read_bind_menu(
     state: ResolveState, menu: Sequence[ShapeDraft], *, series: SeriesReader | None
-) -> list[_ShapeRead]:
-    """Each shape of `menu`'s admitted qualifiers and ties (`_shape_qualifiers`), written
-    to the part merged, and whether each has data where the part asks
-    (`has_data_where_asked` over `series`), written as `ResolveState.menu_availability`,
-    empty when the part names no place (`series` None). The bind reads its menu so
-    (`_phase_bind`), and so does a menu with a shape seated after the binder's
-    (`_take_seat`). Returns the reads in menu order."""
+) -> tuple[list[_ShapeRead], list[bool | None]]:
+    """Read qualifiers, ties and availability in menu order."""
     reads = [_shape_qualifiers(state, shape) for shape in menu]
-    state.admitted_qualifiers = merge_lists(matches for matches, _ties, _unheld in reads)
-    state.admitted_ties = merge_lists(ties for _matches, ties, _unheld in reads)
-    state.menu_availability = (
+    availability = (
         []
         if series is None
         else [has_data_where_asked(state, shape, series=series) for shape in menu]
     )
-    return reads
+    return reads, availability
+
+
+def _apply_bind_menu(
+    state: ResolveState, reads: list[_ShapeRead], availability: list[bool | None]
+) -> None:
+    state.admitted_qualifiers = merge_lists(matches for matches, _ties, _unheld in reads)
+    state.admitted_ties = merge_lists(ties for _matches, ties, _unheld in reads)
+    state.menu_availability = availability
 
 
 def _answer_on_basis_sibling(
@@ -6936,7 +6949,7 @@ def _take_seat(
         _write_menu_reading(state, reading)
     if on_menu is None:
         _write_menu(state, shapes)
-        _read_bind_menu(state, state.capped_shapes, series=series)
+        _apply_bind_menu(state, *_read_bind_menu(state, state.capped_shapes, series=series))
     election = pool.election
     state.bind_decision = replace(
         decision,

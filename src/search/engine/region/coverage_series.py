@@ -95,14 +95,13 @@ def series_held(
     if query is None:
         return None
     covered, by_role = query
-    served = coverage.series_years(
+    return coverage.has_series(
         variables=covered,
         bound=by_role,
         first_year=None if window is None else window.start_year,
         last_year=None if window is None else window.end_year,
         include=frozenset() if window is None else window.opt_in,
     )
-    return served is not None
 
 
 def series_span(
