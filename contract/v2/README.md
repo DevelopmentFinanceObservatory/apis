@@ -1,0 +1,41 @@
+# Preview contract and trial
+
+The app still serves v1. Its full schema is in [openapi.json](../openapi.json).
+Run `python contract/tools/served_openapi.py --check` from the repository root
+with the app environment active. The scenario source identifies the original
+recordings. Regenerating the served document leaves those recordings alone.
+
+[openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
+tool descriptions. Run these commands from this directory after an edit.
+
+```sh
+python gen_tool_schemas.py
+python policy.py
+python test_trial_conformance.py
+python replay_journeys.py
+python validate_mock.py
+```
+
+The first two commands accept `--check` to detect stale generated files.
+The remaining commands start local mocks. The journey replay checks the
+quickstart and journeys (a) through (i), including refused requests.
+The task replay follows scripted calls. It cannot score an agent's answer.
+
+## Blind naming trial
+
+Start `python mock_server.py --port 8765 --capture-bodies`. Create a fresh
+directory for each run, using an opaque label. For example, run
+
+```sh
+python make_run.py T12 a1 --output-dir /tmp/dfo-trial --steps-name analyze
+python make_run.py T13 b1 --output-dir /tmp/dfo-trial --chart-name create_component
+```
+
+Compare `run_steps`, `analyze` and `derive` on T12 and T16. Compare `chart`
+and `create_component` on T13. The switches only change the names in the
+trial. The wrapper dispatches to the same handlers with the generated schemas.
+Give each fresh agent the task's words and access only to `./dfo tools` and
+`./dfo <tool> '<arguments>'` in its directory. Score the answer against
+[tasks.md](tasks.md) and inspect the call log with `python score_run.py T12-a1`.
+Repeat void runs in new worlds. T12 starts with 44 providers. Its DAC edit
+uses the provider list in T03 and the same points as the original T12 series.

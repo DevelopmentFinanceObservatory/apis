@@ -1172,9 +1172,24 @@ def fit(text: str) -> tuple[str, dict | None]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="DFO tools over the contract-trial mock.")
     parser.add_argument("--base", required=True, help="http://host:port/w/<world>")
+    parser.add_argument(
+        "--steps-name", choices=("run_steps", "analyze", "derive"), default="run_steps"
+    )
+    parser.add_argument("--chart-name", choices=("chart", "create_component"), default="chart")
     parser.add_argument("tool")
     parser.add_argument("arguments", nargs="?", default="{}")
     ns = parser.parse_args()
+    names = {name: name for name in TOOLS}
+    names.update(run_steps=ns.steps_name, chart=ns.chart_name)
+    dispatch = {alias: name for name, alias in names.items()}
+
+    def visible(text: str) -> str:
+        return (
+            text.replace("run_steps", ns.steps_name)
+            .replace("call chart ", f"call {ns.chart_name} ")
+            .replace("chart {", ns.chart_name + " {")
+        )
+
     if ns.tool == "tools":
         # What a host shows the model from `tools/list`: names, descriptions and input schemas.
         for t in TOOLS.values():
@@ -1182,15 +1197,18 @@ def main() -> None:
             if W2 and t["name"] == "get_data":
                 t = {**t, "description": t["description"] + W2_GET_DATA}
             print(
-                f"## {t['name']}\n{t['description']}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n"
+                f"## {names[t['name']]}\n{visible(t['description'])}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n"
             )
         return
     api = Api(ns.base, fixture_token(urlsplit(ns.base).path.rstrip("/").rsplit("/", 1)[-1]))
     args: Any = ns.arguments
     cut = None
     try:
-        args = check_arguments(ns.tool, ns.arguments)
-        text, structured, cut = HANDLERS[ns.tool](api, args)
+        if ns.tool not in dispatch:
+            raise ToolError("request_invalid", f"Choose from {', '.join(dispatch)}.", "")
+        tool = dispatch[ns.tool]
+        args = check_arguments(tool, ns.arguments)
+        text, structured, cut = HANDLERS[tool](api, args)
     except ToolError as e:
         text, structured = render_problem(api, e.body), e.body
     except httpx.HTTPError as e:
@@ -1198,6 +1216,7 @@ def main() -> None:
             f"Problem service_unavailable (action retry): the service did not answer ({e}).",
             None,
         )
+    text = visible(text)
     if ns.tool != "get_skill" and cut is None:
         text, cut = fit(text)
     if "«" not in text:

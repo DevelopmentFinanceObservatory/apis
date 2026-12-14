@@ -23,6 +23,10 @@ def main() -> int:
     parser.add_argument("label", help="letters and digits, such as h1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--steps-name", choices=("run_steps", "analyze", "derive"), default="run_steps"
+    )
+    parser.add_argument("--chart-name", choices=("chart", "create_component"), default="chart")
     ns = parser.parse_args()
     if not (HERE / "fixtures" / f"{ns.task}.json").exists():
         sys.exit(f"no fixture for task {ns.task}")
@@ -36,7 +40,7 @@ def main() -> int:
     script = folder / "dfo"
     script.write_text(
         "#!/bin/sh\n"
-        f'exec {shlex.quote(PY)} {shlex.quote(str(HERE / "dfo_tool.py"))} --base http://127.0.0.1:{ns.port}/w/{world} "$@"\n'
+        f'exec {shlex.quote(PY)} {shlex.quote(str(HERE / "dfo_tool.py"))} --base http://127.0.0.1:{ns.port}/w/{world} --steps-name {ns.steps_name} --chart-name {ns.chart_name} "$@"\n'
     )
     script.chmod(0o755)
     print(folder)

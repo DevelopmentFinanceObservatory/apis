@@ -72,6 +72,39 @@
    "request": {
     "kind": "stored"
    }
+  },
+  "spec_e3c61e80b31feb2753904b3865557ade": {
+   "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "dc/g/DAC"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "provider"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2015,
+     "to": 2022
+    }
+   },
+   "newest": "cv_e66d7425d9ac348416825821cef5a212",
+   "versions": [
+    "cv_e66d7425d9ac348416825821cef5a212"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
   }
  },
  "versions": {
@@ -534,6 +567,356 @@
     "xlsx"
    ],
    "places": 1
+  },
+  "cv_e66d7425d9ac348416825821cef5a212": {
+   "dataset": "spec_e3c61e80b31feb2753904b3865557ade",
+   "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Australia": [
+     [
+      "2015",
+      135570000.0
+     ],
+     [
+      "2022",
+      98290000.0
+     ]
+    ],
+    "Austria": [
+     [
+      "2015",
+      265900000.0
+     ],
+     [
+      "2022",
+      240260000.0
+     ]
+    ],
+    "Belgium": [
+     [
+      "2015",
+      98930000.0
+     ],
+     [
+      "2022",
+      96860000.0
+     ]
+    ],
+    "Canada": [
+     [
+      "2015",
+      95330000.0
+     ],
+     [
+      "2022",
+      106710000.0
+     ]
+    ],
+    "Czechia": [
+     [
+      "2015",
+      299100000.0
+     ],
+     [
+      "2022",
+      209440000.0
+     ]
+    ],
+    "Denmark": [
+     [
+      "2015",
+      290140000.0
+     ],
+     [
+      "2022",
+      288610000.0
+     ]
+    ],
+    "EU Institutions": [
+     [
+      "2015",
+      152320000.0
+     ],
+     [
+      "2022",
+      134110000.0
+     ]
+    ],
+    "Estonia": [
+     [
+      "2015",
+      57130000.0
+     ],
+     [
+      "2022",
+      80900000.0
+     ]
+    ],
+    "Finland": [
+     [
+      "2015",
+      33480000.0
+     ],
+     [
+      "2022",
+      22990000.0
+     ]
+    ],
+    "France": [
+     [
+      "2015",
+      94260000.0
+     ],
+     [
+      "2022",
+      136900000.0
+     ]
+    ],
+    "Germany": [
+     [
+      "2015",
+      135310000.0
+     ],
+     [
+      "2022",
+      212410000.0
+     ]
+    ],
+    "Greece": [
+     [
+      "2015",
+      167400000.0
+     ],
+     [
+      "2022",
+      246110000.0
+     ]
+    ],
+    "Hungary": [
+     [
+      "2015",
+      222480000.0
+     ],
+     [
+      "2022",
+      412990000.0
+     ]
+    ],
+    "Iceland": [
+     [
+      "2015",
+      185850000.0
+     ],
+     [
+      "2022",
+      160520000.0
+     ]
+    ],
+    "Ireland": [
+     [
+      "2015",
+      307320000.0
+     ],
+     [
+      "2022",
+      256210000.0
+     ]
+    ],
+    "Italy": [
+     [
+      "2015",
+      140250000.0
+     ],
+     [
+      "2022",
+      189740000.0
+     ]
+    ],
+    "Japan": [
+     [
+      "2015",
+      120000000.0
+     ],
+     [
+      "2022",
+      532000000.0
+     ]
+    ],
+    "Korea": [
+     [
+      "2015",
+      105570000.0
+     ],
+     [
+      "2022",
+      159410000.0
+     ]
+    ],
+    "Latvia": [
+     [
+      "2015",
+      243240000.0
+     ],
+     [
+      "2022",
+      288280000.0
+     ]
+    ],
+    "Lithuania": [
+     [
+      "2015",
+      230120000.0
+     ],
+     [
+      "2022",
+      157650000.0
+     ]
+    ],
+    "Luxembourg": [
+     [
+      "2015",
+      120770000.0
+     ],
+     [
+      "2022",
+      139600000.0
+     ]
+    ],
+    "Netherlands": [
+     [
+      "2015",
+      129980000.0
+     ],
+     [
+      "2022",
+      181890000.0
+     ]
+    ],
+    "New Zealand": [
+     [
+      "2015",
+      113650000.0
+     ],
+     [
+      "2022",
+      92600000.0
+     ]
+    ],
+    "Norway": [
+     [
+      "2015",
+      67930000.0
+     ],
+     [
+      "2022",
+      78430000.0
+     ]
+    ],
+    "Poland": [
+     [
+      "2015",
+      124100000.0
+     ],
+     [
+      "2022",
+      113030000.0
+     ]
+    ],
+    "Portugal": [
+     [
+      "2015",
+      294060000.0
+     ],
+     [
+      "2022",
+      534060000.0
+     ]
+    ],
+    "Slovak Republic": [
+     [
+      "2015",
+      283490000.0
+     ],
+     [
+      "2022",
+      510690000.0
+     ]
+    ],
+    "Slovenia": [
+     [
+      "2015",
+      249140000.0
+     ],
+     [
+      "2022",
+      436910000.0
+     ]
+    ],
+    "Spain": [
+     [
+      "2015",
+      169560000.0
+     ],
+     [
+      "2022",
+      188180000.0
+     ]
+    ],
+    "Sweden": [
+     [
+      "2015",
+      199600000.0
+     ],
+     [
+      "2022",
+      140940000.0
+     ]
+    ],
+    "Switzerland": [
+     [
+      "2015",
+      149380000.0
+     ],
+     [
+      "2022",
+      134490000.0
+     ]
+    ],
+    "United Kingdom": [
+     [
+      "2015",
+      267360000.0
+     ],
+     [
+      "2022",
+      481620000.0
+     ]
+    ],
+    "United States": [
+     [
+      "2015",
+      1050000000.0
+     ],
+     [
+      "2022",
+      1320000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "places": 1
   }
  },
  "golden_path": [
@@ -571,5 +954,94 @@
   "series_total 44",
   "«Japan»[^\\n]*412000000"
  ],
- "token": false
+ "token": false,
+ "text_edits": [
+  {
+   "base": "spec_d4c0cce3f42df47252d075ed70343170",
+   "match": [
+    [
+     "DAC member",
+     "multilateral"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_e3c61e80b31feb2753904b3865557ade",
+       "href": "/v2/datasets/spec_e3c61e80b31feb2753904b3865557ade"
+      },
+      "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+      "coverage": {
+       "places": 1,
+       "from": 2015,
+       "to": 2022,
+       "series": 33,
+       "rows": 66
+      },
+      "edit": {
+       "base": "spec_d4c0cce3f42df47252d075ed70343170",
+       "set": {
+        "roles": {
+         "provider": [
+          "dc/g/DAC"
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_e3c61e80b31feb2753904b3865557ade/versions"
+     }
+    ],
+    "as_of": "2026-12-12"
+   }
+  }
+ ],
+ "extra_paths": [
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_d4c0cce3f42df47252d075ed70343170",
+     "text": "DAC members only"
+    }
+   ],
+   [
+    "run_steps",
+    {
+     "inputs": {
+      "aid": "spec_e3c61e80b31feb2753904b3865557ade"
+     },
+     "steps": [
+      {
+       "as": "g",
+       "op": "growth",
+       "input": "aid"
+      },
+      {
+       "as": "top",
+       "op": "rank",
+       "input": "g",
+       "by": "value",
+       "order": "desc",
+       "limit": 5
+      }
+     ]
+    }
+   ]
+  ]
+ ]
 }
