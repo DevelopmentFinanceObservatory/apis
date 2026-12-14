@@ -271,3 +271,5 @@ All traffic moved to disabled revision `00015-dqh`. The enabled revision retired
 All five temporary mixer permissions were removed. Six schedules were paused, both minimums returned to zero, the queue was empty and both provider versions were disabled. SQL reported STOPPED with activation policy NEVER and deletion protection on at 20:19 UTC. The restart window from 19:11 UTC used about USD 2.83 of standing allowance before ancillary costs. The billing export still ended at 13:00 UTC. Retained storage, backups, logs and final disposal remain subject to the original owner and deadline.
 
 The controlled serving swap and the code rollback through the deploy workflow remain open. [Rollback PR #827](https://github.com/DevelopmentFinanceObservatory/apis/pull/827) restores exactly the pre-#825 source tree and must be reassessed if v2 moves. It has not been merged.
+
+At 20:34 UTC on 14 December, Cloud Monitoring showed zero active and idle instances for both the API and worker. Jorge stopped the work after cleanup, leaving #825 merged and #827 unmerged pending [redesign](../experiments/memo-redesign/README.md). The proposal does not reopen the gate.

@@ -6,6 +6,10 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 
 `05-target-contract.md`, `06-target-architecture.md` and `07-migration.md` include every change listed here.
 
+## Proposed follow-up
+
+[Step 1 memo redesign](memo-redesign/README.md) sets out how to separate database contention from API scheduling delays after the third failed comparison. The experiment has not run.
+
 ## Results
 
 | Experiment            | Question                                                                        | Verdict                       | Evidence                                                                                                                                                                                                                                                                                                                                                                                                               | Change to the design                                                                                                                                                                                                                                                                              |
