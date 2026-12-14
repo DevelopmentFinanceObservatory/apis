@@ -8,7 +8,8 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.app import _publish_admits
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.search.models.doors.stated_scope_door import STATED_SCOPE_MAX_TEXTS
 from dfo_apis.search.runtime.config import SEARCH_MAX_STATED_SCOPE_TEXTS, settings
 from dfo_apis.v2.problems import problem_body
@@ -159,7 +160,6 @@ def test_the_projection_chip_prompt_reads_as_a_projection_over_its_years(
 
 
 _FIRST_PARTY_ROUTE = STATED_SCOPE_FIRST_PARTY_PATH
-_PRINCIPALS = Principals(header="x-dfo-principal", secrets=(("ai-secret", Grant.publish),))
 _AI = {"x-dfo-principal": "ai-secret"}
 
 
@@ -171,8 +171,9 @@ def first_party_client() -> Iterator[TestClient]:
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
-                stated_scope_read=True,
-                stated_scope_principals=_PRINCIPALS,
+                stated_scope_admits=_publish_admits(
+                    DatasetsBuildSettings(first_party_principal="ai-secret")
+                ),
             )
         ]
     )

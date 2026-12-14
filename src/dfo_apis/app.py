@@ -32,7 +32,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -253,9 +253,6 @@ def deployed_surfaces(
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
     `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`."""
-    from dfo_apis.datasets.admission.principals import Principals
-    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
@@ -273,9 +270,8 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
-            stated_scope_read=flags.v2_mount_search,
-            stated_scope_principals=Principals.resolve(
-                settings=datasets_settings or DatasetsBuildSettings.from_env()
+            stated_scope_admits=(
+                _publish_admits(datasets_settings) if flags.v2_mount_search else None
             ),
             deps_cell=search_deps,
         )
@@ -284,6 +280,16 @@ def deployed_surfaces(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
     return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
+
+
+def _publish_admits(settings: DatasetsBuildSettings | None) -> Callable[[Request], bool]:
+    """Whether a request carries the Datasets principal that grants `publish`, the one `ai`
+    sends, read from `settings` or the environment."""
+    from dfo_apis.datasets.admission.principals import Grant, Principals
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+
+    principals = Principals.resolve(settings=settings or DatasetsBuildSettings.from_env())
+    return lambda request: Grant.publish in principals.parse(request).grants
 
 
 def _timed(surface: Surface) -> Surface:

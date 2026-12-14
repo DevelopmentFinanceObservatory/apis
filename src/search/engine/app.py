@@ -51,7 +51,6 @@ from pydantic import ValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
-from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -775,18 +774,16 @@ async def list_options(
 STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 
 
-def _stated_scope_route_class(principals: Principals | None) -> type[APIRoute]:
-    """A route class that answers a caller lacking the `publish` grant under `principals`
-    (which `ai` sends) with the `/v2` `forbidden` problem, before FastAPI reads the body.
-    With no `principals` every caller is refused."""
-    known = principals or Principals(header="", secrets=())
+def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRoute]:
+    """A route class that answers a caller `admits` refuses with the `/v2` `forbidden`
+    problem, before FastAPI reads the body."""
 
     class _FirstPartyRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             handler = super().get_route_handler()
 
             async def check_then_handle(request: Request) -> Response:
-                if Grant.publish not in known.parse(request).grants:
+                if not admits(request):
                     return problem_response(
                         "forbidden", detail="This caller may not use this operation."
                     )
@@ -813,7 +810,7 @@ def read_stated_scopes_first_party(
     body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
 ) -> JSONResponse:
     """`read_stated_scopes` for a first-party caller: the same readings, answered `no-store`.
-    The route admits the Datasets publish principal alone (`stated_scope_principals`)."""
+    The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
     return JSONResponse(
         _read_stated_scopes(body).model_dump(mode="json"),
         headers={"Cache-Control": "no-store"},
@@ -1536,16 +1533,14 @@ def search_surface(
     place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
-    stated_scope_read: bool = False,
-    stated_scope_principals: Principals | None = None,
+    stated_scope_admits: Callable[[Request], bool] | None = None,
     deps_cell: SearchDepsCell | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
 
-    `stated_scope_read` registers the first-party stated-scope read, and `stated_scope_principals`
-    names who may call it at
-    `STATED_SCOPE_FIRST_PARTY_PATH`: the caller it grants `publish`, which `ai` sends. With none,
-    every caller is refused.
+    `stated_scope_admits` registers the first-party stated-scope read at
+    `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
+    does not exist.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope each
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1631,14 +1626,14 @@ def search_surface(
     )(resolve)
     router.post("/api/search/options", response_model=OptionsResponse)(list_options)
     router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
-    if stated_scope_read:
+    if stated_scope_admits is not None:
         router.add_api_route(
             STATED_SCOPE_FIRST_PARTY_PATH,
             read_stated_scopes_first_party,
             methods=["POST"],
             response_model=StatedScopeResponse,
             include_in_schema=False,
-            route_class_override=_stated_scope_route_class(stated_scope_principals),
+            route_class_override=_stated_scope_route_class(stated_scope_admits),
         )
     router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
     router.get(
