@@ -105,3 +105,27 @@ def test_parsed_scan_yields_to_raw_lookup_on_memo_app():
         assert await read_index(threading.get_ident) == caller
 
     asyncio.run(run())
+
+
+def test_local_publication_timeout_does_not_disable_healthy_memo(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    async def stalled(fn, *args):
+        assert fn is durable_memo._answer_datasets
+        await asyncio.Event().wait()
+
+    async def run():
+        store = ReplayStore()
+        store.begin()
+        memo = Memo(store, timeout=0.01)
+        writer = MemoRequest(memo, {}, "question", "2026-01-01")
+        monkeypatch.setattr(asyncio, "to_thread", stalled)
+        await writer.publish(b"{}")
+        assert memo.failures == 1
+        assert not store.stored()
+        reader = MemoRequest(memo, {}, "another", "2026-01-01")
+        assert await reader.load() is None
+        assert reader.generation == 0
+        assert not reader.unavailable
+
+    asyncio.run(run())

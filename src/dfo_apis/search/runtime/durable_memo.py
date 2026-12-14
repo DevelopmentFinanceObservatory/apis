@@ -354,6 +354,7 @@ class MemoRequest:
         day = self.today if self.dated or self.read_day else None
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
         token = memo_deadline.set(deadline)
+        accessing_store = False
         try:
 
             async def write(reading: str | None, payload: bytes) -> None:
@@ -387,23 +388,33 @@ class MemoRequest:
                 # A live call can discover a new revision even when we cannot store
                 # its answer. A slow call must preserve any newer observation.
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
-                if changed and not await self.memo.store.observe(changed, expected=self._shared):
-                    return
+                if changed:
+                    accessing_store = True
+                    if not await self.memo.store.observe(changed, expected=self._shared):
+                        return
+                    accessing_store = False
                 for model, version in changed.items():
                     if self.memo.pending_versions.get(model) == (self._shared.get(model), version):
                         self.memo.pending_versions.pop(model)
+                if self.failed or self.versions != self.known_versions():
+                    return
+                # A busy index executor can exhaust the local budget even
+                # while the database is healthy. Keep other lookups enabled.
                 datasets = (
                     await asyncio.to_thread(_answer_datasets, answer) if answer is not None else ()
                 )
+                if monotonic() >= deadline:
+                    raise TimeoutError
                 if self.failed or self.versions != self.known_versions():
                     return
+                accessing_store = True
                 if answer is not None:
                     tasks.create_task(write(None, answer))
                 for key, payload in self.pending.items():
                     tasks.create_task(write(key, payload))
         except Exception:
             self.memo.failures += 1
-            if not self.memo.offline:
+            if accessing_store and not self.memo.offline:
                 self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")

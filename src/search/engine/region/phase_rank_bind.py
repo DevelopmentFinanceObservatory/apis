@@ -6570,7 +6570,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     menu = state.capped_shapes
     state.bind_menu_size = len(menu)
     await read_held_families([*menu, *state.basis_siblings])
-    per_shape, availability, candidate_menus = await read_part_index(
+    per_shape, availability, candidate_menus, state.binding_elsewhere = await read_part_index(
         _initial_bind_menu, state, menu
     )
     series = series_at_places(state) if names_a_place(state) else None
@@ -6819,10 +6819,13 @@ def _write_menu(state: ResolveState, menu: Sequence[ShapeDraft]) -> None:
 
 def _initial_bind_menu(
     state: ResolveState, menu: Sequence[ShapeDraft]
-) -> tuple[list[_ShapeRead], list[bool | None], list[tuple[CandidateMenu, ...]]]:
+) -> tuple[
+    list[_ShapeRead], list[bool | None], list[tuple[CandidateMenu, ...]], BindingElsewhere | None
+]:
     series = series_at_places(state) if names_a_place(state) else None
     reads, availability = _read_bind_menu(state, menu, series=series)
-    return reads, availability, [_candidate_menus(state, shape) for shape in menu]
+    candidates = [_candidate_menus(state, shape) for shape in menu]
+    return reads, availability, candidates, state.binding_elsewhere
 
 
 def _read_bind_menu(
