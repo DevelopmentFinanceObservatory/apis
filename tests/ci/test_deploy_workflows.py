@@ -197,7 +197,8 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Nine job updates, twelve job executions, two service updates, two reads of the apis
+    # Only one of the two maintenance updates runs per deployment.
+    # Ten job update sites, twelve job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
         "tasks list \\": 1,
@@ -207,7 +208,7 @@ def test_every_name_comes_from_the_environment_variables():
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 5,
+                "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
                 "JOB_GRAPH_RELEASE": 4,
@@ -480,7 +481,21 @@ def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
     assert "--image=" in run
     assert names.index("Run the datasets migration job") < names.index(update)
     assert names.index("Run the presentation migration job") < names.index(update)
-    assert names.index(update) < names.index("Point the datasets worker at the new image")
+    worker = names.index("Point the datasets worker at the new image")
+    probe = names.index("Fail on errors the candidate revision answered while warming")
+    assert names.index(update) < probe < worker
+
+
+@pytest.mark.parametrize("environment", ["dev", "production", "v2"])
+def test_only_v2_defers_maintenance_until_the_worker_step(tmp_path, environment):
+    step = "Point the datasets worker at the new image"
+    assert _named(step)["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
+    ran, calls = _run_step(step, tmp_path, DEPLOY_ENVIRONMENT=environment)
+    assert ran.returncode == 0, ran.stderr
+    expected = ["run services update svc --image=svc"]
+    if environment == "v2":
+        expected.insert(0, "run jobs update svc --image=svc")
+    assert calls == expected
 
 
 def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_new_image():
@@ -853,7 +868,11 @@ def test_the_run_fails_unless_the_released_image_serves(
         ("warm", "true", 0),
         ("forbidden", "false", 0),
         ("slow", "false", 0),
-        # Production moves traffic only on `warm`.
+        # Both v2 and production move traffic only on a successful probe.
+        ("slow", "true", 1),
+        ("unavailable", "true", 1),
+        ("error", "true", 1),
+        ("", "true", 1),
         ("forbidden", "true", 1),
         # A missing status is not a pass.
         ("", "false", 1),
@@ -870,7 +889,10 @@ def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
     assert warm["env"]["SERVICE"] == "${{ vars.SERVICE_APIS }}"
     assert warm["env"]["DEPLOYER"] == "${{ secrets.WIF_SA }}"
     assert warm["env"]["PROBE_TAG"] == "candidate"
-    assert warm["env"]["REQUIRE_PROBE"] == "${{ inputs.environment == 'production' }}"
+    assert (
+        warm["env"]["REQUIRE_PROBE"]
+        == "${{ inputs.environment == 'production' || inputs.environment == 'v2' }}"
+    )
     assert "continue-on-error" not in warm
 
     last = _named("Fail on errors the candidate revision answered while warming")
@@ -908,7 +930,10 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
         ):
-            assert step["if"] == "steps.decide.outputs.deploy == 'true'", step
+            guard = "steps.decide.outputs.deploy == 'true'"
+            if step.get("name") == "Point the datasets maintenance job at the new image":
+                guard += " && inputs.environment != 'v2'"
+            assert step["if"] == guard, step
 
 
 _SCHEDULED_JOBS = "${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"
