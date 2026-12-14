@@ -119,7 +119,7 @@ With deletions (7 to 11), day one (under 1) and step 0 (5 to 7), the whole progr
 - **Where:** built on `v2`, the check is read on the v2 environment, and `v2` merges into `dev` when it passes. Production-changing setting: the memo serving v1 resolves, off at the gate merge and turned on as the first release after `/v2` is on.
 - **Consumers:** none change.
 - **Deleted:** nothing yet. The L2 and part-memo layers go in step 6 unless step 0's repeat-rate measurement keeps them.
-- **Check that can fail:** offline replay is identical with the memo on and off. Memo hit and miss counts are read across instances on the v2 environment, under the weekly traffic sample. Memo lookup p95 stays under 20 ms [A] on the v2 environment, sized like production. Release flips per day are read from the log line. If flips empty the memo several times a day, the key is narrowed to what the interpreter read before the step closes.
+- **Check that can fail:** offline replay is identical with the memo on and off. Memo hit and miss counts are read across instances on the v2 environment, under the weekly traffic sample. Replay the most recent complete seven days of usable logs on both revisions now. Keep the order and repeats. Record the source dates, coverage and substitutions. A substitute question set can test reuse under the observed pattern but cannot establish the original hit rate. Memo lookup p95 stays under 20 ms [A] on the v2 environment, sized like production. Release flips per day are read from the log line. If flips empty the memo several times a day, the key is narrowed to what the interpreter read before the step closes.
 - **Point of no return:** none. **Back out:** switch off the memo and drain enabled instances. Keep the schema and migration ledger during a temporary rollback. Drop the table through a new migration for permanent removal.
 
 ### Step 2. spec-kit folded in, OpenAPI committed
@@ -470,10 +470,10 @@ The rows sum to between 4 and 17 weeks. Eight to twelve is a judgment, and the m
 
 **Working time.** The whole programme is an estimated eight to twelve weeks of full-time work [E, unmeasured] for the team that built today's service, or about three times the first build. The plan writes far less code than the first build did. It costs more because every piece lands on a running service whose consumer repositories release in order, and the first build could break things freely. Every step's claims were checked against the code, and the sizes include the dependants that check found. Work in `ai`, the website and the SDK is most of steps 4 to 7 and is outside the record, so the figure leans low.
 
-**The waits.** The plan asks for four waits that speed does not shorten.
+**Evidence windows.** On 14 December 2026 the owner chose to reuse historical traffic wherever it answers the check. A week describes the evidence to collect. Start with the records already available. If only part of the window qualifies, collect only the missing observations. Run measurements that depend on the new implementation on that implementation.
 
 - Step 0 sets the eval thresholds from the nightly records that exist when it starts, and sets them again after a change to the case set or the schedule. Nothing after step 0 ships until the thresholds exist.
-- Every v1 deletion in steps 4, 5 and 6 waits for a week of zero first-party calls.
+- For a v1 deletion in steps 4, 5 and 6, check the last seven days of production logs after the consumer switch for zero first-party calls. Count qualifying days already logged. Missing telemetry gives no evidence of zero calls.
 - Step 7 is decided once steps 4 to 6 are in use.
 - The eight open owner decisions gate steps 4, 5 and 7. D1 waits on the `dfo-ai` rollback window, and D2 and D3 on facts about production.
 
