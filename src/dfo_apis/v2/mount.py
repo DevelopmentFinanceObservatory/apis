@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from starlette.middleware import Middleware
@@ -28,6 +29,10 @@ from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.web.app import within_prefix
 from search.engine.deps import SearchDepsCell
+
+if TYPE_CHECKING:
+    # Route 4 imports the Search engine, which the search group alone loads.
+    from dfo_apis.v2.answer.route import AnswerServices
 
 PREFIX = "/v2"
 
@@ -48,6 +53,7 @@ def build_v2_app(
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
+    search_answers: AnswerServices | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
@@ -63,9 +69,11 @@ def build_v2_app(
 
     The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
-    is unset, since that lifespan runs before this app's (`mount_v2`). Its options route
-    reads stored definitions from the Datasets runtime: `datasets`, or the live runtime built
-    from `datasets_deps` when given, and answers `503 service_unavailable` with neither.
+    is unset, since that lifespan runs before this app's (`mount_v2`). Route 4 reads
+    `search_answers`, built from the environment when omitted (`search.search_router`), and
+    `allowed_origins` too. The options route reads stored definitions from the Datasets
+    runtime: `datasets`, or the live runtime built from `datasets_deps` when given, and
+    answers `503 service_unavailable` with neither.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -109,7 +117,9 @@ def build_v2_app(
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
     if search_deps is not None and searches:
-        include_routes(app, search_router(search_deps))
+        include_routes(
+            app, search_router(search_deps, answers=search_answers, allowed_origins=origins)
+        )
         include_routes(app, options_router(search_deps, store=lambda: _dataset_store(cell)))
     app.state.route_groups = frozenset(groups)
     return app

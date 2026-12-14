@@ -2,18 +2,24 @@
 
 The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
 lifespan fills, and bind each request through `bound_search_deps`: the surface's request scope,
-a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read.
+a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read. The group serves
+route 4, `POST /v2/search/resolve`.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter
 
 from dfo_apis.v2.problems import ProblemError
 from search.engine.deps import SearchDeps, SearchDepsCell
+
+if TYPE_CHECKING:
+    # Route 4 imports `bound_search_deps` from this module.
+    from dfo_apis.v2.answer.route import AnswerServices
 
 
 @asynccontextmanager
@@ -32,7 +38,17 @@ async def bound_search_deps(cell: SearchDepsCell) -> AsyncGenerator[SearchDeps]:
         yield deps
 
 
-def search_router(cell: SearchDepsCell) -> APIRouter:
-    """The search group's routes, reading Search's dependencies from `cell`. The group declares
-    no route yet."""
-    return APIRouter()
+def search_router(
+    cell: SearchDepsCell,
+    *,
+    answers: AnswerServices | None = None,
+    allowed_origins: frozenset[str] = frozenset(),
+) -> APIRouter:
+    """The search group's routes, reading Search's dependencies from `cell`: route 4
+    (`dfo_apis.v2.answer.route`). `answers` is what route 4 reads besides them, its callers
+    read from the environment when omitted, and `allowed_origins` the first-party allow-list
+    its `Origin` check reads."""
+    from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
+
+    services = answers or AnswerServices(callers=AnswerCallers.from_env())
+    return answer_router(cell, services, allowed_origins=allowed_origins)

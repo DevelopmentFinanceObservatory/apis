@@ -24,6 +24,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, SpendLedger
 from dfo_apis.v2.limits.prices import SpendSettings, cost_micros, price_of
+from dfo_apis.v2.problems import ProblemError
 
 SPEND_BORROW_TIMEOUT_S = 0.05
 
@@ -44,7 +45,9 @@ class RequestSpend:
 
     `reserved_micros` is what the request has reserved, `spent_micros` what its settled calls
     cost, and `open_micros` what it reserved and has not settled: calls in flight, and calls
-    whose outcome is unknown, which keep their reservation.
+    whose outcome is unknown, which keep their reservation. `refusal` is the first refusal the
+    ledger raised, kept so the route answers it even where code between the route and the
+    model call caught it.
     """
 
     def __init__(self, *, ledger: SpendLedger, caller: V2Caller) -> None:
@@ -53,6 +56,7 @@ class RequestSpend:
         self.reserved_micros = 0
         self.spent_micros = 0
         self.open_micros = 0
+        self.refusal: ProblemError | None = None
 
     @property
     def tier(self) -> Tier:
@@ -74,7 +78,12 @@ class RequestSpend:
             output_tokens=outputs * price.max_output_tokens,
             calls=calls,
         )
-        reservation = await asyncio.to_thread(self._ledger.reserve, self.caller, amount)
+        try:
+            reservation = await asyncio.to_thread(self._ledger.reserve, self.caller, amount)
+        except ProblemError as refused:
+            if self.refusal is None:
+                self.refusal = refused
+            raise
         self.reserved_micros += amount
         self.open_micros += amount
         return SpendHold(

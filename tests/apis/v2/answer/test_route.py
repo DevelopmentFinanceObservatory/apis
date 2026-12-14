@@ -1,0 +1,670 @@
+"""Route 4, `POST /v2/search/resolve`, buffered and streamed, over recorded engine answers and
+the offline engine.
+
+Requests go to the `/v2` app as raw ASGI calls, so a test can disconnect mid-stream and then
+wait for the run it left. The engine is either the offline pipeline over the shared fakes or
+`route.resolve_async` replaced by recorded answers. Definition rows and the spend ledger are
+doubles here; their stores are tested live in `tests/apis/stores/specs/test_naming_live.py`
+and `tests/apis/v2/limits/test_ledger_live.py`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from datetime import date
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
+from dfo_apis.search.runtime.clients.spend import active_scope
+from dfo_apis.search.runtime.durable_memo import Memo
+from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
+from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
+from dfo_apis.stores.specs.registry import NamedDefinition
+from dfo_apis.v2 import contract
+from dfo_apis.v2.answer import route
+from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.limits.ledger import (
+    LedgerUnavailable,
+    Reservation,
+    Share,
+    SpendExhausted,
+    Window,
+)
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from search.engine.deps import SearchDepsCell, search_deps
+from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
+from tests.apis.search.test_durable_memo import Rows
+from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
+from tests.apis.v2.answer.conftest import RELEASE
+from tests.apis.v2.answer.test_projection import PANEL, _offline
+from tests.fixtures import PINNED_DATE, FakeGraph
+
+PUBLISH = "publish-secret"
+PRINCIPAL_HEADER = "x-dfo-principal"
+SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
+_PANEL = dict(PANEL)
+
+
+def _validator(schema: str):
+    import jsonschema
+
+    root = {
+        "$ref": f"#/components/schemas/{schema}",
+        "components": contract.document()["components"],
+    }
+    return jsonschema.Draft202012Validator(root)
+
+
+_EVENT_SCHEMAS = {
+    kind: _validator(ref["$ref"].rsplit("/", 1)[1])
+    for kind, ref in contract.document()["paths"][route.PATH]["post"]["x-sse-events"].items()
+    if isinstance(ref, dict)
+}
+
+
+# ---------------------------------------------------------------- doubles
+
+
+class Namer:
+    """A `DefinitionNamer` double: records each call's ids, and fails the call numbered
+    `fail_on` (from 0) with `SpecRegistryUnavailable`."""
+
+    def __init__(self, fail_on: int | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.fail_on = fail_on
+
+    def name_definitions(
+        self, definitions: Sequence[NamedDefinition], *, schema_version: int, trace_id=None
+    ) -> None:
+        if len(self.calls) == self.fail_on:
+            self.calls.append([])
+            raise SpecRegistryUnavailable("pool timed out")
+        self.calls.append([d.spec_id for d in definitions])
+
+    @property
+    def written(self) -> set[str]:
+        return {spec_id for call in self.calls for spec_id in call}
+
+
+class Ledger:
+    """A `SpendLedger` double that grants every reservation, or refuses with `refusal`."""
+
+    def __init__(self, refusal: Exception | None = None) -> None:
+        self.refusal = refusal
+        self.reserved = 0
+        self.counted: list[int] = []
+
+    def reserve(self, caller: V2Caller, max_cost_micros: int, **_: object) -> Reservation:
+        if self.refusal is not None:
+            raise self.refusal
+        self.reserved += 1
+        return Reservation(share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=1)
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        pass
+
+    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> None:
+        self.counted.append(parts)
+
+
+class SpendingLLM:
+    """The recorded bank behind a model client that reserves before each call, as
+    `LLM._fetch_text` does under a spend scope."""
+
+    def __init__(self, inner: object) -> None:
+        self.inner = inner
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        scope = active_scope()
+        if scope is not None:
+            await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=len(prompt))
+        return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+def _services(namer: Namer, ledger: Ledger, **kwargs: Any) -> AnswerServices:
+    principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
+    return AnswerServices(
+        callers=AnswerCallers(principals=principals, caller=CallerSettings()),
+        ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
+        namer=lambda: namer,
+        release_id=lambda: RELEASE,
+        **kwargs,
+    )
+
+
+def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDepsCell:
+    graph = FakeGraph()
+    cache = None
+    if durable is not None:
+        cache = ResponseCache()
+        cache.durable = Memo(durable)
+    if llm is None:
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1_000_000))
+    deps = search_deps(
+        graph=graph,
+        resolver=None,  # type: ignore[arg-type]
+        llm=llm,  # type: ignore[arg-type]
+        sdmx=EMPTY_SDMX,
+        documents=None,  # type: ignore[arg-type]
+        materialise_graph=member_walk_reader(graph),
+        generation=FakeGeneration(token="gen-a"),
+        response_cache=cache,
+    )
+    cell = SearchDepsCell()
+    cell.set(deps, request_scope=nullcontext)
+    return cell
+
+
+def _app(services: AnswerServices, cell: SearchDepsCell | None = None):
+    return build_v2_app([RouteGroup.SEARCH], search_deps=cell or _cell(), search_answers=services)
+
+
+@contextmanager
+def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | None = None):
+    """`route.resolve_async` answering from `answers`: the main request by the key `main`,
+    a reading's parsed request by its first part's `variable_text`."""
+
+    async def fake(request: ResolveRequest, **_: object) -> ResolveResponse:
+        if gate is not None:
+            await gate.wait()
+        if isinstance(request.input, ParsedInput):
+            key = request.input.parts[0].variable_text or ""
+            if key in answers:
+                return answers[key]
+        return answers["main"]
+
+    with patch.object(route, "resolve_async", fake):
+        yield
+
+
+@contextmanager
+def _pinned_date() -> Iterator[None]:
+    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        mock_date.today.return_value = PINNED_DATE
+        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+        yield
+
+
+# ---------------------------------------------------------------- the ASGI client
+
+
+class Reply:
+    def __init__(self, status: int, headers: dict[str, str], body: bytes) -> None:
+        self.status = status
+        self.headers = headers
+        self.body = body
+
+    def json(self) -> Any:
+        return json.loads(self.body)
+
+    def events(self) -> list[tuple[str, Any]]:
+        out = []
+        for frame in self.body.decode().split("\n\n"):
+            if not frame or frame.startswith(":"):
+                continue
+            kind, data = frame.split("\n", 1)
+            out.append((kind.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+        return out
+
+    def frames(self) -> list[str]:
+        """Each event's data line, as sent."""
+        return [
+            frame.split("\n", 1)[1].removeprefix("data: ")
+            for frame in self.body.decode().split("\n\n")
+            if frame and not frame.startswith(":")
+        ]
+
+
+async def call(
+    app,
+    body: object,
+    *,
+    sse: bool = False,
+    headers: Mapping[str, str] | None = None,
+    leave_after: str | None = None,
+) -> Reply:
+    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived."""
+    raw = json.dumps(body).encode()
+    sent = [(b"content-type", b"application/json")]
+    if sse:
+        sent.append((b"accept", b"text/event-stream"))
+    sent += [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": route.PATH,
+        "raw_path": route.PATH.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": sent,
+        "client": ("203.0.113.7", 50000),
+        "server": ("testserver", 80),
+    }
+    delivered = False
+    gone = asyncio.Event()
+    status = 0
+    reply_headers: dict[str, str] = {}
+    chunks: list[bytes] = []
+
+    async def receive() -> dict:
+        nonlocal delivered
+        if not delivered:
+            delivered = True
+            return {"type": "http.request", "body": raw, "more_body": False}
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        nonlocal status
+        if message["type"] == "http.response.start":
+            status = message["status"]
+            reply_headers.update({k.decode(): v.decode() for k, v in message["headers"]})
+        elif message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+            if leave_after is not None and f"event: {leave_after}\n".encode() in b"".join(chunks):
+                gone.set()
+
+    await app(scope, receive, send)
+    return Reply(status, reply_headers, b"".join(chunks))
+
+
+async def _drained() -> None:
+    """Wait for every run a test left."""
+    loop = asyncio.get_running_loop()
+    pending = [run for run in route._RUNS if run.get_loop() is loop and not run.done()]
+    await asyncio.gather(*pending, return_exceptions=True)
+
+
+def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
+    async def run() -> tuple[Reply, Reply]:
+        buffered = await call(app, body, **kwargs)
+        streamed = await call(app, body, sse=True, **kwargs)
+        await _drained()
+        return buffered, streamed
+
+    return asyncio.run(run())
+
+
+def _assert_contract(streamed: Reply) -> None:
+    for kind, data in streamed.events():
+        errors = [e.message for e in _EVENT_SCHEMAS[kind].iter_errors(data)]
+        assert errors == [], (kind, errors)
+
+
+def _assert_stream_equals_buffer(buffered: Reply, streamed: Reply) -> None:
+    """`result` is the buffered body byte for byte, and part i is `result.parts[i]`."""
+    frames = streamed.frames()
+    kinds = [kind for kind, _ in streamed.events()]
+    assert kinds[:2] == ["accepted", "interpretation"]
+    assert kinds[-1] == "result"
+    assert frames[-1].encode() == buffered.body
+    result = buffered.json()
+    parts = [
+        frame for (kind, _), frame in zip(streamed.events(), frames, strict=True) if kind == "part"
+    ]
+    assert parts == [route.dumps(part) for part in result["parts"]]
+
+
+# ---------------------------------------------------------------- tests
+
+
+@pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006"])
+def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
+    namer = Namer()
+    with _recorded({"main": _PANEL[case]}):
+        buffered, streamed = _both(_app(_services(namer, Ledger())), {"question": "q"})
+    assert (buffered.status, streamed.status) == (200, 200)
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    assert buffered.headers["cache-control"] == "no-store"
+    assert buffered.headers["x-ratelimit-limit"] == "20"
+    assert "X-RateLimit-Remaining" in buffered.headers["access-control-expose-headers"]
+
+
+@pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])
+def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
+    namer = Namer()
+    with _recorded({"main": _PANEL[case]}):
+        _, streamed = _both(_app(_services(namer, Ledger())), {"question": "q"})
+    result = streamed.events()[-1][1]
+    named = set(SPEC_ID.findall(json.dumps(result)))
+    assert named
+    assert namer.written == named
+    # The streamed run wrote its rows after the buffered run's: one call per part with ids.
+    streamed_calls = namer.calls[len(namer.calls) // 2 :]
+    sent: set[str] = set()
+    for kind, data in streamed.events():
+        if kind == "part":
+            ids = set(SPEC_ID.findall(json.dumps(data)))
+            assert ids <= {i for call in streamed_calls for i in call}
+            sent |= ids
+    assert sent == named
+
+
+def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
+    response = _PANEL["weo-008"]
+    with _recorded({"main": response}):
+        buffered, streamed = _both(_app(_services(Namer(), Ledger())), {"question": "q"})
+    kinds = [kind for kind, _ in streamed.events()]
+    assert kinds == ["accepted", "interpretation", "part", "part", "result"]
+    result = buffered.json()
+    assert result["status"] == "mixed"
+    assert [p["status"] for p in result["parts"]] == ["no_data", "definite"]
+    assert "refusal" in result["parts"][0]
+    _assert_stream_equals_buffer(buffered, streamed)
+
+
+def test_a_declined_question_is_a_200_answer_that_ends_with_result():
+    with _pinned_date():
+        buffered, streamed = _both(
+            _app(_services(Namer(), Ledger()), _cell(llm=_SpendingBank())),
+            {"question": _query("oos-temperature-guatemala-city")},
+        )
+    assert buffered.status == 200
+    assert buffered.json()["status"] == "declined"
+    assert [kind for kind, _ in streamed.events()] == ["accepted", "interpretation", "result"]
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+
+
+def _query(case_id: str) -> str:
+    from search.eval.cases import load_cases
+
+    (case,) = [c for c in load_cases() if c.id == case_id]
+    return case.query
+
+
+def _SpendingBank() -> SpendingLLM:
+    from tests.fixtures import FakeLLM
+
+    return SpendingLLM(FakeLLM())
+
+
+def test_the_offline_engine_answers_the_same_on_both_transports():
+    """The whole path: the engine runs with its observations, the readings, the projection."""
+    ledger = Ledger()
+    with _pinned_date():
+        buffered, streamed = _both(
+            _app(_services(Namer(), ledger), _cell(llm=_SpendingBank())),
+            {"question": _query("agricultural-land-kenya")},
+        )
+    assert buffered.status == 200
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    assert ledger.reserved > 0
+    assert ledger.counted == [1, 1]
+
+
+def _two_parts_apart() -> tuple[Resolution, set[str]]:
+    """A recorded answer whose second part names an id its first does not, and those ids."""
+    from dfo_apis.v2.answer.projection import project_named
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    for _, response in PANEL:
+        if len(response.parts) < 2:
+            continue
+        projected = project_named(response, context=CONTEXT)
+        first, second = ({r.spec_id for r in rows} for rows in projected.parts[:2])
+        if second - first:
+            return response, second - first
+    raise AssertionError("no recorded answer has a second part with ids of its own")
+
+
+def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
+    response, second_only = _two_parts_apart()
+    with _recorded({"main": response}):
+
+        async def run() -> tuple[Reply, Reply]:
+            streamed = await call(
+                _app(_services(Namer(fail_on=1), Ledger())), {"question": "q"}, sse=True
+            )
+            buffered = await call(_app(_services(Namer(fail_on=1), Ledger())), {"question": "q"})
+            await _drained()
+            return streamed, buffered
+
+        streamed, buffered = asyncio.run(run())
+    events = streamed.events()
+    assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
+    error = events[-1][1]
+    assert (error["code"], error["status"], error["action"]) == (
+        "upstream_unavailable",
+        503,
+        "retry",
+    )
+    assert not second_only & set(SPEC_ID.findall(streamed.body.decode()))
+    _assert_contract(streamed)
+    assert buffered.status == 503
+    assert buffered.json()["code"] == "upstream_unavailable"
+    assert buffered.headers["retry-after"] == str(error["retry_after"])
+
+
+def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
+    """The real engine over the durable memo double: the run finishes after the client has
+    gone, writes every row the answer names, and stores the answer in the memo."""
+    rows = Rows()
+    namer = Namer()
+
+    async def run() -> Reply:
+        reply = await call(
+            _app(_services(namer, Ledger()), _cell(durable=rows)),
+            {"question": QUERY_A},
+            sse=True,
+            leave_after="accepted",
+        )
+        assert any(not run.done() for run in route._RUNS)
+        await _drained()
+        return reply
+
+    with _pinned_date():
+        reply = asyncio.run(run())
+    assert [kind for kind, _ in reply.events()] == ["accepted"]
+    assert namer.written
+    assert any(write["kind"] == "answer" for write in rows.writes)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "retry_after"),
+    [
+        (
+            SpendExhausted(
+                share=Share.ANONYMOUS,
+                hourly=False,
+                window=Window(limit=1, used=1, reset_seconds=60),
+            ),
+            "60",
+        ),
+        (LedgerUnavailable(), "1"),
+    ],
+    ids=["share-spent", "ledger-fault"],
+)
+def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
+    namer = Namer()
+    with _pinned_date():
+        buffered, streamed = _both(
+            _app(_services(namer, Ledger(refusal=refusal)), _cell(llm=_SpendingBank())),
+            {"question": _query("agricultural-land-kenya")},
+        )
+    assert buffered.status == 503
+    assert buffered.json()["code"] == "model_unavailable"
+    assert buffered.headers["retry-after"] == retry_after
+    events = streamed.events()
+    assert [kind for kind, _ in events] == ["accepted", "error"]
+    assert events[-1][1]["code"] == "model_unavailable"
+    assert namer.calls == []
+
+
+def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_503():
+    """The readings of an ambiguous name catch every failure of a run and mark the part
+    partial (`expand._read_one`), as the fan-out turns a part's failure into a no_data part.
+    The route answers the ledger's refusal all the same."""
+    refusal = SpendExhausted(
+        share=Share.ANONYMOUS, hourly=True, window=Window(limit=1, used=1, reset_seconds=30)
+    )
+    congo = _offline("ent-congo-ambiguous")
+    assert congo is not None
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        if isinstance(request.input, ParsedInput):
+            scope = active_scope()
+            assert scope is not None
+            await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=10)
+        return congo
+
+    namer = Namer()
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(
+            call(_app(_services(namer, Ledger(refusal=refusal))), {"question": "aid to Congo"})
+        )
+    assert reply.status == 503
+    assert reply.json()["code"] == "model_unavailable"
+    assert reply.headers["retry-after"] == "30"
+    assert namer.calls == []
+
+
+def test_skip_cache_from_a_caller_that_is_not_first_party_is_forbidden_before_any_work():
+    ledger = Ledger()
+    with _recorded({}):
+        app = _app(_services(Namer(), ledger))
+        reply = asyncio.run(call(app, {"question": "q", "skip_cache": True}))
+        allowed = asyncio.run(
+            call(app, {"question": "q", "skip_cache": True}, headers={PRINCIPAL_HEADER: "nope"})
+        )
+    assert reply.status == allowed.status == 403
+    assert reply.json()["code"] == "forbidden"
+    assert ledger.counted == []
+    assert "x-ratelimit-limit" in reply.headers
+
+
+def test_skip_cache_from_the_publish_principal_runs_uncached():
+    with _recorded({"main": _PANEL["crs-001"]}):
+        reply = asyncio.run(
+            call(
+                _app(_services(Namer(), Ledger())),
+                {"question": "q", "skip_cache": True},
+                headers={PRINCIPAL_HEADER: PUBLISH},
+            )
+        )
+    assert reply.status == 200
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"parts": [{"text": "aid"}], "route": True},
+        {"question": "q", "parts": [{"text": "aid"}]},
+        {"question": "x" * 2001},
+        {"parts": []},
+    ],
+    ids=["route-on-parts", "two-kinds", "long-question", "no-parts"],
+)
+def test_a_body_outside_the_schema_answers_request_invalid(body):
+    with _recorded({}):
+        reply = asyncio.run(call(_app(_services(Namer(), Ledger())), body))
+    assert reply.status == 400
+    assert reply.json()["code"] == "request_invalid"
+
+
+def test_a_parts_body_counts_its_parts_before_the_run():
+    ledger = Ledger()
+    response = _PANEL["crs-040"]
+    body = {"parts": [{"text": "aid to Kenya"}, {"text": "aid to Ghana"}]}
+    with _recorded({"main": response}):
+        reply = asyncio.run(call(_app(_services(Namer(), ledger)), body))
+    assert reply.status == 200
+    assert ledger.counted == [2]
+    assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
+
+
+def test_a_question_counts_its_parts_past_the_first_when_the_answer_has_them():
+    ledger = Ledger()
+    with _recorded({"main": _PANEL["weo-044"]}):
+        asyncio.run(call(_app(_services(Namer(), ledger)), {"question": "q"}))
+    assert ledger.counted == [1, 2]
+
+
+def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
+    with _recorded({"main": _PANEL["crs-001"]}):
+        app = _app(_services(Namer(), Ledger()))
+
+        async def run() -> list[Reply]:
+            replies = [await call(app, {"question": "q"}) for _ in range(21)]
+            await _drained()
+            return replies
+
+        replies = asyncio.run(run())
+    assert [r.status for r in replies[:20]] == [200] * 20
+    last = replies[-1]
+    assert last.status == 429
+    assert last.json()["code"] == "rate_limited"
+    assert last.headers["x-ratelimit-remaining"] == "0"
+    assert int(last.headers["retry-after"]) >= 1
+
+
+def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
+    services = _services(Namer(), Ledger(), streams=route.OpenStreams(instance_limit=0))
+    with _recorded({"main": _PANEL["crs-001"]}):
+        reply = asyncio.run(call(_app(services), {"question": "q"}, sse=True))
+    assert reply.status == 503
+    assert reply.json()["code"] == "capacity_exhausted"
+
+
+def test_a_base_body_reaches_the_base_answer_which_is_not_built_yet():
+    with _recorded({}):
+        reply = asyncio.run(call(_app(_services(Namer(), Ledger())), {"base": "spec_" + "a" * 32}))
+    assert reply.status == 500
+    assert reply.json()["code"] == "internal_error"
+
+
+def test_route_4_is_absent_without_the_search_group():
+    app = build_v2_app([RouteGroup.SERVICE], release_id=lambda: RELEASE)
+    reply = asyncio.run(call(app, {"question": "q"}))
+    assert reply.status == 404
+    assert reply.json()["code"] == "not_found"
+
+
+def test_a_definite_offline_answer_names_no_id_without_a_row():
+    """`project_named` over the offline candidates answer names exactly the ids it minted."""
+    from dfo_apis.v2.answer.projection import named_ids, project_named
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    response = _offline("cand-r3")
+    assert isinstance(response, Resolution)
+    projected = project_named(response, context=CONTEXT)
+    written = {row.spec_id for rows in projected.parts for row in rows}
+    assert written == set(SPEC_ID.findall(json.dumps(projected.answer)))
+    assert written == named_ids(projected.answer)
+    assert written
+
+
+def test_an_answer_naming_an_id_it_did_not_mint_fails_the_projection(monkeypatch):
+    from dfo_apis.v2.answer import projection
+
+    response = _PANEL["crs-001"]
+    real = projection.project
+
+    def leaky(response: ResolveResponse, *, context):
+        answer = real(response, context=context)
+        answer["parts"][0]["sentence"] = "spec_" + "f" * 32
+        return answer
+
+    monkeypatch.setattr(projection, "project", leaky)
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    with pytest.raises(projection.UnmintedDataset):
+        projection.project_named(response, context=CONTEXT)

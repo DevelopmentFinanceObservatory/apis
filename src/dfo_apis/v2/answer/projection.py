@@ -9,11 +9,18 @@ relative dates were read against, and the Studio route thresholds.
 A member with no value is omitted, as the contract rules. Each relation of alternatives is
 capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
 cut the list. Dataset ids come from `named_dataset`, and edits from `edits`.
+
+`project_named` returns the answer with the definition rows it needs (`Projected`): for each
+part, every dataset id that appears anywhere in the part's wire form, with the identity
+document the projection minted it from. An id the projection did not mint fails the
+projection, so the rows a route writes are exactly the ids the answer names.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -22,6 +29,7 @@ from urllib.parse import quote
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.stores.specs.registry import NamedDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -114,6 +122,80 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
         case _:
             _resolution(answer, wire, readings)
     return answer
+
+
+DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
+"""A dataset id wherever it appears in a wire string: a reference, an edit's base, an href or
+a sentence."""
+
+_MINTED: ContextVar[dict[str, dict[str, Any]] | None] = ContextVar("v2_minted", default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class Projected:
+    """A projected answer and the definition rows it needs.
+
+    `parts[i]` holds the rows of every dataset id `answer["parts"][i]` names, and `outside`
+    the rows of ids the answer names outside its parts, each id once, sorted by id.
+    """
+
+    answer: dict[str, Any]
+    parts: tuple[tuple[NamedDefinition, ...], ...]
+    outside: tuple[NamedDefinition, ...]
+
+
+class UnmintedDataset(RuntimeError):
+    """The projected answer names a dataset id the projection did not mint, so no identity
+    document exists for its definition row."""
+
+
+def project_named(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> Projected:
+    """`project`, with the definition rows of every dataset id the answer names.
+
+    Raises:
+        UnmintedDataset: the answer names an id that no `named_dataset` call in the
+            projection minted.
+    """
+    minted: dict[str, dict[str, Any]] = {}
+    token = _MINTED.set(minted)
+    try:
+        answer = project(response, context=context)
+    finally:
+        _MINTED.reset(token)
+    rest = {key: value for key, value in answer.items() if key != "parts"}
+    return Projected(
+        answer=answer,
+        parts=tuple(_rows(part, minted) for part in answer["parts"]),
+        outside=_rows(rest, minted),
+    )
+
+
+def named_ids(node: object) -> set[str]:
+    """Every dataset id in any string of `node`, a wire value."""
+    if isinstance(node, str):
+        return set(DATASET_ID.findall(node))
+    if isinstance(node, Mapping):
+        return set().union(*(named_ids(k) | named_ids(v) for k, v in node.items()))
+    if isinstance(node, list | tuple):
+        return set().union(*(named_ids(item) for item in node))
+    return set()
+
+
+def _rows(node: object, minted: Mapping[str, dict[str, Any]]) -> tuple[NamedDefinition, ...]:
+    rows = []
+    for dataset_id in sorted(named_ids(node)):
+        if dataset_id not in minted:
+            raise UnmintedDataset(f"the answer names {dataset_id} with no identity document")
+        rows.append(NamedDefinition(spec_id=dataset_id, identity_definition=minted[dataset_id]))
+    return tuple(rows)
+
+
+def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """`named_dataset`, recording the id and its document for `project_named`."""
+    dataset_id, document = named_dataset(spec)
+    if (minted := _MINTED.get()) is not None:
+        minted.setdefault(dataset_id, document)
+    return dataset_id, document
 
 
 # ---------------------------------------------------------------- answer level
@@ -210,7 +292,7 @@ def _part(
     spec = p.get("spec") or nd.get("flagged_match") or {}
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
-    base = edits.public_of(named_dataset(spec)[1]) if base_id else None
+    base = edits.public_of(_named(spec)[1]) if base_id else None
     # A no_data part that flagged its elected reading states that reading, and its
     # refusal states why the reading serves nothing.
     flagged = status == "no_data" and bool(nd.get("flagged_match"))
@@ -571,7 +653,7 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
     reading_assumptions = p.get("reading_assumptions") or {}
     readings = []
     for spec in specs:
-        dataset_id, document = named_dataset(spec)
+        dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
         base = edits.public_of(document)
         candidate = {"dataset": dataset_ref(dataset_id)}
@@ -596,7 +678,7 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
     for part in readings.definite:
         d = part.model_dump(mode="json", exclude_none=True)
         spec = d["spec"]
-        dataset_id, document = named_dataset(spec)
+        dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
         base = edits.public_of(document)
         candidate = {"dataset": dataset_ref(dataset_id)}
@@ -774,7 +856,7 @@ def _alternatives(
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
     for m in res.get("alternative_measures") or []:
-        dataset_id, document = named_dataset(m["definition"])
+        dataset_id, document = _named(m["definition"])
         if m.get("axis") == "unit":
             edit = edits.edit_between(base_id, base, edits.public_of(document)) if base_id else None
             scope.setdefault("unit", []).append(
@@ -808,7 +890,7 @@ def _alternatives(
         by_relation["related"].append(
             _compact(
                 {"relation": "related", "label": stat_var.get("label") or stat_var.get("ref")}
-                | {"reason": group, "dataset": dataset_ref(named_dataset(m["definition"])[0])}
+                | {"reason": group, "dataset": dataset_ref(_named(m["definition"])[0])}
             )
         )
     nd = p.get("no_data") or {}
@@ -858,7 +940,7 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
     return _compact(
         {"relation": relation, "label": label, "sentence": sentence}
         | extra
-        | {"dataset": dataset_ref(named_dataset(spec)[0])}
+        | {"dataset": dataset_ref(_named(spec)[0])}
     )
 
 
