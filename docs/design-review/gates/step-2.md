@@ -26,11 +26,11 @@ the pins before the first mirror release if the step is backed out.
 
 ## Implementation results, 14 December 2026
 
-**Gate open.** The PRs are drafts. No release, flag, branch rule or mirror setting changed. Step 3 has its own checkout. Wait for the [Step 1 gate](step-1.md) before integration.
+**Gate open.** The five Step 2 implementation PRs remain drafts. The v1 prerequisite merged into dev. The owner approved the protections below. No production release, runtime flag or mirror setting changed. Step 3 has its own checkout. Wait for the [Step 1 gate](step-1.md) before integration.
 
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
-| 1 | [apis #822](https://github.com/DevelopmentFinanceObservatory/apis/pull/822) into dev | `5da91fd6d` updates v1 first. Run the existing AI pair check before production promotion. |
+| 1 | [apis #822](https://github.com/DevelopmentFinanceObservatory/apis/pull/822) into dev | Merged `5da91fd6d` into dev at [4bd2abacf](https://github.com/DevelopmentFinanceObservatory/apis/commit/4bd2abacf8390b28884f1757c3bf40c594b0c366) after [CI passed](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49313578166). Run the existing AI pair check before production promotion. |
 | 2 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `696c882f9` requires v2 to contain the same client pin after the dev sync. |
 | 3 | [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `05affc38a` includes the fold. The SDK reads `b77ea66bc` in its history. |
 | 4 | [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `5f29ed3a` pins the engine and packages at `d5e4678d6` in #811. |
@@ -39,20 +39,20 @@ the pins before the first mirror release if the step is backed out.
 
 The old v1 pin already includes rank totals. The separate v1 change tightens checks on keyed shares and series points in spec-kit #167 and #168 and includes the #164 lock updates. The ten source declarations, six lock entries and installed distributions match `889d2dde0`. The frozen install and 129 focused tests passed. Before production, run `deploy/release_pair_check.py --expect-apis <sha>` from the serving AI revision against the exact dev API candidate. Restoring the old pins and lock backs out #822.
 
-A rehearsal starting from API v2 `b05e3e556` merged the dev pin first. In the root, engine and data-tools manifests and uv.lock, keep the workspace entries from #811 when resolving those four conflicts. The resulting tree retained the spec-kit and consumer commits. All 314 tests under tests/ci passed on the combined tree at the first rehearsal. The final five-file delta touched only trial files. Both registry comparisons checked 278 codes. A simulated squash failed the ancestry check. The real targets still lack the new pins.
+A rehearsal starting from API v2 `b05e3e556` merged the dev pin first. In the root, engine and data-tools manifests and uv.lock, keep the workspace entries from #811 when resolving those four conflicts. The resulting tree retained the spec-kit and consumer commits. All 314 tests under tests/ci passed on the combined tree at the first rehearsal. The final five-file delta touched only trial files. Both registry comparisons checked 278 codes. A simulated squash failed the ancestry check. After #822, dev pins `889d2dde0` and v2 still pins `d8ffbc5b5`. Bring the change through the regular dev-to-v2 sync before #811.
 
-### Settings for owner approval
+### Branch protections applied on 14 December 2026
 
-For each listed ruleset, set `pull_request.parameters.allowed_merge_methods` to `["merge"]`. Preserve the other rules, bypass actors and required checks.
+GitHub reports `pull_request.parameters.allowed_merge_methods` as `["merge"]` for all eight rulesets. Before and after comparisons confirmed that branch targets, bypass actors, enforcement and unrelated rules stayed unchanged.
 
 | Repository | v2 ruleset | Promotion ruleset | Required checks |
 | --- | --- | --- | --- |
-| apis | 29457344 | dev 25151128 | Keep lint, test, docker |
-| ai | 29457752 | dev 25151131 | Keep lint, test, docker |
-| website | 29457753 | dev 25151133 | Keep ci |
-| sdk | 29457754 | main 26458993 | Add the GitHub Actions check `ci` on both |
+| apis | 29457344 | dev 25151128 | Retained lint, test, docker |
+| ai | 29457752 | dev 25151131 | Retained lint, test, docker |
+| website | 29457753 | dev 25151133 | Retained ci |
+| sdk | 29457754 | main 26458993 | Added the GitHub Actions check `ci` on both |
 
-For both SDK rulesets add `required_status_checks` with `required_status_checks: [{"context":"ci","integration_id":15368}]` and `strict_required_status_checks_policy: false`. This aggregate includes the contract job. The SDK has no dev branch. These are proposals only. The changes would also apply to other teams.
+Both SDK rulesets now have `required_status_checks: [{"context":"ci","integration_id":15368}]` and `strict_required_status_checks_policy: false`. SDK #88 includes the contract job in this aggregate and supports the v2 workflow trigger. The existing SDK v2 base still needs the trigger from #87 or an equivalent change. The SDK has no dev branch. These rules apply to other teams too.
 
 ### Local evidence
 
