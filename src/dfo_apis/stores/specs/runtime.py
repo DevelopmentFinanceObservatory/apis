@@ -60,6 +60,27 @@ def enabled_rules() -> IdentityRules:
     return runtime_rules()
 
 
+def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Recover a fresh Search query for the legacy engine, never for hashing or storage."""
+    if document.get("identity_version") != 2:
+        return document
+    query: dict[str, Any] = dict(document, identity_version=identity.IDENTITY_VERSION)
+    query.pop("party_totals", None)
+    family_id = query.pop("family", None)
+    slots = {slot["property"]: slot for slot in query["slots"]}
+    if family_id is not None:
+        families = enabled_rules().working.families_for(query["shape"])
+        family = next((f for f in families if f.id == family_id), None)
+        if family is None:
+            raise identity.IdentityError("schema_violation", "Unknown family for member read")
+        for prop in family.properties:
+            slots.setdefault(prop, {"property": prop, "binding": {"state": "unbound"}})
+    query["slots"] = [
+        slots[prop] for prop in sorted(slots) if slots[prop]["binding"]["state"] != "absent"
+    ]
+    return query
+
+
 def import_search_query(document: Mapping[str, Any]) -> dict:
     """Translate the legacy query behind a fresh read, never a saved definition."""
     rules = enabled_rules()

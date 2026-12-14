@@ -40,6 +40,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -670,7 +671,7 @@ def identity_query(identity: BaseIdentity) -> FamilyQuery:
     descendants, and the dataset its provenance facet names. A composite reads the family of
     the identity its option was set on (`identity_document`).
     """
-    return identity_family_query(get_index(), identity_document(identity))
+    return identity_family_query(get_index(), legacy_member_document(identity_document(identity)))
 
 
 class PartNotServed(Exception):

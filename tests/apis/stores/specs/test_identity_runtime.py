@@ -120,6 +120,20 @@ def _check_services():
         )
         assert recompute_identity(excluded).spec_id != recompute_identity(unbound).spec_id
         assert runtime.search_projection(legacy_query)["slots"] == []
+        from dfo_apis.search.models.terms.identity import legacy_read_identity
+        from search.engine.sources.mint import _identity as source_identity
+
+        assert (
+            identity_spec_id(source_identity(None, legacy_query))
+            == recompute_identity(excluded).spec_id
+        )
+        for projected, expected in [(excluded, []), (unbound, ["sector"])]:
+            model = BaseIdentity.model_validate(projected)
+            dense = legacy_read_identity(model)
+            assert dense.identity_version == "spec1"
+            assert [slot.property for slot in dense.slots] == expected
+            assert runtime.legacy_member_document(projected)["slots"] == dense.model_dump()["slots"]
+            assert runtime.import_search_query(dense.model_dump(exclude_none=True)) == projected
         assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
         assert recompute_identity(stored.identity) == stored
         from dfo_apis.datasets.identities.adapter import (

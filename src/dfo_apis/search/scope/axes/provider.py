@@ -119,6 +119,7 @@ from dfo_apis.search.scope.edits import (
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, ScopeFacts
 from dfo_apis.search.scope.vocabulary import provider_option_id
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
     composite_ref,
@@ -668,7 +669,10 @@ def _dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
     """The dataset the index elects for `identity`'s family, None when it decides none."""
     try:
         family = index_family(
-            index, identity_family_query(index, identity.model_dump(mode="json", exclude_none=True))
+            index,
+            identity_family_query(
+                index, legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+            ),
         )
     except SourceNotInFamily:
         return None

@@ -18,7 +18,7 @@ from pydantic_core import CoreSchema, PydanticCustomError
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
-from dfo_apis.stores.specs.runtime import mint_version
+from dfo_apis.stores.specs.runtime import legacy_member_document, mint_version
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
@@ -666,3 +666,12 @@ class BaseIdentity(_IdentityVersion):
             raise ValueError("a pinned shape (kind='stat_var') cannot carry open_roles")
         self.open_roles = sorted(set(self.open_roles))
         return self
+
+
+def legacy_read_identity(identity: BaseIdentity) -> BaseIdentity:
+    """Keep internal preview reads on the legacy representation of the fresh query."""
+    if identity.identity_version != 2:
+        return identity
+    return BaseIdentity.model_validate(
+        legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+    )
