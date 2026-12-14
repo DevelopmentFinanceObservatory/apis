@@ -229,6 +229,7 @@ def test_growth_measure_is_independent_of_period_resolution():
         "period": {"from": 2015, "to": 2022},
     }
     ratio = run("run_steps", steps(fixed), world("T12"))
+    assert "from 2015 to 2022" in ratio.text, ratio.text
     assert ratio.structured["series"][0]["unit"] == "ratio"
     assert "resolved_periods" not in ratio.structured
     rank = {"as": "top", "op": "rank", "input": "g", "by": "value", "period": "latest"}
@@ -242,6 +243,39 @@ def test_growth_measure_is_independent_of_period_resolution():
     }
     anchored = run("run_steps", steps(start), world("T12"))
     assert anchored.structured["resolved_periods"]["period"] == "2022"
+
+
+def test_identical_rank_rows_preserve_both_input_histories():
+    import copy
+
+    import mock_server
+
+    state = mock_server.world_for(world("T12"))
+    ctx = SimpleNamespace(world=state)
+    state.derived["rank"] = {
+        "derive": steps({"as": "r", "op": "rank", "input": "aid", "by": "value"}),
+        "sentence": "Rank by value.",
+    }
+    before, error = mock_server.run_derive(ctx, "rank")
+    assert error is None
+    original = before["inputs"]["aid"]
+    revised = copy.deepcopy(state.version(original))
+    revised["points"]["Japan"][0][1] += 1
+    new = "cv_" + "1" * 32
+    state.fixture["versions"][new] = revised
+    state.dataset(T12_DATASET)["newest"] = new
+    after, error = mock_server.run_derive(ctx, "rank")
+    assert error is None and before["points"] == after["points"]
+    assert before["vid"] != after["vid"]
+    assert state.version(before["vid"])["inputs"]["aid"] == original
+    assert state.version(after["vid"])["inputs"]["aid"] == new
+
+
+def test_share_refuses_a_partially_matched_population():
+    args = steps({"as": "s", "op": "share", "input": "aid", "of": "dac", "by": "provider"})
+    args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
+    result = run("run_steps", args, world("T12"))
+    assert result.structured["code"] == "share_of_key_unmatched", result.text
 
 
 def test_tool_and_route_validators_agree():
@@ -797,6 +831,8 @@ def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
         ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
         ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
         ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
+        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "mock_miss"),
+        ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
     ]
     for step, code in cases:
         r = run("run_steps", steps({"input": "aid", "as": "result", **step}), name)
@@ -879,6 +915,40 @@ def test_scorer_excludes_unexpected_errors_or_incomplete_logs():
     result = score_run.main(name)
     assert not result["eligible"] and result["largest_structured"] > 6000
     assert any("internal_error" in f for f in result["faults"])
+    response.update(status=200, code=None)
+    record["structuredContent"] = {}
+    (folder / "tools.jsonl").write_text(json.dumps(record))
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert score_run.main(name)["eligible"]
+    (folder / "http.jsonl").write_text(json.dumps({**response, "path": "/v2/other"}))
+    assert not score_run.main(name)["eligible"]
+
+
+def test_scorer_only_allows_the_scripted_pending_file_response():
+    name = world("T10")
+    folder = HERE / "runs" / name
+    folder.mkdir(parents=True)
+    response = {
+        "method": "GET",
+        "path": "/v2/data",
+        "status": 503,
+        "code": "service_unavailable",
+        "body": {"cause": "file_pending"},
+    }
+    record = {
+        "tool": "get_data",
+        "arguments": {},
+        "text": "wait",
+        "text_length": 4,
+        "http": [response],
+        "structuredContent": {},
+    }
+    (folder / "tools.jsonl").write_text(json.dumps(record))
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert score_run.main(name)["eligible"]
+    response["body"]["cause"] = "unexpected"
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert not score_run.main(name)["eligible"]
 
 
 if __name__ == "__main__":

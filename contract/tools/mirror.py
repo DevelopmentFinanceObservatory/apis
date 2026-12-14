@@ -55,6 +55,14 @@ def stage(target: Path) -> None:
     if (target / "APIS_REVISION").is_symlink():
         raise ValueError("Refusing a linked revision file")
     check_order(target)
+    # The publisher owns the payload only. The spec-kit maintainers must
+    # retire jobs that invoke removed tools before the first publication.
+    workflows = target / ".github/workflows"
+    for path in workflows.glob("*.y*ml"):
+        references = re.findall(r"tools/([\w.-]+)", path.read_text())
+        retired = sorted(set(references).difference(VALIDATORS))
+        if retired:
+            raise ValueError(f"Retire references to {retired} in {path} before publishing")
     check_package_data.run()
     paths = {Path("contract", name): Path(name) for name in DIRECTORIES}
     paths.update({Path("packages", name): Path("python", name) for name in DISTRIBUTIONS})

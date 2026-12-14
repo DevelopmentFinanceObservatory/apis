@@ -23,6 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
         run: |
+          git merge-base --is-ancestor HEAD origin/main
           repo=DevelopmentFinanceObservatory/spec-kit
           gh api "repos/$repo/branches/main" --jq .protected | grep -qx true
           # A protected branch can still require a PR from this exact publisher.

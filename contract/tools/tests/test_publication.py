@@ -110,6 +110,13 @@ def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_pat
     old_test = tmp_path / "tools/tests/test_stale.py"
     old_test.parent.mkdir(exist_ok=True)
     old_test.touch()
+    workflow = tmp_path / ".github/workflows/ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("run: uv run tools/validate_registry.py\n")
+    with pytest.raises(ValueError, match="Retire references"):
+        mirror.stage(tmp_path)
+    assert obsolete.exists()
+    workflow.write_text("run: uv run tools/validate_client_contract.py\n")
     removed = tmp_path / PYTHON / "retired.py"
     removed.touch()
     (tmp_path / "LICENSE").write_text("keep")

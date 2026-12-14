@@ -118,7 +118,19 @@ def main(world: str) -> dict:
                     break
                 waited += tools[j].get("sim_elapsed_s", 0)
     faults = []
-    if not tools or sum(per_call) != len(http):
+    observed = [
+        (h["method"], h["path"], h["status"], h.get("code")) for t in tools for h in t["http"]
+    ]
+    recorded = [
+        (
+            h["method"],
+            h["path"] + ("?" + h["query"] if h.get("query") else ""),
+            h["status"],
+            h.get("code"),
+        )
+        for h in http
+    ]
+    if not tools or observed != recorded:
         faults.append("Missing or incomplete tool log")
     for h in http:
         code = h.get("code")
@@ -131,6 +143,12 @@ def main(world: str) -> dict:
                     and world.startswith("J-")
                 )
                 or (h["status"] == 501 and code == "mock_miss")
+                or (
+                    world.startswith("T10-")
+                    and h["status"] == 503
+                    and code == "service_unavailable"
+                    and h.get("body", {}).get("cause") == "file_pending"
+                )
             )
         ):
             faults.append(f"Unexpected response {h['status']} {code}")

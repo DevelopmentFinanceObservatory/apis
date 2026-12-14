@@ -913,6 +913,8 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                 f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
             )
         if step["op"] == "aggregate":
+            if "operation" in step:
+                return ctx.miss("The trial has no defined aggregate operations")
             # These fixtures carry one label per entity, with no hierarchy for rollups.
             by = step["by"]
             if isinstance(by, list) and len(by) == 1:
@@ -971,7 +973,10 @@ def derive_sentence(world: World, derive: dict) -> str:
             phrase = f"{word} {step.get('limit', 10)} by value, {step.get('period', 'latest')}, of: {base}"
         elif op == "growth":
             how = "Relative change" if step.get("operation") == "relative" else "Change"
-            phrase = f"{how} from the first to the latest year of: {base}"
+            span = step.get("period", {})
+            start = span.get("from", "the first year")
+            end = span.get("to", "the latest year")
+            phrase = f"{how} from {start} to {end} of: {base}"
         elif op == "filter":
             w = step["where"]
             predicate = (
@@ -1122,6 +1127,17 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             frames[step["as"]] = {**src, "points": out}
         elif op == "share":
             of = frames[step["of"]]
+            if "by" in step:
+                role = step["by"]
+                if role not in src["roles"] or role not in of["roles"]:
+                    return None, ctx.problem(
+                        "request_invalid",
+                        "Choose a shared open role for by. To divide by a single "
+                        "series without matching labels, omit by and use operation quotient.",
+                        pointer=f"/derive/steps/{i}/by",
+                    )
+                if src["roles"] != [role] or of["roles"] != [role]:
+                    return None, ctx.miss("No multi-role matching in this fixture")
             quotient = step.get("operation") == "quotient"
             out = {}
             for label, pts in src["points"].items():
@@ -1130,16 +1146,20 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                 elif quotient and len(of["points"]) == 1:
                     denominator = next(iter(of["points"].values()))
                 else:
-                    continue
+                    break
                 d = dict(denominator)
-                if ratios := [[p, round(v / d[p] * 100, 4)] for p, v in pts if d.get(p)]:
-                    out[label] = ratios
-            if not out:
+                if any(p not in d for p, _ in pts):
+                    break
+                if any(not d[p] for p, _ in pts):
+                    return None, ctx.miss("No defined share for a zero denominator")
+                out[label] = [[p, round(v / d[p] * 100, 4)] for p, v in pts]
+            if len(out) != len(src["points"]):
                 body = copy.deepcopy(derive)
                 body["steps"][i]["operation"] = "quotient"
+                body["steps"][i].pop("by", None)
                 return None, ctx.problem(
                     "share_of_key_unmatched",
-                    f"Step {step['as']} found no series of {step['input']} that matches a series of "
+                    f"Step {step['as']} could not match every key of {step['input']} to "
                     f"{step['of']}. To divide one by the other, use operation quotient.",
                     pointer=f"/derive/steps/{i}",
                     next=[
@@ -1168,7 +1188,6 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         if not frames[step["as"]]["points"]:
             return None, ctx.problem("population_empty", "The step returned no matching rows.")
     last = frames[derive["steps"][-1]["as"]]
-    vid = "cv_" + sha(sid + canonical(last["points"]))[:32]
     entry = {
         "dataset": sid,
         "sentence": ctx.world.derived[sid]["sentence"],
@@ -1191,6 +1210,8 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             "rule": "half1",
             "left_out": left_out,
         }
+    identity = [sid, inputs, entry.get("resolved_periods"), last["points"]]
+    vid = "cv_" + sha(canonical(identity))[:32]
     ctx.world.derived_versions[vid] = entry
     return {"vid": vid, **entry}, None
 
