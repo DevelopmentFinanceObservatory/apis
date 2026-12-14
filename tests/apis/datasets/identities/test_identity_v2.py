@@ -115,6 +115,60 @@ def test_append_only_changes_keep_existing_bytes():
     assert canonical(renamed, taxonomy=expanded_taxonomy, aliases=aliases) == expected
 
 
+def test_new_provenance_members_preserve_invariant_free_family_bytes():
+    family = TAXONOMY.families[0].model_copy(
+        update={"invariants": {}, "members": {"first": "provenance/testFlow"}}
+    )
+    frozen = Taxonomy(families=(family,))
+    expanded = Taxonomy(
+        families=(
+            family.model_copy(
+                update={"members": {**family.members, "later": "provenance/testFlow"}}
+            ),
+        )
+    )
+    for source in ("first", "later"):
+        doc = {
+            **public_definition(DEFINITION),
+            "family": family.id,
+            "facets": {"provenance": source},
+        }
+        sid, data = prepare_definition(doc, rules=rules_for(frozen, baseline=frozen))
+        assert prepare_definition(
+            json.loads(data), supplied_id=sid, rules=rules_for(expanded, baseline=frozen)
+        ) == (sid, data)
+    legacy = dict(
+        DEFINITION,
+        identity_version="spec1",
+        facets={"provenance": {"state": "value", "ref": "first"}},
+    )
+    ref = Reference(key="first", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
+    assert import_base(ref, frozen, expanded, {}) == import_base(ref, frozen, frozen, {})
+    with pytest.raises(ValueError, match="rewrites family"):
+        frozen.check_extension(expanded)
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"first": "other"},
+        {"first": "provenance/testFlow", "other": "provenance/testFlow"},
+    ],
+)
+def test_member_additions_cannot_retarget_members_or_dataset_names(members):
+    family = TAXONOMY.families[0].model_copy(
+        update={
+            "invariants": {},
+            "datasets": frozenset({"other", "provenance/testFlow"}),
+            "members": {"first": "provenance/testFlow"},
+        }
+    )
+    with pytest.raises(ValueError, match="rewrites family"):
+        Taxonomy(families=(family.model_copy(update={"members": members}),)).check_extension(
+            Taxonomy(families=(family,))
+        )
+
+
 def test_unbound_and_absent_have_different_bytes():
     base = {**DEFINITION, "family": "test-flow"}
     unbound = {**base, "slots": [{"property": "sector", "binding": {"state": "unbound"}}]}
@@ -264,6 +318,12 @@ def test_release_taxonomy_export():
 @pytest.mark.parametrize(
     ("dataset", "prop", "value", "change"),
     [
+        (
+            "newMember",
+            "nettingBasis",
+            "Net",
+            {"members": {"provenance/newMember": "provenance/testFlow"}},
+        ),
         (
             "newFlow",
             "nettingBasis",
