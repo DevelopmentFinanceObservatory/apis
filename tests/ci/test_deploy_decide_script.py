@@ -20,6 +20,8 @@ _WATCHED_PATHS = (
     ".python-version",
     "Dockerfile",
     ".dockerignore",
+    "log-config.json",
+    "scripts/warm_resolvekit_cache.py",
     ".github/workflows/deploy.yml",
     ".github/workflows/deploy-dev.yml",
     ".github/workflows/deploy-prod.yml",
@@ -161,6 +163,19 @@ def test_docs_only_diff_since_live_does_not_deploy(repo: Path, tmp_path: Path):
 
     assert result.returncode == 0, result.stderr
     assert output == "deploy=false\n"
+
+
+@pytest.mark.parametrize(
+    "path", [".dockerignore", "log-config.json", "scripts/warm_resolvekit_cache.py"]
+)
+def test_build_input_alone_deploys(repo: Path, tmp_path: Path, path: str):
+    live = _commit(repo, "init", {path: "one\n"})
+    target = _commit(repo, "change build input", {path: "two\n"})
+    bin_dir = tmp_path / "bin"
+    _fake_gcloud(bin_dir, service=_service(live))
+    result, output = _run_decide(repo, bin_dir, tmp_path, target=target)
+    assert result.returncode == 0, result.stderr
+    assert output == "deploy=true\n"
 
 
 def test_src_change_several_commits_back_still_deploys(repo: Path, tmp_path: Path):

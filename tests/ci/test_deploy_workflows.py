@@ -7,6 +7,7 @@ triggers and the GitHub Environment.
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -1085,7 +1086,74 @@ def test_no_paths_filter_or_parent_resolution_remain():
     assert not step_ids & {"parent", "tip", "filter", "commit"}
 
 
-def test_deploy_auth_files_stay_out_of_the_docker_context():
+def test_docker_context_only_allows_named_data_files():
+    rules = (_WORKFLOWS.parents[1] / ".dockerignore").read_text().splitlines()
+    active = [rule.strip() for rule in rules if rule.strip() and not rule.startswith("#")]
+    assert active[0] == "**"
+    for rule in active[1:]:
+        assert rule.startswith("!")
+        if rule in {
+            "!src/**/*.py",
+            "!src/**/*.sql",
+            "!src/**/*.md",
+            "!packages/dfo-analysis-engine/src/**/*.py",
+            "!packages/dfo-data-tools/src/**/*.py",
+        }:
+            continue
+        path = rule[1:]
+        assert not set("*?[]") & set(path)
+        assert (_WORKFLOWS.parents[1] / path).is_file()
+        assert "gha-creds-" not in path and "application_default_credentials" not in path
+
+
+@pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker BuildKit")
+def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
+    """Build only empty stand-ins. Compare Docker's actual output with the package inputs."""
     root = _WORKFLOWS.parents[1]
-    rules = (root / ".dockerignore").read_text().splitlines()
-    assert "gha-creds-*.json" in rules
+    context = tmp_path / "context"
+    context.mkdir()
+    shutil.copyfile(root / ".dockerignore", context / ".dockerignore")
+    (context / "Dockerfile").write_text("FROM scratch\nCOPY . /\n")
+    required = set(
+        subprocess.check_output(
+            [
+                "git",
+                "ls-files",
+                "src",
+                "packages/*/src/*",
+                "packages/*/pyproject.toml",
+                "packages/*/README.md",
+                "README.md",
+                "LICENSE",
+                ".python-version",
+                "pyproject.toml",
+                "uv.lock",
+                "log-config.json",
+                "scripts/warm_resolvekit_cache.py",
+            ],
+            cwd=root,
+            text=True,
+        ).splitlines()
+    )
+    excluded = {
+        f"{folder}{name}"
+        for folder in ("", "nested/", "src/dfo_apis/", "packages/dfo-data-tools/src/")
+        for name in (
+            "gha-creds-0123456789abcdef.json",
+            "application_default_credentials.json",
+            "other.json",
+            ".env",
+            "private.pem",
+        )
+    }
+    for path in required | excluded:
+        file = context / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    output = tmp_path / "output"
+    subprocess.run(
+        ["docker", "build", "--network=none", "--output", f"type=local,dest={output}", "."],
+        cwd=context,
+        check=True,
+    )
+    assert {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()} == required
