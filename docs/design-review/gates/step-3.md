@@ -1,6 +1,6 @@
 # Step 3 · Identity version 2
 
-Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation in progress, gate pending**. Step 2 and step 3 run in parallel. The owner approved the limited integration exception below.
+Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation merged into v2, gate open**. The owner approved the limited integration exception below.
 
 ## Gate evidence from 14 December
 
@@ -8,7 +8,9 @@ The Step 3 gate is open. No durable v2 identity was issued. The default setting 
 
 ### Integration status
 
-[Step 2 released the shared window](step-2.md). The owner approved integration into v2 while the formal gates remain open. [#814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) merged at `2599702ea`. [#812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) merged at `7e68717a0` after the folded-base validator passed on `c74ee7e0e` with 278 registry entries, 137 legacy vectors and 354 focused tests. The integrated runtime at `431ebb214` and preview at `6818be69c` have identical Git trees to the reviewed candidates below.
+[Runtime #817](https://github.com/DevelopmentFinanceObservatory/apis/pull/817) merged at `4733ddff1` with the exact tested tree. [Contract #823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) merged at `4c5f5f9ab`. The memo and identity defaults remain off. Keep the [rollback review](https://github.com/DevelopmentFinanceObservatory/apis/pull/828) separate from the implementation. Its head records the target tree. Merging the draft cannot reverse a later merge.
+
+[Step 2 released the shared window](step-2.md). The owner approved integration into v2 while the formal gates remain open. [#814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) merged at `2599702ea`. [#812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) merged at `7e68717a0` after the folded-base validator passed on `c74ee7e0e` with 278 registry entries, 137 legacy vectors and 354 focused tests. Step 4 can integrate the tested contract tree on its branches. The Step 3 gate is still required for the Step 4 merge.
 
 With the memo and identity off, the complete Step 3 candidate replayed all 645 eligible answers without degradation at hash seeds 0 and 987654. Both runs use one recording. The two-release gate stays open.
 
