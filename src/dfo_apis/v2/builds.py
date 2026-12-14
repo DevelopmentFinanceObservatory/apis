@@ -43,7 +43,7 @@ from dfo_apis.datasets.doors.minting.definition import (
     classify_definition_exception,
     resolve_spec_requests,
 )
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.doors.worker.v2_jobs import job_problem, run_build_job
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
@@ -54,7 +54,7 @@ from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -91,24 +91,19 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
     return ProblemError(
         "dataset_unknown",
         detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+        next_requests=[DEFINITION_POST],
     )
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
-    """The `/v2` problem for a refusal the build core raised, by its v1 classification. A code
-    the contract does not register answers `internal_error`."""
+    """The `/v2` problem for a refusal the build core raised: the body a failed job stores for
+    it (`doors.worker.v2_jobs.job_problem`), as `codes.stored_problem` renders it, so a
+    synchronous refusal and a failed job answer the same problem."""
     with bound_registry_endpoint("datasets.mint"):
         spec = classify_definition_exception(exc)
     if spec is None:
         raise exc
-    code = spec.code if spec.code in code_rules() else "internal_error"
-    return ProblemError(
-        code,
-        detail=spec.detail,
-        pointer=spec.pointer,
-        cause=spec.cause.code if spec.cause is not None else None,
-    )
+    return stored_problem(job_problem(spec))
 
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
@@ -126,7 +121,8 @@ def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     """The contract ceilings, the anonymous cap and the anonymous background refusal, in that
-    order."""
+    order. The anonymous cap's `401` names `POST /v2/datasets` as its `next`, where a caller
+    stores a narrower definition."""
     if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
         raise ProblemError(
             "too_many_rows",
@@ -143,8 +139,9 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
             "unauthenticated",
             detail=(
                 f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller."
+                "needs a signed-in caller. Sign in, or post a narrower definition."
             ),
+            next_requests=[DEFINITION_POST],
         )
     if caller.anonymous and priority == "background":
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
@@ -279,7 +276,7 @@ def _stored_state(
                 raise ProblemError(
                     "dataset_unknown",
                     detail=f"Version {rebuild} of {dataset_id} is no longer stored.",
-                    next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+                    next_requests=[DEFINITION_POST],
                 )
             return named
         dataset = v2_versions.get_dataset(tx, dataset_id)

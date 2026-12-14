@@ -6003,7 +6003,7 @@
       "type": "string",
       "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
-      "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
+      "x-note": "The contract design pages series beyond 500 with page_token but names no member for the next token. next_page_token is this contract's choice, the member name pagination uses elsewhere."
      },
      "preview": {
       "type": "array",

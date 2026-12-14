@@ -6,9 +6,11 @@ Until `/v2` verifies tokens, the tier comes from what v1 already recognises:
   (`dfo_apis.datasets.admission.principals.Principals.parse`), the shared secret `ai`, the
   website and the replay probe send.
 - `signed-in`: an upstream that has `DFO_CALLER_PRINCIPAL` vouches for an account caller
-  (`user:`), the key the website derives for a request made with an API key, or for a Studio
-  conversation (`conversation:`) (`dfo_data_tools.platform.wire.caller.resolve_caller`).
-- `anonymous`: everything else.
+  (`user:`), the key the website derives for a request made with an API key
+  (`dfo_data_tools.platform.wire.caller.resolve_caller`).
+- `anonymous`: everything else, a vouched Studio conversation (`conversation:`) included. The
+  contract counts a relayed visitor in the tier of the token the relay sends, and a
+  conversation key carries no signed-in user's token, so it counts as a guest.
 
 The caller key is what per-caller counts (queued jobs, open waits) count under: a first-party
 principal's label, else the resolved caller key, else `unresolved` for a caller the service
@@ -60,7 +62,7 @@ def v2_caller(request: Request, *, principals: Principals, caller: CallerSetting
         resolved = resolve_caller(request, caller)
     except (CallerUnresolved, CallerHeaderInvalid):
         return V2Caller(tier=Tier.ANONYMOUS, key=UNRESOLVED_CALLER)
-    tier = Tier.ANONYMOUS if resolved.kind == "address" else Tier.SIGNED_IN
+    tier = Tier.SIGNED_IN if resolved.kind == "account" else Tier.ANONYMOUS
     return V2Caller(tier=tier, key=resolved.key)
 
 

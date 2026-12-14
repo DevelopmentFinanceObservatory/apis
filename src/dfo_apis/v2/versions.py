@@ -158,12 +158,13 @@ def live_facts(version: Version) -> dict[str, Any]:
 
 
 def version_ref(version: Version) -> dict[str, Any]:
-    """One item of route 9."""
+    """One item of route 9. A version with no expiry leaves `expires_at` out, as route 8
+    does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
         "release": version.release,
-        **retention(version),
+        **{key: value for key, value in retention(version).items() if value is not None},
         "href": version_href(version.dataset_id, version.version_id),
     }
 
