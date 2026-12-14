@@ -18,13 +18,13 @@ from unittest.mock import patch
 
 import httpx
 
-# Search gets one extra second to ensure the external watchdog fires first.
-# Its deadline also bounds worker threads after the async caller is cancelled.
+# Let the watchdog fire before Search's internal cutoffs, including the
+# three-second reserve for a UN pass. Still bound workers after cancellation.
 CASE_SECONDS = 600
-READ_SECONDS = CASE_SECONDS + 1
+READ_SECONDS = CASE_SECONDS + 10
 
 
-def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
+def _recoverable_refusal(request: httpx.Request, response: httpx.Response, body: bytearray) -> bool:
     """Keep the refusals that Graph handles by splitting the batch."""
     from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
 
@@ -34,11 +34,10 @@ def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bo
         or (request.method == "GET" and path.endswith("/v2/observation"))
     ):
         return False
-    response.read()
     return is_front_door_refusal(
         status=response.status_code,
         content_type=response.headers.get("content-type"),
-        body=response.text,
+        body=body.decode(response.encoding or "utf-8", errors="replace"),
     )
 
 
@@ -228,22 +227,38 @@ class Bank:
     def _capture(
         self, key: str, request: httpx.Request, fetch: Callable[[], httpx.Response]
     ) -> dict[str, object]:
+        from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+        # Capture consumes the body before the Graph and SDMX stream guards
+        # see it. Bound trickling responses as well as individual socket reads.
+        stop = bounded_deadline(time.monotonic() + READ_SECONDS)
+        assert stop is not None
         # These are read-only graph and SDMX requests. A transient failure
         # must neither enter the archive nor force a restart of the corpus.
         for delay in (0, 1, 3):
             if delay:
                 time.sleep(delay)
+            if time.monotonic() >= stop:
+                self.fail(f"capture deadline on {key}")
             try:
                 response = fetch()
                 try:
                     if response.is_server_error:
                         failure = f"upstream HTTP {response.status_code} on {key}"
                         continue
-                    if response.status_code in {401, 429} or (
-                        response.status_code == 403 and not _recoverable_refusal(request, response)
-                    ):
+                    if response.status_code in {401, 429}:
                         self.fail(f"upstream HTTP {response.status_code} on {key}")
-                    body = response.read()
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        if time.monotonic() >= stop:
+                            self.fail(f"capture deadline on {key}")
+                        body.extend(chunk)
+                    if time.monotonic() >= stop:
+                        self.fail(f"capture deadline on {key}")
+                    if response.status_code == 403 and not _recoverable_refusal(
+                        request, response, body
+                    ):
+                        self.fail(f"upstream HTTP 403 on {key}")
                     break
                 finally:
                     response.close()
@@ -251,7 +266,7 @@ class Bank:
                 failure = f"transport failure on {key}"
         else:
             self.fail(failure)
-        # read() has decoded compression. Do not copy auth, cookies or request ids.
+        # iter_bytes() decodes compression. Do not copy auth, cookies or request ids.
         return {
             "status": response.status_code,
             "headers": {
@@ -274,10 +289,13 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     from dfo_apis.search.retrieval.clients import sdmx_cache
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.runtime.errors import GraphInfraError
     from dfo_data_tools.datacommons.graph.client import GraphClient
+    from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
     from dfo_data_tools.datacommons.graph.reads import node_arcs
     from dfo_data_tools.indexes.entity_resolution import admission, resolver
     from dfo_data_tools.materialise.reads import default_presence, place_scope
+    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
     # Shared caches turn a batch into a race-dependent subset of its items.
@@ -322,9 +340,20 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     await_outcomes = default_presence.await_outcomes
     check_lists = default_presence.check_lists
+    probe_outcome = place_scope._probe_outcome  # noqa: SLF001 - isolated eval process only
+    read_errors = (GraphInfraError, GraphReadError, GraphCapExceededError, TimeoutError)
+
+    def bounded_probe(*args: Any, window: float, **kwargs: Any) -> frozenset[str] | None:
+        # A queued check cannot inspect its own deadline until a slot opens.
+        bound = bounded_deadline(window)
+        assert bound is not None
+        return probe_outcome(*args, window=bound, **kwargs)
 
     def complete_listings(*args: Any, **kwargs: Any) -> dict[str, place_scope.Outcome]:
-        outcomes = await_outcomes(*args, **kwargs)
+        try:
+            outcomes = await_outcomes(*args, **kwargs)
+        except read_errors:
+            bank.fail("incomplete place listing")
         # Only the selected reads reach this join. Probes beyond the cap
         # deliberately use countries and are absent from this mapping.
         if place_scope.Fallback.TRANSIENT in outcomes.values():
@@ -332,7 +361,16 @@ def data_reads(bank: Bank) -> Generator[None]:
         return outcomes
 
     def complete_checks(*args: Any, **kwargs: Any) -> dict[str, frozenset[str] | None]:
-        checks = check_lists(*args, **kwargs)
+        deadline = bounded_deadline(kwargs.get("deadline"))
+        try:
+            if deadline is None:
+                checks = check_lists(*args, **kwargs)
+            else:
+                with request_deadline(deadline):
+                    checks = check_lists(*args, **kwargs)
+        except read_errors:
+            # Search can otherwise keep its elected answer after an alternate fails.
+            bank.fail("incomplete place node check")
         if None in checks.values():
             bank.fail("incomplete place node check")
         return checks
@@ -361,6 +399,7 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(default_presence, "MAX_QUEUED_SETTLES", 0),
         patch.object(default_presence, "await_outcomes", complete_listings),
         patch.object(default_presence, "check_lists", complete_checks),
+        patch.object(place_scope, "_probe_outcome", bounded_probe),
         patch.object(default_presence, "EVERY_PLACE_SECONDS", READ_SECONDS),
         patch.object(place_scope, "PLACE_CHECK_SECONDS", READ_SECONDS),
     ):
