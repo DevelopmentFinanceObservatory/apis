@@ -50,10 +50,7 @@ from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
-from dfo_apis.datasets.serving.builds.engine_query import (
-    legacy_build_definition,
-    recorded_facts,
-)
+from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
     frame_refs,
@@ -193,9 +190,9 @@ def build_and_publish(
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
     under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
-    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its query
-    (`engine_query.legacy_build_definition`), and the v1 manifest facts record the identity
-    `stored`'s id hashes (`engine_query.recorded_facts`).
+    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
+    reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
+    that query under `stored`'s id, the form v1 readers parse.
 
     Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
     what the build core raises for the definition: an estimate over the async limits
@@ -302,7 +299,7 @@ def build_and_publish(
             {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None
         ),
         inputs=_recorded_inputs(job),
-        manifest=manifest_facts_document(recorded_facts(stored, described.facts)),
+        manifest=manifest_facts_document(described.facts),
     )
     served = release.service.snapshot() if release.service is not None else release
     return publish_version(

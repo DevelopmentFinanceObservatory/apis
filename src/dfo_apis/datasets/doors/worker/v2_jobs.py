@@ -182,6 +182,12 @@ def run_build_job(
 def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
+        logger.warning(
+            "Datasets job %r of %s: the build core cannot read the definition: %s",
+            job.id,
+            job.dataset,
+            exc.detail,
+        )
         job_store.fail(
             job.id,
             attempt=job.attempt_count,

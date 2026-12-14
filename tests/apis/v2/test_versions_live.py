@@ -21,21 +21,34 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    legacy_build_definition,
+)
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
+from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.errors import (
+    IdentityCollision,
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+)
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.callers import Tier
@@ -388,14 +401,14 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     # The same rows under another dataset id give another version.
     assert facts["rows_sha256"] == v1_facts["rows_sha256"]
     assert facts["id"] != v1_facts["id"]
-    # The version records the definition its id hashes, and no served definition.
+    # The v1 manifest records the member query v1 readers parse, under the version 2 id, and
+    # no served definition.
     [(manifest,)] = _sql("SELECT manifest FROM datasets.v2_version WHERE id = %s", facts["id"])
     recorded = manifest["definition"]
     assert recorded["spec_id"] == dataset_id
-    rules = identity_runtime.enabled_rules()
-    assert prepare_definition(recorded["identity"], rules=rules) == prepare_definition(
-        definition, rules=rules
-    )
+    stored = rig.deps.spec_reader.read_definition(dataset_id)
+    assert stored is not None
+    assert recorded["identity"] == legacy_build_definition(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
     # The v1 doors still refuse the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
@@ -434,6 +447,71 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "requested_option_unavailable"
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_a_deployment_without_identity_version_2_reads_no_definition_row(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    reads: list[str] = []
+    monkeypatch.setattr(
+        definition_rows, "read_definition_row", lambda _tx, dataset_id: reads.append(dataset_id)
+    )
+
+    response = rig.client.post(
+        f"/v2/datasets/{'spec_' + '2' * 32}/versions", content="{}", headers=_JSON
+    )
+
+    assert response.json()["code"] == "dataset_unknown"
+    assert reads == []
+
+
+def _raise(exc: Exception):
+    def raising(*_args, **_kwargs):
+        raise exc
+
+    return raising
+
+
+@pytest.mark.parametrize(
+    ("target", "exc", "code"),
+    [
+        (
+            (LiveSpecRegistry, "register_definition"),
+            IdentityQuarantined(subject_id="spec", id_kind="spec"),
+            "identity_quarantined",
+        ),
+        (
+            (LiveSpecRegistry, "register_definition"),
+            IdentityCollision(subject_id="spec"),
+            "identity_quarantined",
+        ),
+        (
+            (LiveSpecRegistry, "register_definition"),
+            SpecRegistryStoreError("store down"),
+            "service_unavailable",
+        ),
+        (
+            (definition_rows, "read_definition_row"),
+            PoolTimeoutError("no connection free"),
+            "service_unavailable",
+        ),
+    ],
+    ids=["quarantined", "collision", "registry-store", "pool-timeout"],
+)
+def test_a_promotion_the_registry_refuses_answers_its_problem(
+    store, tmp_path, v2_identity, monkeypatch, target, exc, code
+):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, definition = _promotable()
+    _store_definition(store, dataset_id, definition)
+    monkeypatch.setattr(*target, _raise(exc))
+
+    response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    rule = code_rules()[code]
+    assert (response.status_code, response.json()["code"]) == (rule.status, code), response.text
 
 
 def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_path, v2_identity):
@@ -497,6 +575,29 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     assert body["result"]["href"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert read.headers["preference-applied"] == "wait=20"
     assert rig.client.get(body["result"]["href"]).status_code == 200
+
+
+def test_a_job_whose_definition_the_build_cannot_read_fails_with_its_422_and_a_log_line(
+    store, tmp_path, monkeypatch, caplog
+):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    monkeypatch.setattr(
+        v2_jobs, "resolve_build_requests", _raise(DefinitionNotBuildable("Not buildable."))
+    )
+
+    with caplog.at_level("WARNING", logger=v2_jobs.__name__):
+        final = rig.run_worker(job["id"])
+
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (
+        422,
+        "requested_option_unavailable",
+    )
+    assert any(
+        record.name == v2_jobs.__name__ and job["id"] in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
