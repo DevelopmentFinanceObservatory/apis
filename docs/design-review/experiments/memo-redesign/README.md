@@ -1,6 +1,8 @@
 # Step 1 proposal · Keep the lookup simple and bound publication
 
-**14 December 2026 · Design only.** Keep the memo off. [The third comparison](../../gates/step-1.md#third-comparison-and-shutdown) failed. No further run, deployment, scope change or promotion is authorised.
+**14 December 2026 · Design only.** Keep the memo off. [The third comparison](../../gates/step-1.md#third-comparison-and-shutdown) failed. No further live run, deployment, scope change or promotion is authorised.
+
+**Local follow-up.** The [offline timing experiments](local-results.md) found that grouping writes helped some requests but left p95 above 30 ms. The memo remains off.
 
 **Recommendation.** Keep Postgres authoritative. Give each resolve one foreground answer lookup. Test whether grouping the optional writes from that resolve into one short transaction frees enough capacity for the next lookup. Keep extraction reads lazy. First separate time spent waiting for database workers from time spent waiting for the API to resume. If the API accounts for the delay, leave the store alone and fix the measured source of contention there.
 
@@ -51,7 +53,7 @@ These are source-level risks and proposed tests. The replay did not demonstrate 
 
 ## The cheapest discriminating experiment
 
-Proposed local work only, pending agreement. Use disposable Postgres, recorded replies and synthetic pacing, with no live providers or private questions.
+The [initial measurements](local-results.md) cover local contention. The remaining comparisons are proposed work. Use disposable Postgres, recorded replies and synthetic pacing, with no live providers or private questions.
 
 1. Reproduce the measured tree. Compare seeded hits and guaranteed misses in isolation, then alongside real engine work. Hold catalogue scheduling fixed while isolating storage, since the current flag also changes which catalogue reads run in threads. Compare current publication with a diagnostic seeded read-only run on a fixed revision. Use fixed seeded hits and disjoint one-time misses so suppressing writes cannot change the workload. Restore full publication for any candidate evaluation. Measure grouping alone, then vary extraction invalidation separately with and without a controlled purge.
 2. For each timed attempt record monotonic boundaries for key preparation, executor wait, pool wait and connection setup, lock, query, transaction end, worker finish, caller resume and validation. Separately time restoration, extraction reads, observation and publication. Reuse existing pool timings. Record actual overlapping work at submission, event-loop lag and timeout overshoot. Keep late completions separate from already emitted request metrics. Retain aggregate counts and distributions only. Inspect phases on the *same slow attempts*. Adding phase p95s gives a misleading total.

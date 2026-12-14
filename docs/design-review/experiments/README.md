@@ -8,7 +8,7 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 
 ## Proposed follow-up
 
-[Step 1 memo redesign](memo-redesign/README.md) sets out how to separate database contention from API scheduling delays after the third failed comparison. The experiment has not run.
+[Step 1 memo redesign](memo-redesign/README.md) sets out how to separate database contention from API scheduling delays after the third failed comparison. The [local contention tests](memo-redesign/local-results.md) found delays both inside the database worker and after it finished.
 
 ## Results
 
