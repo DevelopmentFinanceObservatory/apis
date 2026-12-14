@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -273,7 +274,7 @@ def resolve_baseline(requested: str | None) -> str:
 SPEC_KIT_URL = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git"
 
 
-def spec_kit_pin(ref: str) -> str | None:
+def spec_kit_pin(ref: str, package: str = "dfo-spec-kit") -> str | None:
     project = subprocess.run(
         ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
     )
@@ -282,7 +283,7 @@ def spec_kit_pin(ref: str) -> str | None:
     sources = (
         tomllib.loads(project.stdout.decode()).get("tool", {}).get("uv", {}).get("sources", {})
     )
-    source = sources.get("dfo-spec-kit", {})
+    source = sources.get(package, {})
     if source.get("git") == SPEC_KIT_URL and re.fullmatch("[0-9a-f]{40}", source.get("rev", "")):
         return source["rev"]
     return None
@@ -302,6 +303,18 @@ def check_history(baseline: str) -> None:
     pin = previous.stdout.strip() if not previous.returncode else spec_kit_pin(baseline)
     if not pin or not re.fullmatch("[0-9a-f]{40}", pin):
         raise ValidationError(f"No spec-kit pin or contract/SOURCE at {baseline}")
+    # Before the fold, v1 must already serve the imported client contract.
+    # An ancestor alone would let this PR change v1 on the first v2 merge.
+    if (
+        previous.returncode
+        and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        and os.environ.get("GITHUB_BASE_REF") == "v2"
+        and spec_kit_pin(baseline, "dfo-spec-kit-client-contract") != source
+    ):
+        raise ValidationError(
+            f"Update the v1 client contract pin on dev and v2 to match contract/SOURCE "
+            f"({source}) before folding spec-kit into v2."
+        )
     required = [(source, "HEAD"), (pin, source)]
     # During the fold the previous v2 tree already has SOURCE. A weekly
     # merge can still bring in a newer dev pin that must be imported too.

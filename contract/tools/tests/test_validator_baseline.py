@@ -20,6 +20,8 @@ def git(*args):
 def checkout(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
     monkeypatch.delenv("CONTRACT_BASE", raising=False)
     git("init", "-q")
     git("config", "user.name", "Test")
@@ -94,6 +96,28 @@ def test_local_checks_use_fork_point_and_explicit_base(checkout, monkeypatch):
     assert result.returncode == 0 and fork in result.stdout
     monkeypatch.setenv("CONTRACT_BASE", "origin/main")
     assert "origin/main" in run().stdout
+
+
+def test_first_fold_into_v2_requires_the_imported_client_pin(checkout, monkeypatch):
+    imported = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", "origin/main")
+    project = Path("pyproject.toml").read_text()
+    for revision in (checkout, imported):
+        Path("pyproject.toml").write_text(
+            project
+            + f'dfo-spec-kit-client-contract = {{ git = "{validate_registry.SPEC_KIT_URL}", rev = "{revision}" }}\n'
+        )
+        git("commit", "-qam", "pin client contract")
+    git("branch", "updated")
+    git("checkout", "-q", "--detach", imported)
+    Path("contract/SOURCE").write_text(imported)
+    validate_registry.check_history("updated^")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_BASE_REF", "v2")
+    with pytest.raises(validate_registry.ValidationError, match="v1 client contract pin"):
+        validate_registry.check_history("updated^")
+    validate_registry.check_history("updated")
+    validate_registry.check_history("HEAD")
 
 
 def test_history_requires_both_ancestry_links(checkout):

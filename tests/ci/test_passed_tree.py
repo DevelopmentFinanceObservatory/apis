@@ -518,8 +518,15 @@ def test_the_test_check_passes_on_passing_shards_or_a_record(passed: str, shards
 
 def test_durations_are_saved_only_when_the_shards_ran():
     """A push that passed on a record has no shard durations to merge."""
-    later = _JOBS["test"]["steps"][1:]
-
-    assert len(later) == 3
-    for step in later:
+    steps = [s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"]]
+    assert len(steps) == 3
+    for step in steps:
         assert "needs.test-shard.result == 'success'" in _clauses(step["if"]), step["name"]
+
+
+def test_registry_is_rechecked_when_a_record_skips_the_shards():
+    """Each event has a baseline even if the tree has already passed."""
+    steps = [s for s in _JOBS["test"]["steps"][1:] if "registry" in s["name"]]
+    assert len(steps) == 3
+    for step in steps:
+        assert _clauses(step["if"]) == {"needs.passed-tree.outputs.passed == 'true'"}, step["name"]
