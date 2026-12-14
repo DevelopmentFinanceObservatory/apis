@@ -2933,6 +2933,58 @@ def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_st
     assert operations.get(op.id) is None
 
 
+def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists(live_store):
+    """A failed xlsx or bundle job is the only record of the file's refusal, so the delete
+    leaves it while `datasets.v2_version` holds its version, and removes it after."""
+    run_id = uuid4().hex
+    live_cv, gone_cv = f"cv_{run_id}", f"cv_{uuid4().hex}"
+    dataset = f"spec_{run_id}"
+    rows = [
+        (f"job_{run_id}_kept_xlsx", "failed", "xlsx", f"{live_cv}:xlsx"),
+        (f"job_{run_id}_kept_bundle", "failed", "bundle", f"{live_cv}:bundle"),
+        (f"job_{run_id}_gone_xlsx", "failed", "xlsx", f"{gone_cv}:xlsx"),
+        (f"job_{run_id}_build", "failed", "build", f"{live_cv}:build"),
+    ]
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec2', %s, '')",
+            (dataset, b"{}"),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, 'spec2')",
+            (dataset,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) "
+            "VALUES (%s, %s, now(), now(), 'rel', now(), '{}', '{}')",
+            (live_cv, dataset),
+        )
+        for id, state, kind, fingerprint in rows:
+            tx.execute(
+                "INSERT INTO datasets.operation (id, request_identity, options, coverage_stamp, "
+                "state, estimate_rows, estimate_requests, created_at, updated_at, submitted_at, "
+                "kind, dataset, fingerprint) "
+                "VALUES (%s, '{}', '{}', 'cov', %s, 1, 1, now() - interval '9 days', "
+                "now() - interval '9 days', now() - interval '9 days', %s, %s, %s)",
+                (id, state, kind, dataset, fingerprint),
+            )
+
+    deleted = delete_terminal_operations(store=live_store, older_than=timedelta(days=1))
+
+    with live_store.transaction() as tx:
+        left = {
+            r["id"]
+            for r in tx.fetch_all(
+                "SELECT id FROM datasets.operation WHERE dataset = %s", (dataset,)
+            )
+        }
+    assert deleted >= 2
+    assert left == {f"job_{run_id}_kept_xlsx", f"job_{run_id}_kept_bundle"}
+
+
 def test_operation_store_create_or_join_reports_one_writer_of_two_racing_calls(live_store):
     """Two connections released together create one new row: exactly one call is told it
     wrote it."""

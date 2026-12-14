@@ -1848,6 +1848,39 @@ def test_delete_terminal_removes_only_done_and_failed_rows_past_the_window() -> 
         fake.close()
 
 
+def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists() -> None:
+    now = datetime(2026, 3, 1, tzinfo=UTC)
+    window = timedelta(days=30)
+    old = now - window - timedelta(seconds=1)
+    live_cv, gone_cv = f"cv_{'a' * 32}", f"cv_{'b' * 32}"
+    rows = [
+        ("job_kept_xlsx", "failed", "xlsx", f"{live_cv}:xlsx"),
+        ("job_kept_bundle", "failed", "bundle", f"{live_cv}:bundle"),
+        ("job_done_xlsx", "done", "xlsx", f"{live_cv}:xlsx"),
+        ("job_gone_xlsx", "failed", "xlsx", f"{gone_cv}:xlsx"),
+        ("job_failed_build", "failed", "build", f"{live_cv}:build"),
+    ]
+    fake = FakeOperationDatasetStore()
+    try:
+        with fake.transaction() as tx:
+            tx.execute("INSERT INTO datasets.v2_version (id) VALUES (%s)", (live_cv,))
+            for id, state, kind, fingerprint in rows:
+                tx.execute(
+                    "INSERT INTO datasets.operation (id, request_identity, options, "
+                    "coverage_stamp, state, estimate_rows, estimate_requests, created_at, "
+                    "updated_at, submitted_at, kind, dataset, fingerprint) "
+                    "VALUES (%s, '{}', '{}', %s, %s, 1, 1, %s, %s, %s, %s, 'spec_x', %s)",
+                    (id, _STAMP, state, old, old, old, kind, fingerprint),
+                )
+
+        assert delete_terminal_operations(store=fake, older_than=window, now=lambda: now) == 3
+        with fake.transaction() as tx:
+            left = {r["id"] for r in tx.fetch_all("SELECT id FROM datasets.operation", ())}
+        assert left == {"job_kept_xlsx", "job_kept_bundle"}
+    finally:
+        fake.close()
+
+
 def test_a_create_that_waits_on_the_backlog_lock_is_stamped_after_the_wait() -> None:
     """The create reads the clock after the backlog lock, so a 31 s wait for it leaves a row
     born at the end of the wait: undispatched, `pending`, and no retry claimable yet."""
