@@ -605,3 +605,64 @@ def test_register_served_definition_maps_store_faults(exc: Exception, raised: ty
         registry.register_served_definition(
             served=served, schema_version=1, posted_spec_id="spec_posted"
         )
+
+
+def test_registry_round_trips_identity_version_independently_of_schema():
+    import hashlib
+    from typing import cast
+
+    from dfo_spec_kit import identity
+
+    from dfo_apis.stores.database.store import DatasetStore
+    from dfo_apis.stores.specs.identity import RecomputedIdentity
+
+    store = FakeDatasetStore()
+    database = cast(DatasetStore, store)
+    registry = LiveSpecRegistry(store=database)
+    reader = LiveSpecReader(store=database)
+    legacy = minimal_identity(shape=shape_for("shape_a"))
+    old_id = recompute_identity(legacy).spec_id
+    registry.register_definition(
+        identity_definition=legacy, supplied_spec_id=old_id, schema_version=2
+    )
+    data = identity.canonicalize(
+        {"identity_version": 2, "shape": {"measure": "amount"}, "window": {"kind": "all"}}
+    )
+    served = RecomputedIdentity(
+        spec_id=identity.mint_spec_id(data),
+        identity_bytes=data,
+        identity_digest=hashlib.sha256(data).hexdigest(),
+    )
+    inserted = registry.register_served_definition(
+        served=served, schema_version=1, posted_spec_id=None
+    )
+    assert inserted.identity_version == "2"
+    rows = reader.read_definitions([old_id, served.spec_id])
+    assert rows[old_id].identity_version == "spec1"
+    assert rows[old_id].schema_version == 2
+    assert rows[served.spec_id] == inserted
+    assert store.state.spec_registry[served.spec_id]["identity_version"] == "2"
+
+
+@pytest.mark.parametrize("version", [None, True, 2.0, "2", "spec2", 3])
+def test_bad_identity_version_refused_before_served_write(version):
+    import hashlib
+    from typing import cast
+
+    from dfo_spec_kit import identity
+
+    from dfo_apis.stores.database.store import DatasetStore
+    from dfo_apis.stores.specs.identity import RecomputedIdentity
+
+    store = FakeDatasetStore()
+    registry = LiveSpecRegistry(store=cast(DatasetStore, store))
+    doc = {} if version is None else {"identity_version": version}
+    data = json.dumps(doc).encode()
+    served = RecomputedIdentity(
+        spec_id=identity.mint_spec_id(data),
+        identity_bytes=data,
+        identity_digest=hashlib.sha256(data).hexdigest(),
+    )
+    with pytest.raises(identity.IdentityError, match="identity version"):
+        registry.register_served_definition(served=served, schema_version=1, posted_spec_id=None)
+    assert not store.state.spec_registry

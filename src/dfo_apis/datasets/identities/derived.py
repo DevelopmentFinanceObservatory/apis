@@ -1,0 +1,208 @@
+"""Identity of ordered analysis steps over live datasets and fixed versions."""
+
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal, NotRequired
+from unicodedata import normalize
+
+from dfo_spec_kit import identity
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
+from typing_extensions import TypedDict
+
+from dfo_apis.datasets.identities.definition import invalid
+from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
+
+Name = Annotated[str, Field(min_length=1)]
+DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
+
+
+@with_config(ConfigDict(extra="forbid", strict=True, allow_inf_nan=False))
+class Closed(TypedDict):
+    pass
+
+
+class FixedInput(Closed):
+    dataset: DatasetId
+    version: Annotated[str, Field(pattern=r"^cv_[a-f0-9]{32}$")]
+
+
+class Latest(Closed):
+    latest: Annotated[int, Field(le=0)]
+
+
+class Last(Closed):
+    last: Annotated[int, Field(ge=1)]
+
+
+Bound = Literal["latest"] | int | Latest
+
+
+class Interval(Closed):
+    start: NotRequired[Annotated[Bound, Field(alias="from")]]
+    to: NotRequired[Bound]
+
+
+class Level(Closed):
+    role: Name
+    level: Annotated[int, Field(ge=0)]
+
+
+class Step(Closed):
+    name: Annotated[Name, Field(alias="as")]
+    input: Name
+
+
+class Rank(Step):
+    op: Literal["rank"]
+    by: Name
+    order: NotRequired[Literal["asc", "desc"]]
+    limit: NotRequired[Annotated[int, Field(ge=1)]]
+    period: NotRequired[Bound | Last]
+
+
+class Aggregate(Step):
+    op: Literal["aggregate"]
+    by: Name | Level | Annotated[list[Name | Level], Field(min_length=1)]
+    operation: NotRequired[Literal["sum", "mean", "max", "min"]]
+
+
+class Share(Step):
+    op: Literal["share"]
+    of: Name
+    by: NotRequired[Name]
+    operation: NotRequired[Literal["share", "quotient"]]
+
+
+class Growth(Step):
+    op: Literal["growth"]
+    period: NotRequired[Interval]
+    operation: NotRequired[Literal["difference", "relative"]]
+
+
+class Compare(Step):
+    op: Literal["compare"]
+    of: Name
+    operation: NotRequired[Literal["difference", "sum"]]
+
+
+class Join(Step):
+    op: Literal["join"]
+    of: Name
+    by: Name
+
+
+class Comparison(Closed):
+    column: Name
+    comparison: Literal[">", ">=", "<", "<=", "=", "!="]
+    value: str | int | float
+
+
+class CodeSelection(Closed):
+    column: Name
+    codes: Annotated[list[Name], Field(alias="in", min_length=1)]
+
+
+class Filter(Step):
+    op: Literal["filter"]
+    where: Comparison | CodeSelection
+
+
+Operation = Annotated[
+    Rank | Aggregate | Share | Growth | Compare | Join | Filter, Field(discriminator="op")
+]
+
+
+class DerivedDefinition(Closed):
+    identity_version: Literal[2]
+    inputs: Annotated[dict[Name, DatasetId | FixedInput], Field(min_length=1, max_length=8)]
+    steps: Annotated[list[Operation], Field(min_length=1, max_length=20)]
+
+
+DERIVED = TypeAdapter(DerivedDefinition)
+
+
+def _nfc(value: Any) -> Any:
+    if isinstance(value, str):
+        return normalize("NFC", value)
+    if isinstance(value, list):
+        return [_nfc(item) for item in value]
+    if isinstance(value, dict):
+        result = {_nfc(key): _nfc(item) for key, item in value.items()}
+        if len(result) != len(value):
+            raise invalid("Names collide after Unicode normalisation")
+        return result
+    return value
+
+
+def column_name(name: str, aliases: Mapping[str, str]) -> str:
+    """Frame column tokens are stable even if a graph node has the same spelling."""
+    name = normalize("NFC", name)
+    if name in RESERVED_COLUMN_NOUNS or name in {
+        "provider",
+        "recipient",
+        "place",
+        "period",
+        "series",
+    }:
+        return name
+    return aliases.get(name, name)
+
+
+def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
+    """Resolve references in declaration order. Relative periods stay symbolic."""
+    try:
+        validated = DERIVED.validate_python(document, strict=True)
+        result = _nfc(DERIVED.dump_python(validated, by_alias=True))
+    except ValidationError as error:
+        raise invalid("Invalid derived definition") from error
+    available = set(result["inputs"])
+    for step in result["steps"]:
+        if step["input"] not in available or ("of" in step and step["of"] not in available):
+            raise invalid("An input must name a dataset or an earlier step")
+        if step["as"] in available:
+            raise invalid("Duplicate input or step name")
+        available.add(step["as"])
+        if isinstance(step.get("by"), str):
+            step["by"] = column_name(step["by"], aliases)
+        match step["op"]:
+            case "rank":
+                step.setdefault("order", "desc")
+                step.setdefault("limit", 10)
+                # A one-period window contains only the shared latest anchor.
+                if step.setdefault("period", "latest") in ({"latest": 0}, {"last": 1}):
+                    step["period"] = "latest"
+            case "growth":
+                step.setdefault("operation", "difference")
+                period = step.setdefault("period", {})
+                period.setdefault("to", "latest")
+                for bound in ("from", "to"):
+                    if period.get(bound) == {"latest": 0}:
+                        period[bound] = "latest"
+            case "aggregate":
+                step.setdefault("operation", "sum")
+                if not isinstance(step["by"], list):
+                    step["by"] = [step["by"]]
+                for i, item in enumerate(step["by"]):
+                    if isinstance(item, str):
+                        step["by"][i] = column_name(item, aliases)
+                    else:
+                        item["role"] = column_name(item["role"], aliases)
+                groups = {
+                    item if isinstance(item, str) else item["role"]: item for item in step["by"]
+                }
+                if len(groups) != len(step["by"]):
+                    raise invalid("Duplicate grouping role")
+                step["by"] = [groups[role] for role in sorted(groups)]
+            case "filter":
+                where = step["where"]
+                where["column"] = column_name(where["column"], aliases)
+                # Only the code-list form names nodes. Comparison values are literals.
+                if "in" in where:
+                    where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
+            case "share":
+                step.setdefault("operation", "share")
+            case "compare":
+                step.setdefault("operation", "difference")
+    try:
+        return identity.canonicalize(result)
+    except ValueError as error:
+        raise invalid("Invalid canonical JSON in derived definition") from error
