@@ -107,6 +107,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.database.definition_rows import DefinitionRows, definition_rows_enabled
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -195,6 +196,7 @@ from search.engine.core import (
     resolve_events,
     resolve_line,
 )
+from search.engine.definition_rows import definitions_first
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
@@ -553,6 +555,7 @@ class _PipelineDeps(TypedDict):
     place_options_pool: PlaceOptionsPool | None
     shared_skills_index: SharedSkillsIndex | None
     response_cache: ResponseCache | None
+    shared_memo_loop: NotRequired[bool]
     part_memo: PartMemo | None
     generation: GenerationProvider
 
@@ -635,6 +638,8 @@ async def resolve(
         "part_memo": None if uncached else deps.part_memo,
         "generation": deps.generation,
     }
+    if getattr(deps.response_cache, "durable", None) is not None:
+        pipeline_deps["shared_memo_loop"] = True
     if replay_record is not None:
         pipeline_deps["extract_llm"] = replay_extraction_llm(replay_record)
 
@@ -676,6 +681,8 @@ async def resolve(
         stream = resolve_events(
             body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
         )
+        if deps.definition_rows is not None:
+            stream = definitions_first(stream, deps.definition_rows)
 
         async def after_accepted() -> AsyncGenerator[Event]:
             async with aclosing(stream):
@@ -706,7 +713,11 @@ async def resolve(
         with request_deadline(budget.hard):
             async with asyncio.timeout(budget.hard - time.monotonic()):
                 result: ResolveResponse = await resolve_async(
-                    body, budget=budget, record=record, **pipeline_deps
+                    body,
+                    budget=budget,
+                    record=record,
+                    definition_rows=deps.definition_rows,
+                    **pipeline_deps,
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
             degraded = record.done is not None and record.done.degraded_leg
@@ -985,6 +996,17 @@ async def _build_resolver() -> SharedResolver:
         raise
 
 
+def _definition_rows(owned: AsyncExitStack) -> DefinitionRows | None:
+    """The writer of answers' definition rows while `DFO_V2_DEFINITION_ROWS` is on, closed with
+    `owned`. Independent of the answer memo: the memo is a saving, and `/v2` route 8 reads
+    the rows."""
+    if not definition_rows_enabled():
+        return None
+    writer = DefinitionRows()
+    owned.push_async_callback(writer.aclose)
+    return writer
+
+
 async def _open_search_deps(
     owned: AsyncExitStack,
     registrations: ExitStack,
@@ -1136,6 +1158,8 @@ async def _open_search_deps(
             store = AnswerMemo()
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)
+
+    definition_rows = _definition_rows(owned)
 
     if part_memo is None:
         part_memo = _build_part_memo(registrations, generation)
@@ -1303,6 +1327,7 @@ async def _open_search_deps(
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
+        definition_rows=definition_rows,
     )
 
 

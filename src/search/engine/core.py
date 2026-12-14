@@ -105,6 +105,7 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
+from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
@@ -117,6 +118,7 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
+from search.engine.region.index_reads import scheduling_index_reads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
@@ -534,6 +536,7 @@ async def resolve_events(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
+    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
@@ -628,6 +631,7 @@ async def resolve_events(
         checks = CatalogueSettings()
         async with scoped_concurrency():
             with (
+                scheduling_index_reads(shared_loop=shared_memo_loop),
                 held_family_memo(),
                 noting_left_out_once(),
                 place_scope.waiting_once(),
@@ -1094,12 +1098,14 @@ async def resolve_async(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
+    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
+    definition_rows: DefinitionWriter | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
 
@@ -1108,13 +1114,15 @@ async def resolve_async(
     injection and lifetimes match ``resolve_events``. The buffered path emits
     no trailing SSE events, so ``place_options_pool`` launches no tasks.
     ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
+    ``definition_rows`` stores the definition rows of the ids each event names before the
+    event is read (``definition_rows.definitions_first``), so before the response returns.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.
     """
     response: ResolveResponse | None = None
     timed_out: bool = False
-    async for event in resolve_events(
+    events = resolve_events(
         request,
         graph=graph,
         resolver=resolver,
@@ -1128,13 +1136,17 @@ async def resolve_async(
         population_memo=population_memo,
         place_options_pool=place_options_pool,
         shared_skills_index=shared_skills_index,
+        shared_memo_loop=shared_memo_loop,
         response_cache=response_cache,
         part_memo=part_memo,
         generation=generation,
         binder=binder,
         budget=budget,
         record=record,
-    ):
+    )
+    if definition_rows is not None:
+        events = definitions_first(events, definition_rows)
+    async for event in events:
         if isinstance(event, ResponseEvent):
             response = event.response
         elif isinstance(event, DoneEvent):

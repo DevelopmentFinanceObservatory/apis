@@ -9,14 +9,19 @@
 2. The withdrawal check. It locks the rows of the input versions the job recorded, `FOR
    SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a `withdrawal` row and
    a version whose input has one (`Refused`, the job failed with `410 version_withdrawn` or
-   `410 version_replaced`). A base version has no inputs.
+   `410 version_replaced`, whose `next` reads the replacing version). A base version has no
+   inputs. A `latest` build refused for its own `cv_` read the sources as they stand and found
+   the withdrawn bytes, so it counts as the dataset's check: `checked_at` is set and the stale
+   mark cleared when it was set at or before the build's `read_at`, so a takedown's stale mark
+   costs one build and route 8 then answers the `410` without building again.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
 4. The version row. A new `cv_` is inserted with the attempt's files, the facts, the v1
    manifest facts, `built_at` now by the database clock and `expires_at` `VERSION_LIFETIME`
    later. A `cv_` that exists and has expired takes the attempt's object names, manifest,
-   `built_at` and `expires_at` (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
+   release, `release_read_at`, `read_at`, `built_at` and `expires_at`
+   (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
    `expires_at`. So publishing is idempotent on the `cv_`.
 5. `version_source`: the source revisions the build read, a source already recorded keeping
    its first revision.
@@ -140,8 +145,11 @@ def publish_version(
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
             return Superseded(version_id=built.version_id)
-        problem = _withdrawn(tx, version_id=built.version_id, inputs=built.inputs)
+        problem, own = _withdrawn(tx, built=built)
         if problem is not None:
+            if own and job.mode == "latest":
+                v2_versions.set_checked(tx, built.dataset_id)
+                v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
             return Refused(version_id=built.version_id, problem=problem)
         identity_version = v2_versions.registered_identity_version(tx, built.dataset_id)
@@ -184,31 +192,52 @@ def publish_version(
         )
 
 
-def _withdrawn(
-    tx: Transaction, *, version_id: str, inputs: Mapping[str, str]
-) -> Mapping[str, object] | None:
+def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, object] | None, bool]:
     """The problem the version's withdrawal or an input's answers, after locking the input
-    version rows, or `None` when neither is withdrawn."""
-    input_ids = sorted(set(inputs.values()))
+    version rows, or `None` when neither is withdrawn, and whether the version's own `cv_` is
+    the withdrawn one."""
+    input_ids = sorted(set(built.inputs.values()))
     v2_versions.lock_input_versions(tx, input_ids)
-    own = v2_versions.get_withdrawal(tx, version_id)
+    own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return _withdrawal_problem(own, subject=version_id)
+        return _withdrawal_problem(
+            tx, own, subject=built.version_id, dataset_id=built.dataset_id
+        ), True
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
-        return _withdrawal_problem(withdrawal, subject=f"input {withdrawal.version_id}")
-    return None
+        return _withdrawal_problem(
+            tx, withdrawal, subject=f"input {withdrawal.version_id}", dataset_id=None
+        ), False
+    return None, False
 
 
 def _withdrawal_problem(
-    withdrawal: v2_versions.Withdrawal, *, subject: str
+    tx: Transaction,
+    withdrawal: v2_versions.Withdrawal,
+    *,
+    subject: str,
+    dataset_id: str | None,
 ) -> Mapping[str, object]:
+    """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
+    version (route 10) of the dataset that holds it, else of `dataset_id`; with neither known
+    the problem has no `next`."""
     if withdrawal.replaced_by is not None:
-        return {
+        replacement = v2_versions.get_version(tx, withdrawal.replaced_by)
+        holder = replacement.dataset_id if replacement is not None else dataset_id
+        problem: dict[str, object] = {
             "status": 410,
             "code": "version_replaced",
             "action": "fix",
             "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
         }
+        if holder is not None:
+            problem["next"] = [
+                {
+                    "tool": "get_data",
+                    "method": "GET",
+                    "href": f"/v2/datasets/{holder}/versions/{withdrawal.replaced_by}",
+                }
+            ]
+        return problem
     return {
         "status": 410,
         "code": "version_withdrawn",
@@ -246,6 +275,9 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
         version_id=built.version_id,
         files=built.files,
         manifest=built.manifest,
+        release=built.release,
+        release_read_at=built.release_read_at,
+        read_at=built.read_at,
         built_at=now,
         expires_at=expires_at,
     )

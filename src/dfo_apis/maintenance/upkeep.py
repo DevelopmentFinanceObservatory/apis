@@ -15,6 +15,7 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
+from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -287,6 +288,52 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
         return 0
     finally:
         close_shared_pool()
+
+
+def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
+    """Withdraw `version` and every version derived from it, and delete their objects from both
+    buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line and
+    exits 1 when a delete failed, which a second run retries."""
+    try:
+        settings = MaintenanceSettings()
+    except ValidationError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="takedown", error=str(exc))
+        return 1
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        artifacts = LiveArtifactStore(
+            buckets={
+                Tier.working: settings.artifact_bucket_working,
+                Tier.pinned: settings.artifact_bucket_pinned,
+            },
+            inventory=LiveArtifactInventory(store=store),
+        )
+        outcome = take_down(
+            store,
+            {tier: artifacts.named_objects(tier) for tier in Tier},
+            version_id=version,
+            reason=reason,
+            withdrawn_by=by,
+            replaced_by=replaced_by,
+        )
+    finally:
+        close_shared_pool()
+    emit(
+        "datasets_version_taken_down",
+        severity="ERROR" if outcome.failed_deletes else "INFO",
+        version=outcome.version_id,
+        replaced_by=replaced_by,
+        withdrawn=outcome.withdrawn,
+        already_withdrawn=outcome.already,
+        stale_datasets=outcome.stale,
+        deleted_objects=len(outcome.deleted),
+        failed_deletes=outcome.failed_deletes,
+        not_covered=(
+            "components and pages drawn on these versions are not withdrawn, and cached "
+            "copies are not purged from the edge"
+        ),
+    )
+    return 1 if outcome.failed_deletes else 0
 
 
 LABELLED = "'^({})$'".format(

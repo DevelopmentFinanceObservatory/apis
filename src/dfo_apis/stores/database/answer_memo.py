@@ -12,15 +12,17 @@ import json
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 from time import monotonic
 from typing import Literal
 
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_data_tools.platform.memo import memo_deadline
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
+_cancelled: ContextVar[threading.Event | None] = ContextVar("memo_cancelled", default=None)
 _PURGE_LOCK = 0x44464F4D454D4F  # DFOMEMO
 _GENERATION = "CASE WHEN is_called THEN last_value ELSE 0 END"
 
@@ -35,6 +37,16 @@ def _model_key(name: str) -> str:
 
 class _StaleObservation(Exception):
     """Abort the whole set when even one model moved during a resolve."""
+
+
+class _MemoUnavailable(Exception):
+    """Roll back a local deadline or purge conflict without discarding a healthy socket."""
+
+
+def _check_budget(deadline: float) -> None:
+    cancelled = _cancelled.get()
+    if monotonic() >= deadline or (cancelled is not None and cancelled.is_set()):
+        raise _MemoUnavailable
 
 
 def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]) -> None:
@@ -70,6 +82,7 @@ def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]
     # renewal at most once a day while the provider revision stays fixed.
     # Acquire row locks in the same order across overlapping model sets.
     # ON CONFLICT rechecks the winner's value after waiting for its commit.
+    _check_budget(memo_deadline.get())
     changed = tx.fetch_all(
         """
         INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, expires_at)
@@ -119,28 +132,42 @@ class AnswerMemo:
             if self._store is None:
                 self._store = LiveDatasetStore(connections=shared_pool(), borrow_timeout=0.01)
             store = self._store
-        with store.transaction() as tx:
-            # Sequence values are visible before commit. Take the lock before
-            # opening the statement snapshot so a lookup cannot pair an old
-            # answer with the new generation of an ongoing purge.
-            lock = tx.fetch_one(
-                "SELECT set_config('statement_timeout', '50ms', true), "
-                "pg_try_advisory_xact_lock_shared(%s) AS locked",
-                (_PURGE_LOCK,),
-            )
-            if lock is None or not lock["locked"] or monotonic() >= deadline:
-                raise TimeoutError
-            result = operation(tx)
-            if monotonic() >= deadline:
-                raise TimeoutError
-            return result
+        try:
+            _check_budget(deadline)
+            with store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx:
+                _check_budget(deadline)
+                # Take the lock before opening the read snapshot. Sequence changes
+                # are visible before a purge commits. A constant-only statement
+                # lets pg8000 take its single-round-trip path for this lock.
+                lock = tx.fetch_one(
+                    "SELECT set_config('statement_timeout', '50ms', true), "
+                    f"pg_try_advisory_xact_lock_shared({_PURGE_LOCK}) AS locked"
+                )
+                if lock is None or not lock["locked"]:
+                    raise _MemoUnavailable
+                _check_budget(deadline)
+                return operation(tx)
+        except _MemoUnavailable as exc:
+            # TimeoutError is an OSError. Inside the pool it signals a broken connection.
+            raise TimeoutError from exc
 
     async def _run[T](self, operation: Callable[[Transaction], T]) -> T:
-        deadline = monotonic() + _REQUEST_SECONDS
-        async with asyncio.timeout(_REQUEST_SECONDS):
-            return await asyncio.get_running_loop().run_in_executor(
-                self._workers, copy_context().run, self._transaction, operation, deadline
-            )
+        now = monotonic()
+        deadline = min(memo_deadline.get(), now + _REQUEST_SECONDS)
+        if deadline <= now:
+            raise TimeoutError
+        cancelled = threading.Event()
+        context = copy_context()
+        context.run(memo_deadline.set, deadline)
+        context.run(_cancelled.set, cancelled)
+        async with asyncio.timeout(deadline - now):
+            try:
+                return await asyncio.get_running_loop().run_in_executor(
+                    self._workers, context.run, self._transaction, operation, deadline
+                )
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
 
     async def get(self, keys: tuple[str, ...]) -> bytes | None:
         """Return the first unexpired value in key order in one read."""
@@ -230,6 +257,7 @@ class AnswerMemo:
             # as the answer without changing any observed version.
             if versions:
                 _observe(tx, versions, {})
+                _check_budget(memo_deadline.get())
             tx.execute(
                 f"""
                 INSERT INTO datasets.memo (key_hash, kind, payload, question_hash, datasets, versions_hash)
@@ -261,7 +289,8 @@ class AnswerMemo:
 
 
 def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> int:
-    """Delete all memo variants of a normalised question or named dataset."""
+    """Delete all memo variants of a normalised question or named dataset. Definition rows
+    have no question and an empty `datasets`, so no purge matches them."""
     if (question is None) == (dataset is None):
         raise ValueError("provide either a question or a dataset")
     with store.transaction() as tx:
@@ -289,7 +318,8 @@ def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> 
 
 
 def delete_expired_memos(store: DatasetStore) -> int:
-    """Age rows in short batches even after lookup has been switched off."""
+    """Age rows in short batches even after lookup has been switched off. Definition rows
+    stay: they keep a dataset an answer named (`definition_rows`)."""
     with store.transaction() as tx:
         if tx.fetch_one("SELECT 1 WHERE to_regclass('datasets.memo') IS NOT NULL") is None:
             return 0
@@ -299,8 +329,9 @@ def delete_expired_memos(store: DatasetStore) -> int:
             rows = tx.fetch_all(
                 """
                 DELETE FROM datasets.memo WHERE key_hash IN (
-                    SELECT key_hash FROM datasets.memo WHERE expires_at <= now()
-                    ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+                    SELECT key_hash FROM datasets.memo
+                     WHERE expires_at <= now() AND kind <> 'definition'
+                     ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
                 ) RETURNING 1
                 """
             )

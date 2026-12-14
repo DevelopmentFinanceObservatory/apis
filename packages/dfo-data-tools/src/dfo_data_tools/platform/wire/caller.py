@@ -314,25 +314,32 @@ class CallerUnresolved(Refusal):
         super().__init__(f"this service cannot name the caller a write counts against: {reason}")
 
 
-def fold_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
+def fold_address(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address, *, ipv6_prefix: int = 64
+) -> str:
     """The text a caller digest hashes for `address`, the website's `limiterBucket`.
 
     IPv4 is its dotted form. An IPv4-mapped IPv6 address is its IPv4 form. Any other IPv6
-    address is its /64, one subscriber's usual block: the first four groups in lowercase hex
-    without leading zeros, then `::/64`, so `2001:db8::1` folds to `2001:db8:0:0::/64`.
+    address is its block of `ipv6_prefix` bits, at most 64: by default its /64, one
+    subscriber's usual block. The text is the block's first four groups in lowercase hex without
+    leading zeros, then `::/` and the prefix, so `2001:db8::1` folds to `2001:db8:0:0::/64`, and
+    `2001:db8:0:12ab::1` with `ipv6_prefix=56` to `2001:db8:0:1200::/56`.
     """
     if isinstance(address, ipaddress.IPv4Address):
         return str(address)
     if address.ipv4_mapped is not None:
         return str(address.ipv4_mapped)
     # The integer drops any zone id, which `exploded` cannot parse back on Python 3.12.
-    value = int(address)
-    return ":".join(f"{(value >> shift) & 0xFFFF:x}" for shift in (112, 96, 80, 64)) + "::/64"
+    dropped = 128 - ipv6_prefix
+    value = int(address) >> dropped << dropped
+    groups = ":".join(f"{(value >> shift) & 0xFFFF:x}" for shift in (112, 96, 80, 64))
+    return f"{groups}::/{ipv6_prefix}"
 
 
-def address_key(address: str, *, hmac_key: str) -> str:
-    """The `kind="address"` caller key for `address`, which must parse as an IP address."""
-    folded = fold_address(ipaddress.ip_address(address))
+def address_key(address: str, *, hmac_key: str, ipv6_prefix: int = 64) -> str:
+    """The `kind="address"` caller key for `address`, which must parse as an IP address, with
+    IPv6 folded to its block of `ipv6_prefix` bits (`fold_address`)."""
+    folded = fold_address(ipaddress.ip_address(address), ipv6_prefix=ipv6_prefix)
     digest = hmac.new(hmac_key.encode(), folded.encode(), hashlib.sha256).hexdigest()
     return ADDRESS_KEY_PREFIX + digest[:_DIGEST_LENGTH]
 
@@ -367,8 +374,9 @@ def _principal_mismatch(settings: CallerSettings) -> CallerUnresolved:
     return CallerUnresolved(reason)
 
 
-def resolve_caller(request: Request, settings: CallerSettings) -> Caller:
-    """Name the caller of `request` for an limit. See the module docstring.
+def resolve_caller(request: Request, settings: CallerSettings, *, ipv6_prefix: int = 64) -> Caller:
+    """Name the caller of `request` for an limit. See the module docstring. A caller named by
+    its own address folds an IPv6 address to its block of `ipv6_prefix` bits (`fold_address`).
 
     Raises:
         CallerHeaderInvalid: The caller principal matches, and `x-dfo-caller` is missing,
@@ -389,10 +397,10 @@ def resolve_caller(request: Request, settings: CallerSettings) -> Caller:
         if named is not None and _CONVERSATION_KEY.fullmatch(named):
             return Caller(kind="conversation", key=named)
         raise CallerHeaderInvalid()
-    return Caller(kind="address", key=_own_address_key(request, settings))
+    return Caller(kind="address", key=_own_address_key(request, settings, ipv6_prefix))
 
 
-def _own_address_key(request: Request, settings: CallerSettings) -> str:
+def _own_address_key(request: Request, settings: CallerSettings, ipv6_prefix: int = 64) -> str:
     """The address key of the X-Forwarded-For entry `DFO_TRUSTED_PROXY_HOPS` places from the
     right.
 
@@ -412,7 +420,7 @@ def _own_address_key(request: Request, settings: CallerSettings) -> str:
     position = len(entries) - 1 - settings.trusted_proxy_hops
     address = entries[position] if position >= 0 else ""
     try:
-        return address_key(address, hmac_key=hmac_key)
+        return address_key(address, hmac_key=hmac_key, ipv6_prefix=ipv6_prefix)
     except ValueError:
         raise CallerUnresolved(
             f"X-Forwarded-For holds {len(entries)} entries, and the one "

@@ -133,6 +133,29 @@ class TestFiles:
         assert header == ",".join((*columns, *enrichment))
         assert len(lines) == len(_ROWS)
 
+    def test_the_canonical_parquet_holds_row_groups_of_at_most_10_000_rows(self):
+        """Route 11 decodes the row groups a JSON page reaches, so they stay small."""
+        client = FakeGCSClient()
+        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        rows = [
+            ("dcid:SV_A", f"country/C{index:05d}", "2021", float(index), "USD", "p1")
+            for index in range(25_001)
+        ]
+
+        files = write_version_files(
+            frame_chunks_of(_COLUMNS, [rows]),
+            version_id="cv_" + "a" * 32,
+            job_id="job_1",
+            attempt=1,
+            objects=objects,
+            enrichment=CsvEnrichment(fields={}, code_index=get_index()),
+        )
+
+        data = client.bucket("working").objects[files["parquet"].object_name]
+        metadata = pq.ParquetFile(io.BytesIO(data)).metadata
+        groups = [metadata.row_group(index).num_rows for index in range(metadata.num_row_groups)]
+        assert groups == [10_000, 10_000, 5_001]
+
     def test_a_taken_name_raises_and_keeps_the_first_bytes(self):
         client = FakeGCSClient()
         objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
