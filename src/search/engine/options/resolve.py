@@ -98,6 +98,7 @@ from dfo_apis.search.families.identity_edit import (
     open_requested_role,
     open_within,
     refuse_over_place_bound,
+    require_legacy_member_query,
     validate_edited_identity,
 )
 from dfo_apis.search.families.values.measure_election import (
@@ -345,6 +346,7 @@ def resolve_options_target(
     # validate_edited_identity's pointer, /identity, not
     # /input/identity -- the same door field path reasoning.
     check_described_arm(identity.shape, pointer="/identity/shape")
+    require_legacy_member_query(identity, pointer="/identity")
     validate_edited_identity(identity, pointer="/identity")
     # A composite's options are those of the identity its option was set on, whose one
     # table every read names.

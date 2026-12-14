@@ -490,7 +490,8 @@ def served_identity(
     (`apply_scope_surgery`), then in canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`).
     `None` when that is `identity` itself."""
     served = identity if scope is None else apply_scope_surgery(identity, scope=scope)
-    served = canonical_identity(code_index, served)
+    if served.get("identity_version") != 2:
+        served = canonical_identity(code_index, served)
     return None if served is identity else recompute_identity(served)
 
 
