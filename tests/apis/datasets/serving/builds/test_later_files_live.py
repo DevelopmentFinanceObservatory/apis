@@ -13,15 +13,19 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import zipfile
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import openpyxl
+import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job
 from dfo_apis.datasets.serving.builds import later_files
@@ -37,12 +41,14 @@ from dfo_apis.datasets.serving.operations.jobs import (
     file_fingerprint,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets.serving.builds._support import (
+    LABELS,
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
@@ -138,9 +144,11 @@ def _sql(statement: str, *params: object) -> list[tuple]:
         connection.close()
 
 
-def _published(store, jobs: LiveJobStore, services: BuildServices) -> tuple[str, str]:
-    """Build and publish the dataset's version through a worker job, and return the dataset
-    and the `cv_`."""
+def _published(
+    store, jobs: LiveJobStore, services: BuildServices, *, labels: dict[str, str] = LABELS
+) -> tuple[str, str]:
+    """Build and publish the dataset's version through a worker job, reading `labels`, and
+    return the dataset and the `cv_`."""
     dataset = register_definition(build_deps(store))
     job, _ = jobs.create_or_join(
         kind="build",
@@ -152,7 +160,9 @@ def _published(store, jobs: LiveJobStore, services: BuildServices) -> tuple[str,
     )
     claimed = jobs.claim(job.id, submission_count=job.submission_count)
     assert claimed is not None
-    run_build_job(job=claimed, job_store=jobs, deps=build_deps(store), services=services)
+    run_build_job(
+        job=claimed, job_store=jobs, deps=build_deps(store, labels=labels), services=services
+    )
     final = jobs.get(job.id)
     assert final is not None and final.result_version is not None, final
     return dataset, final.result_version
@@ -263,6 +273,12 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
         "body": {},
     }
     assert definition
+    with zipfile.ZipFile(objects.root / version.files["bundle"].object_name) as bundle:
+        readme = bundle.read("README.md").decode()
+        package = json.loads(bundle.read("datapackage.json"))
+    link = f"{_SITE}/api/v2/datasets/{dataset}/versions/{version_id}"
+    assert link in readme
+    assert package["id"] == link
     rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
     used = {row[column] for row in rows for column in ("recipient", "stat_var", "provenance")}
     labels = {entry["code"]: entry["label"] for entry in codes}
@@ -295,6 +311,81 @@ def test_an_xlsx_over_the_row_ceiling_fails_with_too_many_rows(
     assert final.problem is not None
     assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
     assert "xlsx" not in _version(store, version_id).files
+    assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+
+
+def test_an_xlsx_keeps_a_label_with_a_line_break(store, jobs, objects, services, monkeypatch):
+    labels = {**LABELS, "country/KEN": "Ken\nya"}
+    dataset, version_id = _published(store, jobs, services, labels=labels)
+    # A block that ends just after the label's line break, as a CSV past pyarrow's 1 MiB
+    # block can somewhere.
+    stored_csv = (objects.root / _version(store, version_id).files["csv"].object_name).read_bytes()
+    block_size = stored_csv.index(b"Ken\nya") + len(b"Ken\n")
+    read_csv = pacsv.read_csv
+    monkeypatch.setattr(
+        pacsv,
+        "read_csv",
+        lambda source, **options: read_csv(
+            source, read_options=pacsv.ReadOptions(block_size=block_size), **options
+        ),
+    )
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "succeeded", final.problem
+    sheet = openpyxl.load_workbook(
+        objects.root / _version(store, version_id).files["xlsx"].object_name
+    )["data"]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    column = rows[0].index("recipient_label")
+    assert [row[column] for row in rows[1:]] == ["Ken\nya", "Ken\nya"]
+
+
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [("Ken\x0bya", "excel_illegal_character"), ("K" * 40_000, "excel_limit")],
+)
+def test_an_xlsx_the_writer_refuses_fails_with_its_code(
+    store, jobs, objects, services, label, code
+):
+    dataset, version_id = _published(store, jobs, services, labels={**LABELS, "country/KEN": label})
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "failed"
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (422, code)
+    assert "xlsx" not in _version(store, version_id).files
+    assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+
+
+def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+    deps = build_deps(store)
+    charge = deps.settings.materialise_build_charge_bytes
+    ledger = ByteLedger.single(charge)
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    held: list[object] = []
+    # Another thread holds the whole budget, as a build running beside the file job would.
+    holder = threading.Thread(
+        target=lambda: held.append(ledger.try_reserve(charge, caller=CallerClass.outside))
+    )
+    holder.start()
+    holder.join()
+    assert held[0] is not None
+    job_id = _file_jobs(dataset, version_id)["xlsx"][0]
+    job = jobs.get(job_id)
+    assert job is not None
+    claimed = jobs.claim(job_id, submission_count=job.submission_count)
+    assert claimed is not None
+
+    with pytest.raises(MintBackpressure):
+        run_file_job(job=claimed, job_store=jobs, deps=deps, services=services)
+
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
 
 

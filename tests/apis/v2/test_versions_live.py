@@ -27,6 +27,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -786,7 +787,8 @@ def test_a_written_file_is_stored_on_route_8_without_digests_and_redirects(store
             f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}"
         )
         assert redirect.status_code == 302
-        assert f"filename={cv}.{file_format}" in redirect.headers["location"]
+        extension = {"xlsx": "xlsx", "bundle": "zip"}[file_format]
+        assert f"filename={cv}.{extension}&" in redirect.headers["location"]
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
     assert stored["files"]["xlsx"] == {
         "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
@@ -804,6 +806,83 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
     assert response.status_code == 422
     assert response.json()["code"] == "too_many_rows"
     assert "xlsx" not in rig.post().json()["files"]
+    # Route 10's body is cached for the version's life, so it keeps the link.
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert stored["files"]["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
+    }
+    assert _file_job_count(cv, "xlsx") == 1
+
+
+def _file_job_count(cv: str, file_format: str) -> int:
+    return _sql(
+        "SELECT count(*) FROM datasets.operation WHERE kind = %s AND fingerprint = %s",
+        file_format,
+        f"{cv}:{file_format}",
+    )[0][0]
+
+
+def _newest_file_job(cv: str, file_format: str) -> tuple[str, str]:
+    return _sql(
+        "SELECT id, state FROM datasets.operation WHERE kind = %s AND fingerprint = %s "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        file_format,
+        f"{cv}:{file_format}",
+    )[0]
+
+
+@pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
+def test_route_11_starts_the_file_job_of_a_version_that_has_none(store, tmp_path, file_format):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
+    assert file_format not in rig.post().json()["files"]
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+
+    assert response.status_code == 503
+    assert response.json()["cause"] == "file_pending"
+    assert response.headers["retry-after"] == "8"
+    job_id, state = _newest_file_job(cv, file_format)
+    assert state == "pending"
+    assert job_id in [enqueued for enqueued, _ in rig.tasks.enqueued]
+    assert rig.post().json()["files"][file_format]["state"] == "pending"
+    again = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+    assert again.status_code == 503
+    assert _file_job_count(cv, file_format) == 1
+
+
+def test_route_11_starts_a_new_file_job_after_a_retryable_failure(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    failed_id, _ = _newest_file_job(cv, "xlsx")
+    claimed = rig.runtime.job_store.claim(failed_id, submission_count=0)
+    assert claimed is not None
+    rig.runtime.job_store.fail(
+        failed_id, attempt=claimed.attempt_count, problem=jobs_module.BUILD_INTERRUPTED
+    )
+    assert "xlsx" not in rig.post().json()["files"]
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+
+    assert response.status_code == 503
+    assert response.json()["cause"] == "file_pending"
+    job_id, state = _newest_file_job(cv, "xlsx")
+    assert (job_id != failed_id, state) == (True, "pending")
+    submission = dict(rig.tasks.enqueued)[job_id]
+    assert rig.post().json()["files"]["xlsx"]["state"] == "pending"
+    rerun = rig.runtime.job_store.claim(job_id, submission_count=submission)
+    assert rerun is not None
+    v2_jobs.run_file_job(
+        job=rerun,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    redirect = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+    assert redirect.status_code == 302
 
 
 def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monkeypatch):

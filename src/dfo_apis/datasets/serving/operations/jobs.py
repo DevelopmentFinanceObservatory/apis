@@ -41,7 +41,9 @@ by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) o
 A file job prepares one file of a published version: kind `xlsx` or `bundle`, inserted
 `pending` by the publication transaction (`insert_file_jobs`) with the fingerprint
 `<cv>:<kind>` (`file_fingerprint`), so the join index admits one live row per version and
-kind and a repeat publication of the version finds it. Its mode is `file:<cv>`. It has no
+kind and a repeat publication of the version finds it. Route 11 inserts one the same way
+(`insert_file_job`) for a file with no live job whose newest job, if any, failed with action
+`retry`. Its mode is `file:<cv>`. It has no
 caller and `background` priority, and v1's backlog count leaves it out (`store.live_at`), so
 it stays out of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
@@ -424,34 +426,46 @@ def insert_file_jobs(
     database clock in tests."""
     jobs: list[Job] = []
     for kind in FILE_KINDS:
-        fingerprint = file_fingerprint(version_id=version_id, kind=kind)
-        identity = {
-            "dataset": dataset,
-            "mode": FILE_MODE_PREFIX + version_id,
-            "build_rule": "",
-        }
-        inserted = _fetch_job(
-            tx,
-            "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
-            "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
-            "attempt_count, priority, created_at, updated_at, submitted_at) "
-            "SELECT %s, %s, %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
-            f"{_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
-            f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
-            f"RETURNING {_COLUMNS}, updated_at AS read_at",
-            (new_job_id(), kind, dataset, fingerprint, identity, _STATEMENT_CLOCK),
-            at,
-        )
-        found = inserted or _fetch_job(
-            tx,
-            f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-            f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
-            (_STATEMENT_CLOCK, dataset, fingerprint),
-            at,
-        )
+        found = insert_file_job(tx, dataset=dataset, version_id=version_id, kind=kind, at=at)
         if found is not None:
             jobs.append(found)
     return jobs
+
+
+def insert_file_job(
+    tx: Transaction,
+    *,
+    dataset: str,
+    version_id: str,
+    kind: FileKind,
+    at: datetime | None = None,
+) -> Job | None:
+    """Inserts a `pending` job for `version_id`'s `kind` file through the join index and
+    returns the version's live job of that kind: the one inserted, or the one already live,
+    which the index keeps the insert from duplicating. `None` only when a concurrent
+    transaction ended that live row between the insert and the read. `at` replaces the
+    database clock in tests."""
+    fingerprint = file_fingerprint(version_id=version_id, kind=kind)
+    identity = {"dataset": dataset, "mode": FILE_MODE_PREFIX + version_id, "build_rule": ""}
+    inserted = _fetch_job(
+        tx,
+        "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+        "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+        "attempt_count, priority, created_at, updated_at, submitted_at) "
+        "SELECT %s, %s, %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
+        f"{_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
+        f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
+        f"RETURNING {_COLUMNS}, updated_at AS read_at",
+        (new_job_id(), kind, dataset, fingerprint, identity, _STATEMENT_CLOCK),
+        at,
+    )
+    return inserted or _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+        (_STATEMENT_CLOCK, dataset, fingerprint),
+        at,
+    )
 
 
 def file_jobs_of(tx: Transaction, *, dataset: str, version_id: str) -> dict[FileKind, Job]:
@@ -995,6 +1009,7 @@ __all__ = [
     "fence_job",
     "file_fingerprint",
     "file_jobs_of",
+    "insert_file_job",
     "insert_file_jobs",
     "job_fingerprint",
     "new_job_id",
