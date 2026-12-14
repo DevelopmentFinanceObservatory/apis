@@ -2,7 +2,7 @@
 
 Claimed by Jorge Rivera with Codex on 14 December 2026. Work starts from
 `apis` v2 `ed8ef2682` and design `6f9e21729`. Step 3 is proceeding in a
-separate worktree. Gates remain ordered.
+separate worktree. The owner approved the v2 integration exception below.
 
 ## Brief
 
@@ -31,10 +31,10 @@ the pins before the first mirror release if the step is backed out.
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
 | 1 | [apis #822](https://github.com/DevelopmentFinanceObservatory/apis/pull/822) into dev | Merged `5da91fd6d` into dev at [4bd2abacf](https://github.com/DevelopmentFinanceObservatory/apis/commit/4bd2abacf8390b28884f1757c3bf40c594b0c366) after [CI passed](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49313578166). Run the existing AI pair check before production promotion. |
-| 2 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `696c882f9` requires v2 to contain the same client pin after the dev sync. |
-| 3 | [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `05affc38a` includes the fold. The SDK reads `b77ea66bc` in its history. |
-| 4 | [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `5f29ed3a` pins the engine and packages at `d5e4678d6` in #811. |
-| 5 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | `8be33a1` requires the API pin on v2. Release also checks main and production. |
+| 2 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | Merged `4b30a74df` at `1817956a3` after [CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49356744895). The Graph concurrency test passed on rerun after recording 15 concurrent probes instead of 16. |
+| 3 | [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | Merged `a3d4d744a` at `21946a756` after [CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49356759108). The SDK reads `b77ea66bc` in its history. |
+| 4 | [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | Merged `5f29ed3a` at `be2532203` after [CI](https://github.com/DevelopmentFinanceObservatory/ai/actions/runs/49360881302). It pins the engine and packages at `d5e4678d6` in #811. |
+| 5 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | [CI](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49360978939) passed at `8be33a1`. The API pin is on v2. A reviewer other than the last pusher must approve. Release also checks main and production. |
 | 6 | [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `f355397` requires both upstream pins on v2. |
 
 The old v1 pin already includes rank totals. The separate v1 change tightens checks on keyed shares and series points in spec-kit #167 and #168 and includes the #164 lock updates. The ten source declarations, six lock entries and installed distributions match `889d2dde0`. The frozen install and 129 focused tests passed. Before production, run `deploy/release_pair_check.py --expect-apis <sha>` from the serving AI revision against the exact dev API candidate. Restoring the old pins and lock backs out #822.
@@ -107,8 +107,16 @@ Restore only the five temporary dev mixer read grants and two existing provider 
 
 With the memo off, the frozen `6b87cbd01` dev tree and `3dd330d66` preview each replayed 645 eligible answers with zero degradation. The local CI and validator suites passed 1,359 tests on the fold and 1,368 on the preview. All ten journeys, 74 responses and 16 scripted trial tasks passed. The wider sum-refusal fingerprint covers 78 newly local definitions. All 245 prior definitions have the same syntax trees. All 100 analysis-root tests passed with version 9 unchanged.
 
+### Deployment and shutdown on 14 December
+
+The merged API tree at `21946a7561635a8016d3d253e319f3801b0cacfe` matches the reviewed head. Its only changes from the offline replay tree are a test and the mirror workflow. The [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49360897597) ran the moved suites, validators, vectors and preview checks. It skipped the bank. [Migrations](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49360897408), the [question-to-chart fixture](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49360897380) and [deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49360897555) passed. The four candidate probes returned 200. API revision `00011-4nq` and worker `00007-2l6` received 100% of their respective traffic. Both and the maintenance job used that commit. The live surface flags matched the OpenAPI capture. The memo stayed off.
+
+The isolated window ran from 18:25:55 to 19:01:03 UTC. Only the five temporary mixer grants were applied through Terraform. Both service minimums stayed zero and all six schedules stayed paused. The queue was empty and maintenance jobs completed. After shutdown the mixer had zero v2 memberships, both provider versions were disabled and SQL reported STOPPED with activation policy NEVER and deletion protection enabled. The standing allowance for the window was about USD 1.47, excluding jobs, storage, network and logs. Actual billing was unavailable. The Step 1 team received the handoff.
+
 ### Still required
 
-Hosted required checks and actual upstream ancestry, deployment to v2, offline v1 replay and the rollback drill remain open. No v2-to-dev gate PR, tag or publication has been made.
+SDK replay passed 1,017 Python and 693 TypeScript tests. Merge SDK #88 after its required approval. [Website CI](https://github.com/DevelopmentFinanceObservatory/website/actions/runs/49361755173) passed tests, replay, bundles and workflow lint. Static checks stopped at the missing SDK ancestor. Rerun after SDK integration, then merge #423. Preserve merge commits.
+
+The four-repository journey run and the reviewed rollback drill through deploy.yml remain open. Recheck offline parity on the actual promotion tree at the gate. No v2-to-dev gate PR, tag or publication has been made.
 
 Keep the mirror off. Freeze spec-kit dev at contract/SOURCE, reconcile its protected main with that commit and retire its old validator jobs first. Staging refuses workflows that still invoke removed tools. The publisher must be able to update main under ruleset 24499548. Current access does not permit that. Recheck deployed switches with `served_openapi.py --check-surfaces` before promotion. Only release commits on API main qualify. Credentials and owner enablement are separate release steps.
