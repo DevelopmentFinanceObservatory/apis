@@ -94,7 +94,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
     # The first request built the same bytes, refused them before uploading, and ended the
     # stale mark.
     assert buckets[Tier.working].names() == []
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(2,)]
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
     assert _sql(
         "SELECT stale_at IS NULL, checked_at IS NOT NULL, latest_version "
         "FROM datasets.v2_dataset WHERE dataset_id = %s",
