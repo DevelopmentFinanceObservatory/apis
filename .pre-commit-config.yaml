@@ -84,7 +84,7 @@ repos:
         name: eval corpus check
         language: system
         entry: uv run --frozen --extra engine --extra eval python scripts/eval_corpus.py check
-        files: ^(corpus/(?!direction/).*\.yaml|src/search/eval/cases\.py)$
+        files: ^(corpus/(?!direction/).*\.yaml|src/dfo_apis/search/eval/cases\.py)$
         pass_filenames: false
 
   # ---------------------------------------------------------------------------

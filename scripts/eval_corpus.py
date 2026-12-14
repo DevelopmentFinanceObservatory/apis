@@ -4,10 +4,10 @@
 `check` loads `corpus/*.yaml` with the families under `corpus/families/` and exits 1 on any
 schema error, duplicate id, unknown family, `why` over 200 characters, `known_failure`
 naming an unknown check, or required warning code outside the allowlist for the case's door
-(`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
+(`dfo_apis.search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
 alone does not fail. `--corpus-dir` points it at another corpus.
 
-`schema` prints the JSON schema of one case file, generated from `search.eval.cases.Case`.
+`schema` prints the JSON schema of one case file, generated from `dfo_apis.search.eval.cases.Case`.
 
 Requires the eval extra (`uv sync --extra eval`). `just corpus-check` and
 `just corpus-schema` wrap the two commands.
@@ -19,8 +19,8 @@ import json
 import sys
 from pathlib import Path
 
-from search.eval.assertable_warnings import check_cases_assertable_warnings
-from search.eval.cases import (
+from dfo_apis.search.eval.assertable_warnings import check_cases_assertable_warnings
+from dfo_apis.search.eval.cases import (
     CorpusError,
     corpus_schema,
     ineligibility,
@@ -31,11 +31,11 @@ CORPUS_DIR = Path(__file__).parent.parent / "corpus"
 
 
 def implemented_checks() -> frozenset[str]:
-    """The check names `search.eval.checks.CHECKS` registers, or none before it exists."""
+    """The check names `dfo_apis.search.eval.checks.CHECKS` registers, or none before it exists."""
     try:
-        checks = importlib.import_module("search.eval.checks")
+        checks = importlib.import_module("dfo_apis.search.eval.checks")
     except ModuleNotFoundError as exc:
-        if exc.name != "search.eval.checks":
+        if exc.name != "dfo_apis.search.eval.checks":
             raise
         return frozenset()
     return frozenset(checks.CHECKS)

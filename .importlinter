@@ -528,11 +528,12 @@ ignore_imports =
     dfo_apis.presentation.shares.slots -> dfo_apis.presentation.shares.door
 
 [importlinter:contract:search-layers]
-name = Search: service on top, models at the bottom
+name = Search: eval on top, models at the bottom
 type = layers
 containers = dfo_apis.search
 exhaustive = True
 layers =
+    eval
     service
     resolve
     retrieval

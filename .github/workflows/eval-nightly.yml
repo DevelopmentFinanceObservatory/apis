@@ -1,7 +1,7 @@
 name: Eval nightly
 
 # One sample of every eligible corpus case against the deployed dev service
-# (python -m search.eval.sync --nightly, which syncs the Langfuse datasets
+# (python -m dfo_apis.search.eval.sync --nightly, which syncs the Langfuse datasets
 # first). The run is written as a dfo-evals run record and pushed to Langfuse
 # as one experiment per case file. The run summary lists every check that
 # failed outside its case's known_failure and every check lost to
@@ -14,7 +14,7 @@ name: Eval nightly
 # complete. The copy authenticates as the eval runs writer, which may create
 # objects only under apis-search/ and whose workload identity binding admits
 # only this workflow file on dev. Each object is created only when none of
-# its name exists (search.eval.record_upload).
+# its name exists (dfo_apis.search.eval.record_upload).
 #
 # The nightly and the corpus sync (eval-sync.yml) share one concurrency
 # group, since both write the Langfuse datasets and a sync during the
@@ -27,7 +27,7 @@ name: Eval nightly
 # failure opens one issue, or updates its body when it is already open.
 #
 # Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
+# account mints and refreshes for the run (dfo_apis.search.eval.apis_auth). A 401 or 403
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
 
@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           summary="$RUNNER_TEMP/nightly.md"
           rc=0
-          uv run python -m search.eval.sync --nightly "$SEARCH_API_URL" --summary "$summary" \
+          uv run python -m dfo_apis.search.eval.sync --nightly "$SEARCH_API_URL" --summary "$summary" \
             --records "$RUNNER_TEMP/eval-records" || rc=$?
           if [ -f "$summary" ]; then
             cat "$summary" >> "$GITHUB_STEP_SUMMARY"
@@ -155,7 +155,7 @@ jobs:
           service_account: ${{ secrets.EVAL_RUNS_WRITER_SA }}
 
       # results.jsonl goes first and manifest.json second: a reader treats a
-      # run with a manifest as complete. search.eval.record_upload creates each
+      # run with a manifest as complete. dfo_apis.search.eval.record_upload creates each
       # object only when none of its name exists, which needs no read: the
       # writer may create objects and nothing else, and gcloud storage cp reads
       # the destination first.
@@ -171,7 +171,7 @@ jobs:
             exit 0
           fi
           : "${BUCKET:?vars.EVAL_RUNS_BUCKET is unset}"
-          uv run python -m search.eval.record_upload --bucket "$BUCKET" "$root"
+          uv run python -m dfo_apis.search.eval.record_upload --bucket "$BUCKET" "$root"
           shopt -s nullglob
           for manifest in "$root"/apis-search/*/manifest.json; do
             run_id="$(basename "$(dirname "$manifest")")"

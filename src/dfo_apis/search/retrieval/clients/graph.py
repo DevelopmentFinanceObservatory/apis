@@ -3,7 +3,7 @@
 Transport, HTTP, JSON, and ordinary timeout failures raise ``GraphInfraError``. Deadline
 reads may raise ``TimeoutError``. Byte caps raise ``GraphCapExceededError``. ``node_label``
 and ``node_arcs`` return ``None`` only for a confirmed absent or empty node. This module
-stays outside ``search.eval``.
+stays outside ``dfo_apis.search.eval``.
 """
 
 from __future__ import annotations
@@ -803,7 +803,7 @@ class EngineGraphClient(Protocol):
 
     ``node_arcs_many``, ``node_names_many``, and ``resolve_by_arc`` also satisfy
     ``dfo_data_tools.indexes.entity_resolution.types.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
-    ``search.eval``.
+    ``dfo_apis.search.eval``.
     """
 
     def node_label(self, dcid: str) -> str | None:

@@ -174,6 +174,7 @@ def _minted_reasons() -> list[tuple[str, int, str]]:
                 isinstance(node, ast.TypeAlias)
                 and ("/search/engine/" in path or "/dfo_apis/search/" in path)
                 and "/dfo_apis/search/service/catalogue/" not in path
+                and "/dfo_apis/search/eval/" not in path
                 and ast.unparse(node.name).endswith("Reason")
                 and isinstance(node.value, ast.Subscript)
                 and ast.unparse(node.value.value) == "Literal"

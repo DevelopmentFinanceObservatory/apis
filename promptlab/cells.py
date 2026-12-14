@@ -19,6 +19,8 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from dfo_apis.search.binding.bind import UNRESOLVED_DENOMINATOR, bind_schema, menu_denominator
+from dfo_apis.search.eval.cases import Case, ShapeKey
+from dfo_apis.search.eval.runner import build_request
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
@@ -47,8 +49,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import menu_five_tuple
 from promptlab.store import BindRecord, CaptureStore, CellStore, ExtractRecord, StoreError
-from search.eval.cases import Case, ShapeKey
-from search.eval.runner import build_request
 
 
 async def _run_concurrently(coros: Iterable[Coroutine[Any, Any, None]]) -> None:

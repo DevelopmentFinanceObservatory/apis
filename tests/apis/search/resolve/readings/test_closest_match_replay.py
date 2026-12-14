@@ -6,7 +6,7 @@ definite or candidates part is one reading, judged as assembly judges it
 (`spec_closest_match_fact`): its heading's measure noun (`heading_for`) and the inputs
 `closest_match.reading_inputs` builds from the Spec. The rule runs on each at every
 retrieval score, and the readings it fires on must be exactly `PANEL_FIRES`. The offline corpus asserts its own firing set beside its other invariants
-(`tests/eval/test_corpus_offline.CLOSEST_MATCH_FIRES`).
+(`tests/apis/search/eval/test_corpus_offline.CLOSEST_MATCH_FIRES`).
 """
 
 from __future__ import annotations
