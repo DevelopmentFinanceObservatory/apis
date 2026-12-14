@@ -1599,6 +1599,11 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
             "a proxy problem document is not retryable: false",
         ),
         (
+            "scenarios/search-proxy-origin-not-allowed.json",
+            _proxy_responses(lambda response: response["json"].update(retryable=True)),
+            "a proxy problem document is not retryable: false",
+        ),
+        (
             "scenarios/fetch-spec-accepted-running.json",
             _set_body(0, lambda body: body["operation"].update(status="done")),
             "exchange 0: a 202's operation reads done",
@@ -2654,6 +2659,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "proxy-problem-in-plain-json",
         "proxy-invalid-api-key-retried",
         "proxy-invalid-api-key-retryable",
+        "proxy-origin-not-allowed-retryable",
         "accepted-operation-reads-done",
         "proxy-code-is-a-problem-registry-code",
         "proxy-code-is-a-no-data-registry-code",
