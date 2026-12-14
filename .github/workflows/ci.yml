@@ -329,7 +329,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, test-shard]
+    needs: [passed-tree, test-shard, package-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -337,10 +337,15 @@ jobs:
         env:
           PASSED: ${{ needs.passed-tree.outputs.passed }}
           SHARDS: ${{ needs.test-shard.result }}
+          PACKAGES: ${{ needs.package-install.result }}
         run: |
-          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ]; then
+          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
             echo "this tree has a record of passing; see the passed-tree job"
             exit 0
+          fi
+          if [ "$PACKAGES" != "success" ]; then
+            echo "standalone package checks reported $PACKAGES"
+            exit 1
           fi
           if [ "$SHARDS" != "success" ]; then
             echo "test shards reported: $SHARDS"

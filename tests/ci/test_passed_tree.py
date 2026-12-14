@@ -487,27 +487,33 @@ def test_the_record_names_the_success_of_every_suite_job():
 
 
 @pytest.mark.parametrize(
-    ("passed", "shards", "code"),
+    ("passed", "shards", "packages", "code"),
     [
-        ("true", "skipped", 0),
-        ("false", "success", 0),
-        ("false", "failure", 1),
-        ("false", "cancelled", 1),
-        ("", "skipped", 1),
-        ("", "success", 0),
-        ("true", "failure", 1),
+        ("true", "skipped", "skipped", 0),
+        ("false", "success", "success", 0),
+        ("false", "success", "failure", 1),
+        ("false", "success", "skipped", 1),
+        ("true", "skipped", "failure", 1),
+        ("false", "failure", "success", 1),
+        ("false", "cancelled", "success", 1),
+        ("", "skipped", "success", 1),
+        ("", "success", "success", 0),
+        ("true", "failure", "skipped", 1),
     ],
 )
-def test_the_test_check_passes_on_passing_shards_or_a_record(passed: str, shards: str, code: int):
+def test_the_test_check_passes_on_passing_shards_or_a_record(
+    passed: str, shards: str, packages: str, code: int
+):
     step = _JOBS["test"]["steps"][0]
     assert step["env"] == {
         "PASSED": "${{ needs.passed-tree.outputs.passed }}",
         "SHARDS": "${{ needs.test-shard.result }}",
+        "PACKAGES": "${{ needs.package-install.result }}",
     }
 
     done = subprocess.run(
         ["bash", "-c", step["run"]],
-        env={**os.environ, "PASSED": passed, "SHARDS": shards},
+        env={**os.environ, "PASSED": passed, "SHARDS": shards, "PACKAGES": packages},
         capture_output=True,
         text=True,
         check=False,
