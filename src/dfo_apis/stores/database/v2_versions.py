@@ -272,21 +272,29 @@ def refresh_expired_version(
     version_id: str,
     files: Mapping[FileFormat, RecordedFile],
     manifest: Mapping[str, object] | None,
+    release: str,
+    release_read_at: datetime,
+    read_at: datetime,
     built_at: datetime,
     expires_at: datetime,
 ) -> bool:
     """Give a version that expired at or before `built_at` the files and manifest a new build
-    wrote, that build's `built_at` and a new `expires_at`, and clear its `kept_at`,
-    `released_at` and `delete_marked_at`, since the new files are unkept working objects.
-    Return whether it did. An unexpired version and a kept or cited one, which has no
-    `expires_at`, stay as they were."""
+    wrote, the release it read under, that release's `release_read_at`, the build's `read_at`
+    and `built_at`, and a new `expires_at`, and clear its `kept_at`, `released_at` and
+    `delete_marked_at`, since the new files are unkept working objects. Return whether it did.
+    An unexpired version and a kept or cited one, which has no `expires_at`, stay as they
+    were."""
     row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET files = %s, manifest = %s, built_at = %s, "
+        "UPDATE datasets.v2_version SET files = %s, manifest = %s, release = %s, "
+        "release_read_at = %s, read_at = %s, built_at = %s, "
         "expires_at = %s, kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
         (
             _files_json(files),
             None if manifest is None else dict(manifest),
+            release,
+            release_read_at,
+            read_at,
             built_at,
             expires_at,
             version_id,
@@ -307,6 +315,28 @@ def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str
         (list(version_ids),),
     )
     return [cast(str, row["id"]) for row in rows]
+
+
+def derived_versions(tx: Transaction, version_id: str) -> list[str]:
+    """The ids of the versions whose `inputs` name `version_id`, sorted."""
+    rows = tx.fetch_all(
+        "SELECT id FROM datasets.v2_version v "
+        "WHERE EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i WHERE i.value = %s) "
+        "ORDER BY id",
+        (version_id,),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def mark_stale_where_latest(tx: Transaction, version_id: str) -> list[str]:
+    """Mark stale now, keeping an earlier mark, every dataset whose `latest_version` is
+    `version_id`, and return their ids, sorted."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
+        "WHERE latest_version = %s RETURNING dataset_id",
+        (version_id,),
+    )
+    return sorted(cast(str, row["dataset_id"]) for row in rows)
 
 
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:

@@ -409,6 +409,9 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
             version_id=_VERSION,
             files=files,
             manifest=None,
+            release="f" * 64,
+            release_read_at=now,
+            read_at=now,
             built_at=now,
             expires_at=now + timedelta(days=30),
         )

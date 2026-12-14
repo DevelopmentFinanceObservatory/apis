@@ -6,7 +6,11 @@
    naming `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
    dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset is not stale and the version has not expired.
+   dataset is not stale and the version has not expired. A withdrawn or replaced latest version
+   answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
+   a takedown marks stale every dataset whose latest version it withdraws, and a build of the
+   same bytes is refused, clears the mark and answers that `410`
+   (`builds.publication.publish_version`), so each stale mark costs one build.
 3. The estimate (`admission.sync_estimate`) of the dataset's served definition, read under the
    request scope's release and catalogue. Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
