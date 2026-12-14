@@ -1990,7 +1990,7 @@ components:
     Assumption:
       type: object
       additionalProperties: false
-      required: [code, edit]
+      required: [code]
       properties:
         code: { type: string }
         about: { type: string }
@@ -1998,7 +1998,9 @@ components:
           x-provisional: true
           x-note: Type not stated beyond expanded_to_children, whose value is a list of nodes. Other codes use a string.
         detail: { type: string }
-        edit: { $ref: "#/components/schemas/Edit" }
+        edit:
+          $ref: "#/components/schemas/Edit"
+          description: The edit that clears the assumption. Absent where no edit of the definition clears it, such as a declared default of a slot of the measure, which a new question changes, or a place scope with no place to clear.
       allOf:
         - if:
             properties: { code: { const: expanded_to_children } }
@@ -2015,7 +2017,7 @@ components:
     Departure:
       type: object
       additionalProperties: false
-      required: [code, edit]
+      required: [code]
       properties:
         code: { type: string }
         about: { type: string }
@@ -2024,7 +2026,9 @@ components:
         served:
           x-provisional: true
         detail: { type: string }
-        edit: { $ref: "#/components/schemas/Edit" }
+        edit:
+          $ref: "#/components/schemas/Edit"
+          description: The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes.
 
     AnswerStep:
       type: object

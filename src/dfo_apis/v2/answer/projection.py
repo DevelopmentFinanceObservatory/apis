@@ -1,0 +1,739 @@
+"""Project one engine answer onto the v2 answer (the contract's `Answer` schema).
+
+`project` reads one `ResolveResponse`, buffered with its observations and with the readings
+of an ambiguous name already expanded, and returns the v2 answer as its wire form. The
+`ProjectionContext` gives what the engine answer does not state: the release id, the UTC day
+relative dates were read against, and the Studio route thresholds.
+
+A member with no value is omitted, as the contract rules. Each relation of alternatives is
+capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
+cut the list. Dataset ids come from `named_dataset`, and edits from `edits`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+from urllib.parse import quote
+
+import dfo_apis.search.runtime.config as config
+from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.v2 import contract
+from dfo_apis.v2.answer import edits, request_map
+from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
+from dfo_apis.v2.answer.named import dataset_ref, named_dataset
+
+MAX_CANDIDATES = 6
+"""Candidates of a part in an answer of several parts."""
+MAX_CANDIDATES_ALONE = 10
+"""Candidates of the part of a one-part answer."""
+ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
+"""The most alternatives of each relation a part or a refusal lists; `scope` is per axis."""
+OPEN_AXIS_VALUES = 10
+
+_AXIS_KIND = {
+    "where": "place",
+    "what": "measure",
+    "when": "period",
+    "how": "slot",
+    "source": "source",
+    "unit": "unit",
+    "method": "method",
+}
+_ROLE_KIND = {"origin": "provider", "destination": "recipient"}
+_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectionContext:
+    """What the v2 answer states that the engine answer does not.
+
+    `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
+    against, `question` the question of the request (the engine's echo when `None`), and
+    `route_auto` and `route_offer` the probabilities at which the Studio route is `auto` and
+    `offer`.
+    """
+
+    release: str
+    as_of: date
+    route_auto: float
+    route_offer: float
+    question: str | None = None
+
+
+def projection_context(
+    *, release: str, as_of: date, question: str | None = None
+) -> ProjectionContext:
+    """A context with the Studio route thresholds of today's search settings."""
+    settings = config.settings()
+    return ProjectionContext(
+        release=release,
+        as_of=as_of,
+        route_auto=settings.studio_router_auto,
+        route_offer=settings.studio_router_offer,
+        question=question,
+    )
+
+
+def project(response: ResolveResponse, *, context: ProjectionContext) -> dict[str, Any]:
+    """The v2 answer for `response`, as the wire form of the contract's `Answer`."""
+    wire = RESOLVE_RESPONSE_ADAPTER.dump_python(response, mode="json", exclude_none=True)
+    echo = wire.get("query_echo") or {}
+    parts_v1 = wire.get("parts") or []
+    question = (
+        context.question
+        or echo.get("raw_query")
+        or " ".join(p.get("variable_text") or "" for p in parts_v1).strip()
+    )
+    answer: dict[str, Any] = {"release": context.release, "question": question}
+    answer["as_of"] = context.as_of.isoformat()
+    _put(answer, "route", _route(wire.get("route"), context))
+    _put(answer, "warnings", _warnings((wire.get("diagnostics") or {}).get("warnings"), None))
+    match wire.get("kind"):
+        case "declined":
+            answer.update(status="declined", parts=[], refusal=_declined(wire))
+        case "catalogue":
+            answer.update(status="declined", parts=[], refusal=_catalogue(wire))
+        case _:
+            _resolution(answer, wire)
+    return answer
+
+
+# ---------------------------------------------------------------- answer level
+
+
+def _route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
+    """The Studio offer, its mode set from the probability by the context's thresholds."""
+    probability = (route or {}).get("probability")
+    if probability is None:
+        return None
+    if probability >= context.route_auto:
+        return {"mode": "auto", "probability": probability}
+    if probability >= context.route_offer:
+        return {"mode": "offer", "probability": probability}
+    return None
+
+
+def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
+    reason = wire.get("reason")
+    if reason == "requires_analysis":
+        nxt = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+        return {"code": reason, "action": "fix", "next": nxt}
+    return {"code": reason, "action": "stop"}
+
+
+def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
+    """A catalogue question, with the read that answers it: the members of the place it
+    named, else the release's counts and examples."""
+    place = ((wire.get("scope") or {}).get("place") or {}).get("ref")
+    if place:
+        href = f"/v2/graph/node/members?id={quote(place, safe='')}&relation=variable"
+    else:
+        href = "/v2"
+    return {
+        "code": "catalogue_question",
+        "action": "fix",
+        "next": [{"method": "GET", "href": href}],
+    }
+
+
+def _resolution(answer: dict[str, Any], wire: Mapping[str, Any]) -> None:
+    parts_v1 = wire.get("parts") or []
+    timed_out = bool((wire.get("diagnostics") or {}).get("timed_out"))
+    alone = len(parts_v1) == 1
+    parts = [
+        _part(i, p, wire.get("sentence_plan"), alone=alone, partial=timed_out)
+        for i, p in enumerate(parts_v1)
+    ]
+    statuses = {p["status"] for p in parts}
+    answer["status"] = statuses.pop() if len(statuses) == 1 else "mixed"
+    _put(answer, "sentence", wire.get("rendered_sentence"))
+    answer["parts"] = parts
+    _put(answer, "guides", sorted(wire.get("skills") or {}))
+    if any(p.get("steps") and p.get("dataset") for p in parts):
+        answer["next"] = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+
+
+# ---------------------------------------------------------------- part
+
+
+def _part(
+    index: int,
+    p: Mapping[str, Any],
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    *,
+    alone: bool,
+    partial: bool,
+) -> dict[str, Any]:
+    status = p["status"]
+    nd = p.get("no_data") or {}
+    # The Spec the part reads: a definite part's, else a no_data part's elected reading.
+    spec = p.get("spec") or nd.get("flagged_match") or {}
+    res = spec.get("resolved") or {}
+    base_id = spec.get("spec_id")
+    base = edits.public_of(named_dataset(spec)[1]) if base_id else None
+    plan = p.get("sentence_plan") or res.get("sentence_plan")
+    if plan is None and top_plan:
+        plan = [t for t in top_plan if t.get("part_index") in (index, None)]
+    out: dict[str, Any] = {"index": index, "status": status}
+    _put(out, "question", p.get("variable_text"))
+    if status == "definite" and base_id:
+        out["dataset"] = dataset_ref(base_id)
+    _put(out, "sentence", p.get("rendered_sentence") or res.get("rendered_sentence"))
+    assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
+    tokens = _tokens(plan, assumed, p, res)
+    if tokens or status == "no_data":
+        out["tokens"] = tokens
+    _put(out, "steps", [_step(o) for o in p.get("operations") or []])
+    assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
+    assumptions += _expansions(res, base_id, base)
+    _put(out, "assumptions", assumptions)
+    _put(out, "departures", [_departure(d, base_id, base) for d in p.get("departures") or []])
+    if status == "definite":
+        _put(out, "coverage", _coverage(res))
+    _put(out, "members", _members(res))
+    if status == "candidates":
+        _candidates(out, p, alone=alone)
+    if status == "definite":
+        _put(out, "open_axes", _open_axes(res))
+        _put(out, "licence", _licence(p, res))
+        _put(out, "preview", _preview(res))
+    alternatives, truncated = _alternatives(p, res, base_id, base)
+    if status == "no_data":
+        out["refusal"] = _no_data_refusal(nd, alternatives)
+        alternatives = [a for a in alternatives if a["relation"] in ("measure", "related", "scope")]
+    elif status == "unsupported":
+        u = p.get("unsupported") or {}
+        out["refusal"] = _compact(
+            {"code": u.get("code"), "action": "stop", "detail": u.get("detail")}
+            | {"pointer": u.get("pointer")}
+        )
+    _put(out, "alternatives", alternatives)
+    if alternatives or truncated:
+        out["alternatives_truncated"] = truncated
+    warnings = _warnings(p.get("warnings"), base_id)
+    if status == "definite":
+        warnings += _member_warnings(res)
+        warnings += _loose_match(res)
+    _put(out, "warnings", warnings)
+    if partial:
+        out["partial"] = True
+    return out
+
+
+def _tokens(
+    plan: Sequence[Mapping[str, Any]] | None,
+    assumed: set[str],
+    p: Mapping[str, Any],
+    res: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """The sentence's tokens, then the sources the words excluded and the publisher series
+    codes. A group's token reads the group's published total, and the source token of a
+    report by the provider has the origin `provider_reported`."""
+    totals = {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    facets = (res.get("facets") or {}).values()
+    reported = any(f.get("account") == "provider" for f in facets)
+    out: list[dict[str, Any]] = []
+    for tok in plan or []:
+        segment = tok.get("segment") or "heading"
+        text = tok.get("text") or ""
+        if tok.get("kind") == "text" or not tok.get("axis"):
+            if out and out[-1]["kind"] == "text" and out[-1].get("segment") == segment:
+                out[-1]["text"] += text
+            elif text:
+                out.append({"kind": "text", "text": text, "segment": segment})
+            continue
+        if not text:
+            continue
+        refs = tok.get("entity_refs") or []
+        ref = tok.get("binding_ref")
+        kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(tok["axis"], tok["axis"]))
+        origin = "assumed" if ref and ref in assumed else "asked"
+        if kind == "source" and reported:
+            origin = "provider_reported"
+        node = totals.get(refs[0], refs[0]) if refs else None
+        out.append(
+            _compact({"kind": kind, "text": text, "node": node, "origin": origin})
+            | _compact({"about": ref, "segment": segment})
+        )
+    labels = {
+        s.get("ref"): s.get("text") for s in (p.get("restatement") or {}).get("sources") or []
+    }
+    out += [
+        {"kind": "source", "text": labels.get(ref) or ref, "node": ref, "origin": "excluded"}
+        for ref in p.get("excluded_sources") or []
+    ]
+    out += [
+        {"kind": "code", "text": code["code"]}
+        for code in (res.get("stat_vars") or {}).get("source_codes") or []
+    ]
+    return out
+
+
+def _step(o: Mapping[str, Any]) -> dict[str, Any]:
+    return _compact(
+        {"verb": o.get("verb"), "phrase": o.get("phrase"), "over": o.get("over")}
+        | {"period": o.get("target_year")}
+    )
+
+
+def _assumption(a: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    refs = a.get("refs") or []
+    return _compact(
+        {"code": a.get("kind"), "about": a.get("binding_ref"), "value": refs[0] if refs else None}
+        | {"detail": a.get("text"), "edit": _clear(base_id, base, a.get("binding_ref"))}
+    )
+
+
+def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) -> list[dict]:
+    """`expanded_to_children` for every slot the engine widened to its children."""
+    out = []
+    for slot in res.get("slots") or []:
+        added = (slot.get("expansion") or {}).get("added") or []
+        if not added:
+            continue
+        prop = (slot.get("key") or {}).get("property")
+        out.append(
+            _compact(
+                {
+                    "code": "expanded_to_children",
+                    "about": f"how:{prop}" if prop else None,
+                    "value": [{"id": g["ref"], "label": g.get("label") or g["ref"]} for g in added],
+                    "edit": _clear(base_id, base, f"how:{prop}"),
+                }
+            )
+        )
+    return out
+
+
+def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    return _compact(
+        {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
+        | {"served": d.get("shown"), "detail": d.get("text")}
+        | {"edit": _clear(base_id, base, d.get("binding_ref"))}
+    )
+
+
+def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
+    return edits.clearing_edit(base_id, base, ref) if base_id else None
+
+
+def _members(res: Mapping[str, Any]) -> dict | None:
+    stat_vars = res.get("stat_vars") or {}
+    if stat_vars.get("member_count") is None:
+        return None
+    return _compact(
+        {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
+        | {"digest": (res.get("shape") or {}).get("member_digest")}
+    )
+
+
+def _year(value: object) -> int | None:
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value[:4].isdigit():
+        return int(value[:4])
+    return None
+
+
+def _coverage(res: Mapping[str, Any]) -> dict | None:
+    cov = res.get("coverage") or {}
+    dl = res.get("download") or {}
+    head = res.get("headline") or {}
+    sv = res.get("stat_vars") or {}
+    window = dl.get("window") or cov.get("window") or {}
+    dates = sv.get("data_date_range") or {}
+    roles = head.get("role_counts") or {}
+    held = [
+        f"{h['start_year']}"
+        + (f" to {h['end_year']}" if h["end_year"] != h["start_year"] else "")
+        + f" ({h['kind']})"
+        for h in cov.get("held_back") or []
+    ]
+    gaps = (res.get("years_with_data") or {}).get("gaps_known")
+    return _compact(
+        {
+            "places": max(roles.values()) if roles else None,
+            "from": _year(window.get("start_year") or dates.get("start")),
+            "to": _year(window.get("end_year") or dates.get("end")),
+            "series": dl.get("series") or sv.get("served_count") or head.get("series"),
+            "rows": dl.get("rows") or cov.get("observation_count"),
+            "rows_exact": dl.get("rows_exact"),
+            "held_back": held,
+            "gaps_known": gaps,
+        }
+    )
+
+
+def _preview(res: Mapping[str, Any]) -> dict | None:
+    """The latest reading of the first series in the embedded observations."""
+    for series in (res.get("observations") or {}).get("series") or []:
+        points = series.get("points") or []
+        if not points:
+            continue
+        last = points[-1]
+        unit = (res.get("facets") or {}).get("unit") or {}
+        label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
+        return _compact(
+            {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
+        ) | {"value": last.get("value")}
+    return None
+
+
+def _open_axes(res: Mapping[str, Any]) -> list[dict]:
+    out = []
+    for fact in res.get("open_axis_facts") or []:
+        if not fact.get("varies"):
+            continue
+        values = [
+            {"value": (v.get("value") or {}).get("ref"), "count": v.get("count") or 0}
+            for v in fact.get("values") or []
+            if (v.get("value") or {}).get("ref")
+        ][:OPEN_AXIS_VALUES]
+        out.append(
+            {
+                "axis": fact.get("property"),
+                "values": values,
+                "distinct": fact.get("distinct_count") or len(values),
+                "unstated": fact.get("undeclared_count") or 0,
+            }
+        )
+    return out
+
+
+def _licence(p: Mapping[str, Any], res: Mapping[str, Any]) -> dict | None:
+    """The licence of the source the part serves, with the terms page the catalogue gives
+    its provenance. A licence without a terms page is omitted, since the contract requires
+    both."""
+    label = ((res.get("download") or {}).get("licence") or {}).get("label")
+    provenance = (res.get("facets") or {}).get("provenance") or {}
+    ref = provenance.get("ref")
+    url = _licence_url(ref) if label and ref else None
+    if not label or not url:
+        return None
+    return {"label": label, "url": url}
+
+
+def _licence_url(provenance: str) -> str | None:
+    from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+    from dfo_data_tools.indexes.source_facts.member_folds import row_licence
+
+    try:
+        licence = row_licence(provenance, catalogue=current_catalogue())
+    except (KeyError, LookupError, ValueError):
+        return None
+    return licence.url if licence is not None else None
+
+
+# ---------------------------------------------------------------- candidates
+
+
+def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> None:
+    specs = (p.get("candidates") or {}).get("specs") or []
+    reading_assumptions = p.get("reading_assumptions") or {}
+    readings = []
+    for spec in specs:
+        dataset_id, document = named_dataset(spec)
+        res = spec.get("resolved") or {}
+        base = edits.public_of(document)
+        candidate = {"dataset": dataset_ref(dataset_id)}
+        _put(candidate, "sentence", res.get("rendered_sentence"))
+        _put(candidate, "reason", res.get("basis"))
+        _put(
+            candidate,
+            "assumptions",
+            [_assumption(a, dataset_id, base) for a in reading_assumptions.get(dataset_id) or []],
+        )
+        warnings = [_warning(w) for w in p.get("warnings") or [] if w.get("spec_id") == dataset_id]
+        _put(candidate, "warnings", warnings + _loose_match(res))
+        readings.append(Reading(candidate=candidate, marks=_marks(res)))
+    distinct = distinct_sentences(readings)
+    cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
+    out["candidates"] = distinct[:cap]
+    out["candidates_total"] = len(distinct)
+
+
+def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
+    """What tells one reading's sentence apart from another's: its entities, qualified by
+    their kind, then the values that define its measure, qualified by their label."""
+    marks = [
+        Mark(text=e.get("label") or "", node=e["ref"], qualifier=_kind(e.get("entity_type")))
+        for e in res.get("entities") or []
+        if e.get("ref")
+    ]
+    measure = res.get("measure_label") or ""
+    for value in res.get("measure_axis_values") or []:
+        ref = (value.get("value") or {}).get("ref")
+        if ref:
+            label = (value.get("value") or {}).get("label")
+            marks.append(Mark(text=measure, node=ref, qualifier=label))
+    for slot in res.get("slots") or []:
+        ref = ((slot.get("binding") or {}).get("value") or {}).get("ref")
+        if isinstance(ref, str):
+            label = (slot.get("key") or {}).get("label")
+            marks.append(Mark(text=measure, node=ref, qualifier=label))
+    return tuple(marks)
+
+
+def _kind(entity_type: str | None) -> str | None:
+    """A reader's word for an entity type, such as "country" for `Country`."""
+    if not entity_type:
+        return None
+    words = "".join(f" {c.lower()}" if c.isupper() else c for c in entity_type).strip()
+    return words
+
+
+# ---------------------------------------------------------------- warnings
+
+
+def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
+    return _compact(
+        {"code": w.get("code"), "severity": w.get("severity") or "info"}
+        | {"detail": w.get("message"), "params": w.get("params")}
+    )
+
+
+def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) -> list[dict]:
+    """The warnings of a part or answer. One about another candidate belongs to it."""
+    return [
+        _warning(w)
+        for w in items or []
+        if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
+    ]
+
+
+def _severity(code: str) -> str:
+    return contract.document()["x-warning-codes"][code]["severity"]
+
+
+def _loose_match(res: Mapping[str, Any]) -> list[dict]:
+    """`loose_match` for a reading matched on a weak or missing retrieval score: the engine
+    grades it `medium`, or `low` beside a rival. The only admissible reading with data and a
+    posted dataset grade `high`, and a reading with no data at the place is not definite."""
+    if res.get("confidence") not in ("medium", "low") or res.get("available_at_place") is False:
+        return []
+    label = res.get("measure_label") or (res.get("shape") or {}).get("label")
+    params = {"label": label} if label else None
+    return [
+        _compact({"code": "loose_match", "severity": _severity("loose_match")} | {"params": params})
+    ]
+
+
+def _groups(res: Mapping[str, Any]) -> list[dict]:
+    groups = res.get("entity_groups") or {}
+    return [g for g in groups.values() if isinstance(g, dict)]
+
+
+def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
+    """The warnings that name members: a group's members left out or summing to other than
+    its published total, a unit per series, and series that sum or splice components."""
+    labels = {
+        e["ref"]: e.get("label") or e["ref"] for e in res.get("entities") or [] if e.get("ref")
+    }
+
+    def nodes(refs: Iterable[str]) -> list[dict[str, str]]:
+        return [{"id": ref, "label": labels.get(ref, ref)} for ref in refs]
+
+    out = []
+    for group in _groups(res):
+        if left := group.get("left_out"):
+            out.append(_member_warning("members_left_out", nodes(left)))
+        if group.get("sum_differs") and group.get("members"):
+            out.append(_member_warning("group_total_differs", nodes(group["members"])))
+    facets = (res.get("facets") or {}).values()
+    if any(f.get("selection") == "per_series" for f in facets):
+        series = [
+            s["stat_var"]
+            for s in (res.get("observations") or {}).get("series") or []
+            if (s.get("stat_var") or {}).get("ref")
+        ]
+        if series:
+            out.append(
+                _member_warning(
+                    "unit_per_series",
+                    [{"id": s["ref"], "label": s.get("label") or s["ref"]} for s in series],
+                )
+            )
+    return out
+
+
+def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
+    return {"code": code, "severity": _severity(code), "params": {"members": members}}
+
+
+# ---------------------------------------------------------------- alternatives
+
+
+def _alternatives(
+    p: Mapping[str, Any], res: Mapping[str, Any], base_id: str | None, base: dict | None
+) -> tuple[list[dict], bool]:
+    """Every alternative of a part, each relation capped and the active option of every
+    scope axis listed first."""
+    by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
+    scope: dict[str, list[dict]] = {}
+    for m in res.get("alternative_measures") or []:
+        dataset_id, document = named_dataset(m["definition"])
+        if m.get("axis") == "unit":
+            edit = edits.edit_between(base_id, base, edits.public_of(document)) if base_id else None
+            scope.setdefault("unit", []).append(
+                _compact(
+                    {"relation": "scope", "axis": "unit", "label": m.get("label")}
+                    | {"active": False, "available": True, "edit": edit}
+                )
+            )
+            continue
+        about = ", ".join(
+            label
+            for v in m.get("measure_axis_values") or []
+            if (label := (v.get("value") or {}).get("label"))
+        )
+        by_relation["measure"].append(
+            _compact(
+                {"relation": "measure", "label": m.get("label"), "axis": m.get("axis")}
+                | {"about": about, "dataset": dataset_ref(dataset_id)}
+                | {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+            )
+        )
+    if "unit" in scope and (unit := (res.get("facets") or {}).get("unit") or {}).get("label"):
+        scope["unit"].insert(
+            0,
+            {"relation": "scope", "axis": "unit", "label": unit["label"]}
+            | {"active": True, "available": True},
+        )
+    group = (res.get("related_group") or {}).get("label")
+    for m in res.get("related_measures") or []:
+        stat_var = m.get("stat_var") or {}
+        by_relation["related"].append(
+            _compact(
+                {"relation": "related", "label": stat_var.get("label") or stat_var.get("ref")}
+                | {"reason": group, "dataset": dataset_ref(named_dataset(m["definition"])[0])}
+            )
+        )
+    nd = p.get("no_data") or {}
+    for n in nd.get("nearest_real") or []:
+        by_relation["nearest"].append(
+            _reading_alternative("nearest", n, {"axis": (n.get("relaxation") or {}).get("axis")})
+        )
+    if alternate := nd.get("alternate_match"):
+        reason = (alternate.get("resolved") or {}).get("basis")
+        by_relation["alternate"].append(
+            _reading_alternative("alternate", alternate, {"reason": reason})
+        )
+    for choice in (res.get("scope_choices") or {}).get("choices") or []:
+        for option in choice.get("options") or []:
+            active = option.get("option_id") == choice.get("active")
+            availability = option.get("availability") or {}
+            edit = (
+                None
+                if active or not base_id
+                else edits.option_edit(base_id, base, option["binding"])
+            )
+            scope.setdefault(choice["axis"], []).append(
+                _compact(
+                    {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
+                    | {"active": active, "available": availability.get("status") != "unavailable"}
+                    | {"reason": availability.get("code"), "edit": edit}
+                )
+            )
+    for source in p.get("sources") or []:
+        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
+    out: list[dict] = []
+    truncated = False
+    for relation, items in by_relation.items():
+        truncated |= len(items) > ALTERNATIVE_CAPS[relation]
+        out += items[: ALTERNATIVE_CAPS[relation]]
+    for items in scope.values():
+        truncated |= len(items) > ALTERNATIVE_CAPS["scope"]
+        items.sort(key=lambda a: not a.get("active"))
+        out += items[: ALTERNATIVE_CAPS["scope"]]
+    return out, truncated
+
+
+def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) -> dict:
+    res = spec.get("resolved") or {}
+    sentence = res.get("rendered_sentence")
+    label = res.get("measure_label") or (res.get("shape") or {}).get("label") or sentence
+    return _compact(
+        {"relation": relation, "label": label, "sentence": sentence}
+        | extra
+        | {"dataset": dataset_ref(named_dataset(spec)[0])}
+    )
+
+
+def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    """A source of the part as a `scope` alternative on the `source` axis. Its edit is the
+    difference between the part's definition and the identity the source's request posts."""
+    current = bool(source.get("current"))
+    edit = None
+    request = source.get("request") or {}
+    entries = request.get("entries") or []
+    if base_id and not current and len(entries) == 1 and entries[0].get("identity"):
+        edit = edits.edit_between(base_id, base, edits.public_of(entries[0]["identity"]))
+    key = source.get("key")
+    return _compact(
+        {"relation": "scope", "axis": "source", "label": source.get("label")}
+        | {"node": key if key and key != "default" else None, "active": current}
+        | {"available": current or source.get("status") == "offered"}
+        | {"reason": source.get("reason")}
+        | {"about": source.get("measure_label") if source.get("measure_differs") else None}
+        | {"caveats": source.get("caveats"), "edit": edit}
+    )
+
+
+# ---------------------------------------------------------------- refusals
+
+
+def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> dict[str, Any]:
+    """A no_data refusal: its alternatives are the readings with data and the edits and new
+    questions that change the reading, its detail states the readings DFO elected, and its
+    `next` names a dataset that serves when one does."""
+    readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
+    flagged = nd.get("flagged_match") or {}
+    base_id = flagged.get("spec_id")
+    alternatives = readings + [_option(o) for o in nd.get("options") or []]
+    for unit in nd.get("unit_alternatives") or []:
+        if base_id and isinstance(unit.get("currency"), str):
+            edit = {"base": base_id, "set": {"unit": {"currency": unit["currency"]}}}
+            alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
+    serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
+    sentences = []
+    if (count := nd.get("elected_count")) is not None:
+        noun = "reading" if count == 1 else "readings"
+        sentences.append(f"DFO elected {count} {noun}.")
+    if message := nd.get("message"):
+        sentences.append(message)
+    if not serving:
+        sentences.append("No other dataset serves this.")
+    refusal: dict[str, Any] = {
+        "code": nd.get("reason"),
+        "action": "fix" if alternatives else "stop",
+        "detail": " ".join(sentences),
+    }
+    _put(refusal, "alternatives", alternatives)
+    if serving:
+        href = f"/v2/datasets/{serving[0]}"
+        refusal["next"] = [{"tool": "get_data", "method": "GET", "href": href}]
+    return refusal
+
+
+def _option(option: Mapping[str, Any]) -> dict[str, Any]:
+    """A re-ask of a no_data part as an `edit` alternative whose `ask` is the v2 request."""
+    data_query = ParsedInput.model_validate(option["data_query"])
+    return {"relation": "edit", "label": option["label"], "ask": request_map.ask_body(data_query)}
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _compact(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """`mapping` without members that have no value: `None`, an empty string or an empty
+    list or object. `False` and zero are values."""
+    return {k: v for k, v in mapping.items() if v is not None and v != "" and v != [] and v != {}}
+
+
+def _put(target: dict[str, Any], key: str, value: Any) -> None:
+    if value is not None and value != "" and value != [] and value != {}:
+        target[key] = value
