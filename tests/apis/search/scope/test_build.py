@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from dfo_apis.search.models.spec.scope import Entry, PartScope, TextOrigin
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
+from dfo_apis.search.resolve.scope_decision import stated_scope_warnings
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.binding.catalogue import current_source_scope, scope
 from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
 from dfo_data_tools.indexes.code_index.model import scope_conventions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.scope_decision import stated_scope_warnings
 from tests.apis.search.scope._axes import (
     BASE,
     CONFLICTS,

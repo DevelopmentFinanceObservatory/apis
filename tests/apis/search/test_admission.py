@@ -11,14 +11,14 @@ import pytest
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.phase_intake import _prune_shapes_by_admission
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet, PlaceSetKind
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.region.phase_intake import _prune_shapes_by_admission
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_set import PlaceNode, PlaceSet, PlaceSetKind
-from search.engine.region.result import RegionResult
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -18,12 +18,12 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
+from dfo_apis.search.resolve.candidate_options import _candidate_facet_probe
+from dfo_apis.search.resolve.facet_probe import FacetProbe
+from dfo_apis.search.resolve.option_coverage import _facet_options
+from dfo_apis.search.resolve.phase_answer import _answer_facet_probe
+from dfo_apis.search.resolve.promote_finalize import _promote_facet_probe
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from search.engine.region.candidate_options import _candidate_facet_probe
-from search.engine.region.facet_probe import FacetProbe
-from search.engine.region.option_coverage import _facet_options
-from search.engine.region.phase_answer import _answer_facet_probe
-from search.engine.region.promote_finalize import _promote_facet_probe
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 

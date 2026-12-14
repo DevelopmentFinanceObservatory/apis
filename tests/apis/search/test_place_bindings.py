@@ -22,11 +22,11 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

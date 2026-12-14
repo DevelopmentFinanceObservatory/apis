@@ -26,6 +26,8 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
+from dfo_apis.search.resolve.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
+from dfo_apis.search.resolve.observations.fetch import _build_observations
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
@@ -45,8 +47,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
-from search.engine.region.observations.fetch import _build_observations
 from tests._json_fields import json_fields
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import (
@@ -389,7 +389,7 @@ def test_the_bulk_read_serves_the_preview_the_per_series_reads_serve(
     per_series, per_series_warn, per_series_requests = _preview(
         case, concurrency=100, search_settings=search_settings
     )
-    caplog.set_level(logging.INFO, logger="search.engine.region.observations.fetch")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.observations.fetch")
     bulk, bulk_warn, bulk_requests = _preview(case, concurrency=2, search_settings=search_settings)
 
     assert per_series.series, per_series

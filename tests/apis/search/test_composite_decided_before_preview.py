@@ -30,26 +30,26 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
-from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine import spec_build
-from search.engine.events import DoneEvent, ResponseEvent, SlotOptionsEvent
-from search.engine.region import (
+from dfo_apis.search.resolve import (
     candidate_collapse,
     candidate_options,
     phase_answer,
     reading,
     scope_decision,
 )
-from search.engine.region.candidates import resolve_candidates
-from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
-from search.engine.region.reading import ReadScope
-from search.engine.region.result import RegionResult
-from search.engine.region.scope_decision import ScopeDecision
-from search.engine.region.state import ResolveState
+from dfo_apis.search.resolve.candidates import resolve_candidates
+from dfo_apis.search.resolve.composite_answer import CompositeRelaunch
+from dfo_apis.search.resolve.observations.dispatch import PreviewRead, PreviewReader
+from dfo_apis.search.resolve.reading import ReadScope
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.scope_decision import ScopeDecision
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine import spec_build
+from search.engine.events import DoneEvent, ResponseEvent, SlotOptionsEvent
 from tests.apis.search.support._harness import offline_events, offline_resolve
 from tests.apis.search.test_composite_answer import (
     BOTH,

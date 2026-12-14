@@ -125,7 +125,7 @@ def decision_reads(bank: Bank) -> Generator[None]:
         saved = await bank.sample(key, fetch)
         return DecisionAnswers(nouls=saved[0], input_tokens=saved[1], ms=0)
 
-    with patch("search.engine.region.phase_rank_bind.decide", read):
+    with patch("dfo_apis.search.resolve.phase_rank_bind.decide", read):
         yield
 
 

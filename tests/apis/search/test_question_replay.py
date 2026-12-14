@@ -45,12 +45,12 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
+from dfo_apis.search.resolve import resubmit_promote
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.entity_resolution.shared import shared_memberships
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.asked import QuestionInputs, asked_question
 from search.engine.entry import dataset_entries, dataset_resubmit
-from search.engine.region import resubmit_promote
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_whole_total_bind_e2e as world
 from tests.apis.search.support._fake_coverage import patch_coverage

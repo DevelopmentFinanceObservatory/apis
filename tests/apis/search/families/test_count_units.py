@@ -12,8 +12,8 @@ import pytest
 from dfo_apis.search.families.count_units import is_count_unit
 from dfo_apis.search.families.shape import ShapeDraft, measures_count
 from dfo_apis.search.reading.matches.quantity import quantity_requirement, serves_every_form
+from dfo_apis.search.resolve.alternate_guard import inadmissible_alternates, query_pins
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from search.engine.region.alternate_guard import inadmissible_alternates, query_pins
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 

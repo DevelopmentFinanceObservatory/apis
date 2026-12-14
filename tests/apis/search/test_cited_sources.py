@@ -15,9 +15,9 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-import search.engine.region.candidate_grounding as candidate_grounding
-import search.engine.region.phase_answer as phase_answer
-import search.engine.region.promote_ground as promote_ground
+import dfo_apis.search.resolve.candidate_grounding as candidate_grounding
+import dfo_apis.search.resolve.phase_answer as phase_answer
+import dfo_apis.search.resolve.promote_ground as promote_ground
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -34,6 +34,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan, PairPlan, ReadPlan
 from dfo_apis.search.retrieval.plans.read_plan import facets_served
@@ -41,9 +44,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search import test_parsed_pipeline as parsed
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

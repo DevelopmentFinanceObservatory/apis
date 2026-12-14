@@ -58,7 +58,7 @@ def fixed_day(day: date) -> Generator[None]:
         for module in (
             "dfo_apis.search.reading.model_reads.extract",
             "dfo_apis.search.reading.model_reads.exclusion_read",
-            "search.engine.region.phase_rank_bind",
+            "dfo_apis.search.resolve.phase_rank_bind",
             "dfo_apis.search.scope.axes.provider",
             "dfo_data_tools.materialise.vocabulary.window",
             "dfo_data_tools.indexes.entity_resolution.pack.membership",

@@ -7,8 +7,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.resolve.weak_score import _representative_score_is_weak
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from search.engine.region.weak_score import _representative_score_is_weak
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
@@ -206,7 +206,7 @@ def test_collapse_leaves_an_all_unscored_family_unscored():
 
 def test_unscored_expansion_shape_still_grades_medium():
     """An unscored retrieved shape grades medium despite available data."""
-    from search.engine.region.grounding import _place_confidence
+    from dfo_apis.search.resolve.grounding import _place_confidence
 
     available, confidence = _place_confidence(
         destination_dcid="country/KEN",
@@ -219,7 +219,7 @@ def test_unscored_expansion_shape_still_grades_medium():
 
 def test_not_retrieved_shape_with_data_grades_high():
     """A posted identity with data grades high despite its absent retrieval score."""
-    from search.engine.region.grounding import _place_confidence
+    from dfo_apis.search.resolve.grounding import _place_confidence
 
     available, confidence = _place_confidence(
         destination_dcid="country/KEN",
@@ -232,7 +232,7 @@ def test_not_retrieved_shape_with_data_grades_high():
 
 def test_not_retrieved_shape_without_data_still_grades_medium():
     """A shape without data grades medium, even when it bypassed retrieval."""
-    from search.engine.region.grounding import _grade_confidence
+    from dfo_apis.search.resolve.grounding import _grade_confidence
 
     assert (
         _grade_confidence(score=None, has_data=False, available_at_place=True, retrieved=False)
@@ -242,8 +242,8 @@ def test_not_retrieved_shape_without_data_still_grades_medium():
 
 def test_a_scored_shape_is_unaffected_by_the_provenance_bit():
     """Measured scores set the band regardless of retrieval provenance."""
+    from dfo_apis.search.resolve.grounding import _grade_confidence
     from dfo_apis.search.runtime.config import settings
-    from search.engine.region.grounding import _grade_confidence
 
     strong = settings().weak_score_threshold + 0.1
     assert _grade_confidence(score=strong, has_data=True, available_at_place=True) == "high"
@@ -255,7 +255,7 @@ def test_a_scored_shape_is_unaffected_by_the_provenance_bit():
 
 def test_candidate_branch_caps_an_unscored_retrieved_shape_at_medium():
     """An unscored retrieved candidate caps at medium confidence."""
-    from search.engine.region.grounding import _place_confidence
+    from dfo_apis.search.resolve.grounding import _place_confidence
 
     available, confidence = _place_confidence(
         destination_dcid="country/KEN",
@@ -278,7 +278,7 @@ def test_candidate_branch_caps_an_unscored_retrieved_shape_at_medium():
 )
 def test_candidate_branch_grades_each_provenance_case(score, retrieved, expected):
     """Candidate confidence follows score strength, retrieval status, and availability."""
-    from search.engine.region.grounding import _place_confidence
+    from dfo_apis.search.resolve.grounding import _place_confidence
 
     _available, confidence = _place_confidence(
         destination_dcid="country/KEN",
@@ -302,7 +302,7 @@ def test_candidate_branch_grades_each_provenance_case(score, retrieved, expected
 def test_a_rival_lowers_and_a_sole_reading_raises_confidence(score, rival, sole, expected):
     """Scores set no status and reach confidence only: a weak score beside a rival is low,
     and the only admissible reading with data is high whatever its score."""
-    from search.engine.region.grounding import _place_confidence
+    from dfo_apis.search.resolve.grounding import _place_confidence
 
     _available, confidence = _place_confidence(
         destination_dcid="country/KEN",

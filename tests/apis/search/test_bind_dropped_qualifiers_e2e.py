@@ -20,7 +20,7 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.pipeline import resolve_variable
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
     RESOLVE_NODES,

@@ -10,9 +10,9 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.resolve.grounding import _suggest_nearest_real
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.grounding import _suggest_nearest_real
 from tests.apis.search.support._builders import bound_place
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

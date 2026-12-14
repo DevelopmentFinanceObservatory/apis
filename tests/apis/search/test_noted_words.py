@@ -52,6 +52,9 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import pipeline
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -62,9 +65,6 @@ from search.engine.asked import (
     noting_left_out_once,
     part_asked,
 )
-from search.engine.region import pipeline
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import ResolveState
 from search.engine.sources.wire import _reading_asked
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage

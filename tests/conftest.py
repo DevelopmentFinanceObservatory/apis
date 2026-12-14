@@ -258,7 +258,7 @@ def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.
         return
     try:
         from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers
-        from search.engine.region import phase_rank_bind
+        from dfo_apis.search.resolve import phase_rank_bind
     except ImportError:
         return
 

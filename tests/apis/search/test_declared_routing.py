@@ -13,8 +13,8 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.units.departures import warning_key
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -196,7 +196,7 @@ def test_unplaceable_role_refuses_before_bind(monkeypatch):
         raise AssertionError("role_incompatible must not materialise or probe availability")
 
     monkeypatch.setattr(
-        "search.engine.region.materialise_step.materialise", _materialise_was_not_called
+        "dfo_apis.search.resolve.materialise_step.materialise", _materialise_was_not_called
     )
     window = TimeWindow(start_year=2015, end_year=2020)
     result = _run(

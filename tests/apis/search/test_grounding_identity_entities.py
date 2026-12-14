@@ -26,12 +26,8 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.parts.role_scope_warning import (
     role_scope_defaulted_message,
 )
-from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
-from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.candidate_grounding import scopes_on_axis
-from search.engine.region.grounding import (
+from dfo_apis.search.resolve.candidate_grounding import scopes_on_axis
+from dfo_apis.search.resolve.grounding import (
     bound_opposite_role_dcids,
     build_identity_entities,
     memoised_labels,
@@ -40,6 +36,10 @@ from search.engine.region.grounding import (
     restate_role_scope_warnings,
     role_scope_defaulted_warnings,
 )
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

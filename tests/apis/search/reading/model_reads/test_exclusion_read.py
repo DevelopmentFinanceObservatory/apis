@@ -39,6 +39,9 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_election
+from dfo_apis.search.resolve.requirements import excluded_run, judge, met_measure_phrases
+from dfo_apis.search.resolve.state import ResolveState, exclusion_requirements
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients import llm as clients_llm
@@ -56,9 +59,6 @@ from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.entry import raw_text
-from search.engine.region import phase_election
-from search.engine.region.requirements import excluded_run, judge, met_measure_phrases
-from search.engine.region.state import ResolveState, exclusion_requirements
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

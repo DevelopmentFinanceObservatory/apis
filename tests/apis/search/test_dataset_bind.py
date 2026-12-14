@@ -53,6 +53,12 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts import pins as heading_pins_module
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
+from dfo_apis.search.resolve import candidates as candidates_module
+from dfo_apis.search.resolve import phase_rank_bind as phase_rank_bind_module
+from dfo_apis.search.resolve import source_choice as source_choice_module
+from dfo_apis.search.resolve.named_source import with_named_source, without_dataset_drafts
+from dfo_apis.search.resolve.phase_rank_bind import _dataset_candidates, _out_of_scope_records
+from dfo_apis.search.resolve.place_context import empty_place_context
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -68,12 +74,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
     family_for_five_tuple,
     invariant_bindings,
 )
-from search.engine.region import candidates as candidates_module
-from search.engine.region import phase_rank_bind as phase_rank_bind_module
-from search.engine.region import source_choice as source_choice_module
-from search.engine.region.named_source import with_named_source, without_dataset_drafts
-from search.engine.region.phase_rank_bind import _dataset_candidates, _out_of_scope_records
-from search.engine.region.place_context import empty_place_context
 from search.engine.spec_build import build_slot, elected_sources, pair_slot_drafts
 from tests.apis.search.support import _source_scopes as source_scopes_module
 from tests.apis.search.support._builders import materialise_alternates

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
@@ -18,12 +18,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
-from search.engine.region.facets import (
+from dfo_apis.search.resolve.facets import (
     _facet_source_dcid,
 )
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
-from search.engine.region.result import FacetAxisFilter
+from dfo_apis.search.resolve.resubmit_request import _facet_filter_from_bindings
+from dfo_apis.search.resolve.result import FacetAxisFilter
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     build_observations_planned,

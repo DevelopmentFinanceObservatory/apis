@@ -14,15 +14,15 @@ from typing import Any, cast, override
 
 import pytest
 
+from dfo_apis.search.resolve import phase_place_materialise, pipeline
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.materialise.reads.place_scope import DefaultPresence
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.region import phase_place_materialise, pipeline
-from search.engine.region.result import RegionResult
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._quantity import QuantityReadOnlyLLM
 

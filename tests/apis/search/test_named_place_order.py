@@ -16,13 +16,13 @@ import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

@@ -189,7 +189,7 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
     """Failed preview calls keep coverage at facet metadata (#627).
     The omission names the spec with `observations_probe_failed`.
     """
-    import search.engine.region.observations.fetch as region_fetch
+    import dfo_apis.search.resolve.observations.fetch as region_fetch
     from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
     from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 

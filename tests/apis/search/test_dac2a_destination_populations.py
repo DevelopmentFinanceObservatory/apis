@@ -51,6 +51,18 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.resolve import (
+    candidates,
+    phase_answer,
+    phase_place_materialise,
+    pipeline,
+    promote_materialise,
+    scope_decision,
+)
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+)
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
@@ -69,18 +81,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.events import ObservationsEvent
-from search.engine.region import (
-    candidates,
-    phase_answer,
-    phase_place_materialise,
-    pipeline,
-    promote_materialise,
-    scope_decision,
-)
-from search.engine.region.result import (
-    RegionResult,
-)
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (

@@ -43,6 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     STATED_CHOICE_NOT_APPLIED,
 )
 from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.resolve.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
 from dfo_apis.search.runtime.config import SEARCH_RESOLVE_DOORS
 from dfo_apis.search.scope.axes.provider_options import (
     WITHHELD_WHYS,
@@ -54,7 +55,6 @@ from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
-from search.engine.region.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
 from tests.code_registry import registered_endpoints, registered_status_codes
 
 _REGISTRY = load_registry()

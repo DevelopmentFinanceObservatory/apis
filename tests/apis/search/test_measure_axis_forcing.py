@@ -11,11 +11,15 @@ from typing import cast
 
 import pytest
 
-import search.engine.region.phase_election as phase_election_module
-import search.engine.region.phase_rank_bind as phase_rank_bind_module
+import dfo_apis.search.resolve.phase_election as phase_election_module
+import dfo_apis.search.resolve.phase_rank_bind as phase_rank_bind_module
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.phase_election import _install, settle_shape
+from dfo_apis.search.resolve.phase_rank_bind import _phase_bind
+from dfo_apis.search.resolve.place_roles import placed_roles
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -29,10 +33,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region.phase_election import _install, settle_shape
-from search.engine.region.phase_rank_bind import _phase_bind
-from search.engine.region.place_roles import placed_roles
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._quantity import NO_QUANTITY

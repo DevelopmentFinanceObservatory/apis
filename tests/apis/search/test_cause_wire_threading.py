@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.doors.response import Unsupported
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.region.result import RegionResult
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

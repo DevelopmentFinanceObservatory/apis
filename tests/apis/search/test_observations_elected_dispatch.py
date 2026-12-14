@@ -12,7 +12,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_MATCHING_SOURCE
 from dfo_apis.search.models.spec.observations import (
     SeriesConversionFallbackExample,
@@ -21,15 +21,15 @@ from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve.observations.dispatch import PreviewRead, PreviewReader
+from dfo_apis.search.resolve.result import FacetAxisFilter
+from dfo_apis.search.resolve.un_system import NO_LABELS
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
-from search.engine.region.result import FacetAxisFilter
-from search.engine.region.un_system import NO_LABELS
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,

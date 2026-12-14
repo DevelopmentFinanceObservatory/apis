@@ -29,6 +29,10 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.resolve import promote_ground
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -41,10 +45,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.region import promote_ground
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import ROLES

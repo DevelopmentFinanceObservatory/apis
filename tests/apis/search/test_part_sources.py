@@ -78,6 +78,8 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
 )
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.resolve import option_coverage, phase_election
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -87,8 +89,6 @@ from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
-from search.engine.region import option_coverage, phase_election
-from search.engine.region.result import RegionResult
 from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer

@@ -24,6 +24,20 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import candidate_grounding as candidate_grounding_module
+from dfo_apis.search.resolve import candidate_unit_election as candidate_unit_election_module
+from dfo_apis.search.resolve import convertibility as convertibility_module
+from dfo_apis.search.resolve import phase_election as phase_election_module
+from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve import promote_ground as promote_ground_module
+from dfo_apis.search.resolve.candidate_unit_election import (
+    CandidateUnitElections,
+    _candidate_unit_elections,
+)
+from dfo_apis.search.resolve.convertibility import UnitCoverage
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -47,20 +61,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
     UpstreamVersionChangedError,
 )
-from search.engine.region import candidate_grounding as candidate_grounding_module
-from search.engine.region import candidate_unit_election as candidate_unit_election_module
-from search.engine.region import convertibility as convertibility_module
-from search.engine.region import phase_election as phase_election_module
-from search.engine.region import pipeline as pipeline_module
-from search.engine.region import promote_ground as promote_ground_module
-from search.engine.region.candidate_unit_election import (
-    CandidateUnitElections,
-    _candidate_unit_elections,
-)
-from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

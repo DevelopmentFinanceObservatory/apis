@@ -50,6 +50,37 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.resolve import (
+    candidate_admission,
+    candidate_collapse,
+    candidate_options,
+    candidates,
+    phase_place_materialise,
+    phase_rank_bind,
+    pipeline,
+    place_roles,
+    undirected,
+)
+from dfo_apis.search.resolve.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.phase_intake import _party_word_sets
+from dfo_apis.search.resolve.phase_place_materialise import _phase_place_bindings
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _dataset_stated_words,
+    with_party_reading,
+)
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_roles import (
+    bind_place_roles,
+    direction_assignments,
+    held_party_words,
+    lacks_query_axis,
+    stated_party_words,
+    subject_shapes_refused,
+    where_binding,
+)
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.undirected import settle_undirected_axis
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, ReadPlan
@@ -67,37 +98,6 @@ from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.core import resolve_async
-from search.engine.region import (
-    candidate_admission,
-    candidate_collapse,
-    candidate_options,
-    candidates,
-    phase_place_materialise,
-    phase_rank_bind,
-    pipeline,
-    place_roles,
-    undirected,
-)
-from search.engine.region.decisions import PartyReadingWithdrawn
-from search.engine.region.phase_intake import _party_word_sets
-from search.engine.region.phase_place_materialise import _phase_place_bindings
-from search.engine.region.phase_rank_bind import (
-    _dataset_stated_words,
-    with_party_reading,
-)
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_roles import (
-    bind_place_roles,
-    direction_assignments,
-    held_party_words,
-    lacks_query_axis,
-    stated_party_words,
-    subject_shapes_refused,
-    where_binding,
-)
-from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.state import ResolveState
-from search.engine.region.undirected import settle_undirected_axis
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._builders import place_sets, settled_place_roles

@@ -16,16 +16,16 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import CandidateBasis
+from dfo_apis.search.resolve import candidate_collapse
+from dfo_apis.search.resolve.candidate_admission import _AlternatesAdmission
+from dfo_apis.search.resolve.candidate_grounding import _GroundedCandidate, _GroundedCandidates
+from dfo_apis.search.resolve.candidates import _Candidate
+from dfo_apis.search.resolve.convertibility import UnitCoverage
+from dfo_apis.search.resolve.place_context import PlaceContext
+from dfo_apis.search.resolve.scope_decision import ScopeDecision
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.scope.tables import ScopeFacts
-from search.engine.region import candidate_collapse
-from search.engine.region.candidate_admission import _AlternatesAdmission
-from search.engine.region.candidate_grounding import _GroundedCandidate, _GroundedCandidates
-from search.engine.region.candidates import _Candidate
-from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.place_context import PlaceContext
-from search.engine.region.scope_decision import ScopeDecision
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._assemble_fixtures import make_spec, standard_shape_draft
 from tests.apis.search.test_candidate_grounding_thread import no_elected_state
 

@@ -14,11 +14,11 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
+from dfo_apis.search.resolve.grounding import _build_entity, _ground_answer
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.grounding import _build_entity, _ground_answer
-from search.engine.region.pipeline import resolve_variable
 from search.engine.spec_build import build_shape_model
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

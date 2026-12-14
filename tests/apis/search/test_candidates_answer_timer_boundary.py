@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-import search.engine.region.candidate_collapse as candidate_collapse_module
-import search.engine.region.candidate_grounding as candidate_grounding_module
+import dfo_apis.search.resolve.candidate_collapse as candidate_collapse_module
+import dfo_apis.search.resolve.candidate_grounding as candidate_grounding_module
 from tests.apis.search.test_candidates_unit_election_e2e import run
 
 pytestmark = pytest.mark.usefixtures(

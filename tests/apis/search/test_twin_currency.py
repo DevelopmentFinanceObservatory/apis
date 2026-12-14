@@ -21,10 +21,10 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -495,8 +495,8 @@ def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
     from types import SimpleNamespace
     from typing import Any, cast
 
-    from search.engine.region.phase_place_materialise import _cluster_hold
-    from search.engine.region.place_context import PlaceContext
+    from dfo_apis.search.resolve.phase_place_materialise import _cluster_hold
+    from dfo_apis.search.resolve.place_context import PlaceContext
     from tests.apis.search.support._builders import subject_place_roles
 
     deadlines: list[float | None] = []

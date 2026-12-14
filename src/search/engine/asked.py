@@ -92,6 +92,11 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.resolve.source_choice import asked_exclusion_warnings
+from dfo_apis.search.resolve.whole_totals import (
+    official_donors_facts,
+    whole_total_unpublished_facts,
+)
 from dfo_apis.search.retrieval.units.departures import direction_inferred, served_datasets
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import entry_measure
@@ -106,11 +111,9 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_key_axis,
 )
 from dfo_data_tools.platform.wire.validation import pointer_segment
-from search.engine.region.source_choice import asked_exclusion_warnings
-from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 
 if TYPE_CHECKING:
-    from search.engine.region.result import RegionResult
+    from dfo_apis.search.resolve.result import RegionResult
 
 logger = logging.getLogger(__name__)
 

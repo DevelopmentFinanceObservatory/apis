@@ -25,10 +25,10 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.engine.region.pipeline import (
+from dfo_apis.search.resolve.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,

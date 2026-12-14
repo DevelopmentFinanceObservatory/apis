@@ -50,6 +50,15 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve.bound_unit_gate import UnitEvidence, plan_unit_evidence
+from dfo_apis.search.resolve.convertibility import elected_unit_refs
+from dfo_apis.search.resolve.facets import FacetAdmission, facet_admitted
+from dfo_apis.search.resolve.observations.bulk_role_series import _bulk_role_series
+from dfo_apis.search.resolve.observations.bulk_scope import BulkScope, _bulk_scope_series
+from dfo_apis.search.resolve.observations.fetch import _build_observations
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.result import FacetAxisFilter
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
 from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
@@ -98,15 +107,6 @@ from search.engine import fanout as fanout_mod
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import Event
-from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
-from search.engine.region.convertibility import elected_unit_refs
-from search.engine.region.facets import FacetAdmission, facet_admitted
-from search.engine.region.observations.bulk_role_series import _bulk_role_series
-from search.engine.region.observations.bulk_scope import BulkScope, _bulk_scope_series
-from search.engine.region.observations.fetch import _build_observations
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.result import FacetAxisFilter
-from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

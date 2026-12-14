@@ -73,6 +73,20 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve import (
+    candidate_collapse,
+    phase_answer,
+    phase_election,
+    phase_place_materialise,
+    place_roles,
+)
+from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve import trailing as trailing_module
+from dfo_apis.search.resolve.place_roles import group_request_names, query_role_axes
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.resubmit_request import resubmit_named_groups
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.whole_totals import covers_unpublished
 from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
@@ -80,20 +94,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.entry import parsed as parsed_entry
-from search.engine.region import (
-    candidate_collapse,
-    phase_answer,
-    phase_election,
-    phase_place_materialise,
-    place_roles,
-)
-from search.engine.region import pipeline as pipeline_module
-from search.engine.region import trailing as trailing_module
-from search.engine.region.place_roles import group_request_names, query_role_axes
-from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit_request import resubmit_named_groups
-from search.engine.region.state import ResolveState
-from search.engine.region.whole_totals import covers_unpublished
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage

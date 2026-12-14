@@ -9,8 +9,8 @@ import pytest
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.spec.spec import Spec
-from search.engine.region.candidates import _UNIT_CHECK_NOT_PROBED
-from search.engine.region.observations.dispatch import _attach_observations
+from dfo_apis.search.resolve.candidates import _UNIT_CHECK_NOT_PROBED
+from dfo_apis.search.resolve.observations.dispatch import _attach_observations
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(

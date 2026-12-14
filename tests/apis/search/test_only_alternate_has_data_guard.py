@@ -24,10 +24,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import _elected_stat_vars
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import _elected_stat_vars
 from tests.apis.search.support._binders import ReplyBinder, nominee_ratings
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -380,7 +380,7 @@ def test_the_house_policy_elects_the_subject_only_twin_with_data(caplog):
     """On a named place, the subject-only twin with data shares the elected flow's reading
     and the reply rates both alike, so the data-at-places policy elects it in the bind
     call. The part answers it as definite, and no elected shape lacked data."""
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
 
     result = _run_role_bearing_one_alt_scenario(
         aid_denominator="GrossDomesticProduction", rated=(0, 1)

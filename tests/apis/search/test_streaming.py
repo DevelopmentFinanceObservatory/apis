@@ -61,6 +61,9 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -83,9 +86,6 @@ from search.engine.events import (
     SentenceEvent,
     StepEvent,
 )
-from search.engine.region.result import RegionResult
-from search.engine.region.sentence_events import _build_shape_event
-from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._base_identity import subject_entity
 from tests.apis.search.support._binders import elected_reply

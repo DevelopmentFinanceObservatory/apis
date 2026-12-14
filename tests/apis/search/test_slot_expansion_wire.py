@@ -12,7 +12,7 @@ import dfo_apis.search.families.values.bound_values as bound_values_module
 import dfo_apis.search.families.values.measure_election as measure_election_module
 import dfo_apis.search.families.values.measure_families as measure_families_module
 import dfo_apis.search.families.values.walked_members as walked_members_module
-import search.engine.region.promote_reread as promote_reread_module
+import dfo_apis.search.resolve.promote_reread as promote_reread_module
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.measure_election import (
     slot_expansions,
@@ -43,6 +43,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.resolve.grounding import _suggest_nearest_real
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -50,7 +51,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import (
     bound_place,

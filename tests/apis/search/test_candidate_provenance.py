@@ -16,7 +16,7 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.pipeline import resolve_variable
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,
     MEAS_PROP_1,
@@ -224,7 +224,7 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
 
     The fixture sets `measure_elected_properties` directly to isolate propagation.
     """
-    import search.engine.region.pipeline as pipeline_module
+    import dfo_apis.search.resolve.pipeline as pipeline_module
 
     _orig_settle = pipeline_module._phase_settle
     _orig_phases = pipeline_module._PHASES

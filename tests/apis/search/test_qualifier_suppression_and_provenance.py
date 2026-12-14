@@ -18,14 +18,14 @@ from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_election as phase_election_module
+from dfo_apis.search.resolve import phase_rank_bind as phase_rank_bind_module
+from dfo_apis.search.resolve import related_read as related_read_module
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.assemble import _surviving_qualifier_warnings, build_definite_part
-from search.engine.region import phase_election as phase_election_module
-from search.engine.region import phase_rank_bind as phase_rank_bind_module
-from search.engine.region import related_read as related_read_module
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._binders import elected_reply

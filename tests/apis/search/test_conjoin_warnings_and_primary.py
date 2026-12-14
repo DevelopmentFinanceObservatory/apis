@@ -22,9 +22,9 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.resolve.candidate_options import _elected_sibling_warning
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
 from search.engine.envelope import now_ms
-from search.engine.region.candidate_options import _elected_sibling_warning
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot

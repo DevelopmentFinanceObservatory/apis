@@ -20,9 +20,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
@@ -553,7 +553,7 @@ def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monke
     alone, in a bound unit, departing Ghana."""
     from contextlib import contextmanager
 
-    from search.engine.region import resubmit_promote
+    from dfo_apis.search.resolve import resubmit_promote
 
     held = resubmit_promote.identity_unit_held_reads
     records = []
@@ -638,8 +638,8 @@ def test_an_emptied_unit_refuses_only_when_it_emptied_every_place_read_for_a_mem
     """`resubmit_request.emptied_unit_refusal` refuses when the hold emptied every place the
     read resolved for the elected members (here `GDP`), and never for a pair of another
     StatVar."""
+    from dfo_apis.search.resolve.resubmit_request import emptied_unit_refusal
     from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
-    from search.engine.region.resubmit_request import emptied_unit_refusal
 
     emptied = UnitEmptied()
     for stat_var, place in pairs:

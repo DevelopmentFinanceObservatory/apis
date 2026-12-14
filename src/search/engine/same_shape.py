@@ -61,6 +61,18 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.facet_probe import FacetProbe, merge_facet_probes
+from dfo_apis.search.resolve.observations.dispatch import PreviewRead, _attach_observations
+from dfo_apis.search.resolve.option_coverage import (
+    count_slot_options,
+    measure_served_counter,
+    merged_served_filter,
+)
+from dfo_apis.search.resolve.un_system import member_labels
+from dfo_apis.search.resolve.whole_totals import (
+    official_donors_facts,
+    whole_total_unpublished_facts,
+)
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
 from dfo_apis.search.retrieval.plans.coverage import answer_coverage, answer_headline
 from dfo_apis.search.retrieval.plans.held_back import merged_held_back
@@ -74,15 +86,6 @@ from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
-from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
-from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
-from search.engine.region.option_coverage import (
-    count_slot_options,
-    measure_served_counter,
-    merged_served_filter,
-)
-from search.engine.region.un_system import member_labels
-from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.spec_build import (
     RoleAxisFactInput,
     answer_identity,
@@ -127,21 +130,21 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
+    from dfo_apis.search.resolve.composite_answer import (
+        ComponentReads,
+        CompositeRelaunch,
+        IdentityPreview,
+        PlanPreview,
+    )
+    from dfo_apis.search.resolve.option_coverage import RoleServedFilter
+    from dfo_apis.search.resolve.result import RegionResult
+    from dfo_apis.search.resolve.scope_decision import ScopeDecision
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (
         RoleAxis,
     )
-    from search.engine.region.composite_answer import (
-        ComponentReads,
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
-    )
-    from search.engine.region.option_coverage import RoleServedFilter
-    from search.engine.region.result import RegionResult
-    from search.engine.region.scope_decision import ScopeDecision
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and
@@ -1607,7 +1610,7 @@ def _with_merged_preview(
             "a merge of composite or previewing regions needs the request's preview reads"
         )
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
-    from search.engine.region.composite_answer import (
+    from dfo_apis.search.resolve.composite_answer import (
         PREVIEW_WARNING_CODES,
         CompositeRelaunch,
         IdentityPreview,
@@ -1677,7 +1680,7 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
     read, as does a read that swallowed one, so no cache stores its region. Abandoned
     worker threads run on, and the loop does not wait for them. The reads are timed as the
     `merged_preview` step. A code fault in a read propagates."""
-    from search.engine.region.composite_answer import (
+    from dfo_apis.search.resolve.composite_answer import (
         CompositeRelaunch,
         IdentityPreview,
         PlanPreview,
@@ -1845,9 +1848,9 @@ def _merged_composite(
     if reads is None:
         raise ValueError("a merge of composite answers needs the request's preview reads")
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
+    from dfo_apis.search.resolve.composite_answer import composite_served
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_apis.search.scope.tables import ScopeFacts
-    from search.engine.region.composite_answer import composite_served
 
     composite = identity.model_copy(update={"facets": member.definition.identity.facets})
     return CompositeMint(

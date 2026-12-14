@@ -9,10 +9,10 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.resolve.observations import dispatch as preview_dispatch
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

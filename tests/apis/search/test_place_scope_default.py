@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-import search.engine.region.candidate_collapse as candidate_collapse
+import dfo_apis.search.resolve.candidate_collapse as candidate_collapse
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
@@ -31,19 +31,19 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.search.resolve.pipeline import (
+    resolve_variable,
+)
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+)
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import place_scope
-from search.engine.region.pipeline import (
-    resolve_variable,
-)
-from search.engine.region.result import (
-    RegionResult,
-)
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

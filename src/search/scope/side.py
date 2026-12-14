@@ -63,6 +63,7 @@ from dfo_apis.search.models.terms.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ScopeAxis,
 )
+from dfo_apis.search.resolve.coverage_series import series_held, series_span
 from dfo_apis.search.scope.axes.provider import window_days
 from dfo_apis.search.scope.axes.region import policy_members_between, policy_members_throughout
 from dfo_apis.search.scope.state import AxisRecord
@@ -82,7 +83,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from search.engine.region.coverage_series import series_held, series_span
 
 _SIDE_AXIS: dict[ScopeAxis, RoleAxis] = {"donor": "origin", "recipient": "destination"}
 _REBOUND = {row.dataset: row.rebound for row in BILATERAL_SOURCES}
@@ -364,7 +364,7 @@ def _group_members(
 
 def _marked(dataset: str, flow: RoleAxis, window: IdentityWindow) -> tuple[str, ...]:
     """The totals the code index marks whole on `flow` in `dataset` over `window`."""
-    from search.engine.region.whole_totals import population_totals
+    from dfo_apis.search.resolve.whole_totals import population_totals
 
     return tuple(
         dcid

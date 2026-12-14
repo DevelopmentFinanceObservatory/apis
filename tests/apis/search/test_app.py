@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
@@ -27,7 +28,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
-from search.engine.region.result import RegionResult
 from search.engine.resolve_trace import TraceOutcome
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot

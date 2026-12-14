@@ -7,11 +7,11 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.parts.asked import AskedSet
+from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, interactive_graph_reads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _subjects_post
 
 

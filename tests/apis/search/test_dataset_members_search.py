@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.resubmit_request import pinned_provenance_scope
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_kinds, read_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -60,7 +61,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine import spec_build
 from search.engine.facet_refusals import candidate_facet_refusal
-from search.engine.region.resubmit_request import pinned_provenance_scope
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import ALAND, BLAND, World
 from tests.apis.search.support._fake_coverage import build_coverage_index

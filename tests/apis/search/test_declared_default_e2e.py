@@ -16,7 +16,7 @@ from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.pipeline import resolve_variable
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

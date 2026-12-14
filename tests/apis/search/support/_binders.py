@@ -28,8 +28,8 @@ from dfo_apis.search.binding.binders.jev.request import UNREAD_PREFIX
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.runtime.clients.jev_client import JevResponse, JevUsage
-from search.engine.region.state import ResolveState
 from tests.fixtures import FakeLLM
 
 # The rating a scripted reply gives each shape it nominates: the lowest a nomination stands

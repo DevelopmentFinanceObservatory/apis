@@ -14,8 +14,8 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.search.models.terms.scope_window
-import search.engine.region.related_read as related_read_module
-import search.engine.region.trailing as trailing_module
+import dfo_apis.search.resolve.related_read as related_read_module
+import dfo_apis.search.resolve.trailing as trailing_module
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -25,6 +25,12 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.resolve import phase_answer
+from dfo_apis.search.resolve.facets import FacetAdmission, FilteredAnswer
+from dfo_apis.search.resolve.grounding import requested_window_from_date_request
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.trailing import settle_trailing
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
 from dfo_apis.search.retrieval.materialise.role_resolve import zero_observation_carrier
 from dfo_apis.search.retrieval.materialise.standard import newest_year_ahead, no_data_in_years
@@ -39,12 +45,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.conjoin import _build_part
-from search.engine.region import phase_answer
-from search.engine.region.facets import FacetAdmission, FilteredAnswer
-from search.engine.region.grounding import requested_window_from_date_request
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.trailing import settle_trailing
 from tests.apis.search import test_place_scope_default as place_scope_default
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.support._binders import ReplyBinder, elected_reply

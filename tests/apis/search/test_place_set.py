@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.region.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

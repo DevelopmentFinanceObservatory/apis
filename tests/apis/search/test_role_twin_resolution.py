@@ -23,14 +23,14 @@ from dfo_apis.search.families.shape import (
     role_names_by_axis,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.candidate_measure_fold import _shapes_are_measure_siblings
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.runtime.errors import RoleSignatureError
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.candidate_measure_fold import _shapes_are_measure_siblings
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,

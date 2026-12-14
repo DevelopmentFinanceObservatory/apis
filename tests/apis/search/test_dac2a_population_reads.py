@@ -38,6 +38,8 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
+from dfo_apis.search.resolve import composite_answer
+from dfo_apis.search.resolve.observations.bulk_pair_reads import _bound_key
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
@@ -55,8 +57,6 @@ from search.engine.entry import dataset_entries
 from search.engine.options.options_response_cache import options_response_cache_key
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
-from search.engine.region import composite_answer
-from search.engine.region.observations.bulk_pair_reads import _bound_key
 from search.engine.response_cache_keys import part_memo_key
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve

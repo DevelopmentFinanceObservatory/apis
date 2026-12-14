@@ -22,6 +22,14 @@ from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import alternate_guard, phase_place_materialise
+from dfo_apis.search.resolve import candidates as candidates_module
+from dfo_apis.search.resolve import phase_election as phase_election_module
+from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve import value_labels as value_labels_module
+from dfo_apis.search.resolve.phase_election import SettledShape
+from dfo_apis.search.resolve.phase_place_materialise import Drop
+from dfo_apis.search.resolve.state import CodeRule, ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
@@ -32,14 +40,6 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine.region import alternate_guard, phase_place_materialise
-from search.engine.region import candidates as candidates_module
-from search.engine.region import phase_election as phase_election_module
-from search.engine.region import pipeline as pipeline_module
-from search.engine.region import value_labels as value_labels_module
-from search.engine.region.phase_election import SettledShape
-from search.engine.region.phase_place_materialise import Drop
-from search.engine.region.state import CodeRule, ResolveState
 from tests.apis.search import test_aid_dataset_bind_e2e as aid
 from tests.apis.search import test_candidate_provenance as provenance
 from tests.apis.search import test_zero_observation_election as zero_observation
