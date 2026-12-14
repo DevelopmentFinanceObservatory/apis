@@ -60,6 +60,7 @@ from dfo_apis.search.scope.axes.provider import counted_source
 from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.runtime import mint_version, search_projection
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -850,7 +851,7 @@ def _pre_read_identity(
         if dcid not in held:
             held.append(dcid)
     document: dict[str, object] = {
-        "identity_version": "spec1",
+        "identity_version": mint_version(),
         "shape": identity_shape_for(
             pop_type_dcid=shape.pop_type_dcid,
             meas_prop_dcid=shape.meas_prop_dcid,
@@ -868,6 +869,8 @@ def _pre_read_identity(
         document["open_roles"] = sorted(place.roles.open_axes)
     if dataset := bound_source(bindings) or shape.named_dataset:
         document["facets"] = {"provenance": {"state": "value", "ref": dataset}}
+    if document.get("identity_version") == 2:
+        return BaseIdentity.model_validate(search_projection(document))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 

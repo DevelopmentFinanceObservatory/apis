@@ -1,0 +1,113 @@
+"""Cross-service checks for the deployment switch and packaged identity rules."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_apis.stores.specs import runtime
+
+CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
+
+
+def test_release_requires_separate_working_and_cutover_files(tmp_path):
+    fixture = (CONTRACT / "taxonomy.fixture.json").read_bytes()
+    (tmp_path / "cutover.json").write_bytes(fixture)
+    (tmp_path / "aliases.json").write_text('{"later":"amount"}')
+    with pytest.raises(FileNotFoundError):
+        runtime.load_rules(tmp_path)
+    (tmp_path / "working.json").write_bytes(fixture)
+    rules = runtime.load_rules(tmp_path)
+    assert rules.working == rules.baseline
+    assert rules.aliases["later"] == "amount"
+    (tmp_path / "working.json").write_text('{"families":[]}')
+    with pytest.raises(ValueError, match="rewrites family"):
+        runtime.load_rules(tmp_path)
+
+
+def test_registry_refuses_version_disagreement():
+    with pytest.raises(IdentityError, match="disagree"):
+        runtime.registry_projection({"identity_version": 2}, "spec1")
+
+
+def test_enabled_service_round_trip():
+    # The switch controls Search's wire schema at process startup.
+    subprocess.run(
+        [sys.executable, "-m", __name__], check=True, env={**os.environ, "DFO_V2_IDENTITY": "true"}
+    )
+
+
+def _check_services():
+    from unittest.mock import patch
+
+    from dfo_apis.datasets.identities.adapter import build_identity_document
+    from dfo_apis.datasets.identities.shape import StatVarShape
+    from dfo_apis.search.families.identity_edit import validate_edited_identity
+    from dfo_apis.search.models.spec.spec_id import (
+        build_spec_identity,
+        compute_spec_id,
+        identity_spec_id,
+    )
+    from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.stores.specs.identity import recompute_identity
+
+    taxonomy = runtime.Taxonomy.model_validate_json(
+        (CONTRACT / "taxonomy.fixture.json").read_bytes()
+    )
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={"later": "amount"})
+    shape = {
+        "kind": "statvar_schema",
+        "measured_property": "later",
+        "stat_type": "measuredValue",
+        "population_type": "FinancialFlow",
+    }
+    with (
+        patch.object(runtime, "runtime_rules", return_value=rules),
+        patch(
+            "dfo_apis.search.models.spec.spec_id.get_index",
+            side_effect=AssertionError("graph read"),
+        ),
+    ):
+        for vector in json.loads((CONTRACT / "vectors.json").read_bytes()):
+            public = json.loads(vector["canonical"])
+            if "shape" not in public:
+                continue
+            projection = runtime.registry_projection(public, "2")
+            model = BaseIdentity.model_validate(projection)
+            validate_edited_identity(model)
+            assert identity_spec_id(model) == vector["id"]
+            assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
+        spec_id, document = build_spec_identity(shape, [], open_roles=["origin"])
+        assert spec_id == compute_spec_id(shape, [], open_roles=["origin"])
+        assert spec_id == identity_spec_id(document)
+        stored = recompute_identity(document.model_dump(exclude_none=True))
+        assert stored.spec_id == spec_id
+        assert stored.identity["family"] == "test-flow"
+        assert stored.identity["party_totals"] == "left_out"
+        assert stored.identity["slots"] == []
+        assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
+        assert recompute_identity(stored.identity) == stored
+        pin = build_identity_document(
+            StatVarShape(
+                stat_var="dcid:MalariaGrantDisbursements",
+                declared_roles=(),
+                slots=(),
+                measured_property="amount",
+                population_type="FinancialFlow",
+            ),
+            scope=None,
+        )
+        assert pin["identity_version"] == 2
+        pinned = recompute_identity(pin)
+        assert recompute_identity(pinned.identity) == pinned
+        assert json.loads(pinned.identity_bytes)["shape"] == {
+            "variable": "MalariaGrantDisbursements"
+        }
+
+
+if __name__ == "__main__":
+    _check_services()

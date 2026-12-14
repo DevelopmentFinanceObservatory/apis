@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import (
     Discriminator,
@@ -18,6 +18,7 @@ from pydantic_core import CoreSchema, PydanticCustomError
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
@@ -284,6 +285,10 @@ facets are omitted from the sparse map; slots remain dense and use
 ``IdentityBindingUnbound``."""
 
 
+class IdentityBindingAbsent(StrictModel):
+    state: Literal["absent"]
+
+
 class IdentitySlot(StrictModel):
     """One what/how slot's identity contribution: property dcid + binding state.
 
@@ -295,7 +300,12 @@ class IdentitySlot(StrictModel):
     """
 
     property: IdentityString = Field(description="the constraint property dcid")
-    binding: IdentityBinding = Field(description="this slot's bound state")
+    if mint_version() == 2:
+        binding: IdentityBinding | IdentityBindingAbsent = Field(
+            description="this slot's bound state"
+        )
+    else:
+        binding: IdentityBinding = Field(description="this slot's bound state")
 
 
 def _absent(value: object) -> bool:
@@ -519,7 +529,26 @@ def _validate_facet_axis_names(data: Any) -> Any:
     return data
 
 
-class BaseIdentity(StrictModel):
+class _IdentityVersion(StrictModel):
+    # Keep the published v1 validation and JSON schema unchanged when the switch is off.
+    if TYPE_CHECKING or mint_version() == 2:
+        identity_version: Literal["spec1", 2] = "spec1"
+        family: IdentityString | None = None
+        party_totals: Literal["kept", "left_out"] | None = None
+
+        @model_validator(mode="after")
+        def _version_fields(self) -> Self:
+            if self.identity_version != 2 and {"family", "party_totals"} & self.model_fields_set:
+                raise ValueError("Family and party totals require identity version 2")
+            return self
+    else:
+        identity_version: Literal["spec1"] = Field(
+            default="spec1",
+            description="the identity domain separator this Spec was hashed under",
+        )
+
+
+class BaseIdentity(_IdentityVersion):
     """The spec1 identity-core projection document for one Spec: exactly what
     gets hashed to produce its spec_id, serialised once and echoed back
     verbatim -- never re-derived by a second, parallel implementation.
@@ -536,10 +565,6 @@ class BaseIdentity(StrictModel):
     the Spec's spec_id.
     """
 
-    identity_version: Literal["spec1"] = Field(
-        default="spec1",
-        description="the identity domain separator this Spec was hashed under",
-    )
     shape: IdentityShape = Field(description="the shape this Spec was hashed under")
     slots: list[IdentitySlot] = Field(
         max_length=64,
@@ -618,6 +643,10 @@ class BaseIdentity(StrictModel):
 
     @model_validator(mode="after")
     def _pin_arm_requires_empty_slots(self) -> BaseIdentity:
+        if self.identity_version != 2 and any(
+            isinstance(slot.binding, IdentityBindingAbsent) for slot in self.slots
+        ):
+            raise ValueError("Absent slots require identity version 2")
         if isinstance(self.shape, IdentityShapePin) and self.slots:
             raise ValueError("a pinned shape (kind='stat_var') requires an empty slots array")
         return self

@@ -11,6 +11,7 @@ SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol, cast
@@ -26,6 +27,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import RecomputedIdentity, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -98,7 +100,9 @@ def _register_in(
 ) -> _Registration:
     """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
     and store its definition when the bytes match and the id is not quarantined."""
-    document = recomputed.identity
+    document = json.loads(recomputed.identity_bytes)
+    if document["identity_version"] == 2:
+        enabled_rules()
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
         "(spec_id, identity_version, identity_bytes, identity_digest, trace_id) "

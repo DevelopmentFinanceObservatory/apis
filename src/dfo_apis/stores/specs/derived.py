@@ -7,7 +7,7 @@ from dfo_spec_kit import identity
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
 from typing_extensions import TypedDict
 
-from dfo_apis.datasets.identities.definition import invalid
+from dfo_apis.stores.specs.definition import invalid
 
 Name = Annotated[str, Field(min_length=1)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]

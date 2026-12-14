@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.runtime import engine_bytes
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -90,7 +91,11 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
     """
     check_no_exact_bindings(identity, pointer=pointer)
     try:
-        _identity.validate_identity_core(identity.model_dump(exclude_none=True))
+        document = identity.model_dump(exclude_none=True)
+        if identity.identity_version == 2:
+            engine_bytes(document)
+        else:
+            _identity.validate_identity_core(document)
     except ValueError as exc:
         raise EngineInputError(
             f"identity is not a well-formed identity document: {cut(str(exc))}",

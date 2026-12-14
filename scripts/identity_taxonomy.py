@@ -5,7 +5,7 @@ import gzip
 import json
 from pathlib import Path
 
-from dfo_apis.datasets.identities.v2 import FIVE_TUPLE_FIELDS, Taxonomy
+from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 
 

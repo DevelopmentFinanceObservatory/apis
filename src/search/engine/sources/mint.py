@@ -65,6 +65,7 @@ from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilate
 from dfo_apis.search.scope.axes.region import published_residuals
 from dfo_apis.search.scope.composite import CompositeMint
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.runtime import search_projection
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -879,6 +880,8 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
 
 
 def _identity(index: CodeIndex, document: Mapping[str, object]) -> BaseIdentity:
+    if document.get("identity_version") == 2:
+        return BaseIdentity.model_validate(search_projection(document))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 

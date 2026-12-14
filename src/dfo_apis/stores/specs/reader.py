@@ -20,6 +20,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from dfo_apis.stores.specs.runtime import mint_version, registry_projection
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -111,13 +112,16 @@ def read_stored_definitions(
         identity = definition["identity"]
         if isinstance(identity, (bytes, str)):
             identity = json.loads(identity)
+        version = cast(str, registry_row["identity_version"])
+        if version == "2" and mint_version() != 2:
+            continue
         result[spec_id] = StoredDefinition(
             spec_id=spec_id,
             schema_version=cast(int, definition_row["schema_version"]),
-            identity=cast("Mapping[str, object]", identity),
+            identity=registry_projection(cast(dict, identity), version),
             identity_bytes=cast(bytes, registry_row["identity_bytes"]),
             identity_digest=cast(str, registry_row["identity_digest"]),
-            identity_version=cast(str, registry_row["identity_version"]),
+            identity_version=version,
         )
     return quarantined_ids, result
 

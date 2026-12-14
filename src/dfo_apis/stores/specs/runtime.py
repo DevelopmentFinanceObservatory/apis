@@ -1,0 +1,89 @@
+"""Select the identity domain for new mints. Existing documents keep their own version."""
+
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal
+
+from dfo_spec_kit import identity
+from pydantic import TypeAdapter
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dfo_apis.stores.specs.definition import engine_definition, public_definition
+from dfo_apis.stores.specs.v2 import (
+    IdentityRules,
+    Taxonomy,
+    canonical_projection,
+    canonicalize,
+    select_family,
+)
+
+
+class IdentitySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+    v2_identity: bool = False
+
+
+@cache
+def mint_version() -> Literal["spec1", 2]:
+    """The setting is fixed for the lifetime of a service process."""
+    return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
+
+
+@cache
+def runtime_rules() -> IdentityRules:
+    """Load only release artifacts packaged with the service. Never fall back to fixtures."""
+    return load_rules(Path(__file__).with_name("taxonomy"))
+
+
+def load_rules(directory: Path) -> IdentityRules:
+    baseline = Taxonomy.model_validate_json((directory / "cutover.json").read_bytes())
+    working = Taxonomy.model_validate_json((directory / "working.json").read_bytes())
+    aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
+    return IdentityRules(baseline=baseline, working=working, aliases=aliases)
+
+
+def enabled_rules() -> IdentityRules:
+    if mint_version() != 2:
+        raise identity.IdentityError(
+            "unsupported_identity_version", "Identity version 2 is disabled"
+        )
+    return runtime_rules()
+
+
+def search_projection(document: Mapping[str, Any]) -> dict:
+    """Choose a family for a fresh Search projection without consulting graph state."""
+    rules = enabled_rules()
+    projection = canonical_projection(document, rules=rules)
+    if "family" not in projection:
+        families = rules.working.families_for(projection["shape"])
+        if families:
+            projection["family"] = select_family(projection, families).id
+            projection = canonical_projection(projection, rules=rules)
+    return projection
+
+
+def engine_bytes(document: Mapping[str, Any]) -> bytes:
+    """Write the public canonical bytes of an engine-shaped version 2 identity."""
+    rules = enabled_rules()
+    projection = canonical_projection(document, rules=rules)
+    return canonicalize(public_definition(projection), rules=rules)
+
+
+def registry_projection(document: dict, version: str) -> dict:
+    """Decode a stored base definition using its registry domain, even after a switch."""
+    if version != str(document.get("identity_version")):
+        raise identity.IdentityError(
+            "schema_violation", "Registry and document identity versions disagree"
+        )
+    if version == identity.IDENTITY_VERSION:
+        return document
+    if version != "2":
+        raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
+    rules = enabled_rules()
+    projection = canonical_projection(engine_definition(document), rules=rules)
+    if public_definition(projection) != document:
+        raise identity.IdentityError(
+            "schema_violation", "Definition cannot be represented by this engine"
+        )
+    return projection

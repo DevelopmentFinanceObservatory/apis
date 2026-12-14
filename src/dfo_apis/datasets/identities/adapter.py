@@ -52,6 +52,7 @@ from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.stores.specs.errors import SpecIdMismatch
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import engine_bytes, mint_version
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -212,7 +213,7 @@ def build_identity_document(
     """
     entities = _identity_entities(shape, scope, graph=graph)
     document: dict[str, object] = {
-        "identity_version": "spec1",
+        "identity_version": mint_version(),
         "shape": {"kind": "stat_var", "id": shape.stat_var.removeprefix(_STAT_VAR_PREFIX)},
         "slots": [],
         "entities": entities,
@@ -1008,7 +1009,10 @@ def resolve_definition_members(
     component resolves off the code index, from another table than its recipe names, or to a
     member of another component.
     """
-    validate_identity_core(identity)
+    if identity.get("identity_version") == 2:
+        engine_bytes(identity)
+    else:
+        validate_identity_core(identity)
     components = composite_components(identity, code_index=code_index)
     if components is not None:
         return _resolve_composite_members(

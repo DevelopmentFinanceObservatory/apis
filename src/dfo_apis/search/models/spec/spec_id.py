@@ -74,6 +74,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.stores.specs.runtime import engine_bytes, mint_version, search_projection
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -239,7 +240,7 @@ def build_identity_projection(
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> dict:
-    """Build the canonical spec1 identity document without minting a hash.
+    """Build the canonical identity document without minting a hash.
 
     ``shape`` is an identity-core wire member. ``open_roles`` are the axes asked for member
     by member, written sorted and omitted when empty. ``explicit_facets`` adds posted
@@ -249,9 +250,7 @@ def build_identity_projection(
     caller validates the completed projection when it becomes a document.
     """
     projection: dict = {
-        # "spec1" is the only identity_version this adapter builds.
-        # The identity API exposes no version constant. This adapter pins spec1 here.
-        "identity_version": "spec1",
+        "identity_version": mint_version(),
         "shape": dict(shape),
         "slots": _slots_member(slots),
         "entities": _entities_member(entities),
@@ -262,6 +261,8 @@ def build_identity_projection(
     facets = facets_member(slots, explicit_facets)
     if facets:
         projection["facets"] = facets
+    if projection["identity_version"] == 2:
+        return search_projection(projection)
     return dict(canonical_identity(get_index(), projection))
 
 
@@ -274,7 +275,7 @@ def compute_spec_id(
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> str:
-    """Build and hash the spec1 identity document.
+    """Build and hash the identity document.
 
     Slot order and duplicate entity dcids do not affect the hash. Identity-schema
     errors propagate as ``identity.IdentityError``. Adapter invariant failures raise
@@ -288,6 +289,8 @@ def compute_spec_id(
         requested_window=requested_window,
         explicit_facets=explicit_facets,
     )
+    if projection["identity_version"] == 2:
+        return identity.mint_spec_id(engine_bytes(projection))
     return identity.spec_id_from_value(projection)
 
 
@@ -298,13 +301,21 @@ def mint_identity(projection: Mapping[str, object]) -> tuple[str, BaseIdentity]:
     sorting, deduplication, and singleton-set collapse, so its hash matches the
     returned definition.
     """
-    definition = BaseIdentity.model_validate(identity.build_projection(projection))
+    normalized = (
+        search_projection(projection)
+        if projection.get("identity_version") == 2
+        else identity.build_projection(projection)
+    )
+    definition = BaseIdentity.model_validate(normalized)
     return identity_spec_id(definition), definition
 
 
 def identity_spec_id(definition: BaseIdentity) -> str:
     """The spec id of `definition`, hashed whole."""
-    return identity.spec_id_from_value(definition.model_dump(exclude_none=True))
+    document = definition.model_dump(exclude_none=True)
+    if definition.identity_version == 2:
+        return identity.mint_spec_id(engine_bytes(document))
+    return identity.spec_id_from_value(document)
 
 
 def build_spec_identity(

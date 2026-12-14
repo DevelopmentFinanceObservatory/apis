@@ -11,9 +11,9 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-from dfo_apis.datasets.identities.definition import public_definition
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
-from dfo_apis.datasets.identities.v2 import (
+from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.v2 import (
     Family,
     IdentityRules,
     Taxonomy,

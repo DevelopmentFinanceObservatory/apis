@@ -7,30 +7,14 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import cast
 
 from dfo_spec_kit import identity
 
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_apis.stores.specs.runtime import engine_bytes, registry_projection
+from dfo_apis.stores.specs.v2 import _refuse_bound_open_axes
 
 # The adapter receives parsed values, so it enforces the kit's 65,536-byte cap on compact JSON.
 MAX_IDENTITY_DOCUMENT_BYTES = 65_536
-
-
-def _refuse_bound_open_axes(projection: dict[str, object]) -> None:
-    """Refuse a projection that binds a role in `entities` on the axis of one of its
-    `open_roles`. The kit compares the two by key, and `entities` keys keep the caller's
-    spelling, so `{"creditor": [...]}` beside an open `origin` passes it. A role is bound
-    or open, and never both."""
-    entities = cast("dict[str, object]", projection.get("entities", {}))
-    open_roles = cast("list[str]", projection.get("open_roles", []))
-    bound_axes = {role_key_axis(role) for role in entities}
-    both = [axis for axis in open_roles if axis in bound_axes]
-    if both:
-        raise identity.IdentityError(
-            "schema_violation",
-            f"open_roles names {both[0]!r}, an axis entities binds a role on",
-        )
 
 
 @dataclass(frozen=True)
@@ -43,13 +27,14 @@ class RecomputedIdentity:
 
     @property
     def identity(self) -> dict[str, object]:
-        """The canonical identity document, parsed from `identity_bytes`.
+        """The engine projection decoded from the stored canonical bytes.
 
-        The registry stores this document and a reader returns it as
+        A registry reader returns this projection as
         `StoredDefinition.identity`, so a caller with an unregistered identity reads the
         same document a registration of it would serve.
         """
-        return json.loads(self.identity_bytes)
+        document = json.loads(self.identity_bytes)
+        return registry_projection(document, str(document["identity_version"]))
 
 
 def recompute_identity(identity_definition: object) -> RecomputedIdentity:
@@ -69,9 +54,12 @@ def recompute_identity(identity_definition: object) -> RecomputedIdentity:
             f"{MAX_IDENTITY_DOCUMENT_BYTES}",
         )
 
-    projection = identity.build_projection(identity_definition)
-    _refuse_bound_open_axes(projection)
-    canonical = identity.canonicalize(projection)
+    if isinstance(identity_definition, dict) and identity_definition.get("identity_version") == 2:
+        canonical = engine_bytes(identity_definition)
+    else:
+        projection = identity.build_projection(identity_definition)
+        _refuse_bound_open_axes(projection)
+        canonical = identity.canonicalize(projection)
     spec_id = identity.mint_spec_id(canonical)
     identity_digest = hashlib.sha256(canonical).hexdigest()
     return RecomputedIdentity(
