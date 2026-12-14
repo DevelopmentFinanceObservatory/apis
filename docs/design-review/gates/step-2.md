@@ -97,6 +97,14 @@ A new test followed a failed share retry and exposed a cache shared by the world
 
 Keep `run_steps` and `chart`. The small samples do not establish an advantage for renaming. Earlier developer checks on V01 and V03 remain [in the previous record](https://github.com/DevelopmentFinanceObservatory/apis/blob/699ca4bbafc123abf51f05a4f9bb88fea5ae8b28/docs/design-review/gates/step-2.md#developer-quickstart).
 
+### Integration checks and restart approval
+
+The protected v2 tip before the sync was `8b49a9285`. Its push CI passed and it contains #809 and #810. The Step 1 team confirmed it will hold #825 and infrastructure changes pending handoff. Jorge approved a separate Step 2 restart on 14 December, within the shared USD 300 ceiling. Allow USD 15 for this window, using the Montréal standing estimate of USD 2.50 per hour in the Step 1 record. Drain within two hours of restart and before 18 December at 17:00 UTC. Jorge owns final disposal.
+
+Restore only the five temporary dev mixer read grants and two existing provider versions for the approved probes. Keep the memo, publication, render-ahead and mirror off. The read-only plan shows those five grants, two service minima and three cleanup schedules, with no replacements or deletions. The existing graph and origin pointers and mixer revision match the Step 1 record. No new data copy.
+
+With the memo off, the frozen `6b87cbd01` dev tree and `3dd330d66` preview each replayed 645 eligible answers with zero degradation. The local CI and validator suites passed 1,359 tests on the fold and 1,368 on the preview. All ten journeys, 74 responses and 16 scripted trial tasks passed. The wider sum-refusal fingerprint covers 78 newly local definitions. All 245 prior definitions have the same syntax trees. All 100 analysis-root tests passed with version 9 unchanged.
+
 ### Still required
 
 Hosted required checks and actual upstream ancestry, deployment to v2, offline v1 replay and the rollback drill remain open. No v2-to-dev gate PR, tag or publication has been made.
