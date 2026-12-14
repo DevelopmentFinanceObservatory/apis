@@ -158,7 +158,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -169,14 +168,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group lint --group typecheck --extra engine --extra eval --extra datasets --extra graph
-
-      - name: Check answer version and migration numbering
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          uv run python scripts/check_answer_version.py "$BASE_SHA"
-          uv run python scripts/check_migration_numbers.py "$BASE_SHA"
 
       - name: Ruff check
         run: uv run ruff check .
@@ -353,6 +344,20 @@ jobs:
             exit 1
           fi
           echo "all test shards passed"
+
+      # Tree reuse cannot prove ordering against a different base. On a
+      # push, compare with the previous branch tip even for multi-commit pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check answer version and migration numbering
+        if: github.event_name == 'pull_request' || !github.event.created
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/check_answer_version.py "$BASE_SHA"
+          python3 scripts/check_migration_numbers.py "$BASE_SHA"
 
       # A push to dev whose shards ran saves their timings for the next runs
       # to split by; a push that passed on a record has none to save. The
