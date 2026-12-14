@@ -94,9 +94,9 @@ MEDIA_TYPES: Mapping[FileKind, str] = {
 # Data rows an xlsx has room for: Excel's sheet limit less the header row.
 XLSX_MAX_ROWS = EXCEL_MAX_ROWS - 1
 
-# Where the public site serves `/v2`: the bundle's links are `{site}/api/v2/...`, as its
-# `/api/v1/*` paths serve v1.
-PUBLIC_V2_PATH = "/api/v2"
+# Where the public site serves `/v2`: the website's gateway answers `/v2/*` at its root, so the
+# bundle's links are `{site}/v2/...`.
+PUBLIC_V2_PATH = "/v2"
 
 DEFINITION_MEMBER = "definition.json"
 REQUEST_MEMBER = "request.json"
