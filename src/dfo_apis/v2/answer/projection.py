@@ -1,7 +1,8 @@
 """Project one engine answer onto the v2 answer (the contract's `Answer` schema).
 
-`project` reads one `ResolveResponse`, buffered with its observations and with the readings
-of an ambiguous name already expanded, and returns the v2 answer as its wire form. The
+`project` reads one `ResolveResponse`, buffered with its observations, or an `Expanded`
+answer that also holds the readings of its ambiguous names (`expand.expand_candidates`), and
+returns the v2 answer as its wire form. The
 `ProjectionContext` gives what the engine answer does not state: the release id, the UTC day
 relative dates were read against, and the Studio route thresholds.
 
@@ -23,13 +24,21 @@ from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
-from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
+from dfo_apis.v2.answer.candidates import (
+    Expanded,
+    Mark,
+    PartReadings,
+    Reading,
+    distinct_sentences,
+)
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
 MAX_CANDIDATES_ALONE = 10
 """Candidates of the part of a one-part answer."""
+NAME_AMBIGUOUS = "name_ambiguous"
+"""The `reason` of a candidate that is one reading of an ambiguous name."""
 ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
 """The most alternatives of each relation a part or a refusal lists; `scope` is per axis."""
 OPEN_AXIS_VALUES = 10
@@ -78,8 +87,13 @@ def projection_context(
     )
 
 
-def project(response: ResolveResponse, *, context: ProjectionContext) -> dict[str, Any]:
-    """The v2 answer for `response`, as the wire form of the contract's `Answer`."""
+def project(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> dict[str, Any]:
+    """The v2 answer for `response`, as the wire form of the contract's `Answer`. A part of
+    an `Expanded` answer with a definite reading of its ambiguous names is `candidates`, one
+    candidate per reading."""
+    readings: Mapping[int, PartReadings] = {}
+    if isinstance(response, Expanded):
+        response, readings = response.response, response.readings
     wire = RESOLVE_RESPONSE_ADAPTER.dump_python(response, mode="json", exclude_none=True)
     echo = wire.get("query_echo") or {}
     parts_v1 = wire.get("parts") or []
@@ -98,7 +112,7 @@ def project(response: ResolveResponse, *, context: ProjectionContext) -> dict[st
         case "catalogue":
             answer.update(status="declined", parts=[], refusal=_catalogue(wire))
         case _:
-            _resolution(answer, wire)
+            _resolution(answer, wire, readings)
     return answer
 
 
@@ -140,12 +154,21 @@ def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolution(answer: dict[str, Any], wire: Mapping[str, Any]) -> None:
+def _resolution(
+    answer: dict[str, Any], wire: Mapping[str, Any], readings: Mapping[int, PartReadings]
+) -> None:
     parts_v1 = wire.get("parts") or []
     timed_out = bool((wire.get("diagnostics") or {}).get("timed_out"))
     alone = len(parts_v1) == 1
     parts = [
-        _part(i, p, wire.get("sentence_plan"), alone=alone, partial=timed_out)
+        _part(
+            i,
+            p,
+            wire.get("sentence_plan"),
+            alone=alone,
+            partial=timed_out,
+            readings=readings.get(i),
+        )
         for i, p in enumerate(parts_v1)
     ]
     statuses = {p["status"] for p in parts}
@@ -167,8 +190,10 @@ def _part(
     *,
     alone: bool,
     partial: bool,
+    readings: PartReadings | None = None,
 ) -> dict[str, Any]:
-    status = p["status"]
+    status = "candidates" if readings and readings.definite else p["status"]
+    partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
     # The Spec the part reads: a definite part's, else a no_data part's elected reading.
     spec = p.get("spec") or nd.get("flagged_match") or {}
@@ -195,7 +220,9 @@ def _part(
     if status == "definite":
         _put(out, "coverage", _coverage(res))
     _put(out, "members", _members(res))
-    if status == "candidates":
+    if readings and readings.definite:
+        _name_candidates(out, readings, alone=alone)
+    elif status == "candidates":
         _candidates(out, p, alone=alone)
     if status == "definite":
         _put(out, "open_axes", _open_axes(res))
@@ -450,10 +477,42 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
         warnings = [_warning(w) for w in p.get("warnings") or [] if w.get("spec_id") == dataset_id]
         _put(candidate, "warnings", warnings + _loose_match(res))
         readings.append(Reading(candidate=candidate, marks=_marks(res)))
+    _put_candidates(out, readings, alone=alone, total=None)
+
+
+def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
+    """One candidate per definite reading of a part's ambiguous names, stated as the
+    definite part answering that reading states its dataset, sentence, assumptions and
+    warnings."""
+    out_readings = []
+    for part in readings.definite:
+        d = part.model_dump(mode="json", exclude_none=True)
+        spec = d["spec"]
+        dataset_id, document = named_dataset(spec)
+        res = spec.get("resolved") or {}
+        base = edits.public_of(document)
+        candidate = {"dataset": dataset_ref(dataset_id)}
+        _put(candidate, "sentence", d.get("rendered_sentence") or res.get("rendered_sentence"))
+        candidate["reason"] = NAME_AMBIGUOUS
+        _put(
+            candidate,
+            "assumptions",
+            [_assumption(a, dataset_id, base) for a in d.get("assumptions") or []],
+        )
+        _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
+        out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
+    _put_candidates(out, out_readings, alone=alone, total=readings.total)
+
+
+def _put_candidates(
+    out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
+) -> None:
+    """The part's candidates, distinct and capped, and `candidates_total`: `total` when
+    given, else the number of distinct candidates."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
-    out["candidates_total"] = len(distinct)
+    out["candidates_total"] = len(distinct) if total is None else total
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:

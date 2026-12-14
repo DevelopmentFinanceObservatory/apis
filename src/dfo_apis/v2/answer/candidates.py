@@ -11,9 +11,11 @@ and last the dataset id, which is unique once equal ids are collapsed. It never 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,28 @@ class Reading:
     @property
     def dataset_id(self) -> str:
         return self.candidate["dataset"]["id"]
+
+
+@dataclass(frozen=True, slots=True)
+class PartReadings:
+    """The readings of one part's ambiguous names, each run as a separate question.
+
+    `definite` holds the readings that answered, in resolver order. `total` is the number of
+    readings the names have, run or not, and `partial` is true when the deadline or a
+    failed run left a reading unread.
+    """
+
+    definite: tuple[DefinitePart, ...]
+    total: int
+    partial: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Expanded:
+    """An engine answer with the readings of its ambiguous parts, keyed by part index."""
+
+    response: ResolveResponse
+    readings: Mapping[int, PartReadings] = field(default_factory=dict)
 
 
 def distinct_sentences(readings: Sequence[Reading]) -> list[dict[str, Any]]:
