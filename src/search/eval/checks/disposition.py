@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import Case
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     PASS,
     Result,
@@ -26,7 +27,6 @@ from search.eval.checks.base import (
     expected_parts,
     fail,
     problem_code,
-    read_path,
     register,
     response_parts,
 )
@@ -60,7 +60,7 @@ def disposition(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> R
             return fail(f"problem code: got {code!r}, expected {expect.problem.code!r}")
         return PASS
     if "scope_place" in expect.model_fields_set:
-        place = read_path(response, "scope.place.ref", ctx)
+        place = answer_view.scope_place_ref(response, ctx)
         if place != expect.scope_place:
             return fail(f"scope place: got {place!r}, expected {expect.scope_place!r}")
     return PASS

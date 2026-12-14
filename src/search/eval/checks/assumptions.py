@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -33,7 +34,7 @@ def assumptions(
     if expected is None:
         return NA
     at = f"{PartView.path}.assumptions[]"
-    items = read_path(part.body, "assumptions", ctx, at=PartView.path) or []
+    items = answer_view.assumptions(part.body, ctx, at=PartView.path) or []
     got = [{f: read_path(item, f, ctx, at=at) for f in _FIELDS} for item in items]
     want = [
         item.model_dump(include={"kind"} | (item.model_fields_set & set(_FIELDS)))

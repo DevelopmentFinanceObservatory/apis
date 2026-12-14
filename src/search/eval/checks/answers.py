@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PartView,
@@ -44,15 +45,15 @@ def answers(part: PartView, ctx: ScoreContext) -> list[Answer]:
     at = PartView.path
     match part.status:
         case "definite":
-            return [Answer(join(at, "spec"), read_path(part.body, "spec", ctx, at=at), True)]
+            return [Answer(join(at, "spec"), answer_view.spec(part.body, ctx, at=at), True)]
         case "candidates":
-            specs = read_path(part.body, "candidates.specs", ctx, at=at) or []
+            specs = answer_view.candidates_specs(part.body, ctx, at=at) or []
             return [Answer(join(at, "candidates.specs[]"), spec, True) for spec in specs]
         case "no_data":
-            flagged = read_path(part.body, "no_data.flagged_match", ctx, at=at)
+            flagged = answer_view.no_data_flagged_match(part.body, ctx, at=at)
             return [Answer(join(at, "no_data.flagged_match"), flagged, True)] if flagged else []
         case "unsupported":
-            body = read_path(part.body, "unsupported", ctx, at=at)
+            body = answer_view.unsupported(part.body, ctx, at=at)
             return [Answer(join(at, "unsupported"), body, False)]
     return []
 

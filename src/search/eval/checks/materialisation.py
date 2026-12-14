@@ -98,6 +98,7 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
 from search.eval.cases import Case, StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     PASS,
     READ_ERRORS,
@@ -422,20 +423,20 @@ def _spec_warning_codes(response: Mapping[str, Any], spec_id: str, ctx: ScoreCon
     keep separate warnings."""
     at = "diagnostics.warnings[]"
     codes = {
-        read_path(w, "code", ctx, at=at)
-        for w in read_path(response, "diagnostics.warnings", ctx) or []
-        if read_path(w, "spec_id", ctx, at=at) == spec_id
+        answer_view.code(w, ctx, at=at)
+        for w in answer_view.diagnostics_warnings(response, ctx) or []
+        if answer_view.spec_id(w, ctx, at=at) == spec_id
     }
     at = f"{PartView.path}.warnings[]"
-    for part in read_path(response, "parts", ctx) or []:
+    for part in answer_view.parts(response, ctx) or []:
         carries = (
-            read_path(part, "status", ctx, at=PartView.path) == "definite"
-            and read_path(part, "spec.spec_id", ctx, at=PartView.path) == spec_id
+            answer_view.status(part, ctx, at=PartView.path) == "definite"
+            and answer_view.spec_spec_id(part, ctx, at=PartView.path) == spec_id
         )
-        for w in read_path(part, "warnings", ctx, at=PartView.path) or []:
-            named = read_path(w, "spec_id", ctx, at=at)
+        for w in answer_view.warnings(part, ctx, at=PartView.path) or []:
+            named = answer_view.spec_id(w, ctx, at=at)
             if named == spec_id or (named is None and carries):
-                codes.add(read_path(w, "code", ctx, at=at))
+                codes.add(answer_view.code(w, ctx, at=at))
     return codes
 
 
@@ -446,8 +447,8 @@ def _stated_facets(spec: SpecView, ctx: ScoreContext) -> dict[str, _Stated]:
         if facet is not None:
             at = f"{spec.at}.resolved.facets.{axis}"
             stated[axis] = (
-                read_path(facet, "ref", ctx, at=at),
-                read_path(facet, "request_basis", ctx, at=at) is not None,
+                answer_view.ref(facet, ctx, at=at),
+                answer_view.request_basis(facet, ctx, at=at) is not None,
             )
     return stated
 
@@ -470,7 +471,7 @@ def _served_places(
         ref
         for series in spec.read("resolved.observations.series", ctx) or []
         for ref in _refs(
-            read_path(series, "entities", ctx, at=series_at), "ref", f"{series_at}.entities[]", ctx
+            answer_view.entities(series, ctx, at=series_at), "ref", f"{series_at}.entities[]", ctx
         )
     ]
     if preview_complete and series_refs:
@@ -621,7 +622,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
     expected_count = spec.read("resolved.coverage.observation_count", ctx)
     entities_at = f"{resolved}.entities[]"
     entities = [
-        (read_path(e, "ref", ctx, at=entities_at), read_path(e, "role", ctx, at=entities_at))
+        (answer_view.ref(e, ctx, at=entities_at), answer_view.role(e, ctx, at=entities_at))
         for e in spec.read("resolved.entities", ctx) or []
     ]
     try:
@@ -719,7 +720,7 @@ def _part(
     spec = SpecView(
         f"{PartView.path}.spec",
         f"/parts/{part.index}/spec",
-        read_path(part.body, "spec", ctx, at=PartView.path),
+        answer_view.spec(part.body, ctx, at=PartView.path),
     )
     kind = spec.read("resolved.coverage.kind", ctx)
     if spec.read("resolved.coverage.has_data", ctx) is not True:
@@ -731,9 +732,9 @@ def _part(
             at = f"{spec.at}.resolved.coverage.dimensions[]"
             dimensions = spec.read("resolved.coverage.dimensions", ctx) or []
             empty = [
-                read_path(d, "label", ctx, at=at)
+                answer_view.label(d, ctx, at=at)
                 for d in dimensions
-                if (read_path(d, "count", ctx, at=at) or 0) <= 0
+                if (answer_view.count(d, ctx, at=at) or 0) <= 0
             ]
             return fail(f"breadth dimensions with count<=0: {empty}") if empty else PASS
         case "exact":
