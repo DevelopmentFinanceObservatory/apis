@@ -6,6 +6,14 @@ Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation 
 
 The Step 3 gate is open. No durable v2 identity was issued. The default setting remains off. The v2 project has a stopped Cloud SQL instance and a named graph release. There is no verified fresh scrubbed clone or complete consumer inventory in this evidence.
 
+### Integration status
+
+[Step 2 released the shared window](step-2.md). The owner approved integration into v2 while the formal gates remain open. [#814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) merged at `2599702ea`. [#812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) merged at `7e68717a0` after the folded-base validator passed on `c74ee7e0e` with 278 registry entries, 137 legacy vectors and 354 focused tests. The integrated runtime at `431ebb214` and preview at `6818be69c` have identical Git trees to the reviewed candidates below.
+
+With the memo and identity off, the complete Step 3 candidate replayed all 645 eligible answers without degradation at hash seeds 0 and 987654. Both runs use one recording. The two-release gate stays open.
+
+The published v2 graph at `8a405506` has the expected declarations and a different builder hash. The manifest records `7ce82c95c0fa`. The builder hash was `dd0772e3d355` at `00a155db3`, after #814 and on the complete candidate. Verify a matching publication before deployment. No hold, restart or publication was requested by Step 3.
+
 ### Integration with Step 2
 
 The owner approved merging reviewed Step 3 changes with passing checks into v2 once Step 2 releases the shared deployment window. This exception covers v2 integration only. Keep the answer memo and identity switches off. It does not approve data movement, deployment, promotion to dev or activation.
@@ -52,7 +60,7 @@ An in-process HTTP probe read the 358 mapped definitions through GET and one der
 
 - Rehearse on a fresh scrubbed clone with the approved cutover release, aliases, inventory of all persisted consumer references, rendering options and evidence for any proposed merges. Report the actual held share and collision disposition to the owner.
 - Run the full corpus on two distinct recorded graph releases and compare every reference through the verified map. All full recordings located locally use the same release. The second graph export alone is insufficient.
-- Complete the ordered environment gates. Step 2 remains open. No v2 or dev branch was updated by this work.
+- Complete the ordered environment gates. The Step 2 gate remains open. No changes were promoted to dev.
 
 ## Earlier checks
 
@@ -82,4 +90,4 @@ Measure menus and basis edits import legacy exclusions. Internal reads recover d
 
 [apis #823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) at `db57f7b31` integrates the revised #817. The default v1 schema check, 47 conformance cases, ten journeys and 16 scripted tasks passed again. Both SDK codecs preserved all eight ids. Seven base vectors used serialized Search definitions and the derived vector used its public definition.
 
-Step 2 still has an open gate. Neither #812 nor #814 has merged. The live evidence listed above remains outstanding. The identity setting remains off.
+The live evidence listed above remains outstanding. The identity setting remains off.
