@@ -68,12 +68,12 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import NamedGroup, build_spec
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.entry.multi import _stream_combined_regions
-from search.engine.entry.params import EntryParams
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot
 from tests.apis.search.support._builders import gref as _gr

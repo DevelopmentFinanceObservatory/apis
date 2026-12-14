@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from search.catalogue.examples import PLACE_SLOT, ExamplesError, load_examples
-from search.catalogue.job import FLOOR
+from dfo_apis.search.service.catalogue.examples import PLACE_SLOT, ExamplesError, load_examples
+from dfo_apis.search.service.catalogue.job import FLOOR
 
 
 def _line(**fields: str) -> str:

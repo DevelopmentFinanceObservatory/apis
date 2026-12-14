@@ -292,7 +292,7 @@ def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
     assert "--args" not in run_job
     assert "--async" in verify_job
     assert "--wait" not in verify_job
-    assert "--args=-m,search.catalogue.verify" in verify_job
+    assert "--args=-m,dfo_apis.search.service.catalogue.verify" in verify_job
     assert build_run.lstrip().startswith("set -euo pipefail")
     assert (
         names.index("Ensure a compatible origin catalogue is published")
@@ -319,7 +319,7 @@ case "$args" in
   *"executions describe"*succeededCount*)
     name="${args#*describe }"; name="${name%% *}"
     [ "$(cat "$STATE.$name")" = 0 ] && echo 1 || echo 0 ;;
-  *"--args=-m,search.catalogue.verify"*)
+  *"--args=-m,dfo_apis.search.service.catalogue.verify"*)
     read -r -a codes <<< "$VERIFY_CODES"
     n=$(cat "$STATE.n" 2>/dev/null || echo 0)
     echo $((n + 1)) > "$STATE.n"

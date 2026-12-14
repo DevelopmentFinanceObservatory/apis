@@ -78,6 +78,7 @@ from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
     GraphInfraError,
 )
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -97,7 +98,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.entry import raw_text
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinder, nominee_ratings

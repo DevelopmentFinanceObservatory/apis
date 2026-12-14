@@ -11,7 +11,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ground_roles,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole, Party
-from search.engine.entry.raw_text import _prepare_extraction
+from dfo_apis.search.service.entry.raw_text import _prepare_extraction
 
 
 def linked(

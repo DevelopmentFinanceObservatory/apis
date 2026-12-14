@@ -22,6 +22,15 @@ from dfo_apis.search.reading.model_reads.extracted import (
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.resolve.records.events import InterpretationEvent
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry.params import EntryParams
+from dfo_apis.search.service.entry.raw_text import (
+    _entity_surfaces,
+    _ExtractionPrep,
+    _name_corrections,
+    _prepare_extraction,
+    _recover_entity_surfaces,
+)
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
 )
@@ -36,15 +45,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     NotHeld,
     Resolution,
     Resolved,
-)
-from search.engine.entry import raw_text
-from search.engine.entry.params import EntryParams
-from search.engine.entry.raw_text import (
-    _entity_surfaces,
-    _ExtractionPrep,
-    _name_corrections,
-    _prepare_extraction,
-    _recover_entity_surfaces,
 )
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -828,7 +828,7 @@ async def _raw_pipeline_capture(
 
     graph = FakeGraph()
     resolver = make_resolver(graph)
-    with patch("search.engine.entry.raw_text._handle_single_variable", capture):
+    with patch("dfo_apis.search.service.entry.raw_text._handle_single_variable", capture):
         async with scoped_concurrency():
             events = [
                 event

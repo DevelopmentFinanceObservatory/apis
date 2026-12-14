@@ -11,8 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from dfo_data_tools.release.format import FORMAT as GRAPH_RELEASE_FORMAT
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue.artifact import (
     BUILD_FILE,
     FORMAT_ROOT,
     FORMAT_VERSION,
@@ -22,7 +21,8 @@ from search.catalogue.artifact import (
     load_build,
     load_published,
 )
-from tests.search_catalogue.support import publish_catalogue, sample_catalogue
+from dfo_data_tools.release.format import FORMAT as GRAPH_RELEASE_FORMAT
+from tests.apis.search.service.catalogue.support import publish_catalogue, sample_catalogue
 
 _TRAVERSALS = ("../outside", "..", ".hidden", "a/b", "", "a\\b")
 

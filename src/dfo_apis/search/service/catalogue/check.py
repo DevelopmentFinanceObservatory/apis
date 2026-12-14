@@ -40,8 +40,8 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     ObservationsOmissionReason,
 )
+from dfo_apis.search.service.catalogue.examples import Example
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
-from search.catalogue.examples import Example
 
 ROLE_KEYS: Final[Mapping[Role | None, EntityRoleKey]] = {
     None: "observationAbout",

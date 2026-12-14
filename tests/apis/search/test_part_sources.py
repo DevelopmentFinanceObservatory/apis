@@ -92,9 +92,9 @@ from dfo_apis.search.resolve.records.events import FacetOptionsEvent, ResponseEv
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
-from search.engine.entry import raw_text
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve

@@ -93,6 +93,7 @@ from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.rules import AXIS_RULES
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
+from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -110,7 +111,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.entry import dataset_resubmit
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope._axes import carried, explicit, switch
 from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM

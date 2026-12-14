@@ -124,6 +124,7 @@ from dfo_apis.search.runtime.errors import (
     RoleSignatureError,
 )
 from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.search.service.entry.parsed import _open_axes_for_part
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -144,7 +145,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import core as search_core
-from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

@@ -22,6 +22,7 @@ from dfo_apis.search.runtime.config import (
     settings,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.service.entry import parsed as parsed_entry
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
@@ -31,7 +32,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Provenance
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.entry import parsed as parsed_entry
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
 from tests.apis.search.support._refusal_detail import assert_names_plainly

@@ -4,7 +4,7 @@ GCS libraries load lazily. `gs://` deployments need `dfo-data-tools[coverage]`.
 Missing paths raise `FileNotFoundError`. Failed conditional writes return
 `False`. Listing a missing prefix returns an empty map, and deleting one is a
 no-op. Serving code reads artefacts. The publishing jobs
-(`dfo_data_tools.indexes.origin_catalogue.build.job`, `dfo_data_tools.release.jobs.job`, `search.catalogue.job`) write
+(`dfo_data_tools.indexes.origin_catalogue.build.job`, `dfo_data_tools.release.jobs.job`, `dfo_apis.search.service.catalogue.job`) write
 and prune them.
 """
 

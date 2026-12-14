@@ -12,7 +12,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
-from search.engine.entry.parsed import _part_restatement
+from dfo_apis.search.service.entry.parsed import _part_restatement
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(

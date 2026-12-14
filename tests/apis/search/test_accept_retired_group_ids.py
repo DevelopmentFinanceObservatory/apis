@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.entity import (
 )
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.entry.dataset_entries import resolve_candidates_entry
+from dfo_apis.search.service.entry.dataset_entries import resolve_candidates_entry
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Role
 PLACE_SLOT: Final[str] = "{place}"
 """The slot a template fills with a place's name."""
 
-_EXAMPLES_PACKAGE = "search.catalogue"
+_EXAMPLES_PACKAGE = "dfo_apis.search.service.catalogue"
 _FILENAME = "examples.toml"
 _KEYS: Final[frozenset[str]] = frozenset({"template", "stat_var", "place", "role"})
 _ROLES: Final[frozenset[str]] = frozenset({"donor", "recipient"})

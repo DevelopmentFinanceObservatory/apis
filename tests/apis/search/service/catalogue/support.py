@@ -26,9 +26,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     ObservationsOmissionReason,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue.artifact import (
     AidCounts,
     BuildInputs,
     CatalogueArtifact,
@@ -44,6 +42,8 @@ from search.catalogue.artifact import (
     publish,
     read_pointer,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from tests.conftest import base_response, minimal_spec
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 

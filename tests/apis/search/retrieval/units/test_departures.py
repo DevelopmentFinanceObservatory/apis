@@ -82,8 +82,8 @@ from dfo_apis.search.retrieval.units.departures import (
     window_gap_fact,
     without_request_words,
 )
+from dfo_apis.search.service.entry.raw_text import _dropped_phrase_fact
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.entry.raw_text import _dropped_phrase_fact
 from tests.apis.search.resolve.grounding.observations.test_observations_window_and_label import (
     recorded_and_estimated_obs,
 )

@@ -49,6 +49,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, LLMInfraError
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
 from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine.app import _event_source, _served_code, resolve
@@ -59,7 +60,6 @@ from search.engine.core import (
     _settle_replay_agreement,
     resolve_line,
 )
-from search.engine.entry import raw_text
 from search.engine.parser_replay import (
     ARM_MODELS,
     FLASH_LITE_MODEL,

@@ -51,14 +51,14 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_apis.search.service.entry.dataset_entries import resolve_parsed_entries
+from dfo_apis.search.service.entry.parsed import interpret_parts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.entry.dataset_entries import resolve_parsed_entries
-from search.engine.entry.parsed import interpret_parts
 
 logger = logging.getLogger(__name__)
 

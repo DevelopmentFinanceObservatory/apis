@@ -339,7 +339,7 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
 
     It patches by hand: an autouse fixture holding `monkeypatch` would undo a test's own patches
     (a scripted `time.monotonic`) only after the other autouse fixtures have torn down."""
-    raw_text = sys.modules.get("search.engine.entry.raw_text")
+    raw_text = sys.modules.get("dfo_apis.search.service.entry.raw_text")
     if raw_text is None or request.node.get_closest_marker("reads_exclusions"):
         yield
         return
