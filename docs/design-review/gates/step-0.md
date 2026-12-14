@@ -1,7 +1,7 @@
 # Step 0 · Measure v1 and stabilise the eval gate
 
 Claimed by Jorge Rivera with Codex on 13 December 2026. Work starts from
-`apis` dev `426aaf5a` against design `cb46eafd`. Status **stopped after two replay failures, v2 gate pending**.
+`apis` dev `426aaf5a` against design `cb46eafd`. Status **offline replay passed, v2 gate pending**.
 
 ## Brief
 
@@ -33,9 +33,9 @@ consumer revisions and timings here. Persist no new id.
 
 ## Implementation against dev
 
-The infrastructure change merged into dev. The API change is paused.
+The infrastructure change merged into dev. Both offline replays passed.
 [apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
-is at `2f52beee0` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
+is at `eb5a9d2fc` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
 merged as `97fac867e`. Neither requires a database migration.
 The [dev Terraform apply](https://github.com/DevelopmentFinanceObservatory/infra/actions/runs/49164205697) passed. Follow `docs/step-zero.md` and
 `docs/eval-bank.md` in the API checkout.
@@ -357,15 +357,50 @@ The candidate archive has SHA-256
 Seed 0 replayed the directory and seed 987654 replayed a fresh extraction.
 Both stopped after 364 completed cases on the same three missing Graph
 place batches. Their request hashes start with `2abc1aa5`, `6b04e0bb`
-and `b625694b`. The two failures stop the step under the implementation
+and `b625694b`. The two failures stopped the step under the implementation
 rules. Keep this archive out of CI. The earlier passes above describe
-older commits. The API merge waits for the owner and a passing gate.
+older commits.
 
 The independent reviewer reproduced a recoverable UN Graph refusal.
 The recorder now lets Graph split recognised batches and still stops on
 authentication failures and rate limits. All 50 focused tests passed.
 The reviewer verified the original six-label example offline and found
 no further material issues.
+
+### Replay after the Search move on 14 December 2026
+
+The owner approved resuming the repair. Commit `9f62360b0` integrated
+the Search move from [#805](https://github.com/DevelopmentFinanceObservatory/apis/pull/805)
+at `c064804b7`. The PR's tests follow the moved modules and keep the same
+assertions. The three missing requests matched a list of 121 places in
+chunks of 50, 50 and 21. A cached variable scope could remove a whole
+list before the Graph client formed its batches. Bypassing the individual
+place cache alone left this second cache active.
+
+The isolated harness now bypasses both references to the scope cache.
+An independent reviewer reproduced similar changes in batch boundaries
+for SDMX facets and entity admission. Commit `eb5a9d2fc` also isolates
+these reads and entity resolution. Production caches are unchanged.
+Reverse-order regressions cover the overlapping inputs. The reviewer
+verified the fixes. All 223 tests in the PR and 72 import contracts
+passed locally. Ruff and ty passed.
+
+The repair preserved all 10,655 inputs in the previous candidate and
+all 645 expected answers. It added 93 Graph responses for the scope
+repair and 109 for the remaining caches. No live model calls ran.
+The corrected batches no longer required the three partial requests.
+
+| Hash seed | Source | Answers matched | Missing inputs | Degraded |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Private directory | 645/645 | 0 | 0 |
+| 987654 | Fresh extraction | 645/645 | 0 | 0 |
+
+Both runs blocked network access and used a clean environment without
+credentials. Both logged an unawaited `asyncio.to_thread` coroutine
+warning also seen before the Search move. Its origin is unconfirmed.
+The verified archive has SHA-256
+`eec7c3e959572de9f264da360bbcdc2d605f85dbcac89deedae5cc56fc573e2a`.
+Keep it private until distribution for CI is approved.
 
 ### Remaining gate
 
