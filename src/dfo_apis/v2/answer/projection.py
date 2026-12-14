@@ -131,12 +131,23 @@ def _route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict 
     return None
 
 
+DECLINED_DETAIL = {
+    "out_of_scope": (
+        "The question asks for no published statistic about a place, a population or a "
+        "financial flow."
+    ),
+    "requires_analysis": "The question asks for an argument and names no data to show.",
+}
+"""The `detail` of a declined answer by its code, where the engine states no sentence."""
+
+
 def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
     reason = wire.get("reason")
+    detail = wire.get("rendered_sentence") or DECLINED_DETAIL.get(reason or "")
     if reason == "requires_analysis":
         nxt = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
-        return {"code": reason, "action": "fix", "next": nxt}
-    return {"code": reason, "action": "stop"}
+        return _compact({"code": reason, "action": "fix", "detail": detail}) | {"next": nxt}
+    return _compact({"code": reason, "action": "stop", "detail": detail})
 
 
 def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
@@ -200,14 +211,20 @@ def _part(
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
     base = edits.public_of(named_dataset(spec)[1]) if base_id else None
-    plan = p.get("sentence_plan") or res.get("sentence_plan")
+    # A no_data part that flagged its elected reading states that reading, and its
+    # refusal states why the reading serves nothing.
+    flagged = status == "no_data" and bool(nd.get("flagged_match"))
+    own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
+    if flagged:
+        own_plan, own_sentence = None, None
+    plan = own_plan or res.get("sentence_plan")
     if plan is None and top_plan:
         plan = [t for t in top_plan if t.get("part_index") in (index, None)]
     out: dict[str, Any] = {"index": index, "status": status}
     _put(out, "question", p.get("variable_text"))
     if status == "definite" and base_id:
         out["dataset"] = dataset_ref(base_id)
-    _put(out, "sentence", p.get("rendered_sentence") or res.get("rendered_sentence"))
+    _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     tokens = _tokens(plan, assumed, p, res)
     if tokens or status == "no_data":
@@ -216,9 +233,14 @@ def _part(
     assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
     assumptions += _expansions(res, base_id, base)
     _put(out, "assumptions", assumptions)
-    _put(out, "departures", [_departure(d, base_id, base) for d in p.get("departures") or []])
-    if status == "definite":
-        _put(out, "coverage", _coverage(res))
+    departures = [_departure(d, base_id, base) for d in p.get("departures") or []]
+    departures += _unbound_departures(nd)
+    departures += _dropped_departures(res)
+    coverage = _coverage(res) if status == "definite" else None
+    if coverage is not None:
+        departures += _window_departure(spec, coverage, departures, base_id, base)
+    _put(out, "departures", departures)
+    _put(out, "coverage", coverage)
     _put(out, "members", _members(res))
     if readings and readings.definite:
         _name_candidates(out, readings, alone=alone)
@@ -344,6 +366,91 @@ def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> 
     )
 
 
+QUALIFIER_DEPARTURES = {"unbound": "measure_not_applied", "no_vocabulary": "measure_not_recognised"}
+"""The departure code of a narrowing term a part left unapplied, by its v1 disposition: a
+term naming a code row or measure value the answer does not carry, and a term naming no
+code at all."""
+
+
+def _unbound_departures(nd: Mapping[str, Any]) -> list[dict]:
+    """A departure per narrowing term a no_data part could not bind (`qualifier_not_bound`):
+    asked in its words, served by nothing."""
+    out = []
+    for q in nd.get("unbound_qualifiers") or []:
+        code = QUALIFIER_DEPARTURES.get(q.get("disposition") or "")
+        if code is None or not q.get("text"):
+            continue
+        slot = q.get("slot")
+        out.append(
+            _compact({"code": code, "about": f"how:{slot}" if slot else None})
+            | {"asked": q["text"]}
+        )
+    return out
+
+
+def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
+    """A departure per scope entry the part left out (`scope_choices.dropped_entries`), coded
+    as v1 codes it: `stated_choice_not_applied` for an option the request's words stated,
+    `carried_choice_not_applied` for one an earlier part carried. `asked` is the option's
+    label and `served` the label of the option the axis holds instead."""
+    scope = res.get("scope_choices") or {}
+    choices = {c.get("axis"): c for c in scope.get("choices") or []}
+    out = []
+    for item in scope.get("dropped_entries") or []:
+        entry = item.get("entry") or {}
+        axis, option_id = entry.get("axis"), entry.get("option_id")
+        if not axis or not option_id:
+            continue
+        choice = choices.get(axis) or {}
+        labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
+        active = choice.get("active")
+        out.append(
+            _compact(
+                {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
+                | {"asked": labels.get(option_id) or option_id}
+                | {"served": (labels.get(active) or active) if active else None}
+            )
+        )
+    return out
+
+
+def _window_departure(
+    spec: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    departures: Sequence[Mapping[str, Any]],
+    base_id: str | None,
+    base: dict | None,
+) -> list[dict]:
+    """`year_unavailable` for a part whose served years differ from a year the request's
+    range states, where the part states no such departure already. An open bound of the
+    range is not a departure."""
+    if any(d.get("code") == "year_unavailable" for d in departures):
+        return []
+    asked = ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
+    if not isinstance(asked, Mapping) or asked.get("kind") != "range":
+        return []
+    start, end = _year(asked.get("start_year")), _year(asked.get("end_year"))
+    served_from, served_to = coverage.get("from"), coverage.get("to")
+    if served_from is None or served_to is None:
+        return []
+    if (start is None or start == served_from) and (end is None or end == served_to):
+        return []
+    return [
+        _compact(
+            {"code": "year_unavailable", "about": "when:"}
+            | {"asked": _span(start, end), "served": _span(served_from, served_to)}
+            | {"edit": _clear(base_id, base, "when:")}
+        )
+    ]
+
+
+def _span(start: int | None, end: int | None) -> str:
+    """Years as v1 departures word them: "2015", "2015 to 2024", "from 2015", "to 2024"."""
+    if start is not None and end is not None:
+        return str(start) if start == end else f"{start} to {end}"
+    return f"from {start}" if start is not None else f"to {end}"
+
+
 def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
     return edits.clearing_edit(base_id, base, ref) if base_id else None
 
@@ -375,11 +482,12 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     dates = sv.get("data_date_range") or {}
     roles = head.get("role_counts") or {}
     held = [
-        f"{h['start_year']}"
-        + (f" to {h['end_year']}" if h["end_year"] != h["start_year"] else "")
-        + f" ({h['kind']})"
+        f"{_span(h['start_year'], h['end_year'])} ({h['kind']}{', served' if h.get('served') else ''})"
         for h in cov.get("held_back") or []
     ]
+    if missing := head.get("missing_year"):
+        span = _span(missing["start_year"], missing["end_year"])
+        held.append(f"{span} (latest year of {missing['series']} series)")
     gaps = (res.get("years_with_data") or {}).get("gaps_known")
     return _compact(
         {
@@ -586,6 +694,27 @@ def _groups(res: Mapping[str, Any]) -> list[dict]:
     return [g for g in groups.values() if isinstance(g, dict)]
 
 
+def _residual_ids(group: str | None) -> dict[str, str]:
+    """The dcid of each residual the published total of `group` counts beside its members,
+    keyed by the label the engine states it under (`EntityGroup.left_out`), from the bound
+    release's code index. Empty when no release is bound or the group has no total."""
+    from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
+
+    try:
+        index = get_index()
+    except ReleaseNotBound:
+        return {}
+    total = index.totals_by_group.get(group) if group else None
+    if total is None:
+        return {}
+    return {
+        row.label or dcid: dcid
+        for dcid in total.residuals
+        if (row := index.parties.get(dcid)) is not None
+    }
+
+
 def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
     """The warnings that name members: a group's members left out or summing to other than
     its published total, a unit per series, and series that sum or splice components."""
@@ -597,11 +726,22 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
         return [{"id": ref, "label": labels.get(ref, ref)} for ref in refs]
 
     out = []
-    for group in _groups(res):
+    for role, group in (res.get("entity_groups") or {}).items():
+        if not isinstance(group, dict):
+            continue
         if left := group.get("left_out"):
-            out.append(_member_warning("members_left_out", nodes(left)))
-        if group.get("sum_differs") and group.get("members"):
-            out.append(_member_warning("group_total_differs", nodes(group["members"])))
+            # `left_out` holds the residuals' labels; their ids come from the code index.
+            ids = _residual_ids(group.get("ref") or group.get("group_id"))
+            residuals = [{"id": ids.get(label, label), "label": label} for label in left]
+            out.append(_member_warning("members_left_out", residuals))
+        # A group read as its members binds them on its role, beside any residuals.
+        members = [
+            e["ref"]
+            for e in res.get("entities") or []
+            if e.get("role") == role and e.get("party_kind") != "residual"
+        ]
+        if group.get("sum_differs") and members:
+            out.append(_member_warning("group_total_differs", nodes(members)))
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
         series = [
@@ -747,8 +887,8 @@ def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: di
 
 def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> dict[str, Any]:
     """A no_data refusal: its alternatives are the readings with data and the edits and new
-    questions that change the reading, its detail states the readings DFO elected, and its
-    `next` names a dataset that serves when one does."""
+    questions that change the reading, its detail and `params.elected_count` state the
+    readings DFO elected, and its `next` names a dataset that serves when one does."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -771,6 +911,8 @@ def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> di
         "action": "fix" if alternatives else "stop",
         "detail": " ".join(sentences),
     }
+    if count is not None:
+        refusal["params"] = {"elected_count": count}
     _put(refusal, "alternatives", alternatives)
     if serving:
         href = f"/v2/datasets/{serving[0]}"

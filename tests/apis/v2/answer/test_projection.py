@@ -17,6 +17,7 @@ from dfo_spec_kit import identity
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
     CatalogueAnswer,
     DeclinedAnswer,
     Resolution,
@@ -26,7 +27,8 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
-from dfo_apis.v2.answer.projection import ALTERNATIVE_CAPS, project
+from dfo_apis.v2.answer.projection import ALTERNATIVE_CAPS, QUALIFIER_DEPARTURES, project
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
@@ -37,6 +39,7 @@ from tests.apis.search.support._harness import build_materialise_double, offline
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
+SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
 _ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
 
 
@@ -103,6 +106,7 @@ OFFLINE_CASES = [
     "dq-ext-040",
     "dq-ext-041",
     "oos-temperature-guatemala-city",
+    "nd-06",
 ]
 
 
@@ -145,6 +149,14 @@ def test_an_out_of_scope_question_is_declined_with_stop() -> None:
     answer = project(response, context=CONTEXT)
     assert (answer["status"], answer["parts"]) == ("declined", [])
     assert answer["refusal"]["action"] == "stop"
+    assert answer["refusal"]["detail"]
+
+
+def test_a_recorded_declined_answer_carries_its_detail() -> None:
+    (response,) = _scenario("answer-declined")
+    refusal = project(response, context=CONTEXT)["refusal"]
+    assert (refusal["code"], refusal["action"]) == ("requires_analysis", "fix")
+    assert refusal["detail"]
 
 
 def test_a_no_data_refusal_states_the_readings_dfo_elected() -> None:
@@ -156,6 +168,37 @@ def test_a_no_data_refusal_states_the_readings_dfo_elected() -> None:
     assert count is not None
     (part,) = project(response, context=CONTEXT)["parts"]
     assert part["refusal"]["detail"].startswith(f"DFO elected {count} reading")
+    assert part["refusal"]["params"] == {"elected_count": count}
+
+
+def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
+    """The part's sentence and tokens are the elected reading's; the refusal says why it
+    serves nothing."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    assert part_v1.status == "no_data"
+    flagged = part_v1.no_data.flagged_match
+    assert flagged is not None
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert part["sentence"] == flagged.resolved.rendered_sentence
+    assert part["sentence"] != part_v1.rendered_sentence
+    assert "measure" in {t["kind"] for t in part["tokens"]}
+    assert part["refusal"]["code"] == "qualifier_not_bound"
+
+
+def test_an_unbound_qualifier_is_a_departure_asked_and_not_served() -> None:
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    unbound = part_v1.no_data.unbound_qualifiers
+    assert unbound
+    (part,) = project(response, context=CONTEXT)["parts"]
+    departures = [d for d in part["departures"] if d["code"] in QUALIFIER_DEPARTURES.values()]
+    assert [(d["code"], d["asked"]) for d in departures] == [
+        (QUALIFIER_DEPARTURES[q.disposition], q.text) for q in unbound
+    ]
+    assert all("served" not in d for d in departures)
 
 
 def test_an_ambiguous_name_offers_each_reading_as_a_new_question() -> None:
@@ -319,6 +362,157 @@ def test_the_preview_is_the_latest_embedded_reading() -> None:
     (part,) = project(_with_resolved(response, observations=observations), context=CONTEXT)["parts"]
     assert part["preview"]["period"] == "2022"
     assert part["preview"]["value"] == 2.5
+
+
+def _scenario(name: str) -> list[ResolveResponse]:
+    """The resolve responses a recorded client scenario holds, in exchange order."""
+    document = json.loads((SCENARIO_DIR / f"{name}.json").read_text())
+    out = []
+    for exchange in document["exchanges"]:
+        body = (exchange.get("response") or {}).get("json") or {}
+        if body.get("kind") in ("resolution", "declined", "catalogue"):
+            out.append(RESOLVE_RESPONSE_ADAPTER.validate_python(body))
+    return out
+
+
+def test_a_dropped_scope_entry_is_a_departure_asked_and_not_served() -> None:
+    (response,) = _scenario("answer-folded-parts-unnamed")
+    assert isinstance(response, Resolution)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    checked = 0
+    for part_v1, part in zip(response.parts, answer["parts"], strict=True):
+        scope = part_v1.spec.resolved.scope_choices if part_v1.status == "definite" else None
+        for dropped in scope.dropped_entries if scope else []:
+            (choice,) = [c for c in scope.choices if c.axis == dropped.entry.axis]
+            labels = {o.option_id: o.label for o in choice.options}
+            departure = {
+                "code": dropped.code,
+                "about": f"{dropped.entry.axis}:",
+                "asked": labels.get(dropped.entry.option_id, dropped.entry.option_id),
+                "served": labels[choice.active],
+            }
+            assert departure in part["departures"]
+            checked += 1
+    assert checked == 2
+
+
+def _range_parts() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """Every definite part of the panel and the offline cases whose request states a
+    range of years: its case, its requested window and its v2 part."""
+    responses = [*PANEL, *((c, _offline(c)) for c in OFFLINE_CASES)]
+    out = []
+    for case, response in responses:
+        if not isinstance(response, Resolution):
+            continue
+        answer = project(response, context=CONTEXT)
+        for part_v1, part in zip(response.parts, answer["parts"], strict=True):
+            if part_v1.status != "definite":
+                continue
+            identity = part_v1.spec.definition.model_dump(mode="json")["identity"]
+            window = identity.get("requested_window") or {}
+            if window.get("kind") == "range":
+                out.append((case, window, part))
+    return out
+
+
+def test_a_window_departure_exists_exactly_where_the_served_years_differ() -> None:
+    """A part states `year_unavailable` exactly when a year its request's range states is
+    not a year it serves; an open bound states nothing."""
+    parts = _range_parts()
+    assert len(parts) >= 30
+    for case, window, part in parts:
+        coverage = part.get("coverage") or {}
+        if coverage.get("from") is None or coverage.get("to") is None:
+            continue
+        start, end = window.get("start_year"), window.get("end_year")
+        differs = (start is not None and start != coverage["from"]) or (
+            end is not None and end != coverage["to"]
+        )
+        departed = any(d["code"] == "year_unavailable" for d in part.get("departures") or [])
+        assert departed == differs, case
+
+
+def test_a_window_departure_is_added_where_the_engine_states_none() -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    resolved.pop("download", None)
+    resolved["coverage"]["window"] = {"start_year": 2015, "end_year": 2020}
+    identity = wire["parts"][0]["spec"]["definition"]["identity"]
+    identity["requested_window"] = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    (departure,) = [d for d in answer["parts"][0]["departures"] if d["code"] == "year_unavailable"]
+    assert (departure["about"], departure["asked"], departure["served"]) == (
+        "when:",
+        "2010 to 2020",
+        "2015 to 2020",
+    )
+    assert schema_errors(answer) == []
+
+
+def test_held_back_runs_and_missing_latest_years_are_listed_in_coverage() -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    run = {
+        "source": "provenance/OECDCreditorReportingSystem",
+        "source_name": None,
+        "reported_share": None,
+        "start_year": 2025,
+    }
+    resolved["coverage"]["held_back"] = [
+        run | {"kind": "partial", "served": False, "end_year": 2025},
+        run | {"kind": "projected", "served": True, "end_year": 2027},
+    ]
+    if resolved.get("headline"):
+        resolved["headline"]["missing_year"] = {"series": 3, "start_year": 1992, "end_year": 2023}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    held = answer["parts"][0]["coverage"]["held_back"]
+    assert held[:2] == ["2025 (partial)", "2025 to 2027 (projected, served)"]
+    if resolved.get("headline"):
+        assert held[2] == "1992 to 2023 (latest year of 3 series)"
+    assert schema_errors(answer) == []
+
+
+def test_members_left_out_name_each_residual_by_its_id_and_label() -> None:
+    index = get_index()
+    group, total = next(
+        (group, total) for group, total in index.totals_by_group.items() if total.residuals
+    )
+    rows = [index.parties[dcid] for dcid in total.residuals if dcid in index.parties]
+    _, response = _definite_wire()
+    edited = _with_resolved(
+        response,
+        entity_groups={
+            "destination": {
+                "label": "the group",
+                "ref": group,
+                "left_out": [row.label or row.dcid for row in rows],
+            }
+        },
+    )
+    answer = project(edited, context=CONTEXT)
+    (warning,) = [w for w in answer["parts"][0]["warnings"] if w["code"] == "members_left_out"]
+    assert warning["params"]["members"] == [
+        {"id": row.dcid, "label": row.label or row.dcid} for row in rows
+    ]
+    assert schema_errors(answer) == []
+
+
+def test_a_group_whose_total_differs_names_the_members_its_role_binds() -> None:
+    _, response = _definite_wire()
+    entities = response.parts[0].spec.resolved.entities
+    assert entities
+    role = entities[0].role
+    group = {"label": "the group", "sum_differs": True}
+    edited = _with_resolved(response, entity_groups={role: group})
+    answer = project(edited, context=CONTEXT)
+    (warning,) = [w for w in answer["parts"][0]["warnings"] if w["code"] == "group_total_differs"]
+    assert warning["params"]["members"] == [
+        {"id": e.ref, "label": e.label or e.ref} for e in entities if e.role == role
+    ]
+    assert schema_errors(answer) == []
 
 
 def test_the_route_mode_follows_the_thresholds() -> None:

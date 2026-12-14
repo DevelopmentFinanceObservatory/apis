@@ -122,7 +122,7 @@
   "x-note": "The contract design says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess."
  },
  "x-warning-codes": {
-  "description": "Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them.",
+  "description": "Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.",
   "not_refreshed": {
    "severity": "warn"
   },
@@ -166,17 +166,19 @@
   },
   "sums_components": {
    "severity": "info",
-   "params": [
+   "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series sums."
+   "x-members": "The components the served series sums",
+   "where the answer lists them.": null
   },
   "splices_components": {
    "severity": "info",
-   "params": [
+   "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series splices end to end."
+   "x-members": "The components the served series splices end to end",
+   "where the answer lists them.": null
   }
  },
  "x-assumption-codes": {
@@ -3789,6 +3791,9 @@
         "code": "population_empty",
         "action": "fix",
         "detail": "DFO elected 3 readings and none has data at Kenya. No other dataset serves this.",
+        "params": {
+         "elected_count": 3
+        },
         "alternatives": [
          {
           "relation": "nearest",
@@ -3951,6 +3956,10 @@
      "cause": {
       "type": "string",
       "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable."
+     },
+     "params": {
+      "type": "object",
+      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code fills it yet."
      },
      "pointer": {
       "type": "string"
@@ -4409,7 +4418,7 @@
      },
      "refusal": {
       "$ref": "#/components/schemas/Refusal",
-      "description": "The refusal of a no_data part states in its detail the count of readings DFO elected, and its alternatives give the edits that change that reading."
+      "description": "The refusal of a no_data part states the count of readings DFO elected in params.elected_count and in its detail, and its alternatives give the edits that change that reading."
      },
      "warnings": {
       "type": "array",
@@ -4491,7 +4500,7 @@
      },
      "refusal": {
       "$ref": "#/components/schemas/Refusal",
-      "description": "The refusal of a no_data part states in its detail the count of readings DFO elected, and its alternatives give the edits that change that reading."
+      "description": "The refusal of a no_data part states the count of readings DFO elected in params.elected_count and in its detail, and its alternatives give the edits that change that reading."
      },
      "warnings": {
       "type": "array",
@@ -4838,7 +4847,7 @@
        "type": "string"
       },
       "x-provisional": true,
-      "x-note": "Item form taken from one example, \"2024 (projected)\"."
+      "x-note": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with."
      },
      "gaps_known": {
       "type": "boolean"
@@ -4916,6 +4925,17 @@
       "type": "string",
       "description": "A no_data refusal states the count of readings DFO elected, such as \"DFO elected 3 readings and none has data at Kenya.\" It ends \"No other dataset serves this.\" when no dataset can serve the request."
      },
+     "params": {
+      "type": "object",
+      "description": "The values the refusal names, for code. A no_data refusal carries elected_count where DFO counted the readings it elected; detail states the same count in words.",
+      "properties": {
+       "elected_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "The readings DFO elected for a no_data part."
+       }
+      }
+     },
      "pointer": {
       "type": "string"
      },
@@ -4970,9 +4990,7 @@
          "enum": [
           "members_left_out",
           "group_total_differs",
-          "unit_per_series",
-          "sums_components",
-          "splices_components"
+          "unit_per_series"
          ]
         }
        },
@@ -4991,6 +5009,39 @@
          "required": [
           "members"
          ],
+         "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "sums_components",
+          "splices_components"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "The components are named where the answer lists them. An answer that states only that the series sums or splices components carries no params.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "additionalProperties": false,
          "properties": {
           "members": {
            "type": "array",

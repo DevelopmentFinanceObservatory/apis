@@ -235,6 +235,14 @@
     "href": "/v2/datasets/spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
     "id": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2"
    },
+   "departures": [
+    {
+     "about": "sector:",
+     "asked": "sector:110",
+     "code": "stated_choice_not_applied",
+     "served": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+    }
+   ],
    "index": 0,
    "members": {
     "count": 123,
@@ -614,6 +622,14 @@
     "href": "/v2/datasets/spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
     "id": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2"
    },
+   "departures": [
+    {
+     "about": "sector:",
+     "asked": "sector:110",
+     "code": "stated_choice_not_applied",
+     "served": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+    }
+   ],
    "index": 1,
    "members": {
     "count": 123,

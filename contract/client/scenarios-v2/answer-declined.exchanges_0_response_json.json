@@ -5,6 +5,7 @@
  "refusal": {
   "action": "fix",
   "code": "requires_analysis",
+  "detail": "The question asks for an argument and names no data to show.",
   "next": [
    {
     "href": "/v2/datasets",
