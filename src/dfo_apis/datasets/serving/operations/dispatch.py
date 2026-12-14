@@ -31,12 +31,14 @@ join run on the job they found. A `running` job whose lease lapsed, inline or wo
 (`LiveJobStore.settle_lapsed`) and, unless that fails it, moves to a new submission whose task
 goes to the worker queue. A `queued` job whose create was lost, or that has waited
 `QUEUED_REDISPATCH_AFTER` since its dispatch without a claim, is claimed for one caller
-(`LiveJobStore.claim_dispatch_retry`) and dispatched again.
+(`LiveJobStore.claim_dispatch_retry`) and dispatched again. The `recover` maintenance task runs the
+same recovery over every v2 job due one (`recover_jobs`), so a job nobody reads is recovered too.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from dfo_apis.datasets.serving.operations.jobs import QUEUED_REDISPATCH_AFTER, Job, LiveJobStore
@@ -235,11 +237,49 @@ def dispatch_job_if_due(
     return marked if marked is not None else job
 
 
+# The most jobs one `recover_jobs` run recovers.
+RECOVER_JOBS_BATCH = 100
+
+
+@dataclass(frozen=True)
+class RecoveredJobs:
+    """What a `recover_jobs` run did: jobs dispatched again, jobs the settle of a lapsed lease
+    failed (`LiveJobStore.settle_lapsed`), and jobs whose task create failed, left queued for the
+    next run."""
+
+    dispatched: int
+    failed: int
+    undispatched: int
+
+
+def recover_jobs(
+    *, job_store: LiveJobStore, task_client: TaskClient, limit: int = RECOVER_JOBS_BATCH
+) -> RecoveredJobs:
+    """Recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`) through
+    `claim_and_dispatch_job`, as a job read would. A job another caller recovered first counts in
+    none of the totals."""
+    dispatched = failed = undispatched = 0
+    for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
+        recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
+        if recovered is job:
+            continue
+        if recovered.state == "failed":
+            failed += 1
+        elif recovered.dispatched_at is not None:
+            dispatched += 1
+        else:
+            undispatched += 1
+    return RecoveredJobs(dispatched=dispatched, failed=failed, undispatched=undispatched)
+
+
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
+    "RECOVER_JOBS_BATCH",
+    "RecoveredJobs",
     "claim_and_dispatch",
     "claim_and_dispatch_job",
     "dispatch_if_due",
     "dispatch_job_if_due",
+    "recover_jobs",
     "retry_claimable",
 ]

@@ -11,7 +11,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
+from dfo_apis.datasets.serving.operations.dispatch import (
+    RecoveredJobs,
+    claim_and_dispatch_job,
+    recover_jobs,
+)
 from dfo_apis.datasets.serving.operations.jobs import (
     BUILD_INTERRUPTED,
     INTERNAL_ERROR,
@@ -249,6 +253,39 @@ def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
     recovered = _recover(job, jobs=jobs, tasks=tasks)
     assert tasks.enqueued == [(job.id, 0)]
     assert recovered.dispatched_at == clock.at
+
+
+def test_recover_redispatches_lapsed_and_lost_jobs_and_leaves_v1_operations(store, jobs, clock):
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
+    )
+    v1 = operations.create_or_get(
+        request_identity={"subject_id": "spec_x"},
+        options={},
+        coverage_stamp="cov",
+        origin_catalogue_build_id="b",
+        estimate=_ESTIMATE,
+    )
+    assert operations.claim(
+        v1.id, submission_count=0, lease_seconds=LEASE_SECONDS, final_delivery=False
+    )
+    running, _ = _create(jobs, inline=True)
+    lost, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "1" * 32))
+    fresh_tasks = FakeTaskClient()
+    assert recover_jobs(job_store=jobs, task_client=fresh_tasks) == RecoveredJobs(0, 0, 0)
+    assert fresh_tasks.enqueued == []
+
+    _lapse(clock, running)
+    clock.advance(LEASE_SECONDS)
+    v1_before = operations.get(v1.id)
+    tasks = FakeTaskClient()
+    recovered = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert recovered == RecoveredJobs(dispatched=2, failed=0, undispatched=0)
+    assert sorted(tasks.enqueued) == sorted([(running.id, 1), (lost.id, 0)])
+    assert operations.get(v1.id) == v1_before
+    # Both jobs are dispatched, so a second run finds nothing to recover.
+    assert recover_jobs(job_store=jobs, task_client=tasks) == RecoveredJobs(0, 0, 0)
 
 
 def _run_attempt(jobs: LiveJobStore, clock: _Clock, job: Job, *, memory: float) -> Job:

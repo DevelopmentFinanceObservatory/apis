@@ -30,9 +30,14 @@ Search memo rows across versions. Only the count is logged. The daily
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
-run. A version whose working object has gone ends its `hold` rows. It writes one
-`datasets_keeps_recovered` line with the finished, expired and failed counts, and exits 1 when
-a keep failed again. No Cloud Scheduler job runs it.
+run. A version whose working object has gone ends its `hold` rows. It then recovers up to
+`dispatch.RECOVER_JOBS_BATCH` v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled
+and dispatched again to the worker queue, and a queued job whose task create was lost or that was
+never claimed is dispatched again. v1 operations are left alone. It reads the worker queue from
+`DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
+`datasets_recovered` line with the finished, expired and failed keeps and the dispatched, failed
+and undispatched jobs, and exits 1 when a keep failed again or a job's task create failed. No
+Cloud Scheduler job runs it.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or

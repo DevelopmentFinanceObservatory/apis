@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from typing import cast
 
 from pydantic import Field, ValidationError
@@ -9,14 +10,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
-from dfo_apis.datasets.runtime.config import DEFAULT_OPERATION_DEADLINE_SECONDS
+from dfo_apis.datasets.runtime.config import (
+    DEFAULT_OPERATION_DEADLINE_SECONDS,
+    DatasetsConfigError,
+)
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
+from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
     delete_terminal_operations,
     fail_abandoned_operations,
     utc_now,
+)
+from dfo_apis.datasets.serving.operations.task_client import (
+    TaskClient,
+    TaskClientSettings,
+    build_live_task_client,
 )
 from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
@@ -106,24 +117,53 @@ def sweep_copy_claims_command() -> int:
     return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
 
 
-def run_recover(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+def run_recover(
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    task_client: TaskClient,
+    job_store: LiveJobStore | None = None,
+) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), emit the counts and return how many failed again."""
+    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
+    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line and return how
+    many keeps failed again plus how many jobs were left undispatched. v1 operations are left
+    to the reads that poll them and to `age-operations`."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
     )
+    jobs = recover_jobs(
+        job_store=job_store if job_store is not None else LiveJobStore(store=store),
+        task_client=task_client,
+    )
     emit(
-        "datasets_keeps_recovered",
+        "datasets_recovered",
         finished_keeps=recovered.finished,
         expired_keeps=recovered.expired,
         failed_keeps=recovered.failed,
+        dispatched_jobs=jobs.dispatched,
+        failed_jobs=jobs.failed,
+        undispatched_jobs=jobs.undispatched,
     )
-    return recovered.failed
+    return recovered.failed + jobs.undispatched
 
 
 def recover_command() -> int:
-    return run_over_artifacts("recover", run_recover)
+    try:
+        settings = TaskClientSettings.from_env()
+    except DatasetsConfigError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="recover", error=str(exc))
+        return 1
+    task_client = build_live_task_client(
+        queue=settings.tasks_queue,
+        worker_url=settings.worker_url,
+        worker_invoker_service_account=settings.worker_invoker_service_account,
+    )
+    try:
+        return run_over_artifacts("recover", partial(run_recover, task_client=task_client))
+    finally:
+        task_client.close()
 
 
 def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
