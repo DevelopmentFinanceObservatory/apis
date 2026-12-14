@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
     RecoveredJobs,
     claim_and_dispatch_job,
@@ -284,6 +285,8 @@ def test_recover_redispatches_lapsed_and_lost_jobs_and_leaves_v1_operations(stor
     assert recovered == RecoveredJobs(dispatched=2, failed=0, undispatched=0)
     assert sorted(tasks.enqueued) == sorted([(running.id, 1), (lost.id, 0)])
     assert operations.get(v1.id) == v1_before
+    # v1's reads see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
+    assert operations.get(running.id) is None
     # Both jobs are dispatched, so a second run finds nothing to recover.
     assert recover_jobs(job_store=jobs, task_client=tasks) == RecoveredJobs(0, 0, 0)
 
@@ -444,3 +447,25 @@ def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
     abandoned = jobs.get(job.id)
     assert abandoned is not None
     assert (abandoned.status, abandoned.problem) == ("failed", INTERNAL_ERROR)
+
+
+def test_only_foreground_v2_jobs_make_the_move_facts_sweep_yield(store, jobs, clock):
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
+    )
+
+    def waiting() -> bool:
+        return operations.foreground_waiting(background_markers=BACKGROUND_MARKERS)
+
+    jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+        priority="background",
+    )
+    assert waiting() is False
+    _create(jobs, inline=False, mode=rebuild_mode("cv_" + "1" * 32))
+    assert waiting() is True

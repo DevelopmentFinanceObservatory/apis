@@ -19,8 +19,9 @@ progress write sets `lease_seconds` to the whole seconds since `claimed_at` plus
 `JOB_LEASE_SECONDS`, so the lease ends `JOB_LEASE_SECONDS` after the last progress write. Every
 v2 claim stores `final_delivery` FALSE. v1's lease, abandonment and backlog rules in
 `operations.store` therefore read a v2 row with no edit: its renewed lease is live, and a lapsed
-one is abandoned by a v1 poll or `fail_abandoned_operations` only once the operation deadline
-has passed, which leaves the lapse to `settle_lapsed` first.
+one is abandoned by `fail_abandoned_operations` only once the operation deadline has passed,
+which leaves the lapse to `settle_lapsed` first. v1's reads by id (`LiveOperationStore.get`)
+see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
 
 A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lapsed attempt in
 `oom_attempts` when its last progress write recorded a `memory_fraction` above
@@ -34,7 +35,8 @@ included, is a live row in the counts v1 takes. An inline insert is not refused 
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them.
+by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+`foreground` priority.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.

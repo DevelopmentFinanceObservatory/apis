@@ -246,8 +246,12 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
     assert withdrawal is not None
     assert (withdrawal.withdrawn_by, withdrawal.replaced_by) == ("ops", _cv(2))
     if _RUNTIME:
-        with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
-            tx.execute("DELETE FROM datasets.withdrawal")
+        for statement in (
+            "DELETE FROM datasets.withdrawal",
+            "UPDATE datasets.withdrawal SET reason = 'edited'",
+        ):
+            with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+                tx.execute(statement)
 
 
 def test_version_sources_and_id_map(store):
