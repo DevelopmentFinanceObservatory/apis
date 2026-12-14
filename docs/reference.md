@@ -137,12 +137,15 @@ Configuration variables load from environment variables or `.env` at boot.
 
 ### Surface mount toggles
 
-| Variable                   | Default | Purpose                                               |
-| :------------------------- | :------ | :---------------------------------------------------- |
-| `DFO_DATASETS_SURFACE`     | `""`    | Mounts `/api/datasets` when set to `true` or `1`.     |
-| `DFO_GRAPH_SURFACE`        | `""`    | Mounts `/api/graph` when set to `true` or `1`.        |
-| `DFO_PRESENTATION_SURFACE` | `""`    | Mounts `/api/presentation` when set to `true` or `1`. |
-| `DFO_SKILLS_SURFACE`       | `""`    | Mounts `/api/skills` when set to `true` or `1`.       |
+| Variable                   | Default | Purpose                                                                                                |
+| :------------------------- | :------ | :----------------------------------------------------------------------------------------------------- |
+| `DFO_DATASETS_SURFACE`     | `""`    | Mounts `/api/datasets` when set to `true` or `1`.                                                      |
+| `DFO_GRAPH_SURFACE`        | `""`    | Mounts `/api/graph` when set to `true` or `1`.                                                         |
+| `DFO_PRESENTATION_SURFACE` | `""`    | Mounts `/api/presentation` when set to `true` or `1`.                                                  |
+| `DFO_SKILLS_SURFACE`       | `""`    | Mounts `/api/skills` when set to `true` or `1`.                                                        |
+| `DFO_V2_MOUNT_SERVICE`     | `""`    | Mounts `/v2` routes 1 and 2, the service document and the OpenAPI document, when set to `true` or `1`. |
+| `DFO_V2_MOUNT_DATASETS`    | `""`    | Mounts the `/v2` datasets and versions route group when set to `true` or `1`.                          |
+| `DFO_V2_MOUNT_JOBS`        | `""`    | Mounts the `/v2` jobs route group when set to `true` or `1`.                                           |
 
 ### Datasets API and persistence
 

@@ -2,6 +2,8 @@
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
+`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS` and `DFO_V2_MOUNT_JOBS` each mount one `/v2`
+route group (`dfo_apis.v2`). With all three off, `/v2` is not served.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
 `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
@@ -69,6 +71,9 @@ class _SurfaceFlags(BaseSettings):
     warm_cold_fallback: bool = False
     warm_before_ready: bool = False
     startup_timings: bool = False
+    v2_mount_service: bool = False
+    v2_mount_datasets: bool = False
+    v2_mount_jobs: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -80,6 +85,9 @@ class _SurfaceFlags(BaseSettings):
         "warm_cold_fallback",
         "warm_before_ready",
         "startup_timings",
+        "v2_mount_service",
+        "v2_mount_datasets",
+        "v2_mount_jobs",
         mode="before",
     )
     @classmethod
@@ -205,6 +213,20 @@ _GATED_SURFACES: tuple[_GatedSurface, ...] = (
 )
 
 
+_V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
+    ("v2_mount_service", "service"),
+    ("v2_mount_datasets", "datasets"),
+    ("v2_mount_jobs", "jobs"),
+)
+
+
+def v2_route_groups() -> tuple[str, ...]:
+    """The `/v2` route groups (`dfo_apis.v2.mount.RouteGroup` values) whose mount settings are
+    on, in mount order."""
+    flags = _SurfaceFlags()
+    return tuple(group for flag, group in _V2_GROUP_FLAGS if getattr(flags, flag))
+
+
 def all_surfaces() -> list[Surface]:
     """Build every surface for platform conformance tests, regardless of deployment flags."""
     # One process-wide RateTableCache, shared by Search and the Datasets
@@ -318,6 +340,10 @@ def create_app() -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        if groups := v2_route_groups():
+            from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
+
+            mount_v2(app, build_v2_app([RouteGroup(group) for group in groups]))
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(
