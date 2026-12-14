@@ -68,7 +68,7 @@ The quickstart is a page in the repository whose requests run in CI against the 
 
 **A developer, first ten minutes.** `GET /v2` returns the current release, counts, example questions, the formats, the part caps and the limits per tier. Reading does not need a token. Every `href` and `Location` is a path from the origin. Resolve it against `https://api.developmentfinance.org`, because a base URL that ends in `/v2` doubles the prefix.
 
-First, ask the question. The answer names the dataset in `parts[0].dataset.id`.
+First, ask the question. Use the returned `parts[0].dataset.id` in the version request. The example id below belongs to the quickstart fixture. When using the mock, add the world prefix only to the initial request and other paths you construct yourself. Resolve returned links from the origin because they already include the prefix.
 
 ```http
 POST /v2/search/resolve
@@ -81,19 +81,19 @@ Cache-Control: no-store
 {"release":"rel-20261212-004","question":"ODA from Germany to Kenya in 2022","status":"definite",
  "sentence":"Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
  "parts":[{"index":0,"status":"definite",
-   "dataset":{"id":"spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312","href":"/v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312"},
+   "dataset":{"id":"spec_5b0eb34175d95a52039ced27f24de73c","href":"/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"},
    "sentence":"Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
    "assumptions":[{"code":"unit_default","about":"unit","value":"current US dollars",
-                   "edit":{"base":"spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312","set":{"unit":{"currency":"EUR","prices":"current"}}}}],
+                   "edit":{"base":"spec_5b0eb34175d95a52039ced27f24de73c","set":{"unit":{"currency":"EUR","prices":"current"}}}}],
    "coverage":{"places":1,"from":2022,"to":2022,"series":1,"rows":1}}],
  "guides":["dfo","oecd-dac"],
- "next":[{"tool":"get_data","method":"POST","href":"/v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312/versions"}]}
+ "next":[{"tool":"get_data","method":"POST","href":"/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"}]}
 ```
 
 Then ask for the dataset's latest version. The version request sends the body `{}` with `Content-Type: application/json` (rule 7), and has three outcomes.
 
 ```http
-POST /v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312/versions
+POST /v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions
 Content-Type: application/json
 Prefer: wait=25
 {}
@@ -127,7 +127,7 @@ HTTP/1.1 200 OK
 With `format=csv` on the version request, the `200` and `201` outcomes answer `303 See Other` to the data link. The data link answers `302` to a storage URL signed for 5 minutes, so `curl -L -H 'Content-Type: application/json' -d '{}'` on the version request saves the file:
 
 ```text
-curl -L -H 'Content-Type: application/json' -d '{}' 'https://api.developmentfinance.org/v2/datasets/spec_5b0e2c9a7f3d41c2a6e81b77d0c9f312/versions?format=csv'
+curl -L -H 'Content-Type: application/json' -d '{}' 'https://api.developmentfinance.org/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions?format=csv'
 
 period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source
 2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a
