@@ -1,4 +1,4 @@
-"""Bench the integer-code groupby fold (`materialise.groupby_codes.collapse_codes`) on frames of
+"""Bench the integer-code groupby fold (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) on frames of
 118,000, 1,000,000 and 2,000,000 rows with distinct real values.
 
 Shapes, each a CRS-like family of 40 StatVars, one per purpose, summed over time
@@ -43,9 +43,15 @@ from pathlib import Path
 import pyarrow as pa
 from dfo_frame_grammar import canonical_frame_schema, derive_columns, unit_cell_array
 
-from materialise import groupby_codes
-from materialise.groupby_codes import collapse_codes
-from materialise.reshape import DecodePlan, ExpectedPopulation, RollupNotSummableError
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.output.groupby_codes import collapse_codes
+from dfo_data_tools.materialise.output.pivot import (
+    DecodePlan,
+)
+from dfo_data_tools.materialise.output.reshape import (
+    ExpectedPopulation,
+    RollupNotSummableError,
+)
 
 _ROLES = ("financingProvider", "financingRecipient")
 _PURPOSES, _RECIPIENTS, _PROVIDERS, _YEARS = 40, 150, 30, 20
@@ -123,9 +129,9 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
     # frame's, and the peak after it is the frame's and the fold's.
     baseline = _peak_rss_bytes()
     held: dict[str, int] = {}
-    finish = groupby_codes._Encoder.finish
+    finish = groupby_codes.Encoder.finish
 
-    def measured_finish(encoder: groupby_codes._Encoder) -> groupby_codes._Codes:
+    def measured_finish(encoder: groupby_codes.Encoder) -> groupby_codes.Codes:
         codes = finish(encoder)
         state = codes.rows
         arrays = [state.origin, state.stat_var, state.value, *state.grain, *state.facets]
@@ -136,7 +142,7 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
         held["fold_state_bytes"] = sum(array.nbytes for array in distinct.values())
         return codes
 
-    groupby_codes._Encoder.finish = measured_finish
+    groupby_codes.Encoder.finish = measured_finish
     started = time.perf_counter()
     outcome = "passes"
     collapse = None

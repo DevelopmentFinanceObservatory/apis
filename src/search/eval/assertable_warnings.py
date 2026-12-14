@@ -13,9 +13,9 @@ from typing import get_args
 
 from dfo_spec_kit.registry import load_registry
 
+from dfo_apis.search.models.terms.vocab import EntryPath
 from search.engine.codes import WARNING_CODES
 from search.eval.cases import Case
-from search.models import EntryPath
 
 CASE_DOORS: frozenset[str] = frozenset(get_args(EntryPath))
 """The doors a case may name, the request's own input kinds."""
@@ -112,7 +112,7 @@ def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
     names for each active code, unioned across every such mapping. `None` means
     at least one matching mapping named no `doors`, which the
     registry format treats as applying to every door (the same convention
-    `tests/platform/test_registry_binding.py`'s `_registered_resolve_warning_doors`
+    `tests/apis/app/surfaces/test_registry_binding.py`'s `_registered_resolve_warning_doors`
     reads).
     """
     doors_by_code: dict[str, set[str] | None] = {}

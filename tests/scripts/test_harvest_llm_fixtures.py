@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+import dfo_apis.search.reading.model_reads.extract as extract_module
 import scripts.harvest_llm_fixtures as m
-import search.engine.extract as extract_module
-from search.engine.bind import _UniversalBindOutput, bind_schema
-from search.engine.extract import Extraction
-from search.engine.quantity_read import QuantityOutput
-from search.engine.stated_words_read import StatedWordsOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput, bind_schema
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from tests._harvest_outcome_plugin import (
     OUTCOME_PATH_ENV,
     SCHEMA_VERSION,
@@ -1051,7 +1051,7 @@ def test_importing_the_script_leaves_the_graph_base_absent():
     code = (
         "import os, sys\n"
         "os.environ['SEARCH_GRAPH_BASE'] = 'https://graph.offline.invalid'\n"
-        "import search.engine.config\n"
+        "import dfo_apis.search.runtime.config\n"
         "del os.environ['SEARCH_GRAPH_BASE']\n"
         "sys.path.insert(0, os.getcwd())\n"
         "import scripts.harvest_llm_fixtures\n"
@@ -1290,7 +1290,7 @@ def test_main_skips_pruning_when_pytest_args_narrows_collection(tmp_path, monkey
         def __init__(self) -> None:
             pass
 
-    monkeypatch.setattr("search.engine.clients.llm.LLM", _FakeLLM)
+    monkeypatch.setattr("dfo_apis.search.runtime.clients.llm.LLM", _FakeLLM)
 
     result = m.HarvestResult(
         bank=bank,

@@ -1,7 +1,7 @@
 """A part's source scope as the region pipeline reads it.
 
 A part's source mentions compile into a `SourceScope` before the pipeline runs
-(`search.engine.source_scope`). This module has what the pipeline reads from it. That is
+(`dfo_apis.search.scope.sources`). This module has what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
 `idle_exclusion_warnings`, lifted where the mention withheld a composite the part was offered,
@@ -22,33 +22,52 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.composites import provenance_datasets
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import WholeMarker
-from dfo_platform.roles import RoleNoun, role_key_axis, role_wording
-from materialise.roles import RoleAxis, roles_by_axis
-from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
-from search.engine.clients.graph import DetectedSV, EngineGraphClient
-from search.engine.departures import (
+from dfo_apis.search.binding.source_code import PartCode, SeriesCodeMembers
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_election import shape_listed_rows
+from dfo_apis.search.families.values.measure_families import shape_datasets
+from dfo_apis.search.models.doors.request import (
+    SourceMention,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ORGANISATION_READ_AS_PARTY,
+    ORGANISATION_READ_AS_SOURCE,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.spec.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+)
+from dfo_apis.search.render.facts.departure_fact import PartyReason
+from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.retrieval.clients.graph import DetectedSV, EngineGraphClient
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected, detect_measure
+from dfo_apis.search.retrieval.graph_reads.topics import is_topic_candidate
+from dfo_apis.search.retrieval.units.departures import (
     organisation_read_as_party,
     organisation_read_as_source,
     served_datasets,
     warning_key,
 )
-from search.engine.interpret import Detected, detect_measure
-from search.engine.region.codes import (
-    ORGANISATION_READ_AS_PARTY,
-    ORGANISATION_READ_AS_SOURCE,
-    QUERY_QUALIFIER_DROPPED,
-)
-from search.engine.region.flow_governance import governs
-from search.engine.region.result import with_departure_facts
-from search.engine.retrieval.bound_values import shape_datasets, shape_listed_rows
-from search.engine.retrieval.topics import is_topic_candidate
-from search.engine.shape import ShapeDraft
-from search.engine.source_code import PartCode, SeriesCodeMembers
-from search.engine.source_scope import (
+from dfo_apis.search.scope.sources import (
     NamedSource,
     SourceCollection,
     SourceRefusal,
@@ -57,23 +76,21 @@ from search.engine.source_scope import (
     read_provenances,
     source_label,
 )
-from search.heading.departure_fact import PartyReason
-from search.models import (
-    AskedExclusion,
-    GraphRef,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    PartScope,
-    ResolvedQualifier,
-    SourceMention,
-    Spec,
-    Warning,
-)
-from search.render.heading import heading_for
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import WholeMarker
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleNoun, role_key_axis, role_wording
+from search.engine.region.flow_governance import governs
+from search.engine.region.result import with_departure_facts
 
 if TYPE_CHECKING:
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from search.engine.region.result import RegionResult
-    from search.heading.departure_fact import DepartureFact
 
 
 def source_record(ref: str) -> ResolvedQualifier:
@@ -268,7 +285,7 @@ def organisation_exclusion_warning(
 
 
 def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
-    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
+    """The noun of each of `axes` in `spec`'s flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`),
     as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
     wording = role_wording(heading_for(spec).heading.family)
     return tuple(wording.noun(axis) for axis in axes)
@@ -305,7 +322,7 @@ def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
     source (`facets.provenance`, `spec_build.with_served_provenance`) and its dataset
     (`CodeIndex.dataset_of`), so a member's pin serves the dataset a mention expands to, and
     for a declared composite its component datasets too
-    (`code_index.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
+    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
     when one binds none, so what served it is unknown."""
     bound: set[str] = set()
     for spec in specs:
@@ -387,7 +404,7 @@ def allows_un_system(scope: SourceScope | None) -> bool:
 class ContestedOrganisation:
     """An organisation a part's query identifies that it may read as its source or as a party to
     the flow (`source_scan.SourceHit.contested`): its words, the dcids the entity pack names
-    it (`entity_resolution.pack.organisations_named`), whether the extraction states its role
+    it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction states its role
     in the part, with a cue the query includes (`role_stated`, `raw_text._role_stated`), the
     position of its mention among the part's source mentions in the reading with it as the
     source (`mention`, from `source_scan.SourceScan.hit_mentions`, `None` where the part's

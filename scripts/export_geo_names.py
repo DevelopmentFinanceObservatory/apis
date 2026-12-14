@@ -1,7 +1,7 @@
 """Regenerate `geo_names.json`, the names Search reads a bound party by in a variable phrase.
 
 Each country, region and group in resolvekit's bundled geo modules
-(`entity_resolution.shared.GEO_MODULE_IDS`) is read offline: every `geo.country`, every
+(`dfo_data_tools.indexes.entity_resolution.shared.GEO_MODULE_IDS`) is read offline: every `geo.country`, every
 continent and subregion (`membership.REGION_CLASSES`) but the World, the membership policy's
 root, and every group `known_groups()` names. Each entity keeps the names its resolver record
 reports as canonical (`resolver.entity(entity_id)`: its canonical name and each name of kind
@@ -29,15 +29,15 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from entity_resolution import pack
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.pack import pack
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     GEO_DOMAIN,
     REGION_CLASSES,
     policy_data,
 )
-from entity_resolution.regions import identity_to_dcid
-from entity_resolution.shared import GEO_MODULE_IDS
+from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
+from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
 
 if TYPE_CHECKING:
     from resolvekit.core.model import EntityRecord
@@ -47,6 +47,8 @@ _DEFAULT_OUT = (
     / "packages"
     / "dfo-data-tools"
     / "src"
+    / "dfo_data_tools"
+    / "indexes"
     / "entity_resolution"
     / "data"
     / "geo_names.json"

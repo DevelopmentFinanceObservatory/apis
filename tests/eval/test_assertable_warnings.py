@@ -2,6 +2,7 @@
 
 from typing import get_args
 
+from dfo_apis.search.models.terms.vocab import EntryPath
 from search.engine.codes import WARNING_CODES
 from search.eval.assertable_warnings import (
     ASSERTABLE_WARNINGS,
@@ -12,7 +13,6 @@ from search.eval.assertable_warnings import (
     warning_violations,
 )
 from search.eval.cases import Case, validate_case
-from search.models import EntryPath
 
 
 def _case(case_id: str, door: str, expect: dict) -> Case:

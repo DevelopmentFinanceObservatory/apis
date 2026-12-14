@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from search.engine.shape import Pool, ShapeDraft
+from dfo_apis.search.families.shape import Pool, ShapeDraft
 
 
 def is_expansion(shape: ShapeDraft) -> bool:

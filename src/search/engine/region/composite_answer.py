@@ -4,7 +4,7 @@ reads a composite.
 A composite answer is minted as the composite (`spec_build.build_spec(composite=)`,
 `scope.composite.CompositeMint`) over the read its elected reading names, so the one table that
 read resolved previews nothing of the composite. Its preview reads each component identity
-(`code_index.composites.component_identities`) with `resolve_spec_resubmit`, which elects
+(`dfo_data_tools.indexes.code_index.model.composites.component_identities`) with `resolve_spec_resubmit`, which elects
 its members as the mint does and scopes its reads to the provenance it binds, in worker threads
 that run together. Each component read embeds its preview
 (`include_observations`), elects under the component's window and reads rows in the
@@ -13,7 +13,7 @@ options, and on a dataset_resubmit it goes through the part memo under its key a
 those years. A component previewing no year of the composite
 (`ServedComponent.preview_years`) is not read. It reads through the request's catalogue narrowed to
 its pin alone (`ComponentReads.catalogue`), as the mint reads a component
-(`datasets_api.serve`), whatever source scope the part's reads ran under. The previews are
+(`dfo_apis.datasets.serving.reads.serve`), whatever source scope the part's reads ran under. The previews are
 composed under the composite's rules (`scope.composite.compose_observations`).
 
 Before any preview is read, the answer states the excluded runs its components' read
@@ -45,30 +45,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import dc_graph
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise import GraphReader
-from materialise.held_runs import HeldRun, merged_runs
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, bound_catalogue, recording_un_blocked_places
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import (
-    bounded_semaphore,
-    create_owned_task,
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
 )
-from search.engine.degraded_reads import (
-    LOST_READ_ERRORS,
-    note_degraded_read,
-    note_lost_read,
-    recording_degraded_reads,
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
 )
-from search.engine.envelope import now_ms
-from search.engine.errors import EngineInputError
-from search.engine.events import ObservationsEvent
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
     OBSERVATIONS_NO_DISPATCHABLE_FACET,
@@ -80,13 +63,75 @@ from search.engine.region.codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
-    _ObsProbeResult,
 )
+from dfo_apis.search.models.spec.coverage import (
+    HeldBack,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.spec.spec import (
+    ResolvedSpec,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.plans.held_back import window_held_back
+from dfo_apis.search.runtime.budgets.concurrency import (
+    bounded_semaphore,
+    create_owned_task,
+)
+from dfo_apis.search.runtime.degraded_reads import (
+    LOST_READ_ERRORS,
+    note_degraded_read,
+    note_lost_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.composite import (
+    ServedComponent,
+    component_preview,
+    component_spec_id,
+    compose_observations,
+    served_components,
+)
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from search.engine.envelope import now_ms
+from search.engine.events import ObservationsEvent
 from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _attach_observations,
     _deflator_projected_warning,
+)
+from search.engine.region.probe_results import (
+    _ObsProbeResult,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import (
@@ -95,39 +140,11 @@ from search.engine.region.result import (
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
-from search.engine.retrieval.held_back import window_held_back
-from search.models import (
-    BaseIdentity,
-    EntityGroup,
-    EntityRoleKey,
-    HeldBack,
-    ResolvedSpec,
-    ResubmitIdentityPayload,
-    Spec,
-    SpecObservations,
-    Warning,
-    omitted_observations,
-)
-from search.observations import (
-    OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-)
-from search.scope.composite import (
-    ServedComponent,
-    component_preview,
-    component_spec_id,
-    compose_observations,
-    served_components,
-)
-from search.scope.region import region_groups
-from search.scope.tables import ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from code_index.scope_conventions import RolePopulation
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
     from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)
@@ -165,7 +182,7 @@ class ComponentReads:
     merge's read. No memoised result contains them.
 
     `catalogue` is the request's catalogue before any part narrows it to its source scope
-    (`origin_catalogue.scoped_reads`). The composite's served years (`composite_served`) and
+    (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`). The composite's served years (`composite_served`) and
     its component reads read through it, so a component's pin
     (`resubmit_request.pinned_provenance_scope`) is the only scope its reads take."""
 
@@ -538,7 +555,10 @@ async def _resubmit(
             return _LostRead(timed_out=False, cause="refused its identity")
         except LOST_READ_ERRORS as exc:
             note_lost_read(f"resubmit preview: {about}", exc)
-            timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+            timed_out = isinstance(
+                exc,
+                TimeoutError | errors.GraphDeadlineExceededError,
+            )
             logger.warning(
                 "resubmit preview: %s identity=%r %s",
                 about,
@@ -731,7 +751,10 @@ class PlanPreview:
                     observations, warning = await asyncio.to_thread(reader.observations)
             except LOST_READ_ERRORS as exc:
                 note_lost_read("merged preview", exc)
-                timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+                timed_out = isinstance(
+                    exc,
+                    TimeoutError | errors.GraphDeadlineExceededError,
+                )
                 logger.warning(
                     "merged preview: plan read %s",
                     "crossed the request deadline" if timed_out else "failed",
@@ -810,7 +833,7 @@ async def with_composite_plans(
     (`CompositeRelaunch.plans`): the answer's plan for a component whose preview
     resolves the read the answer made, a resolve with no preview for each other one. The
     runs are merged per kind and source as the mint of the composite merges its components'
-    runs (`materialise.composite.compose_components`), each served as the composite's window
+    runs (`dfo_data_tools.materialise.run.composite.compose_components`), each served as the composite's window
     serves it (`held_back.window_held_back`). Its relaunch closure is kept, so a streamed or
     embedded preview reads after it and every path states the same runs. A path reading a
     preview passes no `continuation`, since the preview's reads state it

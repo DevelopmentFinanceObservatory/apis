@@ -2,7 +2,7 @@
 
 The builds under ``tests/fixtures`` are stored as a format root's contents, ``current.json``
 and ``versions/``, and the loader reads ``<ORIGIN_CATALOGUE_URI>/<FORMAT_ROOT>/``. This links
-a build into a root under the name ``origin_catalogue.schema.FORMAT_ROOT`` carries, and
+a build into a root under the name ``dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`` carries, and
 prints the ``ORIGIN_CATALOGUE_URI`` that reads it.
 
 Usage:
@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from origin_catalogue.schema import FORMAT_ROOT
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
 
 
 def stage_fixture(fixture_dir: Path, root: Path) -> str:

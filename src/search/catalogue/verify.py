@@ -33,8 +33,8 @@ from __future__ import annotations
 import sys
 from typing import Final
 
-from artifact_publication.jobs import emit
-from artifact_publication.uri import ArtifactUriError
+from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.publication.uri import ArtifactUriError
 from search.catalogue.artifact import (
     FORMAT_ROOT,
     CatalogueArtifactError,
