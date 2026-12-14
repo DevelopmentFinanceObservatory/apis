@@ -231,10 +231,18 @@ Publication has a separate timing issue on both revisions. A controlled test del
 
 ## Local repair after the stop
 
-On 14 December Jorge authorised one further isolated comparison once six concurrent local requests measure below 20 ms p95 and the full recorded bank agrees with the memo off and on. The total limit remains USD 300. Shut down by 18 December 2026 at 18:00 Paris time. Coordinate the deployment window with Step 2. There is no approval to merge v2 into dev.
+Jorge initially authorised one further isolated comparison once six concurrent local requests measure below 20 ms p95 and the full recorded bank agrees with the memo off and on. The total limit remains USD 300. Shut down by 18 December 2026 at 18:00 Paris time. Coordinate the deployment window with Step 2. There is no approval to merge v2 into dev.
 
 [APIs #825](https://github.com/DevelopmentFinanceObservatory/apis/pull/825) at `800373a42` incorporates the v2 sync through `0b3ecbcf4`. CPU-heavy catalogue reads run in workers when the memo shares the event loop. The caller applies region changes after successful reads. Observation and writes share a publication deadline checked again before commit. Expiry during local preparation skips storage without disabling healthy lookups. A commit already sent can still complete after timeout.
 
 The focused suite passed 1,432 tests, including disposable PostgreSQL. All 72 import contracts held. A local replay using uvloop and the pg8000 DB-API driver ran the first 120 recorded text requests at concurrency six against a fresh database with two warm connections. All 120 returned HTTP 200. Answer lookups were all misses with 2.84 ms median and 20.41 ms p95. Four publications reported faults. This misses the target.
 
 A separate prepared statement experiment measured 19.38 ms p95 over 120 requests and 42.48 ms over 240. The longer experiment recorded four lookup faults and twelve publication faults. The PR excludes that experiment.
+
+## Third comparison decision
+
+On 14 December Jorge approved the simpler implementation for one more live comparison after recorded parity, superseding the local latency prerequisite above. Require **p95 below 30 ms on v2** and report the original 20 ms threshold too. Include timed faults. The budget and shutdown are unchanged. Step 2 reserved USD 15 within the USD 300 total and returned the environment stopped.
+
+[APIs #825](https://github.com/DevelopmentFinanceObservatory/apis/pull/825) at `bf34d25cd` includes the Step 2 packages through `21946a756`. Both 645-case runs matched with zero degradation and 348 verified warm hits. The expanded suite passed 3,965 tests with one empty parameter set skipped. Standard DB-API commits replace the driver-specific path. A cancellation before the commit call rolls back. The driver can complete a commit already in progress after expiry. An uncertain reply discards the connection without retrying. No new row cache, prepared statement, SQL batching or garbage collector tuning ships.
+
+The first 240 recorded text requests at concurrency six returned HTTP 200 on disposable PostgreSQL. There were 237 misses, one hit, two lookup faults and 13 write faults. Median lookup was 3.96 ms and p95 was 42.54 ms. This misses both thresholds locally. A variant with a shared request dictionary of catalogue row wrappers reached 27.89 ms but retained mutable worker state and still saw 13 publication faults. The owner prioritised design simplicity. The local workload compresses model calls into recorded replies. Only the live comparison can establish v2 latency.
