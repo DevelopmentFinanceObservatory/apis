@@ -248,8 +248,8 @@
   tier: core
   reuse: panel/weo-039
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [weo_unpublished]}
-  # Known failure: search reads the code's NGDP tail and serves nominal GDP as the closest measure.
-  known_failure: {issue: 754, checks: [measure, provenance]}
+  # Known failure: search refuses "GGXWDG" as a distinction the data does not record, in place of variable_not_resolved.
+  known_failure: {issue: 706, checks: [refusal]}
   expect:
     no_data: {reason: variable_not_resolved, category: unresolved}
     definite:

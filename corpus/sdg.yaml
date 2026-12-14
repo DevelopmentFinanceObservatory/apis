@@ -452,8 +452,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: the every-place answer's scope members fail the groundedness check.
-  known_failure: {issue: 578, checks: [groundedness]}
   expect:
     definite:
       measure: {family: [un.sdg_preprimary_participation, un.unicef_preprimary_attendance]}

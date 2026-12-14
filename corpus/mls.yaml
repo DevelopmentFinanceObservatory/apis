@@ -255,6 +255,8 @@
   query: Imputed multilateral ODA from Norway to health
   why: ONE's imputed multilateral sector table holds Norway's imputed ODA to health, the declared grouping of CRS 120 and 130.
   reuse: panel/mls-036
+  # Known failure: search refuses "imputed" as a category it cannot apply.
+  known_failure: {issue: 707, checks: [disposition]}
   tags: {theme: health, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
   expect:
     definite:
