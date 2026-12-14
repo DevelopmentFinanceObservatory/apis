@@ -17,3 +17,15 @@ The v2 project reported Cloud SQL Admin disabled and only a Terraform state buck
 [apis #823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) at `85526cf2d` integrates #813 at `79af96a3e` and #817 at `9a5ac4f0a` on a separate branch. This dark-additive change generates the stored OpenAPI schemas from the identity grammar. The original preview accepted none of the eight canonical definitions. The integrated preview accepts all eight for reads and restores. All eight also restored under their original ids over HTTP in fresh mock worlds. The mock uses the shared canonicaliser for dynamic records. Scripted fixtures keep their original ids. The derive request stays unversioned.
 
 The full preview check passed with the CI extras. It covered the served v1 document, 47 conformance tests, ten scripted journeys with 74 response checks and 16 tasks with 75 HTTP calls. The integrated identity run passed 317 tests. Both SDK codecs at `5e8f6f8` preserved all eight ids. Three independent Sol reviewers verified the corrections. The mock and codec results do not establish bundle or environment readiness. No deployment setting changed.
+
+## Review corrections
+
+[apis #812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) at `6c37da088` passed 350 focused tests. Aggregate grouping keys sort after alias resolution. Latest and zero offset agree, as does a one-period rank window. Directional aliases cannot bypass slot conflicts. The role schema requires Unicode-mode JavaScript regular expressions.
+
+[apis #817](https://github.com/DevelopmentFinanceObservatory/apis/pull/817) at `4b2f2eb50` includes the revised #812 and #814. Migration 1001 grants the reference reader the two registry columns it uses. The live role test passed on temporary PostgreSQL. The 0054 checksum is unchanged. The datasets rollback check recognizes the new grant.
+
+Measure menus and basis edits import legacy exclusions. Internal reads recover dataset invariants. Family selection preserves cutover placements and uses the working taxonomy for new five-tuples or explicit sources unknown at cutover. Search wire identities reproduce their ids, including compiled scopes. The expanded run passed 2,026 tests with two expected failures. The final schema change passed 142 focused tests and all 72 import checks. Three independent Sol reviewers verified the corrections.
+
+[apis #823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) at `db57f7b31` integrates the revised #817. The default v1 schema check, 47 conformance cases, ten journeys and 16 scripted tasks passed again. Both SDK codecs preserved all eight ids. Seven base vectors used serialized Search definitions and the derived vector used its public definition.
+
+Step 2 still has an open gate. Neither #812 nor #814 has merged. The live evidence listed above remains outstanding. The identity setting remains off.
