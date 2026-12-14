@@ -1,7 +1,7 @@
 """`dfo_spec_kit.place_type`: the levels of every place typed Country beside another type, and
 whether several places sit at one level.
 
-The cells are the `typeOf` values the development mixer holds for the places GDP
+The cells are the `typeOf` values the development mixer contains for the places GDP
 (`Amount_EconomicActivity_GrossDomesticProduction_Nominal`, 1,996 places) and female life
 expectancy (`LifeExpectancy_Person_Female`, 1,885) have data at.
 """
@@ -20,7 +20,7 @@ from dfo_spec_kit.place_type import (
     levels_of,
 )
 
-# Territories each sovereign state's own figures leave out: countries.
+# Territories excluded from their sovereign states' data count as countries.
 _TERRITORIES = {
     "country/ASM": "AdministrativeArea1,Country",
     "country/BMU": "AdministrativeArea1,Country",
@@ -49,7 +49,7 @@ def test_a_place_typed_country_with_no_nuts_level_is_a_country(cell: str) -> Non
 
 
 def test_a_nuts_region_typed_country_is_not_one() -> None:
-    # Åland: Finland's figures include it.
+    # Finland's data includes Åland.
     assert levels_of("AdministrativeArea1,Country,EurostatNUTS1,Region") == {
         "AdministrativeArea1",
         "EurostatNUTS1",

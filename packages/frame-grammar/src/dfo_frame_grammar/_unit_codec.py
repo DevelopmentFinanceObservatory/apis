@@ -17,7 +17,7 @@ from dfo_spec_kit.identity import canonicalize
 from dfo_frame_grammar import grammar
 from dfo_frame_grammar.grammar import FrameError
 
-# The children of `request` that only the recipe layout carries: the
+# The children of `request` that only the recipe layout contains: the
 # optional conversion members of a converted unit cell.
 _CONVERSION_MEMBERS = ("recipe", "deflation_basis")
 
@@ -37,11 +37,11 @@ def _unit_request_type(
 
 def _unit_type(*, recipe: bool) -> pa.StructType:
     """The one nullable tagged representation of the unit union: exactly
-    one member is non-null in a non-null cell. `composed` holds the JCS text
+    one member is non-null in a non-null cell. `composed` contains the JCS text
     of a composed unit's JSON form.
 
-    `request` carries the `recipe` and `deflation_basis` children only in
-    the recipe layout, which a column takes when some cell carries either
+    `request` contains the `recipe` and `deflation_basis` children only in
+    the recipe layout, which a column takes when some cell contains either
     member. Without one the column is the layout frame grammar `1.0.0`
     reads, so a frame with neither stores as it did under that release.
     """
@@ -55,9 +55,9 @@ def _unit_type(*, recipe: bool) -> pa.StructType:
 
 
 # Every layout of the `unit` struct a release stored: the two-member
-# `struct<ref, request>`, which holds no composed unit, the three-member
+# `struct<ref, request>`, which lacks a composed unit, the three-member
 # struct without conversion members, the frame grammar `1.1.0` recipe layout,
-# whose `request` carries `recipe` alone, and the current recipe layout.
+# whose `request` contains `recipe` alone, and the current recipe layout.
 _TWO_MEMBER_UNIT_TYPE = pa.struct(
     [
         pa.field("ref", pa.string()),
@@ -81,7 +81,7 @@ _STORED_UNIT_TYPES = (
 
 def _holds_recipe(unit: pa.Array | pa.ChunkedArray) -> bool:
     """Whether some cell of a `unit` column in one of `_STORED_UNIT_TYPES`
-    carries a conversion member, `recipe` or `deflation_basis`, and so needs
+    contains a conversion member, `recipe` or `deflation_basis`, and so needs
     the recipe layout. Reads validity bitmaps only."""
     if unit.type not in (_RECIPE_ONLY_UNIT_TYPE, _unit_type(recipe=True)):
         return False
@@ -98,7 +98,7 @@ def _holds_recipe(unit: pa.Array | pa.ChunkedArray) -> bool:
 
 def _conform_unit(unit: pa.Array, *, recipe: bool) -> pa.Array:
     """`unit`, a column in one of `_STORED_UNIT_TYPES`, in the recipe layout
-    when `recipe` is true or some cell carries a recipe, and in the layout
+    when `recipe` is true or some cell contains a recipe, and in the layout
     without the `recipe` child otherwise. Every cell is unchanged."""
     target = _unit_type(recipe=recipe or _holds_recipe(unit))
     if unit.type == target:
@@ -136,7 +136,7 @@ def _unit_array(cells: list[dict[str, object] | None]) -> pa.Array:
 
 
 def _unit_to_arrow(cell: grammar.UnitCell | None) -> dict[str, object] | None:
-    """`cell` as the tagged struct value `pa.array` reads; a member left out
+    """`cell` as the tagged struct value `pa.array` reads. A member left out
     is null."""
     if cell is None:
         return None
@@ -176,12 +176,12 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _composed_unit_from_text(text: str) -> grammar.ComposedUnit:
     """Parse and validate the JSON text of a composed unit, refusing text
-    that is not JSON, repeats a member name, or holds anything but a
+    that is not JSON, repeats a member name, or contains anything but a
     composed unit."""
     try:
         parsed = json.loads(text, object_pairs_hook=_unique_members)
     # `ValueError` covers `JSONDecodeError` and an integer past Python's digit
-    # limit; `RecursionError` covers nesting past the interpreter's depth.
+    # limit. `RecursionError` covers nesting past the interpreter's depth.
     except (ValueError, RecursionError) as exc:
         raise FrameError(
             "invalid_unit", f"composed unit text is not JSON: {exc}"

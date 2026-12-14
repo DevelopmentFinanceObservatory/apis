@@ -3,7 +3,7 @@
 `SUMMARY_MAX_BYTES` and passes `check_wire_summary`, every `fitted` vector fits as
 stated, and every `refused` vector is refused with its code at its member.
 
-A vector's `full` summary may hold `$expand` objects in place of long values, which
+A vector's `full` summary may contain `$expand` objects in place of long values, which
 `expand` builds, so the reviewer's 219,140 shares are stored as their rule.
 """
 
@@ -127,7 +127,7 @@ def _check_list(bound: FieldBound, bounded: Mapping[str, Any]) -> None:
 
 
 def _within_caps(table: Sequence[FieldBound], bounded: Mapping[str, Any]) -> None:
-    """Each list the table bounds holds at most its cap and its count, and the bounded
+    """The length of a bounded list cannot exceed its cap or count. The bounded
     result states no field the table does not name."""
     named = {bound.name for bound in table} | {
         bound.count for bound in table if bound.count is not None
@@ -204,10 +204,11 @@ _CELL_COUNTS = {
 
 
 def test_the_same_stat_var_count_reads_cells_not_lists() -> None:
-    """The vectors hold a two-sided result whose cells pair one StatVar with itself in
-    every cell, in none and in some, and a crossed pair whose StatVar lists are whole and
-    equal while no cell pairs one StatVar with itself, so a count read off the lists
-    fails a vector."""
+    """Count cells with matching indicators, including all, none and partial matches.
+
+    In one vector, the two complete lists of indicators are identical but
+    the pairs cross, so the count must come from the cells.
+    """
     states = set()
     for vector in _VECTORS:
         kind = summary_kind(vector["bounded"])
@@ -338,7 +339,7 @@ def test_a_summable_rank_whose_sum_is_not_finite_states_null_totals(
     values: list[float], fulls: dict[str, dict[str, Any]]
 ) -> None:
     """`math.fsum` raises `OverflowError` on finite values past the float range and
-    `ValueError` on infinities of both signs; both totals are null and the ranking
+    `ValueError` on infinities of both signs. Both totals are null and the ranking
     stays."""
     full = _vector_full("rank-totals-all-zero", fulls)
     for entry, value in zip(full["result"]["entity_ranks"], values, strict=True):
@@ -406,7 +407,7 @@ def test_an_entry_left_out_is_read_only_for_its_measure_and_period(
     name: str, field: str, fields: set[str], fulls: dict[str, dict[str, Any]]
 ) -> None:
     """An entry the cut leaves out is read for its measure and, in a per-period list,
-    for its key and period, which the series points read."""
+    for its key and period, which the key points read."""
     full = _vector_full(name, fulls)
     entries = full["result"][field]
     reads: list[set[str]] = [set() for _ in entries]
@@ -442,7 +443,7 @@ _SERIES_VECTORS = [
     "vector", _SERIES_VECTORS, ids=[vector["name"] for vector in _SERIES_VECTORS]
 )
 def test_a_summary_without_series_points_passes(vector: dict[str, Any]) -> None:
-    """A producer that predates the series points states none, and its summaries
+    """A producer that predates the key points states none, and its summaries
     stay valid."""
     summary = _vector_bounded(vector["name"])
     del summary[BOUNDED_MEMBER][SERIES_POINTS_MEMBER]
@@ -451,7 +452,7 @@ def test_a_summary_without_series_points_passes(vector: dict[str, Any]) -> None:
 
 
 def test_the_vectors_cover_the_series_points() -> None:
-    """The vectors state series points for every kind with a per-period list, cut and
+    """The vectors state key points for every kind with a per-period list, cut and
     whole, keyed and not, and leave them out past the key cap and with no period."""
     stated = {summary_kind(vector["bounded"]) for vector in _SERIES_VECTORS}
     keyed = {

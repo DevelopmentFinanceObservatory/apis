@@ -3,7 +3,7 @@
 The suite ships as package data at `dfo_descriptions/vectors/`, so a missing
 or emptied directory is a hard failure. The record format is defined in the
 README beside the vectors. `tools/validate_descriptions_vectors.py` checks the
-records and their schema verdicts without importing this package; this module
+records and their schema verdicts without importing this package. This module
 also runs `check_steps` and `check_description`.
 """
 

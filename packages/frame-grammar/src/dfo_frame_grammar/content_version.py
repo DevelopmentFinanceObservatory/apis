@@ -1,5 +1,5 @@
 """`content_version`: preimage construction, minting, recompute, and
-`FrameTrace`, the lineage fragment a caller's trace carries.
+`FrameTrace`, the lineage fragment a caller's trace contains.
 
 Normative source: `docs/frame-grammar-v1.md`, which pins the preimage's
 closed member set and the public token shape. The canonicalisation
@@ -7,7 +7,7 @@ discipline -- JCS and a domain separator -- is `dfo_spec_kit.identity.core`'s,
 reused here through `dfo_spec_kit.identity.canonicalize` rather than
 re-implemented.
 
-A `content_version` names one logical frame: the hash of the frame's own
+A `content_version` names one logical frame: the hash of the frame's
 canonical bytes (nested as a digest, never inlined -- see
 `canonical_frame_bytes` in `dfo_frame_grammar.frame`; embedding the frame
 itself would make golden vectors unpublishable and cost O(frame) twice for
@@ -16,7 +16,7 @@ one version, whatever lineage produced it.
 
 What moves a `content_version`, and what does not
 -------------------------------------------------
-Moves it: the frame's own bytes, through `frame_sha256`.
+Moves it: the frame's bytes, through `frame_sha256`.
 
 Does not move it: everything else. The graph and source revisions read, the
 facet selections and their bases, a conversion recipe and its table
@@ -91,8 +91,8 @@ def _build_preimage(*, frame_sha256: str) -> dict[str, object]:
 
 
 def frame_sha256(frame: Frame) -> str:
-    """The full 64 lowercase hex SHA-256 digest of `frame`'s own canonical
-    (JCS) bytes -- exactly the value `mint_content_version`'s own
+    """The full 64 lowercase hex SHA-256 digest of `frame`'s canonical
+    (JCS) bytes -- exactly the value `mint_content_version`'s
     `frame_sha256` keyword argument requires.
 
     A caller who instead hand-rolls
@@ -105,7 +105,7 @@ def frame_sha256(frame: Frame) -> str:
 
     Hashes the pieces of `stream_canonical_frame_bytes` as they are
     produced, so neither the whole document nor more than one slice of rows
-    is held in memory. Raises `dfo_frame_grammar.grammar.FrameError`
+    needs to stay in memory. Raises `dfo_frame_grammar.grammar.FrameError`
     `row_key_not_increasing` for a table whose rows are not in canonical
     order, which only `Frame.from_table` or the `Frame` constructor can
     wrap.
@@ -116,9 +116,9 @@ def frame_sha256(frame: Frame) -> str:
 def stream_frame_sha256(chunks: Iterable[Frame]) -> str:
     """The full 64 lowercase hex SHA-256 digest of the concatenation of
     `dfo_frame_grammar.frame.stream_canonical_frame_bytes(chunks)` --
-    exactly the value `frame_sha256` computes for a frame already held
+    exactly the value `frame_sha256` computes for a frame already stored
     whole in memory, computed here from validated `Frame` chunks without
-    ever holding more than one chunk's rows, or the concatenated bytes, in
+    keeping more than one chunk's rows, or the concatenated bytes, in
     memory at once. Raises `dfo_frame_grammar.grammar.FrameError` on the
     same refusals `stream_canonical_frame_bytes` raises: a chunk whose
     `columns` differs from the first chunk's, or a row whose
@@ -153,7 +153,7 @@ def mint_content_version(*, frame_sha256: str) -> str:
 
 @dataclass(frozen=True)
 class FrameTrace:
-    """The lineage of one materialised frame, for a caller's own trace:
+    """The lineage of one materialised frame, for a caller's trace:
     the graph and source revisions read, the facet selections, the
     conversion record or the trace's one-entry conversion array (`None`
     when no recipe ran), and `frame_grammar_version`.
@@ -180,7 +180,7 @@ def recompute_content_version(canonical_bytes: bytes) -> str:
     silently laundered back to the original bytes by a round trip through
     the frame grammar. Callers therefore must persist the canonical frame
     bytes themselves, or a lossless form this library re-canonicalises back
-    to the same bytes; anything else makes this function unable to do its
+    to the same bytes. Anything else makes this function unable to do its
     job.
     """
     return mint_content_version(

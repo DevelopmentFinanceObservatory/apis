@@ -7,15 +7,15 @@ golden vector suite: see `docs/frame-grammar-v1.md` for the normative,
 language-neutral specification and `src/dfo_frame_grammar/vectors/frame/` for
 the conformance vectors.
 
-Two version-shaped strings are exported here for entirely different jobs,
+Two version-shaped strings are exported here for different jobs,
 and a caller assembling a trace must pick the right one: `FRAME_VERSION`
 (`"frame1"`, from `dfo_frame_grammar.grammar`) is the byte-rule domain
 separator hashed into every canonical frame document, and only a byte-rule
-generation change ever moves it. `FRAME_GRAMMAR_VERSION` is this document's own published semver
+generation change ever moves it. `FRAME_GRAMMAR_VERSION` is the published semver
 -- from the grammar's first release it moves on every revision to
 `docs/frame-grammar-v1.md`, including a
 prose-only patch that changes no byte rule at all, and it is never hashed
-into anything; it travels on `FrameTrace.frame_grammar_version` purely as a
+into anything. It travels on `FrameTrace.frame_grammar_version` purely as a
 caller-facing label of which revision of the document described the code
 that produced a given frame.
 

@@ -1,13 +1,12 @@
-"""Relative periods: the period "latest" names over a set of series, and
-whole-period offsets from it.
+"""Resolve "latest" across populations and apply whole-period offsets.
 
 A relative period is `{anchor: "latest", offset: n}` with `n <= 0`.
 `latest_anchor` resolves the anchor and `shift_period` applies the offset, so
 every service that reads "latest" lands on the same period.
 
-The anchor rule is `ANCHOR_RULE`. A period qualifies in a population when the
-series holding it are at least `ANCHOR_SHARE` of that population's series, and
-the anchor is the newest period that qualifies in every population. A caller
+The anchor rule is `ANCHOR_RULE`. A period qualifies when at least
+`ANCHOR_SHARE` of the keys in a population have data for that period.
+The newest period that qualifies in every population is the anchor. A caller
 that hashes a resolved period into an identity hashes `ANCHOR_RULE` beside it,
 so a different share is a different rule name and a different identity.
 
@@ -40,7 +39,7 @@ class RollingError(ValueError):
 
 class RollingAnchorUnresolved(RollingError):  # noqa: N818 -- named for its code
     """No period is the anchor: there is no population, a population has no
-    series, or no period qualifies in every population.
+    keys, or no period qualifies in every population.
     """
 
     code = "rolling_anchor_unresolved"
@@ -56,11 +55,11 @@ class RollingGrainUnsupported(RollingError):  # noqa: N818 -- named for its code
 
 @dataclass(frozen=True)
 class Anchor[K: Hashable]:
-    """The period "latest" resolves to, and the series that do not hold it.
+    """The latest period and the keys with no data for it.
 
     `period` is a point label at the populations' grain. `left_out` lists
-    `(population index, series key)` for every series with no row at `period`,
-    in population order and then in each population's own series order.
+    `(population index, key)` for every key with no row at `period`,
+    in population order and then in each mapping's key order.
     """
 
     period: str
@@ -73,17 +72,16 @@ def latest_anchor[K: Hashable](
     """Resolve "latest" over `populations`.
 
     Args:
-        populations: One mapping per population, from series key to the
-            period labels that series holds. A series holding no period
-            counts towards its population's size.
+        populations: One mapping per population, from key to period labels.
+            Keys with no periods still count towards the population size.
 
     Returns:
-        The newest period P such that, in every population, the series
-        holding P are at least `ANCHOR_SHARE` of the population's series.
+        The newest period for which at least `ANCHOR_SHARE` of the keys
+        in each population have data.
 
     Raises:
         RollingAnchorUnresolved: `populations` is empty, a population has no
-            series, or no period qualifies in every population.
+            keys, or no period qualifies in every population.
         RollingGrainUnsupported: A label is a span, or the labels mix grains.
         FrameError: `invalid_time_period` for a label `parse_time_period`
             refuses.
@@ -135,7 +133,7 @@ def latest_anchor[K: Hashable](
 
 
 def shift_period(period: str, offset: int) -> str:
-    """Move `period` by `offset` whole periods at its own grain.
+    """Move `period` by `offset` whole periods at its grain.
 
     A year moves by years and a month by months. A day does not move, because
     on day-grain data "N periods back" has no single meaning when the observed

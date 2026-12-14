@@ -4,7 +4,7 @@ The suite ships as package data at `dfo_provenance_docs/vectors/`, so it is
 present wherever the package is installed and a missing or emptied directory
 is a hard failure. The record format is defined in the README beside the
 vectors. `tools/validate_provenance_docs_vectors.py` checks the records
-against their schema without importing this package; this module runs the
+against their schema without importing this package. This module runs the
 real functions.
 """
 

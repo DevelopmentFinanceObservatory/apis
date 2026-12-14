@@ -161,7 +161,7 @@ class TestOutOfRangeYearBeyondSafeInteger:
     """An integral number spelled in float syntax whose magnitude exceeds
     the I-JSON safe-integer range (2**53 - 1) must refuse with
     `number_out_of_range` at both entry paths -- left unchecked, it reaches
-    `canonicalize` and crashes with rfc8785's own `IntegerDomainError`, a
+    `canonicalize` and crashes with rfc8785's `IntegerDomainError`, a
     ValueError but NOT an IdentityError, violating the refuse-with-category
     contract."""
 
@@ -248,7 +248,7 @@ class TestSchemaGuardsSurviveOptimizedMode:
     execute unconditionally, not only inside an `assert` expression --
     `python -O`/`PYTHONOPTIMIZE` strips `assert` statements including the
     expression they wrap, so a guard reachable only via `assert helper(...)`
-    would silently stop running under optimized mode and let a malformed
+    would silently stop running under optimised mode and let a malformed
     value reach later stages as an uncategorised error instead of refusing
     with `IdentityError`."""
 
@@ -286,11 +286,9 @@ class TestLoneSurrogateInParsedValueRefuses:
     """A lone (unpaired) UTF-16 surrogate reaching `build_projection` or
     `spec_id_from_value` directly -- i.e. an already-parsed value that never
     passed through `parse_identity_bytes` -- must refuse with
-    `lone_surrogate`, same as the bytes path. Previously the surrogate walk
-    only ran in `parse_identity_bytes`, so a caller handing in an
-    already-parsed value (e.g. a wire body a framework already decoded)
-    could mint from a surrogate-bearing string; the offending string only
-    broke later, inside rfc8785, with a non-`IdentityError`."""
+    `lone_surrogate`, as on the bytes path. Callers may pass values that
+    a framework has already decoded. Check those for surrogates before
+    rfc8785 can raise an exception outside the `IdentityError` hierarchy."""
 
     _LONE_SURROGATE = "\ud800"
 
@@ -354,7 +352,7 @@ class TestNestingDepthCheckedOnBothEntryPaths:
 class TestStringLengthCheckedOnBothEntryPaths:
     """String length is likewise a property of the parsed value itself. The
     vector suite's string-length vectors both use a parsed `input` (value
-    path only); these tests close the bytes-path gap the same way
+    path only). These tests close the bytes-path gap the same way
     `TestNestingDepthCheckedOnBothEntryPaths` does for nesting depth."""
 
     _OVER_LIMIT_MEASURED_PROPERTY = "x" * 1025
@@ -390,8 +388,8 @@ class TestNestingDepthGuardIsRecursionSafe:
     payload far under the 65,536-byte definition-size cap can already reach.
     The depth-checking walks are iterative (explicit-stack), not recursive,
     so they check an arbitrarily deep value without exhausting the
-    interpreter's own stack. These tests go far past that ~1,000-level
-    threshold to confirm that holds, not just to skim near it.
+    interpreter's stack. These tests go far past that ~1,000-level
+    threshold to exercise the iterative checks.
 
     The bytes-path case is capped at a depth that stays under the
     definition-size limit on purpose, so it's the nesting-depth pre-scan
@@ -485,9 +483,9 @@ class TestUnitRequestCurrencyRoleShapeEdgeCases:
 
 class TestDcidGrammarEnforcesItsOwnStringLengthCap:
     """`_check_dcid_grammar` enforces the maximum string length on the value
-    it is checking by itself, independently of `_check_string_lengths`'s own
+    it is checking by itself, independently of `_check_string_lengths`'s
     walk over the whole parsed document: called directly with a string past
-    the cap, it refuses with `schema_violation`, the dcid grammar's own
+    the cap, it refuses with `schema_violation`, the dcid grammar's
     category for a malformed dcid."""
 
     _OVER_LENGTH_VALUE = "x" * 1025

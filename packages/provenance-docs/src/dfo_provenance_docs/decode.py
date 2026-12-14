@@ -15,7 +15,7 @@ def decode_mcf_text(value: str) -> str:
     graph stores the characters between the outer quotes, so the value is the
     body of a JSON string and decodes as one.
 
-    Only the Markdown document properties and AgentSkill `text` carry this
+    Only the Markdown document properties and AgentSkill `text` contain this
     encoding. Plain text properties are stored as written and must not pass
     through this function.
 

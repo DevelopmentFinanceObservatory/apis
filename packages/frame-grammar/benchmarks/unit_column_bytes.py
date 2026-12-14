@@ -1,5 +1,5 @@
 """Report the size of the canonical `unit` column and the time to read and
-hash a frame whose rows carry composed units, and the time to build a frame
+hash a frame whose rows contain composed units, and the time to build a frame
 from rows that share one composed unit.
 
 The script touches only the package's public API, so the same file runs on

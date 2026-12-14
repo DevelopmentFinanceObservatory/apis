@@ -1,6 +1,6 @@
 """The presentation contract bundle, shipped as package data.
 
-`catalogue/` carries the envelope and component JSON Schemas, the write-side
+`catalogue/` contains the envelope and component JSON Schemas, the write-side
 intent grammar (`schemas/intent.v0.json`), minimal and worked intents,
 resolved-payload fixtures, constraint fixtures, and the manifest that
 digests all of it.

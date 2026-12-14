@@ -1,6 +1,6 @@
-"""`stream_canonical_frame_bytes` serialises a column at a time; these tests
-hold it to the per-row serialisation in `tests.per_row_reference`, which
-calls `rfc8785.dumps` once per row.
+"""Compare column-wise `stream_canonical_frame_bytes` with the row-by-row
+reference in `tests.per_row_reference`, which calls `rfc8785.dumps` once
+per row.
 
 Each differential case compares the bytes both streams yield, then the
 error each raises, so a refused input must also yield the same rows before
@@ -52,7 +52,7 @@ def _outcome(
 
 
 def _assert_matches_reference(chunks: list[Frame]) -> Exception | None:
-    """Assert both streams yield the same bytes and raise alike; return the
+    """Check that the streams emit identical bytes and errors. Return the
     reference's error."""
     expected, expected_error = _outcome(reference_stream_bytes, chunks)
     actual, actual_error = _outcome(stream_canonical_frame_bytes, chunks)
@@ -221,7 +221,7 @@ def _threshold_values() -> list[float]:
 def _seeded_values(count: int) -> list[float]:
     """`count` random 64-bit patterns, finite ones only, then a quarter as
     many log-uniform magnitudes from 1e-8 to 1e23 and as many integral
-    values, both of either sign, so the repr range holds a share of the
+    values, both of either sign, so the repr range contains a share of the
     corpus that random bit patterns alone give it rarely."""
     rng = random.Random(20261129)
     bits = array.array("d", rng.randbytes(8 * count))
@@ -384,7 +384,7 @@ class TestShapes:
     def test_row_counts_around_the_slice_size(
         self, monkeypatch: pytest.MonkeyPatch, count: int
     ) -> None:
-        # 50 rows hold more distinct recipients than a 7-row slice.
+        # 50 rows contain more distinct recipients than a 7-row slice.
         monkeypatch.setattr(frame_module, "CANONICAL_SLICE_ROWS", 7)
         frame = _mixed_frame(count)
         assert _assert_matches_reference([frame]) is None
@@ -488,7 +488,7 @@ class TestRefusals:
         assert error.category == "schema_violation"
 
     def test_a_non_canonical_column_type_refuses_alike(self) -> None:
-        # The `Frame` constructor checks no schema; the stream refuses one
+        # The `Frame` constructor checks no schema. The stream refuses one
         # outside `canonical_frame_schema` before it reads a cell.
         frame = _frame([_row(index) for index in range(3)])
         position = frame.columns.index(grammar.VALUE_COLUMN)
