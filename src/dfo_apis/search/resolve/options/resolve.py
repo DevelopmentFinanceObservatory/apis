@@ -124,6 +124,8 @@ from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.resolve.options.population import OptionsPopulation, options_population
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.refs import confirm_dcids_present, refuse_wrong_kind
 from dfo_apis.search.resolve.resubmit_request import _requested_window_from_identity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -137,8 +139,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
-from search.engine.options.population import OptionsPopulation, options_population
-from search.engine.options.population_memo import OptionsPopulationMemo
 
 
 def _typed_anchors(

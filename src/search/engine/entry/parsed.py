@@ -41,6 +41,8 @@ from dfo_apis.search.reading.words.role_text import (
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.sources.wire import listed_sources
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.refs import confirm_dcids_present
 from dfo_apis.search.resolve.result import RegionResult, any_degraded, with_entity_words
@@ -89,9 +91,7 @@ from search.engine.fanout import (
     answered_provenance,
     restated_sources,
 )
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)
 

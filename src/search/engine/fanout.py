@@ -42,6 +42,7 @@ from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.result import (
@@ -87,7 +88,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.events import Event, HeldEvents
-from search.engine.options.population_memo import OptionsPopulationMemo
 
 if TYPE_CHECKING:
     from dfo_apis.search.resolve.state import PartExclusions

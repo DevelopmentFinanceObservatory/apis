@@ -24,6 +24,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
+from dfo_apis.search.resolve.parts.sources.wire import SOURCES_STEP, part_readings, sources_of
 from dfo_apis.search.resolve.probe_results import (
     _ObsProbeResult,
     _OptionProbeResult,
@@ -46,7 +47,6 @@ from search.engine.events import (
     PartSources,
     PlaceOptionsEvent,
 )
-from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 
 logger = logging.getLogger(__name__)
 

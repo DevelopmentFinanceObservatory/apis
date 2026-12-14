@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.resolve.options import population
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,
 )
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
-from search.engine.options import population
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,

@@ -44,12 +44,12 @@ from search.engine.envelope import now_ms
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.
     from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
     from dfo_apis.search.resolve.place_options import PlaceOptionsPool
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.options.population_memo import OptionsPopulationMemo
 
 
 def _resolve_standard_promote(

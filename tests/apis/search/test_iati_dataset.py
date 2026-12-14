@@ -57,6 +57,7 @@ from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.resolve import phase_intake, phase_rank_bind, place_roles
 from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
 from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.resolve.state import ResolveState, UnPool
 from dfo_apis.search.retrieval.clients.graph import (
@@ -115,7 +116,6 @@ from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.events import ObservationsEvent, ResponseEvent
-from search.engine.options.population import _widen_hierarchical_slots
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
