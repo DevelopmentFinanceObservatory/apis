@@ -20,13 +20,13 @@ from dfo_apis.search.resolve.parts.artifact_checks import (
 )
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service import core as search_core
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from search.engine import core as search_core
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     make_request,

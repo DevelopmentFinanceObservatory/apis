@@ -62,9 +62,9 @@ from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.search import test_latest_projection_facet as latest_projection
 from tests.apis.search.resolve.answer.candidates import test_place_scope_default as place_scope
 from tests.apis.search.resolve.parts import test_role_bearing_pipeline_e2e as role_bearing
+from tests.apis.search.service import test_latest_projection_facet as latest_projection
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,

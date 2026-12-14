@@ -231,7 +231,7 @@ def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
     from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
     from dfo_apis.search.models.parts.asked import AskedQuestion, PartAsked
     from dfo_apis.search.resolve.grounding import resubmit_request
-    from tests.apis.search import test_dataset_resubmit_trailing as trailing
+    from tests.apis.search.service.entry import test_dataset_resubmit_trailing as trailing
 
     recorded = AskedSet(
         role="observationAbout",

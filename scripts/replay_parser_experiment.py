@@ -29,7 +29,7 @@ import httpx
 
 from search.eval.apis_auth import apis_auth
 
-# The replay headers `search.engine.parser_replay` reads. The runner names them itself, since
+# The replay headers `dfo_apis.search.service.traces.parser_replay` reads. The runner names them itself, since
 # importing the engine loads its settings, which a shell without them cannot.
 PARSER_REPLAY_HEADER = "X-DFO-Parser-Replay"
 PARSER_ARM_HEADER = "X-DFO-Parser-Arm"

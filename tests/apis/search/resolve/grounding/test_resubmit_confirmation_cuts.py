@@ -19,7 +19,7 @@ from dfo_apis.search.resolve.records.events import DoneEvent
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
-from search.engine.response_cache_memo import PartMemo
+from dfo_apis.search.service.cache_flow.memo import PartMemo
 from tests.apis.search.resolve.grounding.test_graph_client_node_subjects import (
     _group_payload,
     _GroupGraph,

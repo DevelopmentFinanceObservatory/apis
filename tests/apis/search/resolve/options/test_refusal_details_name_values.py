@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,
 )
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
+from tests.apis.search.service.test_app import make_client
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_identity,
@@ -44,7 +45,6 @@ from tests.apis.search.support._options_fixtures import (
 )
 from tests.apis.search.support._refusal_detail import assert_cut, assert_names_plainly
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_app import make_client
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

@@ -26,6 +26,10 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.resolve.facets.arcs import inapplicable_slots_from_arcs
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
+from tests.apis.search.end_to_end.test_resubmit_standard_widen import (
+    ACTIVITY_SOURCE_UNBOUND,
+    GDP_ENTITY_DCID,
+)
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -38,10 +42,6 @@ from tests.apis.search.support._builders import value_slot as _value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_resubmit_standard_widen import (
-    ACTIVITY_SOURCE_UNBOUND,
-    GDP_ENTITY_DCID,
-)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

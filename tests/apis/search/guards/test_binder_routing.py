@@ -13,7 +13,8 @@ from dfo_apis.search.binding import binder_choice
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.runtime import config
-from search.engine import app, core
+from dfo_apis.search.service import core
+from dfo_apis.search.service.surface import app
 from tests.apis.search.support._harness import make_request, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -43,7 +44,7 @@ def _configured_binder_callers() -> list[str]:
 
 
 def test_only_core_routes_a_request_to_its_binder():
-    assert _configured_binder_callers() == ["search/engine/core.py"]
+    assert _configured_binder_callers() == ["dfo_apis/search/service/core.py"]
 
 
 class _CountingBinder(GeminiBinder):

@@ -106,8 +106,8 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 
 def test_clock_is_pinned_across_domains() -> None:
     from dfo_apis.search.reading.model_reads import extract
+    from dfo_apis.search.service import core
     from dfo_data_tools.materialise.vocabulary.window import current_year
-    from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
@@ -174,7 +174,7 @@ def test_app_round_trip_without_credentials(
         return application
 
     monkeypatch.setattr("search.eval.cases.load_cases", lambda: [case])
-    monkeypatch.setattr("search.engine.app.create_app", app)
+    monkeypatch.setattr("dfo_apis.search.service.surface.app.create_app", app)
     bank = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
         expected = asyncio.run(run_cases(bank))

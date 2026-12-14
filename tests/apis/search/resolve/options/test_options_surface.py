@@ -1577,7 +1577,7 @@ class TestDiagnosticsReflectTheWholeRequest:
         req = _place_request(entities={"observationAbout": ["country/GTM"]})
         graph = _place_graph()
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("search.engine.app.resolve_options_target", _slow_resolve)
+            mp.setattr("dfo_apis.search.service.surface.app.resolve_options_target", _slow_resolve)
             client = TestClient(
                 search_app(
                     graph=graph,

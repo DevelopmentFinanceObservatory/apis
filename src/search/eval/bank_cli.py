@@ -65,7 +65,7 @@ def fixed_day(day: date) -> Generator[None]:
         ):
             stack.enter_context(patch(f"{module}.date", FixedDate))
         for module in (
-            "search.engine.core",
+            "dfo_apis.search.service.core",
             "dfo_apis.search.reading.matches.stated_scope",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
             "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
@@ -172,10 +172,10 @@ async def run_cases(
 ) -> dict[str, dict[str, Any]]:
     from fastapi import Request
 
+    from dfo_apis.search.service.surface.app import create_app
+    from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
     from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
-    from search.engine.app import create_app
-    from search.engine.deps import SEARCH_DEPS_SLOT
     from search.eval.bank_model import BankModel
 
     class Rates(RateTableCache):
@@ -295,7 +295,9 @@ def run(
                 raise BankError("conversion catalogue unavailable")
 
         stack.enter_context(
-            patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
+            patch(
+                "dfo_apis.search.service.surface.app._wait_for_conversion_catalogue", wait_for_rates
+            )
         )
         stack.enter_context(decision_reads(bank))
         stack.enter_context(finish_samples(bank))

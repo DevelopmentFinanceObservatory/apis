@@ -25,6 +25,7 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.service.core import resolve_async
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from promptlab.cells import _run_concurrently
 from promptlab.compose import compose
@@ -32,7 +33,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import seed_flip_rate
 from promptlab.store import CaptureStore, CellStore
-from search.engine.core import resolve_async
 from search.eval.cases import CHECK_NAMES, Case
 from search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
 from search.eval.graph import GraphClient

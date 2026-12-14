@@ -822,7 +822,7 @@ class TestTypedRefusals:
         assert outcome.lexicon_version == LEXICON_VERSION
 
     def test_unit_request_unsupported_is_registered_in_the_platform_registry(self) -> None:
-        from search.engine.codes import REFUSAL_CODES
+        from dfo_apis.search.service.codes import REFUSAL_CODES
 
         assert "unit_request_unsupported" in REFUSAL_CODES
 
@@ -837,7 +837,7 @@ class TestTypedRefusals:
         # unit_not_resolved is a no_data reason (see NoDataReason above), not
         # a problem-details refusal code -- it belongs to a different
         # registry namespace, so it must not also appear in REFUSAL_CODES.
-        from search.engine.codes import REFUSAL_CODES
+        from dfo_apis.search.service.codes import REFUSAL_CODES
 
         assert "unit_not_resolved" not in REFUSAL_CODES
 

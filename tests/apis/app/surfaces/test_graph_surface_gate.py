@@ -12,7 +12,7 @@ import pytest
 
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.app import all_surfaces, create_app, deployed_surfaces
-from search.engine.app import search_surface
+from dfo_apis.search.service.surface.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

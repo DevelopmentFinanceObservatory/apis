@@ -129,6 +129,7 @@ from dfo_apis.search.scope.composite import (
     served_components,
 )
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.search.service.cache_flow.keys import is_region_storable
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
@@ -139,13 +140,12 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.engine.response_cache_keys import is_region_storable
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from dfo_apis.search.service.cache_flow.flow import PartMemoScope
     from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
-    from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)
 

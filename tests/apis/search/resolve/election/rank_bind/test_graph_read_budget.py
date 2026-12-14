@@ -14,7 +14,7 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, graph_read_cut
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from tests.apis.search.test_app import make_client
+from tests.apis.search.service.test_app import make_client
 from tests.fixtures import FakeGraph
 
 
@@ -90,7 +90,7 @@ def test_required_detection_cut_refuses_instead_of_claiming_no_data(stream):
 
 def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_layers():
     from dfo_apis.search.runtime.response_cache import ResponseCache
-    from tests.apis.search.test_response_cache_e2e import _buffered
+    from tests.apis.search.service.test_response_cache_e2e import _buffered
 
     async def capped(result, graph, *, deadline):
         with fail_open_reads("withheld re-read", budget_s=3):

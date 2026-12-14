@@ -1650,7 +1650,7 @@ def test_a_case_whose_every_attempt_fails_stops_the_run_before_any_fixture_is_wr
     import dfo_apis.search.retrieval.clients.graph_client as graph_client
     import dfo_apis.search.retrieval.clients.sdmx as sdmx
     import dfo_apis.search.runtime.clients.llm as llm
-    import search.engine.core as core
+    import dfo_apis.search.service.core as core
     import search.eval.live_clients as live_clients
 
     async def unresolvable(*_args: object, **_kwargs: object) -> None:

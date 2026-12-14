@@ -16,11 +16,15 @@ from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.places.place_roles import PlacedRoles
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from tests.apis.search import test_region_residuals_e2e as residuals
+from tests.apis.search.service.entry import test_region_residuals_e2e as residuals
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import (
+    CRS_MEMBER,
+    IMPUTED_MEMBER,
+    ScriptedLLM,
+)
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_aid_dataset_bind_e2e import CRS_MEMBER, IMPUTED_MEMBER, ScriptedLLM
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.fixtures import FakeGraph
 

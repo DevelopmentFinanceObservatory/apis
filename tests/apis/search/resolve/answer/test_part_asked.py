@@ -32,9 +32,7 @@ from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.resolve.answer.asked import named_measure_values
 from dfo_apis.search.scope.state import ScopeState
 from tests.apis.search.scope._axes import carried
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_iati_dataset import (
+from tests.apis.search.service.test_iati_dataset import (
     DAC2A_NET_ODA,
     IATI_DISBURSEMENTS,
     DefaultSeatLLM,
@@ -44,6 +42,8 @@ from tests.apis.search.test_iati_dataset import (
     listing,  # noqa: F401  # fixture
     resolve,
 )
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -94,7 +94,7 @@ def test_slow_baseline_and_skills_use_the_same_deadline_as_graph(monkeypatch, sk
     import asyncio
     from types import SimpleNamespace
 
-    from search.engine import app as search
+    from dfo_apis.search.service.surface import app as search
 
     clock = SimpleNamespace(elapsed=0.0)
     clock.monotonic = lambda: clock.elapsed

@@ -28,6 +28,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from tests.apis.search.resolve.parts.test_role_bearing_pipeline_e2e import declaring_arcs
+from tests.apis.search.service.entry.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -37,7 +38,6 @@ from tests.apis.search.support._fake_coverage import (
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
