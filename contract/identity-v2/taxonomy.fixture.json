@@ -1,0 +1,11 @@
+{
+  "families": [
+    {
+      "id": "test-flow",
+      "five_tuple": "FinancialFlow|amount|measuredValue||",
+      "datasets": ["provenance/testFlow"],
+      "properties": ["nettingBasis", "sector"],
+      "invariants": {"nettingBasis": "Net"}
+    }
+  ]
+}
