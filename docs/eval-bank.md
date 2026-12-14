@@ -34,9 +34,9 @@ one fetch. The recorder allows three requests in flight by default. Use
 `--concurrency` with a value from 1 to 8 to set a different maximum. Each
 completed request reports its identifier, HTTP status and progress on stderr.
 Recording and replay disable the response cache, extraction store and model
-memo. Both modes also bypass caches for individual Graph results and
-settled variable scopes. Otherwise, an earlier case can remove a whole
-place list from a later request and change its batch boundaries.
+memo. Both modes also bypass caches for individual Graph results, settled
+variable scopes, entity lookups and SDMX facets. Otherwise, an earlier
+case can remove items from a later request and change its batch boundaries.
 
 If recording stops before it writes the bank, repeat the same command in
 the same directory. The private `.recording` checkpoints reuse successful

@@ -266,9 +266,11 @@ def data_reads(bank: Bank) -> Generator[None]:
     """
     import cachetools
 
+    from dfo_apis.search.retrieval.clients import sdmx_cache
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_data_tools.datacommons.graph.client import GraphClient
     from dfo_data_tools.datacommons.graph.reads import node_arcs
+    from dfo_data_tools.indexes.entity_resolution import admission, resolver
     from dfo_data_tools.materialise.reads import default_presence, place_scope
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
@@ -289,18 +291,21 @@ def data_reads(bank: Bank) -> Generator[None]:
             maxsize=1, ttu=lambda _key, _page, now: now
         )
 
-    def direct_properties(**options: Any) -> SingleFlightCache:
+    def whole_batches(**options: Any) -> SingleFlightCache:
         # NodeArcReads clamps capacity to one before constructing its flight.
         # Record whole batches even when callers overlap on one id.
         options["maxsize"] = 0
         return SingleFlightCache(**options)
 
+    def expire(_key: object, _value: object, now: float) -> float:
+        return now
+
     # Place checks share both completed and in-flight results across batches.
     # Keep overlapping probes in separate batches.
-    place_checks = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _checks, now: now)
+    place_checks = cachetools.TLRUCache(maxsize=1, ttu=expire)
     # A settled variable can also remove its entire list before the node
-    # batches form. Both modules hold a reference to the same scope cache.
-    scopes = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _scope, now: now)
+    # batches form. Both modules reference the same scope cache.
+    scopes = cachetools.TLRUCache(maxsize=1, ttu=expire)
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -310,7 +315,10 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(httpx.HTTPTransport, "handle_request", handle),
         patch.object(GraphClient, "__init__", uncached),
         patch.object(LiveGraphClient, "__init__", uncached_subjects),
-        patch.object(node_arcs, "SingleFlightCache", direct_properties),
+        patch.object(node_arcs, "SingleFlightCache", whole_batches),
+        patch.object(sdmx_cache, "SingleFlightCache", whole_batches),
+        patch.object(admission, "ttu", expire),
+        patch.object(resolver, "ttu", expire),
         patch.object(place_scope, "_checks", place_checks),
         patch.object(place_scope, "memo", scopes),
         patch.object(default_presence, "memo", scopes),
