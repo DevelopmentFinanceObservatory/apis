@@ -366,9 +366,13 @@ def list_versions(
     after: VersionCursor | None = None,
     since: VersionCursor | None = None,
 ) -> list[Version]:
-    """Up to `limit` of the dataset's versions, newest `built_at` first, ties by id
-    descending, starting after `after`, and only those built after `since`."""
-    where = ["dataset_id = %s"]
+    """Up to `limit` of the dataset's versions with no withdrawal record, newest `built_at`
+    first, ties by id descending, starting after `after`, and only those built after
+    `since`."""
+    where = [
+        "dataset_id = %s",
+        "NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
+    ]
     params: list[object] = [dataset_id]
     if after is not None:
         where.append("(built_at, id) < (%s, %s)")

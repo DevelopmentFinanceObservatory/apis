@@ -1,15 +1,22 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
-(`dfo_apis.v2.datasets.page_rows`)."""
+(`dfo_apis.v2.datasets.page_rows`), within the instance's page reads (`PageReads`), and the
+page token and `Prefer: wait=` readers refuse malformed values as `request_invalid`."""
 
 from __future__ import annotations
 
+import base64
 import io
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from starlette.requests import Request
 
 from dfo_apis.v2.datasets import page_rows
+from dfo_apis.v2.jobs import prefer_wait
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import PageReads
+from dfo_apis.v2.versions import decode_page_token
 
 
 def _parquet(rows: int, *, group_rows: int) -> io.BytesIO:
@@ -46,3 +53,36 @@ def test_a_page_reads_only_the_row_groups_holding_its_rows(
     assert [row["n"] for row in rows] == values
     assert total == 30
     assert read == ([groups] if groups else [])
+
+
+def test_a_deeply_nested_page_token_is_request_invalid() -> None:
+    token = base64.urlsafe_b64encode(b"[" * 5_000 + b"]" * 5_000).decode().rstrip("=")
+
+    with pytest.raises(ProblemError) as raised:
+        decode_page_token(token)
+
+    assert raised.value.code == "request_invalid"
+
+
+def _prefer(value: str) -> Request:
+    return Request({"type": "http", "headers": [(b"prefer", value.encode())]})
+
+
+@pytest.mark.parametrize(("value", "wait"), [("wait=9999", 60), ("respond-async, wait=7", 7)])
+def test_a_wait_of_four_digits_is_read_and_capped(value: str, wait: int) -> None:
+    assert prefer_wait(_prefer(value), default=25) == wait
+
+
+def test_a_wait_of_more_digits_than_int_reads_is_request_invalid() -> None:
+    with pytest.raises(ProblemError) as raised:
+        prefer_wait(_prefer("wait=" + "9" * 5_000), default=25)
+
+    assert raised.value.code == "request_invalid"
+
+
+def test_page_reads_admit_up_to_their_limit_and_free_a_read_as_it_ends() -> None:
+    reads = PageReads(limit=1)
+    with reads.holding() as first, reads.holding() as second:
+        assert (first, second) == (True, False)
+    with reads.holding() as again:
+        assert again

@@ -1,0 +1,106 @@
+{
+  "families": [
+    {
+      "id": "test-flow",
+      "five_tuple": "FinancialFlow|amount|measuredValue||",
+      "datasets": [
+        "provenance/testFlow"
+      ],
+      "properties": [
+        "nettingBasis",
+        "sector"
+      ],
+      "invariants": {
+        "nettingBasis": "Net"
+      }
+    },
+    {
+      "id": "flow",
+      "five_tuple": "|developmentFinanceFlow|||",
+      "datasets": ["OECD_DAC2A", "test/CaféFixture"],
+      "properties": [
+        "DevelopmentFinancePurpose",
+        "DevelopmentFinanceScheme"
+      ],
+      "key_sets": [
+        []
+      ]
+    },
+    {
+      "id": "limits",
+      "five_tuple": "|developmentFinanceFlow|||",
+      "datasets": [],
+      "properties": [
+        "test/slot-00",
+        "test/slot-01",
+        "test/slot-02",
+        "test/slot-03",
+        "test/slot-04",
+        "test/slot-05",
+        "test/slot-06",
+        "test/slot-07",
+        "test/slot-08",
+        "test/slot-09",
+        "test/slot-10",
+        "test/slot-11",
+        "test/slot-12",
+        "test/slot-13",
+        "test/slot-14",
+        "test/slot-15",
+        "test/slot-16",
+        "test/slot-17",
+        "test/slot-18",
+        "test/slot-19",
+        "test/slot-20",
+        "test/slot-21",
+        "test/slot-22",
+        "test/slot-23",
+        "test/slot-24",
+        "test/slot-25",
+        "test/slot-26",
+        "test/slot-27",
+        "test/slot-28",
+        "test/slot-29",
+        "test/slot-30",
+        "test/slot-31",
+        "test/slot-32",
+        "test/slot-33",
+        "test/slot-34",
+        "test/slot-35",
+        "test/slot-36",
+        "test/slot-37",
+        "test/slot-38",
+        "test/slot-39",
+        "test/slot-40",
+        "test/slot-41",
+        "test/slot-42",
+        "test/slot-43",
+        "test/slot-44",
+        "test/slot-45",
+        "test/slot-46",
+        "test/slot-47",
+        "test/slot-48",
+        "test/slot-49",
+        "test/slot-50",
+        "test/slot-51",
+        "test/slot-52",
+        "test/slot-53",
+        "test/slot-54",
+        "test/slot-55",
+        "test/slot-56",
+        "test/slot-57",
+        "test/slot-58",
+        "test/slot-59",
+        "test/slot-60",
+        "test/slot-61",
+        "test/slot-62",
+        "test/slot-63"
+      ],
+      "key_sets": [
+        [
+          "test/slot-00"
+        ]
+      ]
+    }
+  ]
+}

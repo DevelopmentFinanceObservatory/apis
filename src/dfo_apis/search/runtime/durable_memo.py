@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from dfo_data_tools.platform.memo import normalise_query
+from dfo_data_tools.platform.memo import memo_deadline, normalise_query
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _log = logging.getLogger(__name__)
@@ -352,10 +352,13 @@ class MemoRequest:
         if self.unavailable or not self._current():
             return
         day = self.today if self.dated or self.read_day else None
+        deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
+        token = memo_deadline.set(deadline)
+        pending_store_calls = 0
         try:
-            datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
             async def write(reading: str | None, payload: bytes) -> None:
+                nonlocal pending_store_calls
                 if not self._current():
                     return
                 # UN has no serving revision. Match its daily freshness boundary
@@ -368,9 +371,15 @@ class MemoRequest:
                     as_of=as_of,
                     key=self._key(reading, as_of, self.versions),
                 )
+                key = self._key(reading, as_of, {})
+                data = header.model_dump_json().encode() + b"\n" + payload
+                if monotonic() >= deadline:
+                    raise TimeoutError
+                # Only failed or interrupted store calls justify shared backoff.
+                pending_store_calls += 1
                 await self.memo.store.put(
-                    self._key(reading, as_of, {}),
-                    header.model_dump_json().encode() + b"\n" + payload,
+                    key,
+                    data,
                     question=self.query,
                     datasets=datasets,
                     versions_hash=header.key,
@@ -378,16 +387,34 @@ class MemoRequest:
                     versions=self.versions,
                     kind="answer" if reading is None else "extraction",
                 )
+                pending_store_calls -= 1
 
-            async with asyncio.timeout(self.memo.timeout), asyncio.TaskGroup() as tasks:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining), asyncio.TaskGroup() as tasks:
                 # A live call can discover a new revision even when we cannot store
                 # its answer. A slow call must preserve any newer observation.
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
-                if changed and not await self.memo.store.observe(changed, expected=self._shared):
-                    return
+                if changed:
+                    if monotonic() >= deadline:
+                        raise TimeoutError
+                    pending_store_calls += 1
+                    if not await self.memo.store.observe(changed, expected=self._shared):
+                        return
+                    pending_store_calls -= 1
                 for model, version in changed.items():
                     if self.memo.pending_versions.get(model) == (self._shared.get(model), version):
                         self.memo.pending_versions.pop(model)
+                if self.failed or self.versions != self.known_versions():
+                    return
+                # A busy index executor can exhaust the local budget even
+                # while the database is healthy. Keep other lookups enabled.
+                datasets = (
+                    await asyncio.to_thread(_answer_datasets, answer) if answer is not None else ()
+                )
+                if monotonic() >= deadline:
+                    raise TimeoutError
                 if self.failed or self.versions != self.known_versions():
                     return
                 if answer is not None:
@@ -396,10 +423,16 @@ class MemoRequest:
                     tasks.create_task(write(key, payload))
         except Exception:
             self.memo.failures += 1
-            if not self.memo.offline:
+            if pending_store_calls and not self.memo.offline:
                 self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")
+        finally:
+            memo_deadline.reset(token)
+
+
+def _answer_datasets(answer: bytes) -> tuple[str, ...]:
+    return _datasets(json.loads(answer))
 
 
 def _datasets(value: object) -> tuple[str, ...]:

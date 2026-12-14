@@ -4,7 +4,8 @@ Each attempt writes under `{cv}/{job_id}.{attempt}/`, create-only (`NamedObjects
 no attempt overwrites another's bytes and a losing attempt's objects are orphans the working
 bucket's lifecycle rule removes. The canonical Parquet is the frame as v1 stores its canonical
 frame (`formats.write_canonical_frame`): one column per axis, node ids and codes, no label
-column. The CSV has the same columns in the same order (`formats.write_csv`), a unit cell as
+column, in row groups of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page of route 11
+decodes at most two small groups. The CSV has the same columns in the same order (`formats.write_csv`), a unit cell as
 its text, then the enrichment columns of every role in column order (`enriched_chunks`):
 `<role>_label`, `<role>_code` and, for a role on a flow axis, `<role>_party_kind`. Each file's
 size and SHA-256 come from the bytes written.
@@ -33,6 +34,8 @@ from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_par
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 
 PARQUET_FILE = "canonical.parquet"
+PARQUET_ROW_GROUP_ROWS = 10_000
+"""Rows in each row group of a v2 build's canonical Parquet but the last."""
 CSV_FILE = "data.csv"
 
 
@@ -113,7 +116,9 @@ def write_version_files(
     files: dict[FileFormat, RecordedFile] = {}
     name = prefix + PARQUET_FILE
     with objects.create(name, content_type=CANONICAL_FRAME_MEDIA_TYPE) as sink:
-        written = write_canonical_frame(frame_chunks(), sink=sink)
+        written = write_canonical_frame(
+            frame_chunks(), sink=sink, row_group_rows=PARQUET_ROW_GROUP_ROWS
+        )
     files["parquet"] = _recorded(name, written)
     if progress is not None:
         progress.raise_if_cancelled()

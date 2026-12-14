@@ -1123,6 +1123,8 @@ def _validate_sole_option_bindings(
     (`without_sampled_claims`), settles it (`phase_place_materialise._judge_sampled_claims`).
     A shape with no members passes every claim through.
     """
+    if not any(binding.evidence == "sole_option" for binding in bindings):
+        return bindings
     population, _ = identity_member_facts(shape_draft)
     if not population:
         return bindings
@@ -1222,6 +1224,8 @@ def _keep_the_noun_pinned_property(
             and len(b.value_dcids) == 1
         ):
             properties_by_value.setdefault(b.value_dcids[0], []).append(b.property_dcid)
+    if not any(len(properties) == 2 for properties in properties_by_value.values()):
+        return bindings
     population, _ = identity_member_facts(shape_draft)
     stated = collapse_bindings(bindings)
     released: set[str] = set()

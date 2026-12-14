@@ -22,6 +22,11 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_apis.datasets.admission.allowance import (
+    AllowanceExhausted,
+    AllowanceKind,
+    LiveAllowanceLedger,
+)
 from dfo_apis.datasets.admission.principals import Principal
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
@@ -33,7 +38,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
-from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
+from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, servable_v2_version
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
@@ -42,6 +47,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -50,6 +56,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
     manifest_facts_from_document,
 )
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.versions import retention
 from dfo_data_tools.assembler.catalogue import load_release
@@ -58,7 +65,7 @@ from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevi
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.web.app import create_app
-from dfo_data_tools.platform.wire.caller import address_key
+from dfo_data_tools.platform.wire.caller import Caller, address_key
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
@@ -512,6 +519,42 @@ def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
     assert _read(store)[1] == []
 
 
+def test_a_presentation_keep_spends_for_its_caller_once_and_refuses_past_its_limit(
+    store, working, copies, monkeypatch
+):
+    _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    caller = Caller(kind="address", key="ip:abc")
+    frame_ref = FrameRef(spec_id=_DATASET, content_version=_VERSION)
+    no_v1 = NoV1Artifacts()
+
+    def frame_store(ledger: LiveAllowanceLedger) -> LiveFrameStore:
+        return LiveFrameStore(
+            snapshots=no_v1,  # ty: ignore[invalid-argument-type]
+            artifacts=no_v1,  # ty: ignore[invalid-argument-type]
+            graph=None,
+            reference_writer=no_v1,  # ty: ignore[invalid-argument-type]
+            allowances=ledger,
+            keeping=_keeping(store, copies),
+        )
+
+    with pytest.raises(AllowanceExhausted):
+        frame_store(_ledger(store, pin=0)).pin(
+            frame_ref=frame_ref, component_id="cmp_a", caller=caller
+        )
+    version, holds = _read(store)
+    assert (version.kept_at, holds, copies.copied, _spent(store)) == (None, [], [], {})
+
+    frames = frame_store(_ledger(store))
+    assert frames.pin(frame_ref=frame_ref, component_id="cmp_a", caller=caller)
+    assert not frames.pin(frame_ref=frame_ref, component_id="cmp_a", caller=caller)
+    assert _spent(store) == {
+        ("all", "pin_budget"): 1,
+        ("all", "open_pin_budget"): 1,
+        ("ip:abc", "pin"): 1,
+    }
+
+
 def test_a_v1_pin_of_an_expired_v2_version_refuses_expired(store, working, copies, monkeypatch):
     _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
@@ -838,10 +881,30 @@ def test_a_card_on_an_expired_unkept_v2_version_is_expired(store, working, copie
 _PIN_SECRET = "first-party-pin-key"
 
 
-def _pin_client(store: LiveDatasetStore, copies: DirectoryCopies) -> TestClient:
-    """The pin door over the version's keeping deps. Its v1 snapshot reader holds no version,
-    and its artefact store, reference writer and limit ledger fail any call, so a pin that
-    reached the v1 copy or spent a budget fails."""
+def _ledger(store: LiveDatasetStore, *, pin_budget: int = 10, pin: int = 10) -> LiveAllowanceLedger:
+    return LiveAllowanceLedger(
+        store=store,
+        limits={
+            AllowanceKind.pin_budget: pin_budget,
+            AllowanceKind.open_pin_budget: 10,
+            AllowanceKind.pin: pin,
+        },
+    )
+
+
+def _spent(store: LiveDatasetStore) -> dict[tuple[str, str], int]:
+    """Each `(key, kind)` the allowance ledger holds a count for, with the count."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all("SELECT caller_key, kind, count FROM datasets.caller_allowance")
+    return {(row["caller_key"], row["kind"]): row["count"] for row in rows}
+
+
+def _pin_client(
+    store: LiveDatasetStore, copies: DirectoryCopies, ledger: LiveAllowanceLedger | None = None
+) -> TestClient:
+    """The pin door over the version's keeping deps and a limit ledger over `store`. Its v1
+    snapshot reader holds no version, and its artefact store and reference writer fail any
+    call, so a pin that reached the v1 copy fails."""
     no_v1 = NoV1Artifacts()
     door = build_pin_door(
         deps=fake_deps_cell(
@@ -849,7 +912,7 @@ def _pin_client(store: LiveDatasetStore, copies: DirectoryCopies) -> TestClient:
             snapshot_reader=FakeSnapshotReader(),
             artifact_store=no_v1,
             reference_writer=no_v1,
-            allowances=no_v1,
+            allowances=ledger if ledger is not None else _ledger(store),
             keeping=_keeping(store, copies),
         ),
         settings=DatasetsBuildSettings.from_env(),
@@ -881,7 +944,7 @@ def _digest(version: v2.Version, format_: v2.FileFormat) -> str:
 
 
 @pytest.mark.parametrize(("granted", "format_"), [(True, "parquet"), (False, "csv")])
-def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
+def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_and_spends_once(
     store, working, copies, monkeypatch, granted, format_
 ):
     published = _publish(store, working)
@@ -909,11 +972,104 @@ def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
             "pinned_at": holds[0].created_at.isoformat(),
         },
     }
-    # The repeat finds the keep: the same hold, and no copy.
+    # The repeat finds the keep: the same hold, no copy and no spend.
     assert again.json() == first.json()
     assert len(copies.copied) == 2
     assert version.kept_at is not None
     assert _pinned_bytes(copies, version) == _FILES
+    # The keep that copied spends what a new v1 pinned copy spends for its caller.
+    expected = {("all", "pin_budget"): 1}
+    if not granted:
+        expected |= {("all", "open_pin_budget"): 1, (holder_id, "pin"): 1}
+    assert _spent(store) == expected
+
+
+@pytest.mark.parametrize("granted", [True, False])
+def test_a_pin_door_keep_past_a_spent_budget_refuses_with_no_hold_and_no_copy(
+    store, working, copies, monkeypatch, granted
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", _HMAC_KEY)
+    ledger = _ledger(store, pin_budget=10 if not granted else 0, pin=0 if not granted else 10)
+
+    response = _post_pin(
+        _pin_client(store, copies, ledger), _digest(published, "parquet"), granted=granted
+    )
+
+    expected = (503, "service_unavailable") if granted else (429, "allowance_exhausted")
+    assert (response.status_code, response.json()["code"]) == expected
+    assert "Retry-After" in response.headers
+    version, holds = _read(store)
+    assert (version.kept_at, holds, copies.copied, _spent(store)) == (None, [], [], {})
+
+
+def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_units_back(
+    store, working, copies, monkeypatch
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    response = _post_pin(_pin_client(store, copies), _digest(published, "parquet"))
+
+    assert response.status_code == 200, response.text
+    assert _spent(store) == {}
+
+    # A keep that refuses before its copy gives its units back.
+    gone = _VERSION
+    with store.transaction() as tx:
+        tx.execute("UPDATE datasets.v2_version SET kept_at = NULL WHERE id = %s", (gone,))
+        v2.insert_withdrawal(
+            tx, version_id=gone, withdrawn_by="operator", reason="bad", replaced_by=None
+        )
+    spent: list[str] = []
+
+    def spend() -> Callable[[], None]:
+        spent.append("unit")
+        return spent.clear
+
+    with pytest.raises(keeping.VersionWithdrawn):
+        keeping.keep(
+            store, copies, version_id=gone, holder=Holder(kind="pin", id="someone"), spend=spend
+        )
+    assert spent == []
+
+
+class _FailsOnTransaction:
+    """A dataset store whose `fail_on`th transaction raises, and which otherwise runs `store`."""
+
+    def __init__(self, store: LiveDatasetStore, *, fail_on: int) -> None:
+        self._store = store
+        self._fail_on = fail_on
+        self._calls = 0
+
+    def transaction(self):
+        self._calls += 1
+        if self._calls == self._fail_on:
+            raise OSError("connection lost")
+        return self._store.transaction()
+
+
+def test_a_keep_whose_store_fails_before_its_hold_gives_its_units_back_and_a_retry_spends_once(
+    store, working, copies
+):
+    _publish(store, working)
+    held: list[str] = []
+
+    def spend() -> Callable[[], None]:
+        held.append("unit")
+        return held.pop
+
+    # The first transaction is the `_copies` check, the second the keep's own.
+    failing = _FailsOnTransaction(store, fail_on=2)
+    with pytest.raises(OSError, match="connection lost"):
+        keeping.keep(failing, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert held == []
+    assert _read(store)[1] == []
+
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert held == ["unit"]
 
 
 def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
@@ -1176,14 +1332,79 @@ def test_a_v1_door_reads_a_v1_version_from_the_v1_records_alone(store, working, 
     assert response.status_code == (302 if door == "files" else 200), response.text
 
 
-def test_a_v1_door_refuses_a_version_neither_record_has_as_before(store, working, copies):
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+@pytest.mark.parametrize("case", ["unknown_version", "another_dataset"])
+def test_a_v1_door_refuses_a_version_neither_record_has_as_before(
+    store, working, copies, door, case
+):
     version = _built(store, working)
-    unknown = dataclasses.replace(version, version_id="cv_" + "e" * 32)
-    clients = _v2_doors(store, copies)
+    if case == "unknown_version":
+        asked = dataclasses.replace(version, version_id="cv_" + "e" * 32)
+    else:
+        # The version exists, under a different registered dataset than the path names.
+        other = register_definition(build_deps(store), window={"kind": "latest"})
+        asked = dataclasses.replace(version, dataset_id=other)
 
-    for door in ("version", "observations", "files"):
-        response = _get(clients, door, unknown)
-        assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+    response = _get(_v2_doors(store, copies), door, asked)
+
+    assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+
+
+def test_the_observations_door_refuses_a_v2_file_whose_bytes_do_not_hash_to_the_record(
+    store, working, copies
+):
+    version = _built(store, working)
+    (working.root / version.files["parquet"].object_name).write_bytes(b"not the recorded bytes")
+
+    response = _get(_v2_doors(store, copies), "observations", version)
+
+    assert response.status_code >= 500, response.text
+
+
+class _FailingStore:
+    """A dataset store whose every transaction raises `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def transaction(self):
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (RuntimeError("connection lost"), SpecRegistryStoreError),
+        (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
+    ],
+)
+def test_a_failed_v2_lookup_raises_the_error_a_failed_spec_read_does(copies, error, raised):
+    files = V2Files(
+        store=_FailingStore(error),  # ty: ignore[invalid-argument-type]
+        objects={Tier.working: copies.source, Tier.pinned: copies.target},
+    )
+
+    with pytest.raises(raised):
+        servable_v2_version(files, id=_DATASET, content_version=_VERSION, now=datetime.now(UTC))
+
+
+def test_a_kept_then_released_v2_version_is_reported_unpinned_with_its_expiry(
+    store, working, copies
+):
+    version = _built(store, working)
+    keeping.keep(store, copies, version_id=version.version_id, holder=_HOLDER)
+    pinned = _get(_v2_doors(store, copies), "version", version)
+    keeping.release(store, version_id=version.version_id, holder=_HOLDER)
+    released, _ = _read_version(store, version.version_id)
+
+    response = _get(_v2_doors(store, copies), "version", version)
+
+    assert pinned.json()["retention"] == {"pinned": True}
+    assert response.status_code == 200, response.text
+    assert response.json()["retention"] == {
+        "pinned": False,
+        "held_until": cast("datetime", released.expires_at).isoformat().replace("+00:00", "Z"),
+    }
 
 
 class _V1Store(_Signer):

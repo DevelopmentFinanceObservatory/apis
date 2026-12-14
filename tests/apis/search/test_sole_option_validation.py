@@ -66,6 +66,18 @@ def _flow(value: str, evidence: DraftBindingEvidence) -> SlotBindingDraft:
     )
 
 
+@pytest.mark.parametrize("check", [_validate_sole_option_bindings, _keep_the_noun_pinned_property])
+def test_one_mentioned_value_needs_no_population_scan(check, monkeypatch):
+    def unexpected_scan(shape):
+        pytest.fail("No sole option or repeated value to validate")
+
+    monkeypatch.setattr(
+        "search.engine.region.phase_election.identity_member_facts", unexpected_scan
+    )
+    binding = _flow("CRSTypeOfFlow21", "mentioned")
+    assert check([binding], _shape()) == [binding]
+
+
 def test_a_sole_option_claim_on_an_index_slot_offering_several_values_leaves_it_unbound():
     """ "Net disbursements" names no flow. The recalled members all hold one flow and the
     index's family holds four, so the slot offers four."""
