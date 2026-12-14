@@ -168,6 +168,7 @@ _DATASET_STORE = {
     "1002_v2_versions.sql": "dbda473e6382b18dcd9819d39c37bd13f35249594eb501e5ece10fc92f2b604e",
     "1003_v2_jobs.sql": "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
     "1004_spec_registry_last_named.sql": "9b3aff7587cd5278f3de20d1a2f7f3950d2dd7870cea261422afec82f7450053",
+    "1005_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
 }
 
 _PRESENTATION_STORE = {

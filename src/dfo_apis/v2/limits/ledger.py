@@ -1,0 +1,463 @@
+"""Model spend and daily counts of `/v2`, kept in `datasets.daily_count`.
+
+Spend is reserved before it is spent. Before a model call `SpendLedger.reserve` adds the most
+the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's tier rows: the
+tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
+One statement adds to every row only while each total stays within its ceiling, so concurrent
+reservations never overrun one. With `parts` the same statement adds an answer's parts to the
+caller's daily `answer` count. After the call `SpendLedger.settle` corrects the rows once, to
+the actual cost, in the day and hour the reservation names, so a call that spans midnight is
+corrected in the day it reserved. A call whose outcome is unknown is never settled and keeps
+its full reservation. A retry reserves again.
+
+| Tier         | Spend rows                         | Ceiling                                     |
+| :----------- | :--------------------------------- | :------------------------------------------ |
+| anonymous    | `tier:anonymous`, day and hour     | the anonymous share, a part of it an hour   |
+| signed-in    | `tier:other`, day                  | the rest of the daily ceiling               |
+| first-party  | `tier:other`, day                  | the rest of the daily ceiling               |
+
+A spent share refuses `503 model_unavailable` with `Retry-After` until the window ends
+(`SpendExhausted`). A daily count over the tier's limit (`x-limits` in the contract) refuses
+`429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
+(`CountExhausted`).
+
+Every statement runs with a 50 ms statement timeout. A reservation the store cannot write
+raises `LedgerUnavailable`, `503 model_unavailable`, since a model call never runs without its
+reservation. A count without a model call (`count_parts`) that the store cannot write is
+skipped, and the request is served. A correction the store cannot write is skipped too, which
+keeps the full reservation.
+
+The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
+
+from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.contract import document
+from dfo_apis.v2.limits.prices import SpendSettings
+from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
+
+logger = logging.getLogger(__name__)
+
+STATEMENT_TIMEOUT = "50ms"
+SPEND_CLASS = "spend"
+ANSWER_CLASS = "answer"
+
+
+class Share(StrEnum):
+    """The part of the daily ceiling a tier spends from."""
+
+    ANONYMOUS = "anonymous"
+    OTHER = "other"
+
+    @property
+    def key(self) -> str:
+        """The caller key of the share's spend rows."""
+        return f"tier:{self.value}"
+
+
+def share_of(tier: Tier) -> Share:
+    return Share.ANONYMOUS if tier is Tier.ANONYMOUS else Share.OTHER
+
+
+def daily_limit(tier: Tier, metered_class: str) -> int | None:
+    """The contract's daily limit (`x-limits`) of `metered_class` for `tier`, or `None` when
+    the tier has none."""
+    return document()["x-limits"][tier.value].get(metered_class, {}).get("day")
+
+
+def rate_limit_headers(*, limit: int, remaining: int, reset_seconds: int) -> dict[str, str]:
+    """The `X-RateLimit-*` headers of a limit, from a daily row or a per-minute bucket."""
+    return {
+        "X-RateLimit-Limit": str(limit),
+        "X-RateLimit-Remaining": str(max(0, remaining)),
+        "X-RateLimit-Reset": str(reset_seconds),
+    }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Window:
+    """One row's limit and use, and the whole seconds to the end of its window."""
+
+    limit: int
+    used: int
+    reset_seconds: int
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.limit - self.used)
+
+    def headers(self) -> dict[str, str]:
+        return rate_limit_headers(
+            limit=self.limit, remaining=self.remaining, reset_seconds=self.reset_seconds
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Reservation:
+    """Spend added to a share's rows before a model call: the day row of `day` and, for the
+    anonymous share, the hour row of `hour`."""
+
+    share: Share
+    day: date
+    hour: int | None
+    amount_micros: int
+
+
+class LedgerUnavailable(ProblemError):
+    """The store could not write a reservation in time, so the model call does not run."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "model_unavailable", detail="model spend could not be recorded; retry shortly"
+        )
+
+
+class SpendExhausted(ProblemError):
+    """A share's spend for the day, or the anonymous spend for the hour, is at its ceiling.
+    `Retry-After` counts to the end of that window."""
+
+    def __init__(self, *, share: Share, hourly: bool, window: Window) -> None:
+        self.share = share
+        self.hourly = hourly
+        self.window = window
+        period = "clock hour" if hourly else "UTC day"
+        super().__init__(
+            "model_unavailable",
+            detail=f"the {share} model-spend share for this {period} is spent",
+            retry_after=window.reset_seconds,
+        )
+
+
+class CountExhausted(ProblemError):
+    """The caller's daily count of a class is at the tier's limit, reported in the
+    `X-RateLimit-*` headers."""
+
+    def __init__(self, *, metered_class: str, window: Window) -> None:
+        self.metered_class = metered_class
+        self.window = window
+        super().__init__(
+            "allowance_exhausted",
+            detail=f"this caller has used today's {metered_class} allowance of {window.limit}",
+            retry_after=window.reset_seconds,
+            headers=window.headers(),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Add:
+    """An addition to one row, made only within the row's limit."""
+
+    caller_key: str
+    metered_class: str
+    day: date
+    hour: int | None = None
+    count: int = 0
+    count_limit: int | None = None
+    spend_micros: int = 0
+    spend_limit_micros: int | None = None
+
+    @property
+    def row(self) -> tuple[str, str, int | None]:
+        return (self.caller_key, self.metered_class, self.hour)
+
+
+class _Refused(Exception):
+    def __init__(self, add: _Add, used: Mapping[str, object] | None) -> None:
+        self.add = add
+        self.used = used
+
+
+_ADD_ROW = "(%s, %s, %s::date, %s::smallint, %s::bigint, %s::bigint, %s::bigint, %s::bigint)"
+
+# Rows are written in one order, so two statements over the same rows lock them alike. A new
+# row past its limit is not inserted, and an existing one is not updated, so it is missing
+# from the rows returned.
+_ADD_SQL = """
+INSERT INTO datasets.daily_count AS d
+    (caller_key, class, day, hour, count, count_limit, spend_micros, spend_limit_micros)
+SELECT w.caller_key, w.class, w.day, w.hour, w.count, w.count_limit, w.spend_micros,
+       w.spend_limit_micros
+  FROM (VALUES {rows}) AS w (caller_key, class, day, hour, count, count_limit, spend_micros,
+                             spend_limit_micros)
+ WHERE (w.count_limit IS NULL OR w.count <= w.count_limit)
+   AND (w.spend_limit_micros IS NULL OR w.spend_micros <= w.spend_limit_micros)
+ ORDER BY w.caller_key, w.class, w.hour NULLS FIRST
+ON CONFLICT ON CONSTRAINT daily_count_window DO UPDATE
+   SET count = d.count + excluded.count,
+       count_limit = excluded.count_limit,
+       spend_micros = d.spend_micros + excluded.spend_micros,
+       spend_limit_micros = excluded.spend_limit_micros
+ WHERE (excluded.count_limit IS NULL OR d.count + excluded.count <= excluded.count_limit)
+   AND (excluded.spend_limit_micros IS NULL
+        OR d.spend_micros + excluded.spend_micros <= excluded.spend_limit_micros)
+RETURNING d.caller_key, d.class, d.hour
+"""
+
+_SETTLE_SQL = """
+WITH locked AS (
+    SELECT caller_key, class, day, hour
+      FROM datasets.daily_count
+     WHERE caller_key = %s AND class = 'spend' AND day = %s AND (hour IS NULL OR hour = %s)
+     ORDER BY hour NULLS FIRST
+       FOR UPDATE
+)
+UPDATE datasets.daily_count AS d
+   SET spend_micros = greatest(0, d.spend_micros - %s + %s)
+  FROM locked
+ WHERE d.caller_key = locked.caller_key AND d.class = locked.class AND d.day = locked.day
+   AND d.hour IS NOT DISTINCT FROM locked.hour
+"""
+
+
+def _seconds_to_hour_end(now: datetime) -> int:
+    hour_start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    return max(1, math.ceil((hour_start + timedelta(hours=1) - now).total_seconds()))
+
+
+class SpendLedger:
+    """Reservations, corrections and daily counts over `datasets.daily_count`. See the module
+    docstring."""
+
+    def __init__(self, *, store: DatasetStore, settings: SpendSettings) -> None:
+        self._store = store
+        self._settings = settings
+
+    def reserve(
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        now: datetime | None = None,
+    ) -> Reservation:
+        """Add `max_cost_micros` to the caller's tier rows, and `parts` to its daily `answer`
+        count, all or none.
+
+        Raises:
+            CountExhausted: the `answer` count would pass the tier's daily limit.
+            SpendExhausted: the share's day, or the anonymous hour, would pass its ceiling.
+            LedgerUnavailable: the store failed or the statement timed out.
+        """
+        now = now or datetime.now(UTC)
+        share = share_of(caller.tier)
+        day = utc_day(now)
+        hour = now.astimezone(UTC).hour if share is Share.ANONYMOUS else None
+        daily_ceiling = (
+            self._settings.anonymous_micros
+            if share is Share.ANONYMOUS
+            else self._settings.other_micros
+        )
+        adds = [
+            _Add(
+                caller_key=share.key,
+                metered_class=SPEND_CLASS,
+                day=day,
+                spend_micros=max_cost_micros,
+                spend_limit_micros=daily_ceiling,
+            )
+        ]
+        if hour is not None:
+            adds.append(
+                _Add(
+                    caller_key=share.key,
+                    metered_class=SPEND_CLASS,
+                    day=day,
+                    hour=hour,
+                    spend_micros=max_cost_micros,
+                    spend_limit_micros=self._settings.anonymous_hourly_micros,
+                )
+            )
+        if parts > 0:
+            adds.append(self._count_add(caller, parts, day))
+        try:
+            self._add(adds, f"reserving spend of {caller.key!r}")
+        except _Refused as refused:
+            raise self._refusal(refused, now) from None
+        except _StoreFailed:
+            raise LedgerUnavailable() from None
+        return Reservation(share=share, day=day, hour=hour, amount_micros=max_cost_micros)
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        """Correct the reservation's rows once, from the amount reserved to `actual_cost_micros`.
+        A store fault skips the correction, which keeps the full reservation."""
+        if actual_cost_micros > reservation.amount_micros:
+            logger.warning(
+                "model call cost %d micro-USD over its reservation of %d",
+                actual_cost_micros - reservation.amount_micros,
+                reservation.amount_micros,
+            )
+        try:
+            with self._transaction("settling a reservation") as tx:
+                tx.execute(
+                    _SETTLE_SQL,
+                    (
+                        reservation.share.key,
+                        reservation.day,
+                        reservation.hour,
+                        reservation.amount_micros,
+                        actual_cost_micros,
+                    ),
+                )
+        except _StoreFailed:
+            return
+
+    def count_parts(
+        self, caller: V2Caller, parts: int, *, now: datetime | None = None
+    ) -> Window | None:
+        """Add an answer's `parts` to the caller's daily `answer` count, for an answer that
+        calls no model. Returns the count's window when the tier has a daily limit, and `None`
+        when it has none or the store could not write the count, which skips it.
+
+        Raises:
+            CountExhausted: the count would pass the tier's daily limit.
+        """
+        now = now or datetime.now(UTC)
+        add = self._count_add(caller, parts, utc_day(now))
+        try:
+            self._add([add], f"counting parts of {caller.key!r}")
+        except _Refused as refused:
+            raise self._refusal(refused, now) from None
+        except _StoreFailed:
+            return None
+        if add.count_limit is None:
+            return None
+        return self._read_window(add, now)
+
+    def _count_add(self, caller: V2Caller, parts: int, day: date) -> _Add:
+        return _Add(
+            caller_key=caller.key,
+            metered_class=ANSWER_CLASS,
+            day=day,
+            count=parts,
+            count_limit=daily_limit(caller.tier, ANSWER_CLASS),
+        )
+
+    def _read_window(self, add: _Add, now: datetime) -> Window | None:
+        try:
+            with self._transaction("reading a daily count") as tx:
+                used = _read_row(tx, add)
+        except _StoreFailed:
+            return None
+        if used is None or add.count_limit is None:
+            return None
+        return Window(
+            limit=add.count_limit, used=_bigint(used, "count"), reset_seconds=seconds_to_reset(now)
+        )
+
+    @contextmanager
+    def _transaction(self, doing: str) -> Generator[Transaction]:
+        """A transaction whose statements run under the statement timeout. A store fault or
+        timeout raises `_StoreFailed` after the transaction rolls back."""
+        failed = False
+        try:
+            with self._store.transaction() as tx:
+                tx.fetch_one(
+                    "SELECT set_config('statement_timeout', %s, true)", (STATEMENT_TIMEOUT,)
+                )
+                yield tx
+        except _Refused:
+            raise
+        except Exception as exc:
+            logger.warning("%s failed: %s", doing, safe_diagnostics(exc))
+            failed = True
+        if failed:
+            raise _StoreFailed
+
+    def _add(self, adds: Sequence[_Add], doing: str) -> None:
+        """Write `adds` in one statement, all or none.
+
+        Raises:
+            _Refused: an addition would pass its row's limit. Nothing is written.
+            _StoreFailed: the store failed or the statement timed out.
+        """
+        params: list[object] = []
+        for add in adds:
+            params += [
+                add.caller_key,
+                add.metered_class,
+                add.day,
+                add.hour,
+                add.count,
+                add.count_limit,
+                add.spend_micros,
+                add.spend_limit_micros,
+            ]
+        sql = _ADD_SQL.format(rows=", ".join([_ADD_ROW] * len(adds)))
+        with self._transaction(doing) as tx:
+            written = {
+                (str(row["caller_key"]), str(row["class"]), row["hour"])
+                for row in tx.fetch_all(sql, params)
+            }
+            for add in _in_refusal_order(adds):
+                if add.row not in written:
+                    raise _Refused(add, _read_row(tx, add))
+
+    def _refusal(self, refused: _Refused, now: datetime) -> ProblemError:
+        add = refused.add
+        used = refused.used or {}
+        if add.metered_class == SPEND_CLASS:
+            hourly = add.hour is not None
+            window = Window(
+                limit=add.spend_limit_micros or 0,
+                used=_bigint(used, "spend_micros"),
+                reset_seconds=_seconds_to_hour_end(now) if hourly else seconds_to_reset(now),
+            )
+            share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
+            return SpendExhausted(share=share, hourly=hourly, window=window)
+        window = Window(
+            limit=add.count_limit or 0,
+            used=_bigint(used, "count"),
+            reset_seconds=seconds_to_reset(now),
+        )
+        return CountExhausted(metered_class=add.metered_class, window=window)
+
+
+class _StoreFailed(Exception):
+    """The store failed or a statement timed out. The transaction rolled back."""
+
+
+def _in_refusal_order(adds: Sequence[_Add]) -> list[_Add]:
+    """A count before spend, and a day before an hour, so a refusal reports the window that
+    lasts longest."""
+    return sorted(adds, key=lambda add: (add.metered_class == SPEND_CLASS, add.hour is not None))
+
+
+def _bigint(row: Mapping[str, object], column: str) -> int:
+    """A bigint column of `row`, 0 when the row has none."""
+    value = row.get(column, 0)
+    assert isinstance(value, int)
+    return value
+
+
+def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
+    return tx.fetch_one(
+        "SELECT count, spend_micros FROM datasets.daily_count "
+        "WHERE caller_key = %s AND class = %s AND day = %s AND hour IS NOT DISTINCT FROM %s",
+        (add.caller_key, add.metered_class, add.day, add.hour),
+    )
+
+
+__all__ = [
+    "CountExhausted",
+    "LedgerUnavailable",
+    "Reservation",
+    "Share",
+    "SpendExhausted",
+    "SpendLedger",
+    "Window",
+    "daily_limit",
+    "rate_limit_headers",
+    "share_of",
+]

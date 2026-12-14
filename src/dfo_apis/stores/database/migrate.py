@@ -158,6 +158,10 @@ _ROLLBACK_SAFE = {
     ): "9b3aff7587cd5278f3de20d1a2f7f3950d2dd7870cea261422afec82f7450053",
     (
         _BOOKKEEPING_TABLE,
+        "1005_daily_count.sql",
+    ): "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
+    (
+        _BOOKKEEPING_TABLE,
         "1003_v2_jobs.sql",
     ): "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
     (

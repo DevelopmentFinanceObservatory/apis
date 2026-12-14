@@ -10,9 +10,11 @@ Until `/v2` verifies tokens, the tier comes from what v1 already recognises:
   conversation (`conversation:`) (`dfo_data_tools.platform.wire.caller.resolve_caller`).
 - `anonymous`: everything else.
 
-The caller key is what per-caller counts (queued jobs, open waits) count under: a first-party
-principal's label, else the resolved caller key, else `unresolved` for a caller the service
-cannot name, as v1's analysis share does.
+The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under: a
+first-party principal's label, else the resolved caller key, else `unresolved` for a caller the
+service cannot name, as v1's analysis share does. A caller named by its own address has its
+IPv6 address keyed by its /56 (`IPV6_PREFIX`), so the addresses of one subscriber's block share
+a count. A key an upstream names in `x-dfo-caller` is the upstream's digest, taken as named.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from dfo_data_tools.platform.wire.caller import (
 )
 
 UNRESOLVED_CALLER = "unresolved"
+IPV6_PREFIX = 56
 
 
 class Tier(StrEnum):
@@ -57,11 +60,11 @@ def v2_caller(request: Request, *, principals: Principals, caller: CallerSetting
     if principal.grants and principal.label is not None:
         return V2Caller(tier=Tier.FIRST_PARTY, key=principal.label)
     try:
-        resolved = resolve_caller(request, caller)
+        resolved = resolve_caller(request, caller, ipv6_prefix=IPV6_PREFIX)
     except (CallerUnresolved, CallerHeaderInvalid):
         return V2Caller(tier=Tier.ANONYMOUS, key=UNRESOLVED_CALLER)
     tier = Tier.ANONYMOUS if resolved.kind == "address" else Tier.SIGNED_IN
     return V2Caller(tier=tier, key=resolved.key)
 
 
-__all__ = ["UNRESOLVED_CALLER", "Tier", "V2Caller", "v2_caller"]
+__all__ = ["IPV6_PREFIX", "UNRESOLVED_CALLER", "Tier", "V2Caller", "v2_caller"]
