@@ -6,6 +6,7 @@ from typing import Protocol
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import ArtifactReferenceWriter, SnapshotReader
@@ -63,6 +64,9 @@ class FrameStoreDeps:
     given_code_index: CodeIndex | None
     given_measure_index: MeasureIndex | None
     now: Clock
+    # What a pin of a v2 version keeps through under `DFO_V2_KEEPING`
+    # (`dfo_apis.presentation.frames.pins`). `None` pins every version on the v1 path.
+    keeping: KeepingDeps | None = None
 
     @property
     def code_index(self) -> CodeIndex:

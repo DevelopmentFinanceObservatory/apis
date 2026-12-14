@@ -45,7 +45,7 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
-from dfo_apis.stores.artifacts.named import GcsNamedObjects
+from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
@@ -716,6 +716,13 @@ class LiveArtifactStore:
         store's client, with no content-addressed name and no inventory row
         (`named.GcsNamedObjects`)."""
         return GcsNamedObjects(client=self._client, bucket=self._buckets[tier])
+
+    def named_copies(self, *, source: Tier, target: Tier) -> GcsNamedCopies:
+        """Create-only copies under the same name from `source`'s bucket to `target`'s,
+        through this store's client, with no inventory row (`named.GcsNamedCopies`)."""
+        return GcsNamedCopies(
+            client=self._client, source=self._buckets[source], target=self._buckets[target]
+        )
 
     def renewing(self, *, within: timedelta) -> LiveArtifactStore:
         """A view sharing this store's client, buckets, inventory and URL cache that judges

@@ -91,6 +91,10 @@ OOM_REPEAT_WINDOW = timedelta(hours=24)
 # How long a dispatched job may wait unclaimed before a read re-dispatches it.
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
+# How long a `hold` row may wait for its version's `kept_at` before the `recover` task
+# finishes the keep (`dfo_apis.datasets.serving.builds.keeping.recover_keeps`).
+KEEP_RETRY_AFTER = timedelta(minutes=10)
+
 # Queued jobs one caller may have.
 CALLER_QUEUED_MAX = 4
 

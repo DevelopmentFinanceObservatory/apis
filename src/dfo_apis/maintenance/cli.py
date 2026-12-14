@@ -27,6 +27,13 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
+`recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
+version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
+its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
+run. A version whose working object has gone ends its `hold` rows. It writes one
+`datasets_keeps_recovered` line with the finished, expired and failed counts, and exits 1 when
+a keep failed again. No Cloud Scheduler job runs it.
+
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
@@ -775,6 +782,7 @@ from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
     purge_memo,
+    recover_command,
     rewrite_warnings,
     settle,
     sweep_command,
@@ -792,6 +800,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sweep-export-claims",
         help="settle the pin claims of exports and pins past their lease, refunding where no copy stands",
     ).set_defaults(run=sweep_copy_claims_command)
+    tasks.add_parser(
+        "recover",
+        help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at",
+    ).set_defaults(run=recover_command)
     tasks.add_parser(
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",

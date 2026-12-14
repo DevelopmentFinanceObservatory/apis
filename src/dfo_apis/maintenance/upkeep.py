@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.runtime.config import DEFAULT_OPERATION_DEADLINE_SECONDS
+from dfo_apis.datasets.serving.builds.keeping import recover_keeps
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -103,6 +104,26 @@ def sweep_command() -> int:
 
 def sweep_copy_claims_command() -> int:
     return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
+
+
+def run_recover(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+    """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
+    `kept_at` (`keeping.recover_keeps`), emit the counts and return how many failed again."""
+    assert isinstance(artifact_store, LiveArtifactStore)
+    recovered = recover_keeps(
+        store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+    )
+    emit(
+        "datasets_keeps_recovered",
+        finished_keeps=recovered.finished,
+        expired_keeps=recovered.expired,
+        failed_keeps=recovered.failed,
+    )
+    return recovered.failed
+
+
+def recover_command() -> int:
+    return run_over_artifacts("recover", run_recover)
 
 
 def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:

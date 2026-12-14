@@ -98,6 +98,7 @@ from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.versions.manifests.description_record import (
     served_record,
 )
@@ -294,7 +295,9 @@ class LiveFrameStore:
     (`dfo_apis.datasets.runtime.config.Frame1DecodeSettings`), which bounds a frame1 document by its
     recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
-    refused by both surfaces alike.
+    refused by both surfaces alike. `keeping` is what a pin of a v2 version keeps through
+    under `DFO_V2_KEEPING` (`dfo_apis.presentation.frames.pins`), and `None` pins every version
+    on the v1 path.
     """
 
     def __init__(
@@ -315,6 +318,7 @@ class LiveFrameStore:
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
         frame_max_rows: int = PUBLISH_MAX_ROWS,
         frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
+        keeping: KeepingDeps | None = None,
     ) -> None:
         self._deps = FrameStoreDeps(
             snapshots=snapshots,
@@ -328,6 +332,7 @@ class LiveFrameStore:
             given_code_index=code_index,
             given_measure_index=measure_index,
             now=now,
+            keeping=keeping,
         )
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows

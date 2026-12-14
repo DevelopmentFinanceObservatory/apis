@@ -1,7 +1,10 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
 ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
-same readers whose pins spend nothing, which the share import pins through. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
+same readers whose pins spend nothing, which the share import pins through. With
+`DFO_V2_KEEPING` on at start-up, both stores keep a v2 version they pin through
+`dfo_apis.datasets.serving.builds.keeping`, on the same dataset store and the artefact store's
+buckets. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
 Each door borrows the ref-counted dataset pool independently. This function closes the pool
 borrow and graph client if construction fails.
@@ -13,6 +16,7 @@ from dataclasses import dataclass
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeReader
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, keeping_enabled
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.presentation.config import (
@@ -82,6 +86,15 @@ def build_live_frame_store(
         )
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
+        # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on at start-up and per pin.
+        keeping = (
+            KeepingDeps(
+                store=store,
+                copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
+            )
+            if keeping_enabled()
+            else None
+        )
         frame_store = LiveFrameStore(
             snapshots=snapshot_reader,
             artifacts=artifacts,
@@ -96,6 +109,7 @@ def build_live_frame_store(
                 PRESENTATION_COMPONENTS_TIMEOUT_SECONDS, PRESENTATION_FRAMES_TIMEOUT_SECONDS
             ),
             frame1_max_bytes=settings.frame1_decode_max_bytes,
+            keeping=keeping,
         )
         unmetered_frame_store = LiveFrameStore(
             snapshots=snapshot_reader,
@@ -106,6 +120,7 @@ def build_live_frame_store(
             spec_reader=spec_reader,
             recipe_reader=recipe_reader,
             frame1_max_bytes=settings.frame1_decode_max_bytes,
+            keeping=keeping,
         )
     except BaseException:
         if graph is not None:

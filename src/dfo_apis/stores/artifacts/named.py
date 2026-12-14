@@ -6,7 +6,12 @@ version row records the names. `NamedObjects` is that write: `create` opens a si
 new object, uploads it on a clean exit with `if_generation_match=0`, and raises
 `ObjectNameTaken` when the name already has an object. A block that raises uploads nothing.
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
-(`LiveArtifactStore.named_objects`). Nothing here reads or writes the artefact inventory.
+(`LiveArtifactStore.named_objects`).
+
+`NamedCopies` copies an object named that way from one bucket to another under the same name,
+create-only, and stamps the copy with the SHA-256 its version row records, so a repeat finds
+the copy and compares it without reading its bytes (`GcsNamedCopies`,
+`LiveArtifactStore.named_copies`). Nothing here reads or writes the artefact inventory.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol, cast
 
-from google.api_core.exceptions import PreconditionFailed
+from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 from google.cloud.storage import fileio
 
@@ -83,4 +88,96 @@ class GcsNamedObjects:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
 
-__all__ = ["GcsNamedObjects", "NamedObjects", "ObjectNameTaken", "ObjectSink"]
+# The custom metadata key of a copy's SHA-256, as lowercase hex.
+SHA256_METADATA_KEY = "sha256"
+
+
+class SourceObjectMissing(LookupError):
+    """The source bucket has no object under the name, and the target has no copy of it."""
+
+    def __init__(self, *, bucket: str, object_name: str) -> None:
+        super().__init__(f"gs://{bucket}/{object_name} does not exist")
+        self.bucket = bucket
+        self.object_name = object_name
+
+
+class CopyDiffers(RuntimeError):
+    """An object under the name holds other bytes than the copy expects: the target's copy, or
+    the source, has another size or SHA-256."""
+
+    def __init__(self, *, bucket: str, object_name: str) -> None:
+        super().__init__(f"gs://{bucket}/{object_name} differs from its recorded size or SHA-256")
+        self.bucket = bucket
+        self.object_name = object_name
+
+
+class NamedCopies(Protocol):
+    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+        """Copy `object_name` from the source bucket to the target bucket under the same name,
+        create-only, unless the target holds it already. Return whether this call created the
+        copy. A copy found in the target counts only when its size and SHA-256 are `size` and
+        `sha256`.
+
+        Raises:
+            SourceObjectMissing: Neither bucket has the object.
+            CopyDiffers: The target's object, or the source, has another size or SHA-256.
+        """
+        ...
+
+
+class GcsNamedCopies:
+    """`NamedCopies` between two GCS buckets. A copy is a server-side rewrite with
+    `if_generation_match=0` that keeps the source's content type and metadata and adds the
+    SHA-256 under `SHA256_METADATA_KEY`. A copy found in the target is judged by its size and
+    that key, one metadata read, so a repeat moves no bytes."""
+
+    def __init__(self, *, client: storage.Client, source: str, target: str) -> None:
+        self._client = client
+        self._source = source
+        self._target = target
+
+    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+        target_bucket = self._client.bucket(self._target)
+        if self._found(target_bucket.get_blob(object_name), size=size, sha256=sha256):
+            return False
+        source = self._client.bucket(self._source).get_blob(object_name)
+        if source is None:
+            raise SourceObjectMissing(bucket=self._source, object_name=object_name)
+        if source.size != size:
+            raise CopyDiffers(bucket=self._source, object_name=object_name)
+        target = target_bucket.blob(object_name)
+        target.content_type = source.content_type
+        target.metadata = {**(source.metadata or {}), SHA256_METADATA_KEY: sha256}
+        try:
+            token, _, _ = target.rewrite(source, if_generation_match=0)
+            while token is not None:
+                token, _, _ = target.rewrite(source, token=token, if_generation_match=0)
+        except PreconditionFailed:
+            # A concurrent keep created it first.
+            if self._found(target_bucket.get_blob(object_name), size=size, sha256=sha256):
+                return False
+            raise
+        except NotFound as exc:
+            # The lifecycle rule deleted the source between the read and the rewrite.
+            raise SourceObjectMissing(bucket=self._source, object_name=object_name) from exc
+        return True
+
+    def _found(self, blob: storage.Blob | None, *, size: int, sha256: str) -> bool:
+        if blob is None:
+            return False
+        if blob.size != size or (blob.metadata or {}).get(SHA256_METADATA_KEY) != sha256:
+            raise CopyDiffers(bucket=self._target, object_name=blob.name or "")
+        return True
+
+
+__all__ = [
+    "SHA256_METADATA_KEY",
+    "CopyDiffers",
+    "GcsNamedCopies",
+    "GcsNamedObjects",
+    "NamedCopies",
+    "NamedObjects",
+    "ObjectNameTaken",
+    "ObjectSink",
+    "SourceObjectMissing",
+]

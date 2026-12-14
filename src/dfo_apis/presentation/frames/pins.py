@@ -9,6 +9,14 @@ is written for it a pin names the roots again (`recipe_roots`).
 Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
+
+With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref whose version is a row of
+`datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with the component as
+its holder, and `release_pin` ends that holder's `hold` row (`keeping.release`). A keep spends no
+budget or limit and writes no presentation reference. A version past its expiry, or whose
+objects have gone, refuses `expired`, and a keep that did not finish refuses `io`, which a retry
+or the `recover` task finishes. With the setting off, or for any other version, every pin and
+release takes the v1 path above.
 """
 
 from __future__ import annotations
@@ -25,6 +33,8 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinUnitHeld,
     copy_to_pinned,
 )
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.presentation.frames import locate
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
@@ -208,6 +218,8 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
 
 
 def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | None) -> bool:
+    if (kept := _v2_keeping(deps, frame_ref)) is not None:
+        return _keep(kept, frame_ref, component_id=component_id)
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
     _, canonical = locate.canonical_location(deps, frame_ref, revoked_under=revoked_under)
@@ -274,8 +286,19 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
 
 def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     """Remove this component's reference after resolving the artefact digest. The pinned
-    copy stays available for other references or inventory sweeps.
+    copy stays available for other references or inventory sweeps. A v2 version kept through
+    `DFO_V2_KEEPING` ends the component's `hold` row instead (`keeping.release`).
     """
+    if (kept := _v2_keeping(deps, frame_ref)) is not None:
+        try:
+            keeping.release(
+                kept.store,
+                version_id=frame_ref.content_version,
+                holder=Holder(kind="component", id=component_id),
+            )
+        except Exception as exc:
+            raise _keeping_failure(frame_ref, exc) from None
+        return
     _, canonical = locate.canonical_location(deps, frame_ref)
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     deps.reference_writer.remove_reference(
@@ -285,4 +308,48 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
         content_version=frame_ref.content_version,
         reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
         now=deps.now(),
+    )
+
+
+def _v2_keeping(deps, frame_ref: FrameRef) -> KeepingDeps | None:
+    """The keeping deps when `DFO_V2_KEEPING` is on, the store has them, and
+    `datasets.v2_version` has the frame's version under its `spec_id`, else `None`. A store
+    that cannot answer refuses `io`."""
+    kept: KeepingDeps | None = deps.keeping
+    if kept is None or not keeping.keeping_enabled():
+        return None
+    try:
+        found = keeping.is_v2_version(
+            kept.store, dataset_id=frame_ref.spec_id, version_id=frame_ref.content_version
+        )
+    except Exception as exc:
+        raise _keeping_failure(frame_ref, exc) from None
+    return kept if found else None
+
+
+def _keep(kept: KeepingDeps, frame_ref: FrameRef, *, component_id: str) -> bool:
+    """Keep the frame's v2 version for the component and return whether this call wrote its
+    `hold` row."""
+    try:
+        result = keeping.keep(
+            kept.store,
+            kept.copies,
+            version_id=frame_ref.content_version,
+            holder=Holder(kind="component", id=component_id),
+        )
+    except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
+        raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
+    except Exception as exc:
+        raise _keeping_failure(frame_ref, exc) from None
+    return result.placed
+
+
+def _keeping_failure(frame_ref: FrameRef, exc: Exception) -> FrameUnavailable:
+    """A retryable refusal naming only the exception class, as `io_failure` builds one."""
+    return FrameUnavailable(
+        reason="io",
+        detail=(
+            f"keeping {frame_ref.spec_id!r} at content_version {frame_ref.content_version!r} "
+            f"raised {type(exc).__name__}"
+        ),
     )

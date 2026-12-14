@@ -4,16 +4,17 @@ Every function runs inside a caller's `Transaction`, so one publication transact
 insert a version, record its sources and move `latest_version` together. The functions contain
 no rule beyond what the SQL states: a version row is written once and only an expired one takes
 a later build's files, `built_at` and `expires_at`, `latest_version` moves only to a version
-that read its sources later, a holder has one live hold on a version, and a withdrawal is kept
-for good. Timestamps the functions write come from the database clock, read by `database_now`
-where a caller passes them.
+that read its sources later, a holder has one live `hold` row on a version, a kept version has
+no `expires_at` while a `hold` row on it is live and gets one when the last ends, and a
+withdrawal is kept for good. Timestamps the functions write come from the database clock,
+read by `database_now` where a caller passes them.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database.store import Transaction
@@ -473,3 +474,69 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
         (old_id,),
     )
     return None if row is None else IdMapping(**cast("dict[str, Any]", row))
+
+
+_LIVE_HOLD = (
+    "EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL)"
+)
+
+
+def mark_kept(tx: Transaction, version_id: str) -> bool:
+    """Set the version's `kept_at` to now, keeping an earlier instant, and, while the version
+    has a live hold, clear its `expires_at` and `released_at`. Return whether the version
+    exists. The caller locks the version row first (`lock_version`), so the hold check reads
+    after every release that committed before the lock."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
+        f"expires_at = CASE WHEN {_LIVE_HOLD} THEN NULL ELSE v.expires_at END, "
+        f"released_at = CASE WHEN {_LIVE_HOLD} THEN NULL ELSE v.released_at END "
+        "WHERE v.id = %s RETURNING v.id",
+        (version_id,),
+    )
+    return row is not None
+
+
+def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
+    """When a kept version has no live hold, set its `released_at` to now, its `expires_at`
+    `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
+    whether it did. A version never kept, or still held, stays as it was. The caller locks the
+    version row first (`lock_version`)."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version v SET released_at = now(), "
+        "expires_at = CASE WHEN v.cited_at IS NULL THEN now() + %s::interval ELSE NULL END "
+        f"WHERE v.id = %s AND v.kept_at IS NOT NULL AND NOT {_LIVE_HOLD} "
+        "RETURNING v.dataset_id",
+        (lifetime, version_id),
+    )
+    if row is None:
+        return False
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = %s",
+        (row["dataset_id"],),
+    )
+    return True
+
+
+def release_unkept_holds(tx: Transaction, version_id: str) -> int:
+    """End every live hold on a version with no `kept_at`, and return how many. A kept
+    version's holds stay. The caller locks the version row first (`lock_version`)."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.hold h SET released_at = now() FROM datasets.v2_version v "
+        "WHERE h.version_id = v.id AND v.id = %s AND v.kept_at IS NULL "
+        "AND h.released_at IS NULL RETURNING h.id",
+        (version_id,),
+    )
+    return len(rows)
+
+
+def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
+    """Up to `limit` versions with no `kept_at` that have a live hold placed more than
+    `older_than` ago, the oldest such hold first."""
+    rows = tx.fetch_all(
+        "SELECT h.version_id FROM datasets.hold h "
+        "JOIN datasets.v2_version v ON v.id = h.version_id "
+        "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
+        "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
+        (older_than, limit),
+    )
+    return [cast(str, row["version_id"]) for row in rows]

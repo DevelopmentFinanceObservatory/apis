@@ -1,0 +1,262 @@
+"""Keeping a v2 version: one function for every holder.
+
+`keep` runs in three steps. A first transaction locks the version row, refuses a version past
+its `expires_at` (`VersionExpired`), and inserts the holder's `hold` row. Then every object the
+version's `files` names is copied from the working bucket to the pinned bucket under the same
+name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
+transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` and `released_at`
+(`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
+are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
+
+A process that dies between the steps leaves a `hold` row on a version with no `kept_at`. The
+`recover` task (`recover_keeps`) finishes such a keep once its oldest `hold` row is
+`KEEP_RETRY_AFTER` old. A source object that has gone answers `VersionExpired`, and the `hold`
+rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy failure
+leaves the `hold` row for the `recover` task (`KeepUnfinished`).
+
+`release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
+`released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
+dataset's `last_used_at` is set (`v2_versions.end_keep`).
+
+A kept version's files are read from the pinned bucket under the names `files` records
+(`file_location`), and an unkept version's from the working bucket.
+
+`DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
+through `keep` and `release` for a v2 version (`dfo_apis.presentation.frames.pins`). Presentation
+reads it when it builds its frame stores and again on each pin.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import NamedTuple
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
+from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER
+from dfo_apis.stores.artifacts.named import NamedCopies, SourceObjectMissing
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import FileFormat, HolderKind, Version
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+
+logger = logging.getLogger(__name__)
+
+# The most versions one `recover` run finishes.
+RECOVER_BATCH = 100
+
+
+class _KeepingSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    v2_keeping: bool = False
+
+    @field_validator("v2_keeping", mode="before")
+    @classmethod
+    def _parse_flag(cls, value: object) -> object:
+        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
+
+
+def keeping_enabled() -> bool:
+    """Whether `DFO_V2_KEEPING` is on, read on each call. Only `1` and `true` turn it on."""
+    return _KeepingSettings().v2_keeping
+
+
+class Holder(NamedTuple):
+    """What keeps a version: a component, page, share or kept derived version, by id."""
+
+    kind: HolderKind
+    id: str
+
+
+class VersionUnknown(LookupError):
+    """No v2 version row has the id."""
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(f"no v2 version {version_id!r}")
+        self.version_id = version_id
+
+
+class VersionExpired(Exception):
+    """The version cannot be kept: its row is past `expires_at`, or an object its `files`
+    names has gone from the working bucket. No keep of it is acknowledged."""
+
+    code = "version_expired"
+    status = 410
+
+    def __init__(self, version_id: str, *, detail: str) -> None:
+        super().__init__(f"version {version_id!r} expired: {detail}")
+        self.version_id = version_id
+        self.detail = detail
+
+
+class KeepUnfinished(RuntimeError):
+    """A copy failed for a reason other than a missing source. The `hold` row stays, and the
+    `recover` task or a repeat of the keep finishes it."""
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(f"the keep of version {version_id!r} did not finish")
+        self.version_id = version_id
+
+
+@dataclass(frozen=True)
+class KeepingDeps:
+    """What `keep` and `release` run on: the dataset store and the copies from the working
+    bucket to the pinned bucket (`LiveArtifactStore.named_copies`)."""
+
+    store: DatasetStore
+    copies: NamedCopies
+
+
+@dataclass(frozen=True)
+class Kept:
+    """An acknowledged keep. `placed` says whether this call wrote the holder's `hold` row, and
+    `copied` how many objects this call copied to the pinned bucket."""
+
+    version_id: str
+    placed: bool
+    copied: int
+
+
+@dataclass(frozen=True)
+class RecoveredKeeps:
+    """What a `recover_keeps` run did: keeps finished, versions whose `hold` rows ended because
+    an object had gone, and keeps left for the next run."""
+
+    finished: int
+    expired: int
+    failed: int
+
+
+def is_v2_version(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
+    """Whether `datasets.v2_version` has `version_id` as a version of `dataset_id`."""
+    with store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+    return version is not None and version.dataset_id == dataset_id
+
+
+def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: Holder) -> Kept:
+    """Keep `version_id` for `holder`, by the steps the module docstring states, and return
+    once the keep is acknowledged.
+
+    Raises:
+        VersionUnknown: No v2 version row has the id.
+        VersionExpired: The version is past `expires_at`, or an object it names has gone.
+        KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
+    """
+    with store.transaction() as tx:
+        version = v2_versions.lock_version(tx, version_id)
+        if version is None:
+            raise VersionUnknown(version_id)
+        now = v2_versions.database_now(tx)
+        if version.expires_at is not None and version.expires_at <= now:
+            raise VersionExpired(version_id, detail=f"it expired at {version.expires_at}")
+        placed = v2_versions.insert_hold(
+            tx, version_id=version_id, holder_kind=holder.kind, holder_id=holder.id
+        )
+        if version.kept_at is not None:
+            v2_versions.mark_kept(tx, version_id)
+            return Kept(version_id=version_id, placed=placed, copied=0)
+    copied = _finish(store, copies, version)
+    return Kept(version_id=version_id, placed=placed, copied=copied)
+
+
+def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:
+    """End `holder`'s `hold` row on `version_id`, and when it was the kept version's last live
+    one, start the version's expiry (`v2_versions.end_keep`). Return whether the holder had a
+    live `hold` row."""
+    with store.transaction() as tx:
+        if v2_versions.lock_version(tx, version_id) is None:
+            return False
+        released = v2_versions.release_hold(
+            tx, version_id=version_id, holder_kind=holder.kind, holder_id=holder.id
+        )
+        if released:
+            v2_versions.end_keep(tx, version_id, lifetime=VERSION_LIFETIME)
+    return released
+
+
+def recover_keeps(
+    store: DatasetStore,
+    copies: NamedCopies,
+    *,
+    older_than: timedelta = KEEP_RETRY_AFTER,
+    limit: int = RECOVER_BATCH,
+) -> RecoveredKeeps:
+    """Finish the keeps of up to `limit` versions with a live `hold` row written more than
+    `older_than` ago and no `kept_at`, for the `recover` task."""
+    with store.transaction() as tx:
+        pending = v2_versions.unkept_versions(tx, older_than=older_than, limit=limit)
+    finished = expired = failed = 0
+    for version_id in pending:
+        with store.transaction() as tx:
+            version = v2_versions.get_version(tx, version_id)
+        if version is None:
+            continue
+        try:
+            _finish(store, copies, version)
+        except VersionExpired:
+            expired += 1
+        except KeepUnfinished:
+            logger.warning("the keep of version %s failed again", version_id, exc_info=True)
+            failed += 1
+        else:
+            finished += 1
+    return RecoveredKeeps(finished=finished, expired=expired, failed=failed)
+
+
+def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
+    """The bucket tier and object name to read the version's `format_` file from: the pinned
+    bucket for a kept version, else the working bucket, under the name `files` records.
+
+    Raises:
+        KeyError: The version has no `format_` file.
+    """
+    tier = Tier.pinned if version.kept_at is not None else Tier.working
+    return tier, version.files[format_].object_name
+
+
+def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
+    """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
+    this call copied. A missing source ends the version's live `hold` rows and raises
+    `VersionExpired`. Any other failure raises `KeepUnfinished`."""
+    copied = 0
+    try:
+        for recorded in version.files.values():
+            copied += copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
+    except SourceObjectMissing as exc:
+        with store.transaction() as tx:
+            if v2_versions.lock_version(tx, version.version_id) is not None:
+                v2_versions.release_unkept_holds(tx, version.version_id)
+        raise VersionExpired(
+            version.version_id, detail=f"its object {exc.object_name!r} has gone"
+        ) from exc
+    except Exception as exc:
+        raise KeepUnfinished(version.version_id) from exc
+    with store.transaction() as tx:
+        v2_versions.lock_version(tx, version.version_id)
+        v2_versions.mark_kept(tx, version.version_id)
+    return copied
+
+
+__all__ = [
+    "RECOVER_BATCH",
+    "Holder",
+    "KeepUnfinished",
+    "KeepingDeps",
+    "Kept",
+    "RecoveredKeeps",
+    "VersionExpired",
+    "VersionUnknown",
+    "file_location",
+    "is_v2_version",
+    "keep",
+    "keeping_enabled",
+    "recover_keeps",
+    "release",
+]

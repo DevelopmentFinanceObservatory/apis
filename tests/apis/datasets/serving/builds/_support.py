@@ -1,7 +1,7 @@
 """Doubles for v2 build tests: the build core's deps over a fake graph and SDMX feed, with the
 registry and spec reader on a live store, a bucket kept in a directory so a killed process's
 objects outlive it, and an artefact store that refuses every call, so a build that touched v1
-storage fails."""
+storage fails. `DirectoryCopies` copies between two such buckets as `GcsNamedCopies` does."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.stores.artifacts.named import ObjectNameTaken
+from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken, SourceObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -166,3 +166,42 @@ class DirectoryObjects:
 
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
+
+
+class DirectoryCopies:
+    """`NamedCopies` from the `DirectoryObjects` bucket `source` to a directory `target`: a
+    copy lands by a hard link from a temporary file, so it is create-only and a process killed
+    mid-copy leaves no object. A copy found in the target counts when its size and SHA-256
+    match. `copied` lists the names this instance copied."""
+
+    def __init__(self, source: DirectoryObjects, target: Path) -> None:
+        self.source = source
+        self.target = DirectoryObjects(target)
+        self.copied: list[str] = []
+
+    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+        if self._found(object_name, size=size, sha256=sha256):
+            return False
+        source = self.source.root / object_name
+        if not source.is_file():
+            raise SourceObjectMissing(bucket="working", object_name=object_name)
+        if source.stat().st_size != size:
+            raise CopyDiffers(bucket="working", object_name=object_name)
+        try:
+            with self.target.create(object_name, content_type="") as sink:
+                sink.write(source.read_bytes())
+        except ObjectNameTaken:
+            if self._found(object_name, size=size, sha256=sha256):
+                return False
+            raise
+        self.copied.append(object_name)
+        return True
+
+    def _found(self, object_name: str, *, size: int, sha256: str) -> bool:
+        path = self.target.root / object_name
+        if not path.is_file():
+            return False
+        data = path.read_bytes()
+        if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+            raise CopyDiffers(bucket="pinned", object_name=object_name)
+        return True
