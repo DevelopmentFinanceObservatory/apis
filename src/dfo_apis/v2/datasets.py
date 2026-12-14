@@ -8,7 +8,8 @@
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`.
 - Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves the stored facts in the `stored`
-  class with `Cache-Tag: cv_...`.
+  class with `Cache-Tag: cv_...`. `page_token` pages `series` past the first
+  `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the stored Parquet in the `short` class. A format the version has not stored answers
@@ -22,8 +23,6 @@ Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import io
 import json
 import re
@@ -53,8 +52,11 @@ from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     available_version,
     data_href,
+    decode_page_token,
+    encode_page_token,
     live_facts,
     rebuild_changes,
+    series_offset,
     stored_facts,
     version_href,
     version_ref,
@@ -80,19 +82,6 @@ DataFormat = Literal["csv", "parquet", "xlsx", "bundle", "json"]
 
 def _dumps(body: object) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str).encode()
-
-
-def _encode_token(value: object) -> str:
-    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
-
-
-def _decode_token(token: str) -> Any:
-    try:
-        return json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
-    except (binascii.Error, ValueError):
-        raise ProblemError(
-            "request_invalid", detail="The page_token is not one this route issued."
-        ) from None
 
 
 def _check_dataset_id(dataset_id: str) -> None:
@@ -228,7 +217,7 @@ def datasets_router(
         _check_dataset_id(dataset_id)
         after: VersionCursor | None = None
         if page_token is not None:
-            decoded = _decode_token(page_token)
+            decoded = decode_page_token(page_token)
             try:
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
@@ -260,7 +249,7 @@ def datasets_router(
         headers: dict[str, str] = {}
         if more:
             last = items[-1]
-            token = _encode_token({"b": last.built_at.isoformat(), "v": last.version_id})
+            token = encode_page_token({"b": last.built_at.isoformat(), "v": last.version_id})
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
@@ -269,13 +258,20 @@ def datasets_router(
         return response
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}")
-    def get_version(dataset_id: str, version_id: str, request: Request) -> Response:
+    def get_version(
+        dataset_id: str,
+        version_id: str,
+        request: Request,
+        page_token: Annotated[str | None, Query()] = None,
+    ) -> Response:
         runtime = cell.get()
         _check_dataset_id(dataset_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
-        response = cached_response(request, _dumps(stored_facts(found)), CacheClass.STORED)
+        offset = 0 if page_token is None else series_offset(page_token, found)
+        body = stored_facts(found, series_from=offset)
+        response = cached_response(request, _dumps(body), CacheClass.STORED)
         response.headers["Cache-Tag"] = version_id
         return response
 
@@ -328,7 +324,7 @@ def _json_rows(
     """A page of the version's rows, read from its stored Parquet."""
     offset = 0
     if page_token is not None:
-        decoded = _decode_token(page_token)
+        decoded = decode_page_token(page_token)
         if not isinstance(decoded, int) or decoded < 0:
             raise ProblemError(
                 "request_invalid", detail="The page_token is not one this route issued."
@@ -346,7 +342,7 @@ def _json_rows(
     rows = table.slice(offset, page_size).to_pylist()
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < table.num_rows:
-        page["next_page_token"] = _encode_token(offset + page_size)
+        page["next_page_token"] = encode_page_token(offset + page_size)
     response = cached_response(request, _dumps(page), CacheClass.SHORT)
     response.headers["Cache-Tag"] = version.version_id
     return response

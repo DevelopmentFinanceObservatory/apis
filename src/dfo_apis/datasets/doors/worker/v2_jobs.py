@@ -9,8 +9,9 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` resolves the job's dataset to its served definition and requests as a
 retrieval does (`minting.definition.resolve_spec_requests`), then builds and publishes its
-version. A `rebuild:cv_...` job reads under the window end the named version recorded
-(`build.under_recorded_window`), so unchanged upstream data return the same `cv_`; a job whose
+version. A `rebuild:cv_...` job reads under the window end and the `latest` years the named
+version recorded (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged
+upstream data return the same `cv_`, a newer year included; a job whose
 version row is gone fails with `404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing progress every
 `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the synchronous call
 would answer (`job_problem` of `classify_definition_exception`), an unclassified failure with
@@ -31,6 +32,7 @@ from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
     build_and_publish,
+    under_recorded_periods,
     under_recorded_window,
 )
 from dfo_apis.datasets.serving.builds.publication import Refused, Superseded
@@ -81,6 +83,7 @@ def run_build_job(
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes."""
     window_end: Mapping[str, object] | None = None
+    resolved_periods: Mapping[str, object] | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
             recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
@@ -88,12 +91,15 @@ def run_build_job(
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
         window_end = recorded.window_end
+        resolved_periods = recorded.resolved_periods
     progress = JobProgress(job=job, job_store=job_store)
     try:
         with progress.writing():
             stored, requests = resolve_spec_requests(spec_id=job.dataset, deps=deps)
             if window_end is not None:
                 requests = under_recorded_window(requests, window_end)
+            if resolved_periods is not None:
+                requests = under_recorded_periods(requests, resolved_periods)
             outcome = build_and_publish(
                 job=job,
                 stored=stored,

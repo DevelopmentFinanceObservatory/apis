@@ -15,17 +15,18 @@
 4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
    inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
    finds none answers `503 capacity_exhausted`. Any other caller's build goes to the worker.
-5. A worker build is refused `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued
-   jobs.
-6. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
-   `rebuild:` the named `cv_`) and the build-rule revision. A new inline job starts its build in
+5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
+   `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
+   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
+   that joins a live job is never refused by that cap. A new inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
    `JobProgress.writing`). A new worker job is dispatched, and a joined one goes through its
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
-`priority=background` or the caller already has `OPEN_WAITS_PER_CALLER` open waits.
+`priority=background` or the wait finds no room (`runtime.OpenWaits`): the caller already has
+`OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
 )
-from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version
@@ -198,12 +199,6 @@ def _job_for(
             )
         inline = slot
     try:
-        if not inline and runtime.job_store.queued_jobs(caller.key) >= CALLER_QUEUED_MAX:
-            raise ProblemError(
-                "rate_limited",
-                detail=f"A caller may have {CALLER_QUEUED_MAX} queued builds.",
-                retry_after=60,
-            )
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -218,6 +213,12 @@ def _job_for(
         except OperationBacklogFull:
             raise ProblemError(
                 "capacity_exhausted", detail="The build queue is full.", retry_after=30
+            ) from None
+        except CallerQueueFull as exc:
+            raise ProblemError(
+                "rate_limited",
+                detail=f"A caller may have {exc.limit} queued builds.",
+                retry_after=60,
             ) from None
         if inserted and inline:
             _start_inline(runtime, job)

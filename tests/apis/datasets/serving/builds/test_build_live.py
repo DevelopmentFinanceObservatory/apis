@@ -303,6 +303,35 @@ def test_a_rebuild_leaves_the_latest_version_and_its_check_as_they_were(store, j
     assert head.stale_at is not None
 
 
+def _rows(store, objects: DirectoryObjects, version_id: str) -> list[tuple[str, float]]:
+    version = _version(store, version_id)
+    table = pq.read_table(objects.root / version.files["parquet"].object_name)
+    return [(row["time_period"], row["value"]) for row in table.to_pylist()]
+
+
+def test_a_rebuild_reads_latest_at_the_recorded_year_after_a_newer_one_arrives(
+    store, jobs, objects
+):
+    dataset = register_definition(build_deps(store), window={"kind": "latest"})
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None, first.problem
+    assert _rows(store, objects, first.result_version) == [("2016", 2000.0)]
+    newer = (2015, 2016, 2017)
+
+    rebuilt = _build(
+        store,
+        jobs,
+        objects,
+        _claimed(jobs, dataset, mode=rebuild_mode(first.result_version)),
+        years=newer,
+    )
+    fresh = _build(store, jobs, objects, _claimed(jobs, dataset), years=newer)
+
+    assert rebuilt.result_version == first.result_version
+    assert fresh.result_version not in (None, first.result_version)
+    assert _rows(store, objects, fresh.result_version) == [("2017", 3000.0)]
+
+
 @pytest.mark.parametrize(
     ("replaced_by", "code"),
     [(None, "version_withdrawn"), ("cv_" + "e" * 32, "version_replaced")],

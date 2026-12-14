@@ -16,7 +16,11 @@ import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 
 from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
-from dfo_apis.datasets.serving.builds.build import JobProgress, under_recorded_window
+from dfo_apis.datasets.serving.builds.build import (
+    JobProgress,
+    under_recorded_periods,
+    under_recorded_window,
+)
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
@@ -288,3 +292,28 @@ def test_a_rebuild_reads_an_open_range_to_the_recorded_end(window, recorded, end
     (rebuilt,) = under_recorded_window([_Request(window)], recorded)  # ty: ignore[invalid-argument-type]
     assert rebuilt.window.end_year == end_year
     assert rebuilt.window.start_year == window.start_year
+
+
+@dataclass(frozen=True)
+class _StatVarRequest:
+    """The two fields of a `MaterialisationRequest` `under_recorded_periods` reads."""
+
+    stat_var: str
+    window: RequestedWindow
+
+
+@pytest.mark.parametrize(
+    ("window", "recorded", "pinned"),
+    [
+        (RequestedWindow("latest"), {"stat_var": "dcid:A", "elected": 2025, "served": 2024}, 2024),
+        (RequestedWindow("latest"), {"stat_var": "dcid:A", "elected": 2025, "served": None}, 2025),
+        (RequestedWindow("latest"), {"stat_var": "dcid:B", "elected": 2025, "served": 2025}, None),
+        (RequestedWindow("all"), {"stat_var": "dcid:A", "elected": 2025, "served": 2025}, None),
+    ],
+)
+def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, pinned) -> None:
+    (rebuilt,) = under_recorded_periods(
+        [_StatVarRequest("dcid:A", window)],  # ty: ignore[invalid-argument-type]
+        {"latest_years": [recorded]},
+    )
+    assert rebuilt.window.pinned_year == pinned

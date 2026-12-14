@@ -316,6 +316,33 @@ def under_recorded_window(
     )
 
 
+def under_recorded_periods(
+    requests: Sequence[MaterialisationRequest], resolved_periods: Mapping[str, object] | None
+) -> tuple[MaterialisationRequest, ...]:
+    """`requests` as a rebuild of a recorded version reads them: a `latest` request whose
+    `StatVar` the version recorded a year for (`resolved_periods`, as `build_and_publish`
+    writes it) pins that year (`RequestedWindow.pinned_year`), the year its rows had, else the
+    year the index elected, in place of the year the index elects today. Every other request,
+    and every request of a version that recorded no periods, stays as it is."""
+    recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
+    years: dict[str, int] = {}
+    for entry in recorded if isinstance(recorded, list) else ():
+        if not isinstance(entry, Mapping):
+            continue
+        year = entry.get("served")
+        if not isinstance(year, int):
+            year = entry.get("elected")
+        stat_var = entry.get("stat_var")
+        if isinstance(stat_var, str) and isinstance(year, int):
+            years[stat_var] = year
+    return tuple(
+        replace(request, window=replace(request.window, pinned_year=years[request.stat_var]))
+        if request.window.kind == "latest" and request.stat_var in years
+        else request
+        for request in requests
+    )
+
+
 def version_sources(dependencies: Dependencies) -> tuple[VersionSource, ...]:
     """Each source and rate-table source the build read, with its revision and how the
     revision was known, sorted by source."""
@@ -345,6 +372,7 @@ __all__ = [
     "JobProgress",
     "build_and_publish",
     "memory_fraction",
+    "under_recorded_periods",
     "under_recorded_window",
     "version_sources",
 ]

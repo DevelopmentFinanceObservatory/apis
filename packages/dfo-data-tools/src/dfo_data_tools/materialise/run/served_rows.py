@@ -242,7 +242,18 @@ def family_latest_year(
     across the observation groups for all member indicators, and an observation group with no row in that year serves
     nothing. A group mint elects through it once, before it dispatches a chunk
     (`_family_election`), a mint of one `StatVar` through `elected_latest_year`, and the
-    staleness recheck (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`) through both."""
+    staleness recheck (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`) through both.
+
+    A `latest` member whose window pins a year (`RequestedWindow.pinned_year`) elects nothing:
+    the read serves the newest pinned year of its members, whatever the index holds."""
+    members = list(members)
+    pinned = [
+        request.window.pinned_year
+        for request, _, _ in members
+        if request.window.kind == "latest" and request.window.pinned_year is not None
+    ]
+    if pinned:
+        return max(pinned)
     if coverage is None:
         return None
     # Members binding their roles alike share one selection, so the index reads each

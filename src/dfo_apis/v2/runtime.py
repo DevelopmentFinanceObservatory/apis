@@ -3,8 +3,8 @@
 The runtime has the dataset store and the job store on it, the build core's deps, the working
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
-release. It also counts two things per process: the inline build slots (`InlineSlots`) and each
-caller's open waits (`OpenWaits`).
+release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
+open waits (`OpenWaits`), per caller and in all.
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
 (`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
@@ -33,6 +33,9 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.callers import Tier
 
 OPEN_WAITS_PER_CALLER = 3
+# Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
+# the waits read about 200 job rows a second through the instance's 12 pooled connections.
+OPEN_WAITS_PER_INSTANCE = 50
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -89,19 +92,23 @@ class InlineSlots:
 
 
 class OpenWaits:
-    """Each caller's open waits in this process, at most `limit` at once."""
+    """The open waits in this process: at most `limit` per caller and `instance_limit` in
+    all."""
 
-    def __init__(self, limit: int = OPEN_WAITS_PER_CALLER) -> None:
+    def __init__(
+        self, limit: int = OPEN_WAITS_PER_CALLER, instance_limit: int = OPEN_WAITS_PER_INSTANCE
+    ) -> None:
         self.limit = limit
+        self.instance_limit = instance_limit
         self._open: Counter[str] = Counter()
         self._lock = threading.Lock()
 
     @contextmanager
     def holding(self, caller: str) -> Generator[bool]:
         """Open a wait for `caller` for the block. Yields `False`, and counts nothing, when the
-        caller already has `limit` open."""
+        caller already has `limit` open or the instance has `instance_limit`."""
         with self._lock:
-            admitted = self._open[caller] < self.limit
+            admitted = self._open[caller] < self.limit and self._open.total() < self.instance_limit
             if admitted:
                 self._open[caller] += 1
         try:
@@ -231,6 +238,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
 
 __all__ = [
     "OPEN_WAITS_PER_CALLER",
+    "OPEN_WAITS_PER_INSTANCE",
     "SIGNED_URL_TTL",
     "DatasetsRuntime",
     "InlineSlots",

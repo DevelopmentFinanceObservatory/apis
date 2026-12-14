@@ -6,6 +6,9 @@ row's recorded files: an `href` to the version's data link per format, with the 
 SHA-256 of the file the winning attempt wrote.
 
 - Route 10 serves that body (`stored_facts`) and nothing that changes after the build.
+- Both routes list at most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
+  `next_page_token`, bound to that version, for route 10 to serve the next entries
+  (`series_offset`).
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
   `expires_at` and each file's `state`. A version's recorded files are stored, so every entry
   has `state: stored`.
@@ -23,6 +26,9 @@ request.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -34,6 +40,45 @@ from dfo_apis.v2.problems import ProblemError
 
 # The members a route takes from the row, over any of the same name in the stored facts.
 _ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
+
+# The `series` entries one body lists.
+SERIES_PAGE_SIZE = 500
+
+
+def encode_page_token(value: object) -> str:
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+
+
+def decode_page_token(token: str) -> Any:
+    try:
+        return json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+    except (binascii.Error, ValueError):
+        raise _token_invalid() from None
+
+
+def _token_invalid() -> ProblemError:
+    return ProblemError("request_invalid", detail="The page_token is not one this route issued.")
+
+
+def _series(version: Version) -> list[Any]:
+    series = version.facts.get("series")
+    return series if isinstance(series, list) else []
+
+
+def series_offset(page_token: str, version: Version) -> int:
+    """The first `series` entry the `page_token` of `version`'s facts names.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a token of another version, or one naming no
+            later entry of this version's `series`.
+    """
+    decoded = decode_page_token(page_token)
+    if not isinstance(decoded, dict) or decoded.get("v") != version.version_id:
+        raise _token_invalid()
+    offset = decoded.get("s")
+    if type(offset) is not int or not 0 < offset < len(_series(version)):
+        raise _token_invalid()
+    return offset
 
 
 def wire_time(value: datetime) -> str:
@@ -73,8 +118,9 @@ def _files(version: Version, *, live: bool) -> dict[str, dict[str, Any]]:
     return files
 
 
-def stored_facts(version: Version) -> dict[str, Any]:
-    """The facts route 10 serves."""
+def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
+    """The facts route 10 serves, listing `SERIES_PAGE_SIZE` entries of `series` from the
+    entry `series_from`, with the `next_page_token` of the next entries when there are more."""
     body: dict[str, Any] = {
         "id": version.version_id,
         "dataset": version.dataset_id,
@@ -82,6 +128,12 @@ def stored_facts(version: Version) -> dict[str, Any]:
         "release": version.release,
     }
     body.update((k, v) for k, v in version.facts.items() if k not in _ROW_MEMBERS)
+    if "series" in body:
+        series = _series(version)
+        end = series_from + SERIES_PAGE_SIZE
+        body["series"] = series[series_from:end]
+        if end < len(series):
+            body["next_page_token"] = encode_page_token({"v": version.version_id, "s": end})
     body["files"] = _files(version, live=False)
     return body
 
@@ -192,12 +244,16 @@ def rebuild_changes(
 
 
 __all__ = [
+    "SERIES_PAGE_SIZE",
     "available_version",
     "data_href",
+    "decode_page_token",
+    "encode_page_token",
     "live_facts",
     "rebuild_changes",
     "rebuild_request",
     "retention",
+    "series_offset",
     "stored_facts",
     "version_href",
     "version_problem",

@@ -13,7 +13,9 @@ and dispatched to the worker, and a queued job whose dispatch was lost is dispat
 makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
-out. Without it the route answers at once. A job row created more than `JOB_READABLE_FOR` ago
+out. The wait counts against the open waits of the caller and the instance
+(`runtime.OpenWaits`), as route 8's does, and finding no room it answers at once with no
+`Preference-Applied`. Without `Prefer` the route answers at once. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
 with `operation_retention_days`, 30) does.
 """
@@ -34,6 +36,7 @@ from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
+from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
@@ -170,8 +173,13 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         wait = prefer_wait(request, default=0)
         headers: dict[str, str] = {}
         if wait:
-            job = await wait_for_job(runtime, job, seconds=wait)
-            headers["Preference-Applied"] = f"wait={wait}"
+            caller = v2_caller(
+                request, principals=runtime.principals, caller=runtime.settings.caller
+            )
+            with runtime.waits.holding(caller.key) as admitted:
+                if admitted:
+                    job = await wait_for_job(runtime, job, seconds=wait)
+                    headers["Preference-Applied"] = f"wait={wait}"
         body = await asyncio.to_thread(job_body, runtime, job)
         return json_response(body, headers=headers)
 

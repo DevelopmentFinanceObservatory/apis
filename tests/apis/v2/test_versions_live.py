@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextvars
 import io
+import json
 import os
 import threading
 from collections.abc import Iterator
@@ -46,6 +47,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import schema_errors
 
 pytestmark = [
     pytest.mark.live,
@@ -206,6 +208,7 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
 
     assert created.status_code == 201, created.text
     facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     cv = facts["id"]
     assert created.headers["location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert created.headers["preference-applied"] == "wait=25"
@@ -297,6 +300,19 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     assert rig.client.get(body["result"]["href"]).status_code == 200
 
 
+def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    rig.runtime.waits.instance_limit = 0
+
+    accepted = rig.post(headers={"Prefer": "wait=20"})
+    read = rig.client.get(accepted.headers["location"], headers={"Prefer": "wait=20"})
+
+    assert accepted.status_code == 202, accepted.text
+    assert read.json()["status"] == "queued"
+    assert "preference-applied" not in accepted.headers
+    assert "preference-applied" not in read.headers
+
+
 def test_two_concurrent_requests_join_one_job(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     answers: list[dict] = []
@@ -354,9 +370,17 @@ def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(sto
     assert rig.post(headers=_FIRST_PARTY).status_code == 201
 
 
-def test_the_fifth_queued_job_of_a_caller_is_rate_limited(store, tmp_path):
-    rig = _rig(store, tmp_path, sync_budget_rows=1)
-    for n in range(4):
+def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    monkeypatch.setattr(builds, "within_sync_budget", lambda *a, **k: False)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+    headers = {**_SIGNED_IN, "Prefer": "wait=0"}
+    first = rig.post(headers=headers)
+    assert first.status_code == 202, first.text
+    for n in range(3):
         _sql(
             "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
             "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
@@ -368,11 +392,16 @@ def test_the_fifth_queued_job_of_a_caller_is_rate_limited(store, tmp_path):
             '{"mode": "latest", "build_rule": "r"}',
             _SIGNED_IN["x-dfo-caller"],
         )
+    assert rig.runtime.job_store.queued_jobs(_SIGNED_IN["x-dfo-caller"]) == 4
 
-    response = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    joined = rig.post(headers=headers)
+    refused = rig.post(f"?rebuild={cv}", headers=headers)
 
-    assert response.status_code == 429
-    assert (response.json()["code"], response.json()["action"]) == ("rate_limited", "retry")
+    assert joined.status_code == 202, joined.text
+    assert joined.json()["id"] == first.json()["id"]
+    assert refused.status_code == 429
+    assert (refused.json()["code"], refused.json()["action"]) == ("rate_limited", "retry")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(5,)]
 
 
 def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
@@ -414,6 +443,7 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     body = rebuilt.json()
     assert body["id"] == cv
     assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
+    assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 
 def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
@@ -439,12 +469,55 @@ def test_route_10_serves_the_stored_facts_with_a_strong_etag_and_cache_tag(store
     etag = response.headers["etag"]
     assert etag.startswith('"')
     facts = response.json()
+    assert not schema_errors("StoredVersionFacts", facts), schema_errors(
+        "StoredVersionFacts", facts
+    )
     assert not {"kept", "permanent", "expires_at"} & facts.keys()
     assert "state" not in facts["files"]["csv"]
     assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
     not_modified = rig.client.get(href, headers={"If-None-Match": etag})
     assert (not_modified.status_code, not_modified.content) == (304, b"")
     assert not_modified.headers["cache-tag"] == cv
+
+
+def test_route_10_pages_series_past_500_with_a_token_bound_to_the_version(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    series = [{"label": f"Series {n}"} for n in range(501)]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"series": series, "series_total": 501}),
+        cv,
+    )
+    other = "cv_" + "e" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
+        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, facts, files, "
+        "expires_at FROM datasets.v2_version WHERE id = %s",
+        other,
+        cv,
+    )
+    href = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+
+    first = rig.client.get(href).json()
+    second = rig.client.get(href, params={"page_token": first["next_page_token"]}).json()
+    foreign = rig.client.get(
+        f"/v2/datasets/{rig.dataset}/versions/{other}",
+        params={"page_token": first["next_page_token"]},
+    )
+
+    assert not schema_errors("StoredVersionFacts", first), schema_errors(
+        "StoredVersionFacts", first
+    )
+    assert first["series"] == series[:500]
+    assert first["series_total"] == 501
+    assert second["series"] == series[500:]
+    assert "next_page_token" not in second
+    assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
+    live = rig.post()
+    assert live.status_code == 200
+    assert live.json()["series"] == series[:500]
+    assert live.json()["next_page_token"] == first["next_page_token"]
 
 
 def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path):

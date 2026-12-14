@@ -1694,7 +1694,7 @@
      {
       "name": "page_token",
       "in": "query",
-      "description": "Pages series beyond 500.",
+      "description": "Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.",
       "schema": {
        "type": "string"
       }
@@ -1704,6 +1704,7 @@
      }
     ],
     "x-problem-codes": [
+     "request_invalid",
      "not_found",
      "version_expired",
      "version_replaced",
@@ -1736,6 +1737,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "308": {
       "description": "An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.",
@@ -5997,6 +6001,7 @@
      },
      "next_page_token": {
       "type": "string",
+      "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
       "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
      },
