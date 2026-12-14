@@ -40,7 +40,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs.runtime import legacy_member_document
+from dfo_apis.stores.specs.runtime import import_search_query, legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -347,7 +347,7 @@ def mint_sibling_identity(
     )
 
     measure_axis_names = {axis.axis for axis in axes}
-    base = elected.model_dump(exclude_none=True)
+    base = dict(legacy_member_document(elected.model_dump(exclude_none=True)))
     base.pop("open_roles", None)
     sibling_slots = [slot for slot in base["slots"] if slot["property"] not in measure_axis_names]
     if shape is not None:
@@ -383,9 +383,9 @@ def mint_sibling_identity(
         sibling_slots.append({"property": axis.axis, "binding": binding})
 
     projection = {**base, "shape": sibling_shape, "slots": sibling_slots}
-    if sibling_shape != base["shape"]:
-        projection.pop("family", None)
-    if shape is not None and projection.get("identity_version") != 2:
+    if elected.identity_version == 2:
+        projection = import_search_query(projection)
+    elif shape is not None:
         projection = dict(canonical_identity(get_index(), projection))
     spec_id, identity = mint_identity(projection)
     return SiblingIdentity(

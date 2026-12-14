@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import json
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, field_serializer
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.specs.runtime import engine_bytes, mint_version
 
 
 class SpecDefinition(StrictModel):
@@ -47,3 +49,13 @@ class SpecDefinition(StrictModel):
             "change identity.entities.origin or identity.entities.destination directly"
         )
     )
+
+    if mint_version() == 2:
+
+        @field_serializer("identity", when_used="json", mode="wrap")
+        def _wire_identity(
+            self, value: BaseIdentity, handler: SerializerFunctionWrapHandler
+        ) -> Any:
+            if value.identity_version == 2:
+                return json.loads(engine_bytes(value.model_dump(exclude_none=True)))
+            return handler(value)

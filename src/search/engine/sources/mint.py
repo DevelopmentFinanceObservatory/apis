@@ -55,6 +55,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityShapeSchema,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -612,7 +613,7 @@ def _translate(
     aid (216) within its ODA (206). If neither code contains the other, grey the row as
     `not_declared`."""
     bound: dict[str, frozenset[str]] = {}
-    for slot in identity.slots:
+    for slot in legacy_read_identity(identity).slots:
         if slot.property in measure_axes or index.is_table_local(slot.property):
             continue
         binding = slot.binding

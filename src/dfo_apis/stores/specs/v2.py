@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Self, cast
-from unicodedata import normalize
+from unicodedata import category, normalize
 
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
@@ -55,6 +55,13 @@ class Family(BaseModel, frozen=True):
         default_factory=dict, validate_default=True
     )
     key_sets: tuple[frozenset[str], ...] = ()
+
+    def fixed_bindings(self, document: Mapping[str, Any]) -> Mapping[str, str]:
+        """Only one known dataset can supply implicit bindings."""
+        sources = {self.members.get(ref, ref) for ref in provenance_refs(document)}
+        if len(sources) == 1 and sources <= self.datasets:
+            return self.dataset_invariants.get(next(iter(sources)), self.invariants)
+        return {}
 
     @field_validator("dataset_invariants")
     @classmethod
@@ -155,6 +162,10 @@ class IdentityRules:
     baseline: Taxonomy
     working: Taxonomy
     aliases: Mapping[str, str]
+
+    def mint_families(self, shape: Mapping[str, Any]) -> tuple[Family, ...]:
+        """Keep cutover family elections stable as new five-tuples appear."""
+        return self.baseline.families_for(shape) or self.working.families_for(shape)
 
     def __post_init__(self) -> None:
         self.working.check_extension(self.baseline)
@@ -309,7 +320,7 @@ def canonical_projection(
     projection["identity_version"] = IDENTITY_VERSION
     # Fresh requests still have the unbound slot keys needed to distinguish families.
     if choose_family and "family" not in definition:
-        families = taxonomy.families_for(projection["shape"])
+        families = rules.mint_families(projection["shape"])
         if families:
             definition = dict(
                 definition, family=select_family(projection, families, allow_composite=True).id
@@ -334,9 +345,7 @@ def canonical_projection(
         if outside := {slot["property"] for slot in slots} - family.properties:
             raise _invalid(f"Properties outside family {family.id!r}: {sorted(outside)!r}")
         projection["family"] = family.id
-        provenance = {family.members.get(ref, ref) for ref in provenance_refs(projection)}
-        if len(provenance) == 1 and provenance <= family.datasets:
-            fixed = family.dataset_invariants.get(next(iter(provenance)), family.invariants)
+        if fixed := family.fixed_bindings(projection):
             slots = [
                 slot
                 for slot in slots
@@ -355,20 +364,30 @@ def canonical_projection(
     return projection
 
 
+def _role_dcid(value: str) -> str:
+    """Apply the identity core's bare DCID grammar before and after alias resolution."""
+    if not isinstance(value, str) or not value or len(value) > 1024:
+        raise _invalid("Invalid role name")
+    name = normalize("NFC", value)
+    if len(name) > 1024 or any(
+        char == ":" or char.isspace() or category(char) in {"Cc", "Cf", "Cs"} for char in name
+    ):
+        raise _invalid("Invalid role name")
+    return name
+
+
 def _role_names(document: dict, rules: IdentityRules) -> dict:
     """Resolve aliases before separating graph properties from party axes."""
 
     def resolve(name: str, *, opened: bool) -> str:
-        if not isinstance(name, str) or not name:
-            raise _invalid("Invalid role name")
-        name = normalize("NFC", name)
+        name = _role_dcid(name)
         if name in ROLES:
             raise _invalid("Use public role names")
         # Public axis names are grammar tokens. A bound graph role, unlike
         # an open direction, selects that exact declared role.
         if name in ROLES.values():
             return name
-        name = rules.aliases.get(name, name)
+        name = _role_dcid(rules.aliases.get(name, name))
         if name in ROLES:
             return ROLES[name]
         axis = role_key_axis(name) if opened else None
@@ -376,6 +395,8 @@ def _role_names(document: dict, rules: IdentityRules) -> dict:
 
     result = dict(document)
     if isinstance(opened := document.get("open_roles"), list):
+        if len(opened) > 16:
+            raise _invalid("At most 16 open roles are allowed")
         result["open_roles"] = sorted({resolve(role, opened=True) for role in opened})
     if isinstance(bound := document.get("roles"), dict):
         result["roles"] = {resolve(role, opened=False): refs for role, refs in bound.items()}
@@ -407,11 +428,23 @@ def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> byte
     if null_provenance:
         # The v1 validator only accepts null for measurement method and unit.
         del internal["facets"]["provenance"]
+    # Check before family invariants remove fixed slots. A null slot stays unbound.
+    opened = set(definition.get("open_roles", []))
+    for slot in internal["slots"]:
+        if slot["binding"]["state"] == "unbound":
+            continue
+        if not isinstance(slot["property"], str):
+            raise _invalid("A slot must name a property")
+        prop = normalize("NFC", slot["property"])
+        prop = rules.aliases.get(prop, prop)
+        axis = role_key_axis(prop)
+        if prop in opened or ROLES.get(prop) in opened or (axis and ROLES[axis] in opened):
+            raise _invalid("An open role cannot also be constrained by a slot")
     projection = canonical_projection(internal, rules=rules)
     result = public_definition(projection)
     if null_provenance:
         result.setdefault("facets", {})["provenance"] = None
-    extra = set(definition.get("open_roles", [])) - PARTIES
+    extra = opened - PARTIES
     if extra:
         if extra & result.get("roles", {}).keys():
             raise _invalid("Invalid or bound open role")

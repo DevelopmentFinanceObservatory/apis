@@ -528,3 +528,83 @@ def test_release_manifest_pins_the_index(tmp_path):
     changed.write_bytes(data + b"x")
     with pytest.raises(ValueError, match="does not match"):
         export_release(changed, manifest)
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["bad\x01name", "a\u200bb", "sector\n", "a\u202eb", "dcid:sector", "two words", "a" * 1025],
+)
+def test_open_property_checks_bare_dcid_before_and_after_aliases(role):
+    doc = {"identity_version": 2, "shape": {"measure": "amount"}, "open_roles": [role]}
+    schema = Draft202012Validator(json.loads((CONTRACT / "definition.schema.json").read_bytes()))
+    assert not schema.is_valid(doc)
+    assert not schema.is_valid(
+        {"identity_version": 2, "shape": doc["shape"], "roles": {role: ["Health"]}}
+    )
+    with pytest.raises(IdentityError):
+        canonical(doc)
+    with pytest.raises(IdentityError):
+        canonical(doc, aliases={role: "sector"})
+    with pytest.raises(IdentityError):
+        canonical(dict(doc, open_roles=["sector"]), aliases={"sector": role})
+
+
+def test_malformed_property_refused_before_open_role_comparison():
+    with pytest.raises(IdentityError):
+        canonical(
+            {
+                "identity_version": 2,
+                "shape": {"measure": "amount", "slots": {1: "Health"}},
+                "open_roles": ["sector"],
+            }
+        )
+
+
+def test_open_property_limits_before_deduplication():
+    doc = {
+        "identity_version": 2,
+        "shape": {"measure": "amount"},
+        "open_roles": ["a" * 1024] + [f"role{i}" for i in range(15)],
+    }
+    assert len(json.loads(canonical(doc))["open_roles"]) == 16
+    for extra in ("provider", "role0"):
+        with pytest.raises(IdentityError):
+            canonical(dict(doc, open_roles=[*doc["open_roles"], extra]))
+
+
+@pytest.mark.parametrize(
+    "binding", ["Health", {"set": ["Health", "Education"]}, {"exact": "Health"}, {"absent": True}]
+)
+def test_open_property_refuses_constrained_slots_after_aliases(binding):
+    for slot, role in (
+        ("sector", "sector"),
+        ("subSector", "sector"),
+        ("sector", "subSector"),
+        ("creditor", "creditor"),
+        ("financingProvider", "provider"),
+        ("observationAbout", "place"),
+    ):
+        doc = {
+            "identity_version": 2,
+            "shape": {"measure": "amount", "slots": {slot: binding}},
+            "open_roles": [role],
+        }
+        with pytest.raises(IdentityError):
+            canonical(doc, aliases={"subSector": "sector"})
+
+
+def test_open_property_conflict_precedes_invariant_elision():
+    doc = {
+        "identity_version": 2,
+        "family": "test-flow",
+        "shape": {
+            "measure": "amount",
+            "population_type": "FinancialFlow",
+            "stat_type": "measuredValue",
+            "slots": {"nettingBasis": "Net"},
+        },
+        "facets": {"provenance": "provenance/testFlow"},
+        "open_roles": ["nettingBasis"],
+    }
+    with pytest.raises(IdentityError):
+        canonical(doc)

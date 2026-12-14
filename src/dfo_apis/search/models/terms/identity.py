@@ -18,7 +18,7 @@ from pydantic_core import CoreSchema, PydanticCustomError
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
-from dfo_apis.stores.specs.runtime import legacy_member_document, mint_version
+from dfo_apis.stores.specs.runtime import legacy_member_document, mint_version, registry_projection
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
@@ -621,6 +621,14 @@ class BaseIdentity(_IdentityVersion):
     @model_validator(mode="before")
     @classmethod
     def _classify_facet_axis_names(cls, data: Any) -> Any:
+        if (
+            mint_version() == 2
+            and isinstance(data, dict)
+            and data.get("identity_version") == 2
+            and isinstance(data.get("shape"), dict)
+            and "kind" not in data["shape"]
+        ):
+            data = registry_projection(data, "2")
         return _validate_facet_axis_names(data)
 
     @model_validator(mode="after")

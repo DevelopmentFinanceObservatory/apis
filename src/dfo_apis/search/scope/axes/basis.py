@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeDenominatorRef,
     IdentityShapeSchema,
     IdentityWindowRange,
+    legacy_read_identity,
 )
 from dfo_apis.search.scope.composite import excluded_availability, table_document
 from dfo_apis.search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
@@ -366,7 +367,7 @@ def held_measure(identity: BaseIdentity) -> BasisMeasure | None:
     netting = next(
         (
             slot.binding.ref
-            for slot in identity.slots
+            for slot in legacy_read_identity(identity).slots
             if slot.property == NETTING_BASIS_SLOT
             and isinstance(slot.binding, IdentityBindingValue)
         ),
@@ -397,7 +398,7 @@ def identity_part_shape(identity: BaseIdentity, index: CodeIndex) -> PartShape |
     binds none."""
     bound = {
         slot.property
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         if isinstance(slot.binding, IdentityBindingValue | IdentityBindingSet)
     }
     if bound & (sector_systems(index) | frozenset(BASIS_RESTRICTIONS)):

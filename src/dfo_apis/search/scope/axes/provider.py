@@ -70,6 +70,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindow,
     IdentityWindowLatest,
     IdentityWindowRange,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.role_kinds import entity_kind_of
 from dfo_apis.search.runtime import durable_memo
@@ -500,7 +501,7 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
     over any window that includes a year before it left in 2020."""
     bound = {
         (slot.property, slot.binding.ref)
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         if isinstance(slot.binding, IdentityBindingValue)
     }
     rows = [row for row in PUBLISHED_PROVIDER_SCOPES if (row.code_system, row.code) in bound]
@@ -894,7 +895,7 @@ def _held_provider_options(identity: BaseIdentity) -> frozenset[str]:
         return frozenset({COMPOSITE_SCOPES[ref]})
     bound = {
         (slot.property, code)
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         for code in (
             (slot.binding.ref,)
             if isinstance(slot.binding, IdentityBindingValue)

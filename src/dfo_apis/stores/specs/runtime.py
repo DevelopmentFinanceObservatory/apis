@@ -73,6 +73,8 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
         family = next((f for f in families if f.id == family_id), None)
         if family is None:
             raise identity.IdentityError("schema_violation", "Unknown family for member read")
+        for prop, ref in family.fixed_bindings(query).items():
+            slots.setdefault(prop, {"property": prop, "binding": {"state": "value", "ref": ref}})
         for prop in family.properties:
             slots.setdefault(prop, {"property": prop, "binding": {"state": "unbound"}})
     query["slots"] = [
@@ -85,7 +87,7 @@ def import_search_query(document: Mapping[str, Any]) -> dict:
     """Translate the legacy query behind a fresh read, never a saved definition."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
-    families = rules.working.families_for(query["shape"])
+    families = rules.mint_families(query["shape"])
     if families:
         import_v1_slots(query, select_family(query, families, allow_composite=True))
     query["identity_version"] = 2
