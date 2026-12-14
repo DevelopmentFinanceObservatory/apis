@@ -18,7 +18,9 @@ from pathlib import Path
 from dfo_spec_kit_components import bundle_dir
 
 # tests/ -> dfo-spec-kit-components -> python -> repo root.
-_REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
 _REGISTRY_PATH = _REPO_ROOT / "registries" / "codes.json"
 
 

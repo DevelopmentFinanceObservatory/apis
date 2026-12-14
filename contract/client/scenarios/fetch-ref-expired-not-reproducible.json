@@ -1,0 +1,293 @@
+{
+  "format_version": 1,
+  "name": "fetch-ref-expired-not-reproducible",
+  "description": "When the stored version has expired and the build is refused, the client asks the versions route for the newest plain version, and raises VersionUnavailableError with the snapshot's artifact_expired code and that version as the newest.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "fetch-ref-newest-version",
+    "edit": "A fetch of a ref to the listed version, its unreached artifact digest all zeros, whose snapshot refuses 410 artifact_expired and whose rebuild refuses 422 member_not_resolvable, comes before the parent's versions exchange."
+  },
+  "call": [
+    {
+      "op": "fetch",
+      "ref": {
+        "format_version": 1,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+            "spec": {
+              "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSPurposeCode12220"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Gross"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/NGA"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "all"
+                  }
+                }
+              }
+            },
+            "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+            "artifact": {
+              "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "without_party_totals": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/spec_774d6c001a6250aa67ca676ab067895e/cv_b92d94774702c7f05f2075d0b03dd756"
+      },
+      "response": {
+        "status": 410,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/artifact_expired",
+          "title": "Gone",
+          "status": 410,
+          "detail": "Every listable artifact of this version aged out of the working tier unpinned.",
+          "code": "artifact_expired",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "spec_id",
+            "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+              "identity": {
+                "identity_version": "spec1",
+                "shape": {
+                  "kind": "statvar_schema",
+                  "population_type": "FinancialFlow",
+                  "measured_property": "amount",
+                  "stat_type": "measuredValue",
+                  "measurement_qualifier": "Nominal"
+                },
+                "slots": [
+                  {
+                    "property": "crsCooperationModality",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "crsPurpose",
+                    "binding": {
+                      "state": "value",
+                      "ref": "CRSPurposeCode12220"
+                    }
+                  },
+                  {
+                    "property": "crsTypeOfFinance",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "crsTypeOfFlow",
+                    "binding": {
+                      "state": "value",
+                      "ref": "CRSTypeOfFlow10"
+                    }
+                  },
+                  {
+                    "property": "financialFlowType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Disbursement"
+                    }
+                  },
+                  {
+                    "property": "nettingBasis",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Gross"
+                    }
+                  }
+                ],
+                "entities": {
+                  "destination": [
+                    "country/NGA"
+                  ],
+                  "origin": [
+                    "country/DEU"
+                  ]
+                },
+                "requested_window": {
+                  "kind": "all"
+                }
+              }
+            }
+          },
+          "options": {
+            "format": "parquet",
+            "bundle": false,
+            "party_totals": false
+          }
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/member_not_resolvable",
+          "title": "Unprocessable Entity",
+          "status": 422,
+          "detail": "The spec's variable no longer resolves in the graph.",
+          "code": "member_not_resolvable",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/spec_774d6c001a6250aa67ca676ab067895e/versions?limit=100"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "97b680315ca24038ae756d866c54e855"
+        },
+        "json": {
+          "schema_version": 1,
+          "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+          "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37",
+          "versions": [
+            {
+              "content_version": "cv_25fa336da15247db708dd220b2d933a2",
+              "base_content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+              "rendering": "groupby",
+              "groupby": {
+                "by": [
+                  "crsTypeOfFlow"
+                ],
+                "op": "sum"
+              },
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_9417c96e4e09dd36053fc395c5b0f92c",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_e7f6ed9ddc5ca69902f92a8866f93ef7",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            }
+          ],
+          "next_cursor": null,
+          "complete": true
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "VersionUnavailableError",
+        "code": "artifact_expired",
+        "trace_id": "00000000000000000000000000000000",
+        "newest_version": "cv_b92d94774702c7f05f2075d0b03dd756"
+      }
+    }
+  ]
+}

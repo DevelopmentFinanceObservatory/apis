@@ -1,0 +1,313 @@
+{
+  "format_version": 1,
+  "name": "answer-unknown-kind",
+  "description": "A search response whose kind the client does not know raises ContractError, since the client cannot read the answer.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "search-place-ambiguous",
+    "edit": "The answer's kind becomes \"verdict\", a kind no client knows."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "ODA disbursements from Germany to Congo in 2018"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "ODA disbursements from Germany to Congo in 2018"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "8e398c99dd8d4d2791ba7f17fcc244d4"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "ODA disbursements from Germany to Congo in 2018",
+            "normalized_query": "ODA disbursements from Germany to Congo in 2018",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "8e398c99dd8d4d2791ba7f17fcc244d4",
+            "warnings": [],
+            "timing_ms": {
+              "total": 1797,
+              "by_step": {
+                "coverage": 0,
+                "extract": 960,
+                "exclusion_read": 475,
+                "sources": 0,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3750,
+              "output_tokens": 210,
+              "cached_tokens": 0,
+              "jev_input_tokens": 802,
+              "jev_output_tokens": 134
+            },
+            "timed_out": false
+          },
+          "kind": "verdict",
+          "parts": [
+            {
+              "variable_text": "ODA disbursements",
+              "warnings": [],
+              "timing_ms": {
+                "total": 831,
+                "by_step": {
+                  "recall": 831,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0
+                }
+              },
+              "rendered_sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo",
+                  "axis": "where",
+                  "segment": "heading",
+                  "role": "destination",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "ODA disbursements",
+                "entities": [
+                  {
+                    "text": "Germany",
+                    "role_text": "from"
+                  },
+                  {
+                    "text": "Congo",
+                    "role_text": "to"
+                  }
+                ],
+                "time_text": "2018",
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Germany",
+                  "refs": [
+                    "country/DEU"
+                  ]
+                },
+                {
+                  "text": "Congo",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "ODA disbursements",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "time_text": "2018",
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "time_text": "2018",
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo",
+                              "role_text": "to",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "time_text": "2018",
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo",
+                              "role_text": "to",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "time_text": "2018",
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "rendered_sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+          "sentence_plan": [
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Congo",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            }
+          ],
+          "status": "no_data"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "ContractError",
+        "code": "contract_violation",
+        "trace_id": "8e398c99dd8d4d2791ba7f17fcc244d4"
+      }
+    }
+  ]
+}

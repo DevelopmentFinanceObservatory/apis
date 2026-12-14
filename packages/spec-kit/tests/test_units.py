@@ -26,7 +26,9 @@ from dfo_spec_kit.units import (
     parse_unit,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
 _CANONICAL_PATH = _REPO_ROOT / "registries" / "units.json"
 _MIRROR_PATH = (
     Path(__file__).resolve().parents[1]

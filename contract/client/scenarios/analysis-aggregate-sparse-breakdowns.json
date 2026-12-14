@@ -1,0 +1,808 @@
+{
+  "format_version": 1,
+  "name": "analysis-aggregate-sparse-breakdowns",
+  "description": "Totalling all donors' 2022 health and education ODA to Kenya by donor and sector refuses coverage_insufficient, since most donors fund only some sectors and the grid counts each empty breakdown cell as missing. The same tree with allow_sparse_breakdowns true answers the frame.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:39:13Z"
+  },
+  "call": [
+    {
+      "op": "analysis",
+      "tree": {
+        "verb": "aggregate",
+        "arguments": {
+          "group_by": [
+            "time_period",
+            "origin",
+            "crsPurpose"
+          ],
+          "aggregation": "sum"
+        },
+        "inputs": {
+          "data": {
+            "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+            "rendering": {
+              "without_party_totals": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "analysis",
+      "tree": {
+        "verb": "aggregate",
+        "arguments": {
+          "group_by": [
+            "time_period",
+            "origin",
+            "crsPurpose"
+          ],
+          "aggregation": "sum",
+          "allow_sparse_breakdowns": true
+        },
+        "inputs": {
+          "data": {
+            "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+            "rendering": {
+              "without_party_totals": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets/analysis",
+        "json": {
+          "tree": {
+            "verb": "aggregate",
+            "arguments": {
+              "group_by": [
+                "time_period",
+                "origin",
+                "crsPurpose"
+              ],
+              "aggregation": "sum"
+            },
+            "inputs": {
+              "data": {
+                "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+                "rendering": {
+                  "without_party_totals": true
+                }
+              }
+            }
+          },
+          "latest": false
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-dfo-trace-id": "a50d80d73828448aa09aa9fe50c1f070"
+        },
+        "json": {
+          "type": "/codes/coverage_insufficient",
+          "title": "Coverage Insufficient",
+          "status": 422,
+          "detail": "Only 19.2% of the expected grid is present (1628 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
+          "code": "coverage_insufficient",
+          "trace_id": "a50d80d73828448aa09aa9fe50c1f070",
+          "capability_version": "dset_c8880e9f19fef787",
+          "retryable": false,
+          "retry_mode": "correct_and_retry",
+          "fix": {
+            "realised_coverage_fraction": 0.1916583912611718,
+            "floor": 0.5,
+            "skipped_cell_count": 1628,
+            "breakdown_columns": [
+              "stat_var_crsPurpose"
+            ],
+            "allow_sparse_breakdowns": true
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets/analysis",
+        "json": {
+          "tree": {
+            "verb": "aggregate",
+            "arguments": {
+              "group_by": [
+                "time_period",
+                "origin",
+                "crsPurpose"
+              ],
+              "aggregation": "sum",
+              "allow_sparse_breakdowns": true
+            },
+            "inputs": {
+              "data": {
+                "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+                "rendering": {
+                  "without_party_totals": true
+                }
+              }
+            }
+          },
+          "latest": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "decc2c371c11414eb82b57e476ace286"
+        },
+        "json": {
+          "status": "ready",
+          "ref": {
+            "members": [
+              {
+                "spec": {
+                  "recipe": {
+                    "replay_key": "rpk_87f2f5def9331af71b8c3343c3f3124b",
+                    "normal_form_hash": "rnf_f10ede0c9b8bb6e6c9d6540b7d5f44ea"
+                  },
+                  "spec_id": "ops_9f1c0988c0722c8326e37e74a1e27cfc"
+                },
+                "parts": [],
+                "roots": [
+                  {
+                    "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+                    "rendering": {
+                      "bundle": false,
+                      "format": "parquet",
+                      "layout": "frame",
+                      "groupby": {
+                        "by": [
+                          "crsPurpose",
+                          "time_period"
+                        ],
+                        "op": "sum"
+                      },
+                      "without_party_totals": true
+                    },
+                    "content_version": "cv_825a138ed88b570117c7dcd98950ed34"
+                  }
+                ],
+                "artifact": {
+                  "digest": "sha256:75e8c9ee7a90c251bfae3fe8365049b18675c2f5439c44055da07c03566cf130",
+                  "rendering": {
+                    "bundle": false,
+                    "format": "parquet",
+                    "layout": "frame"
+                  }
+                },
+                "sentence": "Computed by DFO: aggregate.",
+                "output_digest": "out_c5521202c391d1ff2b85b028952383ff",
+                "content_version": "ocv_116e0c573627f67a188129cf125b37d2",
+                "resolved_periods": [],
+                "execution_identity": "0.9.2|1.3.0|0.3.0"
+              }
+            ],
+            "format_version": 2
+          },
+          "frame_content_version": "cv_32ed3926382a5d95ec8b014b281d2e9a",
+          "output_digest": "out_c5521202c391d1ff2b85b028952383ff",
+          "summary": {
+            "rows": 386,
+            "time": {
+              "kind": "observation"
+            },
+            "verb": "aggregate",
+            "bounded": {
+              "warnings": [],
+              "entity_count": 386,
+              "period_label": null,
+              "resolved_unit": "CurrencyUSD",
+              "pooled_parties": [],
+              "group_summaries": [
+                {
+                  "value": 9250110.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "Gavi"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12220"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 9634073.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "Gavi"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12250"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 15827360.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GlobalFund"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12262"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 66650925.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GlobalFund"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12263"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 148854990.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "GlobalFund"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode13040"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 18899560.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode11110"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 45766860.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode11120"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 17891480.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode11130"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 29160920.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode11420"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 14264060.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12191"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 66264060.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "InternationalDevelopmentAssociation"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12250"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 9210870.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/FRA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12220"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 11698408.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/FRA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12230"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 36258347.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/JPN"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12110"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 8942043.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/JPN"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12264"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 8144304.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/KOR"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode11420"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 36366650.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12110"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 23771640.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12262"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 28997341.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode12264"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                },
+                {
+                  "value": 242675697.0,
+                  "group_key": [
+                    [
+                      "financingProvider",
+                      "country/USA"
+                    ],
+                    [
+                      "stat_var_crsPurpose",
+                      "CRSPurposeCode13040"
+                    ],
+                    [
+                      "time_period",
+                      "2022"
+                    ]
+                  ],
+                  "row_count": 1,
+                  "value_period": null,
+                  "time_period_max": "2022",
+                  "time_period_min": "2022"
+                }
+              ],
+              "period_entities": [
+                [
+                  "2022",
+                  1
+                ]
+              ],
+              "facet_selections": [
+                {
+                  "ref": "provenance/OECDCreditorReportingSystem",
+                  "axis": "provenance"
+                }
+              ],
+              "collapsed_periods": [
+                "2022"
+              ],
+              "present_cell_count": 386,
+              "skipped_cell_count": 1628,
+              "expected_cell_count": 2014,
+              "group_summary_count": 386,
+              "pooled_parties_count": 0,
+              "period_entities_count": 1,
+              "facet_selections_count": 1,
+              "collapsed_periods_count": 1,
+              "realised_coverage_fraction": 0.1916583912611718
+            },
+            "derived": null,
+            "spec_id": "ops_9f1c0988c0722c8326e37e74a1e27cfc",
+            "list_cap": 20,
+            "named_cap": 5,
+            "role_keys": [
+              "financingProvider",
+              "financingProvider_party_class",
+              "financingProvider_party_kind",
+              "financingProvider_party_whole",
+              "financingProvider_type",
+              "stat_var_crsPurpose"
+            ],
+            "exclusions": [],
+            "move_facts": {
+              "rows": 386,
+              "calls": [
+                {
+                  "code": null,
+                  "verb": "rank",
+                  "arguments": {
+                    "rank_by": [
+                      "financingProvider"
+                    ],
+                    "window_end": "2022",
+                    "aggregation": "sum",
+                    "window_start": "2022"
+                  }
+                },
+                {
+                  "code": null,
+                  "verb": "rank",
+                  "arguments": {
+                    "rank_by": [
+                      "stat_var_crsPurpose"
+                    ],
+                    "window_end": "2022",
+                    "aggregation": "sum",
+                    "window_start": "2022"
+                  }
+                }
+              ],
+              "roles": [
+                {
+                  "count": 53,
+                  "column": "financingProvider",
+                  "sum_over": null
+                },
+                {
+                  "count": 38,
+                  "column": "stat_var_crsPurpose",
+                  "sum_over": null
+                }
+              ],
+              "units": 1,
+              "ordinal": false,
+              "periods": {
+                "last": "2022",
+                "count": 1,
+                "first": "2022",
+                "complete_through": "2022"
+              },
+              "sum_all": null,
+              "version": 2,
+              "stat_vars": 1,
+              "summed_read": null,
+              "composed_unit": false,
+              "dimensionless": false,
+              "facets_uniform": true,
+              "additive_across_entities": true
+            },
+            "parameters": {
+              "unit": null,
+              "group_by": [
+                "financingProvider",
+                "stat_var_crsPurpose",
+                "time_period"
+              ],
+              "aggregation": "sum",
+              "allow_sparse_breakdowns": true
+            },
+            "period_cap": 100,
+            "stat_var_count": 1,
+            "content_version": "ocv_116e0c573627f67a188129cf125b37d2",
+            "dropped_key_count": 0,
+            "execution_identity": {
+              "engine_version": "0.9.2",
+              "frame_grammar_version": "1.3.0",
+              "reduction_policy_version": "0.3.0"
+            },
+            "ranked_before_limit": null,
+            "frame_content_version": "cv_32ed3926382a5d95ec8b014b281d2e9a",
+            "right_dropped_key_count": 0
+          },
+          "rows": 386,
+          "role_keys": [
+            "financingProvider",
+            "financingProvider_party_class",
+            "financingProvider_party_kind",
+            "financingProvider_party_whole",
+            "financingProvider_type",
+            "stat_var_crsPurpose"
+          ],
+          "stat_var_count": 1,
+          "exclusions": [],
+          "time": {
+            "kind": "observation"
+          },
+          "execution_identity": {
+            "engine_version": "0.9.2",
+            "frame_grammar_version": "1.3.0",
+            "reduction_policy_version": "0.3.0"
+          },
+          "resolved_periods": [],
+          "derived_roots": [],
+          "stat_vars_summed": [
+            {
+              "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+              "content_version": "cv_825a138ed88b570117c7dcd98950ed34",
+              "count": 143
+            }
+          ],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "InvalidRequestError",
+        "code": "coverage_insufficient",
+        "trace_id": "a50d80d73828448aa09aa9fe50c1f070"
+      }
+    },
+    {
+      "analysis": {
+        "spec_id": "ops_9f1c0988c0722c8326e37e74a1e27cfc",
+        "content_version": "ocv_116e0c573627f67a188129cf125b37d2",
+        "rows": 386,
+        "stat_vars_summed": [
+          {
+            "spec_id": "spec_34920210b27758c6022bbbe64afa2098",
+            "content_version": "cv_825a138ed88b570117c7dcd98950ed34",
+            "count": 143
+          }
+        ],
+        "derived_roots": []
+      }
+    }
+  ]
+}

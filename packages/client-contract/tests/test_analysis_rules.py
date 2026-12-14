@@ -35,17 +35,16 @@ _NOT_ROLES = frozenset(
 )
 _PERCENT = "Percent"
 _RELATIVE_CHANGE = "RelativeChange"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
+
 # The kind of each typed unit ref, from the canonical unit registry.
 _UNIT_KINDS = {
     row["ref"]: row["kind"]
-    for row in json.loads(
-        (
-            Path(__file__).resolve().parents[3]
-            / "contract"
-            / "registries"
-            / "units.json"
-        ).read_text()
-    )["units"]
+    for row in json.loads((_REPO_ROOT / "registries" / "units.json").read_text())[
+        "units"
+    ]
 }
 
 

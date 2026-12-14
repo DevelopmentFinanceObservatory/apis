@@ -1,0 +1,151 @@
+{
+  "format_version": 1,
+  "required": [
+    {
+      "pointer": "/components/schemas/Resolution/properties/parts"
+    },
+    {
+      "pointer": "/components/schemas/DefinitePart/properties/status"
+    },
+    {
+      "pointer": "/components/schemas/DefinitePart/properties/spec"
+    },
+    {
+      "pointer": "/components/schemas/CandidatesPart/properties/status"
+    },
+    {
+      "pointer": "/components/schemas/CandidatesPart/properties/candidates"
+    },
+    {
+      "pointer": "/components/schemas/CandidateSet/properties/specs"
+    },
+    {
+      "pointer": "/components/schemas/NoDataPart/properties/status"
+    },
+    {
+      "pointer": "/components/schemas/NoDataPart/properties/no_data"
+    },
+    {
+      "pointer": "/components/schemas/NoData/properties/reason"
+    },
+    {
+      "pointer": "/components/schemas/UnsupportedPart/properties/status"
+    },
+    {
+      "pointer": "/components/schemas/UnsupportedPart/properties/unsupported"
+    },
+    {
+      "pointer": "/components/schemas/Unsupported/properties/code"
+    },
+    {
+      "pointer": "/components/schemas/Spec/properties/spec_id"
+    },
+    {
+      "pointer": "/components/schemas/Spec/properties/definition"
+    },
+    {
+      "pointer": "/components/schemas/Spec/properties/resolved"
+    },
+    {
+      "pointer": "/components/schemas/SpecDefinition/properties/spec_id"
+    },
+    {
+      "pointer": "/components/schemas/SpecDefinition/properties/identity"
+    },
+    {
+      "pointer": "/components/schemas/Manifest/properties/definition"
+    },
+    {
+      "pointer": "/components/schemas/Manifest/properties/content_version"
+    },
+    {
+      "pointer": "/components/schemas/Manifest/properties/artifacts"
+    },
+    {
+      "pointer": "/components/schemas/DefinitionModel/properties/schema_version"
+    },
+    {
+      "pointer": "/components/schemas/DefinitionModel/properties/spec_id"
+    },
+    {
+      "pointer": "/components/schemas/DefinitionModel/properties/identity"
+    },
+    {
+      "pointer": "/components/schemas/ArtifactEntryModel/properties/artifact_digest"
+    },
+    {
+      "pointer": "/components/schemas/ArtifactEntryModel/properties/rendering"
+    },
+    {
+      "pointer": "/components/schemas/ArtifactEntryModel/properties/url"
+    },
+    {
+      "pointer": "/components/schemas/OperationResource/properties/operation"
+    },
+    {
+      "pointer": "/components/schemas/OperationEnvelope/properties/operation_id"
+    },
+    {
+      "pointer": "/components/schemas/OperationEnvelope/properties/status"
+    },
+    {
+      "pointer": "/components/schemas/DatasetHeads/properties/heads"
+    },
+    {
+      "pointer": "/components/schemas/DatasetHead/properties/spec_id"
+    }
+  ],
+  "enums": [
+    {
+      "pointer": "/components/schemas/Resolution/properties/kind",
+      "values": [
+        "resolution"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/CatalogueAnswer/properties/kind",
+      "values": [
+        "catalogue"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/DeclinedAnswer/properties/kind",
+      "values": [
+        "declined"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/DefinitePart/properties/status",
+      "values": [
+        "definite"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/CandidatesPart/properties/status",
+      "values": [
+        "candidates"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/NoDataPart/properties/status",
+      "values": [
+        "no_data"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/UnsupportedPart/properties/status",
+      "values": [
+        "unsupported"
+      ]
+    },
+    {
+      "pointer": "/components/schemas/OperationEnvelope/properties/status",
+      "values": [
+        "pending",
+        "running",
+        "done",
+        "failed"
+      ]
+    }
+  ]
+}

@@ -31,9 +31,10 @@ _REASON = {
     "definition": "A reason.",
 }
 
-# Repo root is four levels up from this file (tests/ -> spec-kit -> python ->
-# repo root). The canonical registry is always present in-repo.
-_REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
+# The API checkout stores the registry in contract. The mirror stores it at the root.
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
 _CANONICAL_PATH = _REPO_ROOT / "registries" / "codes.json"
 _MIRROR_PATH = (
     Path(__file__).resolve().parents[1]

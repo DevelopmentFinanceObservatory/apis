@@ -52,7 +52,7 @@ document validates against its schema, then what the schemas cannot express:
   method in `served/openapi.json`, its JSON body validates against the
   route's request schema, each JSON response body validates against the
   route's schema for its status, a required member included when it admits
-  null, and its `origin.dfo_commit` is `served/SOURCE.json`'s commit. In
+  null, and its `origin.dfo_commit` is `scenario-source.json`'s commit. In
   every scenario a problem document's `code`, a failed operation's error
   included, is an active code registered with its status or a code
   `proxy-codes.json` lists with its status. A document with a proxy code is
@@ -165,7 +165,10 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-PACKAGE_DIR = REPO_ROOT.parent / "packages" / "client-contract" / "src" / "dfo_client_contract"
+IN_APIS = (REPO_ROOT / "client").is_dir()
+PACKAGE_DIR = (
+    REPO_ROOT.parent / "packages" if IN_APIS else REPO_ROOT / "python"
+) / "client-contract/src/dfo_client_contract"
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
 # The bytes `scenarios/` may hold, records and body files together. Each test
 # of this module copies the whole package, so the budget bounds their disk use.
@@ -366,7 +369,13 @@ def _allowed_values(openapi: dict[str, Any], schema: Any) -> set[str]:
 # The route prefixes of the surfaces the deployed composition mounts, and of
 # the platform routes beside them. The served document holds these and only
 # these.
-SURFACE_PREFIXES = ("/api/search", "/api/datasets", "/api/graph", "/api/presentation")
+SURFACE_PREFIXES = (
+    "/api/search",
+    "/api/datasets",
+    "/api/graph",
+    "/api/presentation",
+    "/api/skills",
+)
 PLATFORM_PREFIXES = ("/codes",)
 
 
@@ -391,14 +400,19 @@ def surface_problems(openapi: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+def capture_digest(commit: str, document: bytes) -> str:
+    """Bind the capture revision to the exact bytes distributed to clients."""
+    return hashlib.sha256(commit.encode() + b"\0" + document).hexdigest()
+
+
 def _check_source(source: Any) -> list[str]:
     if not isinstance(source, dict):
         return ["served/SOURCE.json: not an object"]
     problems = []
     if source.get("format_version") != 1:
         problems.append("served/SOURCE.json: format_version is not 1")
-    if not isinstance(source.get("repository"), str):
-        problems.append("served/SOURCE.json: repository is not a string")
+    if source.get("repository") != "DevelopmentFinanceObservatory/apis":
+        problems.append("served/SOURCE.json: repository must be DevelopmentFinanceObservatory/apis")
     if not re.fullmatch(r"[0-9a-f]{40}", str(source.get("commit"))):
         problems.append("served/SOURCE.json: commit is not a 40-character sha")
     if not isinstance(source.get("captured_from"), str):
@@ -4329,7 +4343,7 @@ def _check_scenarios(
     actions: Mapping[str, Mapping[str, Any]],
     client_codes: Mapping[str, Mapping[str, Any]],
     proxy_codes: Mapping[str, Mapping[str, Any]],
-    served_commit: str | None,
+    recording_commit: str | None,
     reading: Sequence[Sequence[str]] | None,
     selector_keys: Sequence[str] | None,
 ) -> list[str]:
@@ -4378,10 +4392,10 @@ def _check_scenarios(
         recorded = parent or record
         base_url = recorded["origin"]["base_url"]
         base_path = urlsplit(base_url).path.rstrip("/")
-        if origin["kind"] == "recorded" and origin["dfo_commit"] != served_commit:
+        if origin["kind"] == "recorded" and origin["dfo_commit"] != recording_commit:
             problems.append(
                 f"scenarios/{file_name}: dfo_commit {origin['dfo_commit']} is not "
-                f"served/SOURCE.json's commit {served_commit}"
+                f"scenario-source.json's commit {recording_commit}"
             )
         problems.extend(absolute_url_problems(record, base_url))
         for index, exchange in enumerate(record["exchanges"]):
@@ -5403,6 +5417,17 @@ def validate() -> list[str]:
     registry = _load(REGISTRY_PATH)
     source = _load(PACKAGE_DIR / "served" / "SOURCE.json")
     problems = _check_source(source)
+    recording = _load(PACKAGE_DIR / "scenario-source.json")
+    problems.extend(
+        error.replace("served/SOURCE.json", "scenario-source.json")
+        for error in _check_source(recording)
+    )
+    commit = str(source.get("commit")) if isinstance(source, dict) else ""
+    digest = capture_digest(commit, (PACKAGE_DIR / "served/openapi.json").read_bytes())
+    if not isinstance(source, dict) or source.get("capture_sha256") != digest:
+        problems.append(
+            "served/SOURCE.json: capture digest does not match revision and served/openapi.json"
+        )
     problems.extend(surface_problems(openapi))
 
     strict = _load(PACKAGE_DIR / "strict-fields.json")
@@ -5494,7 +5519,7 @@ def validate() -> list[str]:
             actions={row["code"]: row for row in actions["codes"]},
             client_codes={row["code"]: row for row in client_rows},
             proxy_codes={row["code"]: row for row in proxy_rows},
-            served_commit=source.get("commit") if isinstance(source, dict) else None,
+            recording_commit=recording.get("commit") if isinstance(recording, dict) else None,
             reading=reading,
             selector_keys=selector_keys,
         )
@@ -5511,6 +5536,10 @@ def validate() -> list[str]:
 
 
 def main() -> int:
+    if IN_APIS:
+        import check_package_data
+
+        check_package_data.run()
     problems = validate()
     for problem in problems:
         print(problem, file=sys.stderr)

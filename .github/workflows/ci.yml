@@ -296,6 +296,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: uv run --no-sync bash contract/tools/validate_all.sh "$BASE"
 
+      - name: Check the served schema, mirror and v2 preview
+        if: matrix.group == 1
+        run: uv run --no-sync bash contract/tools/check_preview.sh
+
       - name: Run the moved contract validator tests
         env:
           TOOLS_TESTS_SHARD: ${{ matrix.group }}/${{ strategy.job-total }}

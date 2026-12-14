@@ -113,6 +113,7 @@ from validate_client_contract import (
     body_path,
     build_body,
     candidate_label,
+    capture_digest,
     carried_codes,
     choice_for,
     choice_input,
@@ -208,8 +209,8 @@ import json, os, sys, tempfile
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as tmp:
-    from tests.graph_release.support import build_session_release
-    from tests.origin_catalogue.support import publish_sample
+    from tests.data_tools.release.support import build_session_release
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
     os.environ["ORIGIN_CATALOGUE_URI"] = f"file://{tmp}/origin-catalogue"
     publish_sample(os.environ["ORIGIN_CATALOGUE_URI"])
@@ -223,12 +224,13 @@ Path(sys.argv[1]).write_text(json.dumps(document), encoding="utf-8")
 
 # The deployed composition's surface flags, Search always mounted beside them,
 # and placeholders the surfaces need to be built, none of which reaches the
-# document. Skills is not deployed, so its routes stay out of the document.
+# document. Check these switches against the target before promotion.
 _CAPTURE_ENV = {
     "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DFO_DATASETS_SURFACE": "1",
     "DFO_GRAPH_SURFACE": "1",
+    "DFO_SKILLS_SURFACE": "1",
     "DFO_PRESENTATION_SURFACE": "1",
 }
 _PASSED_ENV = ("HOME", "PATH", "TMPDIR", "UV_CACHE_DIR", "UV_PYTHON")
@@ -310,7 +312,13 @@ def write_served(
     package_dir: Path, document: dict[str, Any], commit: str, captured_from: str
 ) -> None:
     served = package_dir / "served"
-    _write_json(served / "openapi.json", document)
+    served.mkdir(parents=True, exist_ok=True)
+    schema = (
+        REPO_ROOT / "openapi.json"
+        if package_dir == REPO_ROOT / "client"
+        else served / "openapi.json"
+    )
+    _write_json(schema, document)
     _write_json(
         served / "SOURCE.json",
         {
@@ -318,6 +326,7 @@ def write_served(
             "repository": REPOSITORY,
             "commit": commit,
             "captured_from": captured_from,
+            "capture_sha256": capture_digest(commit, schema.read_bytes()),
         },
     )
 
@@ -5896,20 +5905,49 @@ def run_record(args: argparse.Namespace) -> int:
         return 1
     if args.scenarios_dir is not None:
         return 0
-    return validate_main()
+    if package_dir == REPO_ROOT / "client":
+        if not args.offline:
+            commits = {
+                origin["dfo_commit"]
+                for path in directory.glob("*.json")
+                if (origin := json.loads(path.read_bytes()).get("origin", {})).get("kind")
+                == "recorded"
+            }
+            if len(commits) != 1:
+                raise SystemExit("Record all scenarios against the same API revision")
+            source = package_dir / "scenario-source.json"
+            _write_json(
+                source,
+                {
+                    **json.loads(source.read_bytes()),
+                    "commit": commits.pop(),
+                    "captured_from": "Recorded API responses",
+                },
+            )
+        import check_package_data
+
+        check_package_data.run(write=True)
+        return validate_main()
+    print(f"Custom output {package_dir} was not validated", file=sys.stderr)
+    return 0
 
 
 def run_openapi(args: argparse.Namespace) -> int:
     checkout = args.dfo_apis.resolve()
     document, commit = capture_openapi(checkout)
     write_served(args.package_dir, document, commit, "dfo_apis.app.create_app() in process")
-    print(f"served/openapi.json captured from {REPOSITORY} at {commit}")
+    if args.package_dir == REPO_ROOT / "client":
+        import check_package_data
+
+        check_package_data.run(write=True)
+        return validate_main()
+    print(f"Custom output {args.package_dir} was not validated", file=sys.stderr)
     return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--package-dir", type=Path, default=PACKAGE_DIR)
+    parser.add_argument("--package-dir", type=Path, default=REPO_ROOT / "client")
     commands = parser.add_subparsers(dest="command", required=True)
     openapi = commands.add_parser("openapi", help="capture served/openapi.json")
     openapi.add_argument("--dfo-apis", type=Path, required=True, help="a dfo-apis checkout")
@@ -5932,6 +5970,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write here, outside the package, unvalidated",
     )
     args = parser.parse_args(argv)
+    args.package_dir = args.package_dir.resolve()
     return run_openapi(args) if args.command == "openapi" else run_record(args)
 
 

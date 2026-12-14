@@ -317,6 +317,7 @@
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions-mixed.json
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions-refused-before-request.json
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions.json
+!packages/client-contract/src/dfo_client_contract/scenario-source.json
 !packages/client-contract/src/dfo_client_contract/served/SOURCE.json
 !packages/client-contract/src/dfo_client_contract/served/openapi.json
 !packages/client-contract/src/dfo_client_contract/stored-versions.schema.json

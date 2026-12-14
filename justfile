@@ -258,6 +258,7 @@ contract-test:
     #!/usr/bin/env bash
     set -euo pipefail
     uv run {{SYNC_ARGS}} bash contract/tools/validate_all.sh
+    uv run {{SYNC_ARGS}} bash contract/tools/check_preview.sh
     for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
         (cd "packages/$package" && "$OLDPWD/.venv/bin/python" -m pytest -q -o addopts=)
     done

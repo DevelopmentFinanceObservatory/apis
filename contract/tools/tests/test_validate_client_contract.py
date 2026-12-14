@@ -1481,8 +1481,8 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         ),
         (
             "served/openapi.json",
-            lambda doc: doc["paths"].update({"/api/skills": {}}),
-            "/api/skills is under no deployed surface",
+            lambda doc: doc["paths"].update({"/api/unknown": {}}),
+            "/api/unknown is under no deployed surface",
         ),
         (
             "scenarios/fetch-ref-newest-version.json",
@@ -1632,7 +1632,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         (
             _SEARCH,
             lambda doc: doc["origin"].update(dfo_commit="f" * 40),
-            "is not served/SOURCE.json's commit",
+            "is not scenario-source.json's commit",
         ),
         (
             "scenarios/fetch-ref-signed-url-refused-twice.json",
@@ -2533,7 +2533,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "synthetic-problem-code-unregistered",
         "mint-answering-200",
         "served-document-without-graph",
-        "served-document-with-skills",
+        "served-document-with-unknown-surface",
         "newest-version-not-the-listed-one",
         "mint-step-narrowed",
         "retry-short-of-the-budget",
