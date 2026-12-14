@@ -369,12 +369,12 @@ ignore_imports =
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
 
 [importlinter:contract:datasets-serving-layers]
-name = Datasets serving: heads above reads above the operation queue
+name = Datasets serving: heads and v2 builds above reads above the operation queue
 type = layers
 containers = dfo_apis.datasets.serving
 exhaustive = True
 layers =
-    heads
+    heads | builds
     reads
     operations
 ignore_imports =

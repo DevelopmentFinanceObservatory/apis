@@ -1,0 +1,275 @@
+"""`build_and_publish`: builds a v2 version of a dataset from the build core and publishes it.
+
+The build starts below `heads.current.materialise_and_record`, at
+`serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
+or artefact inventory row. It reads one graph release from start to end, the one bound to the
+calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
+as `read_at`. Under one ledger reservation of the build charge it materialises the
+definition, mints the `cv_` from the dataset id and the canonical rows
+(`version_id.base_version_id`) and writes the attempt's files (`files.write_version_files`),
+then frees the frame and publishes (`publication.publish_version`).
+
+The version records the release id, each source it read with its revision and how the
+revision was known (`VersionSource`), the window its definition resolved from the clock and
+the periods a `latest` read elected. A source is known by the release when every source the
+build read is DFO's, which the dependency fingerprint states with the release's
+imported-data digest (`Dependencies.imported_data`). Its revision is that digest. Otherwise a
+source with a refresh date is known by it, and one without by its age.
+
+`JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
+written, the estimate and the instance's memory use over its limit every `interval`, each
+write renewing the attempt's lease (`LiveJobStore.progress`). A write the fence refuses
+cancels the build at its next chunk.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import (
+    bounded_materialise_slot,
+    refuse_async_over_ceiling,
+    sync_estimate,
+)
+from dfo_apis.datasets.admission.ledger import rss_bytes
+from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.runtime.config import container_memory_limit
+from dfo_apis.datasets.serving.builds.files import write_version_files
+from dfo_apis.datasets.serving.builds.publication import (
+    BuiltVersion,
+    Publication,
+    publish_version,
+)
+from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
+from dfo_apis.datasets.serving.reads.persisted_responses import raw_fetch_guard
+from dfo_apis.datasets.serving.reads.serve import materialise_definition
+from dfo_apis.stores.artifacts.named import NamedObjects
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+
+logger = logging.getLogger(__name__)
+
+# How often an attempt writes its progress, which renews its 120 s lease.
+PROGRESS_WRITE_SECONDS = 1.5
+
+
+@dataclass(frozen=True)
+class BuildServices:
+    """What a v2 build writes to besides the build core's reads: the dataset store its
+    publication transaction runs on and the working bucket its files go to."""
+
+    store: DatasetStore
+    objects: NamedObjects
+
+
+def memory_fraction() -> float:
+    """This process's resident memory over the instance's memory limit, 0.0 where the limit
+    is unknown."""
+    limit = container_memory_limit()
+    return 0.0 if not limit else rss_bytes() / limit
+
+
+class JobProgress(RowProgress):
+    """The progress of one build attempt. `add` counts rows in memory; while `writing` runs,
+    a writer thread writes the count, the estimate and `memory` every `interval` seconds,
+    fenced on the attempt. A write the fence refuses cancels the build. A store failure is
+    logged and the next write tries again."""
+
+    def __init__(
+        self,
+        *,
+        job: Job,
+        job_store: JobStore,
+        interval: float = PROGRESS_WRITE_SECONDS,
+        memory: Callable[[], float] = memory_fraction,
+    ) -> None:
+        super().__init__()
+        self._job = job
+        self._job_store = job_store
+        self._interval = interval
+        self._memory = memory
+        self._estimated = job.estimate.rows
+        self._stopping = threading.Event()
+
+    def estimate(self, rows: int) -> None:
+        self._estimated = rows
+
+    @contextmanager
+    def writing(self) -> Generator[None]:
+        """Run the writer thread for the block, with one write as it ends."""
+        writer = threading.Thread(
+            target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
+        )
+        writer.start()
+        try:
+            yield
+        finally:
+            self._stopping.set()
+            writer.join()
+
+    def _write_until_stopped(self) -> None:
+        while True:
+            stopping = self._stopping.wait(self._interval)
+            self.write()
+            if stopping or self.cancelled:
+                return
+
+    def write(self) -> None:
+        """Write the progress once, cancelling the build when the fence refuses it."""
+        try:
+            written = self._job_store.progress(
+                self._job.id,
+                attempt=self._job.attempt_count,
+                rows_written=self.value,
+                rows_estimated=self._estimated,
+                memory_fraction=self._memory(),
+            )
+        except Exception:
+            logger.warning(
+                "Datasets job %r: progress write failed; the next write tries again",
+                self._job.id,
+                exc_info=True,
+            )
+            return
+        if written is None:
+            logger.warning(
+                "Datasets job %r: attempt %d lost the job to another attempt; cancelling its build",
+                self._job.id,
+                self._job.attempt_count,
+            )
+            self.cancel()
+
+
+def build_and_publish(
+    *,
+    job: Job,
+    stored: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    deps: DefinitionDeps,
+    services: BuildServices,
+    progress: JobProgress | None = None,
+) -> Publication:
+    """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
+    under `job`'s claimed attempt, and publish it. `stored` is the served definition of the
+    job's dataset, whose id the `cv_` hashes.
+
+    Raises what the build core raises for the definition: an estimate over the async limits
+    refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
+    as does `MaterialisationCancelled` once the attempt lost its job."""
+    release = current_release()
+    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    snapshot = deps.coverage.snapshot()
+    estimate = sync_estimate(
+        requests,
+        index=snapshot.index,
+        member_concurrency=deps.member_concurrency,
+        composite=identity_composite(stored.identity, code_index=deps.code_index),
+    )
+    if progress is not None:
+        progress.estimate(estimate.rows)
+    refuse_async_over_ceiling(
+        estimate,
+        async_max_rows=deps.settings.async_max_rows,
+        async_max_requests=deps.settings.async_max_requests,
+    )
+    serve = serve_deps(deps)
+    with (
+        bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ),
+        bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
+    ):
+        result = materialise_definition(
+            stored=stored,
+            requests=requests,
+            deps=serve,
+            ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
+            coverage_index=snapshot.index,
+            progress=progress,
+        ).result
+        if progress is not None:
+            progress.raise_if_cancelled()
+        version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+        files = write_version_files(
+            result.frame_chunks,
+            version_id=version_id,
+            job_id=job.id,
+            attempt=job.attempt_count,
+            objects=services.objects,
+            progress=progress,
+        )
+    if progress is not None:
+        progress.raise_if_cancelled()
+    dependencies = result.dependencies
+    encoded = dependencies.as_json()
+    built = BuiltVersion(
+        dataset_id=job.dataset,
+        version_id=version_id,
+        read_at=read_at,
+        release=release.release_id,
+        files=files,
+        facts={"rows": result.coverage.rows, "rows_sha256": result.frame_sha256},
+        sources=version_sources(dependencies),
+        window_end=None if dependencies.window is None else {"window": encoded["window"]},
+        resolved_periods=(
+            {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None
+        ),
+        inputs=_recorded_inputs(job),
+    )
+    served = release.service.snapshot() if release.service is not None else release
+    return publish_version(
+        services.store,
+        job=job,
+        built=built,
+        release_revision=served.imported_data,
+    )
+
+
+def version_sources(dependencies: Dependencies) -> tuple[VersionSource, ...]:
+    """Each source and rate-table source the build read, with its revision and how the
+    revision was known, sorted by source."""
+    tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
+    imported = dependencies.imported_data
+    return tuple(
+        VersionSource(source=source, revision=imported, known_by="release")
+        if imported is not None
+        else VersionSource(source=source, revision=token, known_by="refresh_date")
+        if token is not None
+        else VersionSource(source=source, revision="", known_by="age")
+        for source, token in sorted(tokens.items())
+    )
+
+
+def _recorded_inputs(job: Job) -> Mapping[str, str]:
+    """The input versions the attempt recorded on the job row, by input name. A base
+    dataset's build records none."""
+    if not job.inputs:
+        return {}
+    return {name: str(version) for name, version in job.inputs.items()}
+
+
+__all__ = [
+    "PROGRESS_WRITE_SECONDS",
+    "BuildServices",
+    "JobProgress",
+    "build_and_publish",
+    "memory_fraction",
+    "version_sources",
+]

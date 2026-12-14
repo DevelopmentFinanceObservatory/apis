@@ -1,0 +1,242 @@
+"""Publishing a built v2 version: one transaction on the dataset store.
+
+`publish_version` runs, in order, inside one transaction:
+
+1. The fence. It locks the job row while it is `running` at the build's attempt
+   (`jobs.fence_job`). A stale attempt or a job that left `running` changes nothing
+   (`Superseded`), so the files it wrote are orphans. The lock makes a claim of the next
+   attempt wait for this transaction and then find the job terminal.
+2. The withdrawal check. It locks the rows of the input versions the job recorded, `FOR
+   SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a `withdrawal` row and
+   a version whose input has one (`Refused`, the job failed with `410 version_withdrawn` or
+   `410 version_replaced`). A base version has no inputs.
+3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
+   (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
+   when there is none.
+4. The version row. A new `cv_` is inserted with the attempt's files, the facts, `built_at`
+   now by the database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists
+   and has expired takes the attempt's object names, `built_at` and `expires_at`
+   (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
+   `expires_at`. So publishing is idempotent on the `cv_`.
+5. `version_source`: the source revisions the build read, a source already recorded keeping
+   its first revision.
+6. `latest_version`, forward only by `read_at` (`v2_versions.advance_latest_version`), except
+   for a `rebuild:cv_...` job, which leaves the dataset's latest version, `checked_at` and its
+   stale mark as they were.
+7. When the version is the dataset's latest afterwards: `checked_at` now, the stale mark
+   cleared when it was set at or before the build's `read_at`, then a new stale mark when a
+   source the build knew by the release has another revision in the release the service now
+   serves (`release_revision`).
+8. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from dfo_apis.datasets.serving.operations.jobs import Job, complete_job, fail_job, fence_job
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+
+VERSION_LIFETIME = timedelta(days=30)
+
+
+@dataclass(frozen=True)
+class BuiltVersion:
+    """What a v2 build hands to publication. `read_at` is when the build began reading its
+    sources under `release`, the bound graph release's id. `window_end` and
+    `resolved_periods` are what a later `rebuild=cv_` reads under."""
+
+    dataset_id: str
+    version_id: str
+    read_at: datetime
+    release: str
+    files: Mapping[FileFormat, RecordedFile]
+    facts: Mapping[str, object]
+    sources: Sequence[VersionSource]
+    window_end: Mapping[str, object] | None = None
+    resolved_periods: Mapping[str, object] | None = None
+    inputs: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Published:
+    """The version a job published. `inserted` says whether this publication wrote its row,
+    `refreshed` whether it gave an expired row its files, `latest` whether the version is the
+    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards."""
+
+    version_id: str
+    inserted: bool
+    refreshed: bool
+    latest: bool
+    stale: bool
+    job: Job
+
+
+@dataclass(frozen=True)
+class Refused:
+    """The publication check refused the version, and the job failed with `problem`."""
+
+    version_id: str
+    problem: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class Superseded:
+    """Another attempt owns the job, or the job left `running`, so the publication changed
+    nothing."""
+
+    version_id: str
+
+
+type Publication = Published | Refused | Superseded
+
+
+class DatasetNotRegistered(RuntimeError):
+    """The dataset's definition is not in `spec_registry`, which every v2 dataset row needs.
+    A build is only started for a registered definition, so this is an internal error."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__(
+            f"dataset {dataset_id!r} has no spec_registry row, so no v2 version of it can be "
+            "published"
+        )
+        self.dataset_id = dataset_id
+
+
+def publish_version(
+    store: DatasetStore,
+    *,
+    job: Job,
+    built: BuiltVersion,
+    release_revision: str | None,
+) -> Publication:
+    """Publish `built` for the attempt of `job` that built it, as the module docstring
+    describes. `release_revision` is the revision the release the service now serves gives a
+    source known by the release, `None` when the build knew none so."""
+    with store.transaction() as tx:
+        fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
+        if fenced is None:
+            return Superseded(version_id=built.version_id)
+        problem = _withdrawn(tx, version_id=built.version_id, inputs=built.inputs)
+        if problem is not None:
+            fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+            return Refused(version_id=built.version_id, problem=problem)
+        identity_version = v2_versions.registered_identity_version(tx, built.dataset_id)
+        if identity_version is None:
+            raise DatasetNotRegistered(built.dataset_id)
+        v2_versions.insert_dataset(
+            tx, dataset_id=built.dataset_id, identity_version=identity_version
+        )
+        now = v2_versions.database_now(tx)
+        inserted, refreshed = _write_version(tx, built=built, now=now)
+        v2_versions.record_version_sources(tx, built.version_id, built.sources)
+        rebuild = job.mode != "latest"
+        latest = not rebuild and v2_versions.advance_latest_version(
+            tx, dataset_id=built.dataset_id, version_id=built.version_id
+        )
+        if latest:
+            v2_versions.set_checked(tx, built.dataset_id)
+            v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
+            if _release_moved(built.sources, release_revision):
+                v2_versions.mark_stale(tx, built.dataset_id)
+        dataset = v2_versions.get_dataset(tx, built.dataset_id)
+        completed = complete_job(
+            tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
+        )
+        # The fence locked the row at this attempt, so the completion cannot miss.
+        assert completed is not None
+        return Published(
+            version_id=built.version_id,
+            inserted=inserted,
+            refreshed=refreshed,
+            latest=latest,
+            stale=dataset is not None and dataset.stale_at is not None,
+            job=completed,
+        )
+
+
+def _withdrawn(
+    tx: Transaction, *, version_id: str, inputs: Mapping[str, str]
+) -> Mapping[str, object] | None:
+    """The problem the version's withdrawal or an input's answers, after locking the input
+    version rows, or `None` when neither is withdrawn."""
+    input_ids = sorted(set(inputs.values()))
+    v2_versions.lock_input_versions(tx, input_ids)
+    own = v2_versions.get_withdrawal(tx, version_id)
+    if own is not None:
+        return _withdrawal_problem(own, subject=version_id)
+    for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
+        return _withdrawal_problem(withdrawal, subject=f"input {withdrawal.version_id}")
+    return None
+
+
+def _withdrawal_problem(
+    withdrawal: v2_versions.Withdrawal, *, subject: str
+) -> Mapping[str, object]:
+    if withdrawal.replaced_by is not None:
+        return {
+            "status": 410,
+            "code": "version_replaced",
+            "action": "fix",
+            "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
+        }
+    return {
+        "status": 410,
+        "code": "version_withdrawn",
+        "action": "stop",
+        "detail": f"Version {subject} was withdrawn.",
+    }
+
+
+def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tuple[bool, bool]:
+    """Insert the version row, or refresh an expired one. Returns (inserted, refreshed)."""
+    expires_at = now + VERSION_LIFETIME
+    inserted = v2_versions.insert_version(
+        tx,
+        v2_versions.Version(
+            version_id=built.version_id,
+            dataset_id=built.dataset_id,
+            built_at=now,
+            read_at=built.read_at,
+            release=built.release,
+            facts=built.facts,
+            files=built.files,
+            window_end=built.window_end,
+            resolved_periods=built.resolved_periods,
+            inputs=built.inputs,
+            expires_at=expires_at,
+        ),
+    )
+    if inserted:
+        return True, False
+    v2_versions.lock_version(tx, built.version_id)
+    refreshed = v2_versions.refresh_expired_version(
+        tx,
+        version_id=built.version_id,
+        files=built.files,
+        built_at=now,
+        expires_at=expires_at,
+    )
+    return False, refreshed
+
+
+def _release_moved(sources: Sequence[VersionSource], release_revision: str | None) -> bool:
+    return release_revision is not None and any(
+        source.known_by == "release" and source.revision != release_revision for source in sources
+    )
+
+
+__all__ = [
+    "VERSION_LIFETIME",
+    "BuiltVersion",
+    "DatasetNotRegistered",
+    "Publication",
+    "Published",
+    "Refused",
+    "Superseded",
+    "publish_version",
+]

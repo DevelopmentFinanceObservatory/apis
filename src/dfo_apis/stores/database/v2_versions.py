@@ -2,9 +2,11 @@
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
-no rule beyond what the SQL states: a version row is written once, `latest_version` moves only
-to a version that read its sources later, a holder has one live hold on a version, and a
-withdrawal is kept for good. Timestamps the functions write come from the database clock.
+no rule beyond what the SQL states: a version row is written once and only an expired one takes
+a later build's files, `built_at` and `expires_at`, `latest_version` moves only to a version
+that read its sources later, a holder has one live hold on a version, and a withdrawal is kept
+for good. Timestamps the functions write come from the database clock, read by `database_now`
+where a caller passes them.
 """
 
 from __future__ import annotations
@@ -123,6 +125,23 @@ _VERSION_COLUMNS = (
 _HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
 
 
+def database_now(tx: Transaction) -> datetime:
+    """The database clock at the start of the transaction (`now()`), the instant every write
+    of one publication shares."""
+    row = tx.fetch_one("SELECT now() AS now")
+    assert row is not None
+    return cast(datetime, row["now"])
+
+
+def registered_identity_version(tx: Transaction, dataset_id: str) -> str | None:
+    """The identity version `spec_registry` records for the dataset's definition, or `None`
+    when the definition is not registered, which a dataset row's foreign key needs."""
+    row = tx.fetch_one(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", (dataset_id,)
+    )
+    return None if row is None else cast(str, row["identity_version"])
+
+
 def insert_dataset(tx: Transaction, *, dataset_id: str, identity_version: str) -> bool:
     """Write the dataset row with no latest version. Return whether this call wrote it. An
     existing row stays as it was."""
@@ -186,6 +205,17 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     return row is not None
 
 
+def mark_stale(tx: Transaction, dataset_id: str) -> bool:
+    """Mark the dataset stale now, keeping an earlier mark. Return whether the dataset
+    exists."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
+        "WHERE dataset_id = %s RETURNING dataset_id",
+        (dataset_id,),
+    )
+    return row is not None
+
+
 def insert_version(tx: Transaction, version: Version) -> bool:
     """Write the version row. Return whether this call wrote it. A `cv_` has one row, and an
     existing row stays as it was."""
@@ -200,10 +230,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
             version.read_at,
             version.release,
             dict(version.facts),
-            {
-                format_: {"object": f.object_name, "bytes": f.bytes, "sha256": f.sha256}
-                for format_, f in version.files.items()
-            },
+            _files_json(version.files),
             None if version.window_end is None else dict(version.window_end),
             None if version.resolved_periods is None else dict(version.resolved_periods),
             dict(version.inputs),
@@ -215,6 +242,59 @@ def insert_version(tx: Transaction, version: Version) -> bool:
         ),
     )
     return row is not None
+
+
+def lock_version(tx: Transaction, version_id: str) -> Version | None:
+    """The version row, locked until the transaction ends, or `None` when there is none."""
+    row = tx.fetch_one(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR UPDATE",
+        (version_id,),
+    )
+    return None if row is None else _version(row)
+
+
+def refresh_expired_version(
+    tx: Transaction,
+    *,
+    version_id: str,
+    files: Mapping[FileFormat, RecordedFile],
+    built_at: datetime,
+    expires_at: datetime,
+) -> bool:
+    """Give a version that expired at or before `built_at` the files a new build wrote, that
+    build's `built_at` and a new `expires_at`. Return whether it did. An unexpired version and
+    a kept or cited one, which has no `expires_at`, stay as they were."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET files = %s, built_at = %s, expires_at = %s "
+        "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
+        (_files_json(files), built_at, expires_at, version_id, built_at),
+    )
+    return row is not None
+
+
+def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """Lock the rows of the input versions a derived build recorded, `FOR SHARE`, until the
+    transaction ends, and return the ids that have a row. Takedown locks the same rows `FOR
+    UPDATE`, so a withdrawal and a publication that reads the input never interleave."""
+    if not version_ids:
+        return []
+    rows = tx.fetch_all(
+        "SELECT id FROM datasets.v2_version WHERE id = ANY(%s) ORDER BY id FOR SHARE",
+        (list(version_ids),),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
+    """The withdrawals recorded for any of `version_ids`, by `cv_`."""
+    if not version_ids:
+        return []
+    rows = tx.fetch_all(
+        "SELECT version_id, withdrawn_by, reason, withdrawn_at, replaced_by "
+        "FROM datasets.withdrawal WHERE version_id = ANY(%s) ORDER BY version_id",
+        (list(version_ids),),
+    )
+    return [Withdrawal(**cast("dict[str, Any]", row)) for row in rows]
 
 
 def get_version(tx: Transaction, version_id: str) -> Version | None:
@@ -242,6 +322,13 @@ def list_versions(
             (dataset_id, after.built_at, after.version_id, limit),
         )
     return [_version(row) for row in rows]
+
+
+def _files_json(files: Mapping[FileFormat, RecordedFile]) -> dict[str, object]:
+    return {
+        format_: {"object": f.object_name, "bytes": f.bytes, "sha256": f.sha256}
+        for format_, f in files.items()
+    }
 
 
 def _version(row: Mapping[str, object]) -> Version:

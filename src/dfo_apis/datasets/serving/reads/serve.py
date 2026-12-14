@@ -682,6 +682,66 @@ def component_findings(
     return OriginFindings(warnings=tuple(warnings), gaps=tuple(gaps))
 
 
+@dataclass(frozen=True)
+class MaterialisedDefinition:
+    """A definition's materialisation (`materialise_definition`): its result, which has the
+    frame, and what the origin reads of a describe stage take of it. `un_blocked` is set for a
+    plain identity and `component_runs` for a composite one."""
+
+    result: MaterialisationResult
+    un_blocked: UnBlockedPlaces | None
+    component_runs: tuple[_ComponentRun, ...] | None
+
+
+def materialise_definition(
+    *,
+    stored: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    deps: ServeDeps,
+    ceiling: int,
+    precomputed_probe: CollectionFacetProbe | None = None,
+    coverage_index: CoverageIndex | None = None,
+    progress: RowProgress | None = None,
+) -> MaterialisedDefinition:
+    """Materialise one pinned request or the resolved members of a described-arm spec into one
+    result, storing nothing: a plain identity under its pinned provenances
+    (`materialise_scoped`), a composite one per component (`materialise_components`). The build
+    stage of `build_version` and the v2 build (`dfo_apis.datasets.serving.builds.build`) both
+    start here, and it raises what `build_version` documents for its reads."""
+    components = composite_components(stored.identity, code_index=deps.code_index)
+    materialise = partial(
+        materialise_scoped,
+        sdmx=deps.sdmx,
+        graph=deps.graph,
+        materialiser_build=deps.materialiser_build,
+        capability_version=deps.capability_version,
+        member_concurrency=deps.member_concurrency,
+        rate_cache=deps.rate_cache,
+        coverage_index=coverage_index,
+        deadline=deps.deadline,
+        progress=progress,
+        code_index=deps.code_index,
+    )
+    if components is None:
+        with pinned_provenance_scope(stored.identity, code_index=deps.code_index):
+            result, un_blocked = materialise(
+                requests, ceiling=ceiling, precomputed_probe=precomputed_probe
+            )
+        return MaterialisedDefinition(result=result, un_blocked=un_blocked, component_runs=None)
+    result, runs = materialise_components(
+        requests,
+        components=components,
+        ceiling=ceiling,
+        materialise=materialise,
+        stored=stored,
+        code_index=deps.code_index,
+        graph=deps.graph,
+        deadline=deps.deadline,
+        coverage_index=coverage_index,
+    )
+    return MaterialisedDefinition(result=result, un_blocked=None, component_runs=runs)
+
+
 def build_version(
     *,
     stored: StoredDefinition,
@@ -727,39 +787,18 @@ def build_version(
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
-    components = composite_components(stored.identity, code_index=deps.code_index)
-    materialise = partial(
-        materialise_scoped,
-        sdmx=deps.sdmx,
-        graph=deps.graph,
-        materialiser_build=deps.materialiser_build,
-        capability_version=deps.capability_version,
-        member_concurrency=deps.member_concurrency,
-        rate_cache=deps.rate_cache,
+    materialised = materialise_definition(
+        stored=stored,
+        requests=requests,
+        deps=deps,
+        ceiling=ceiling,
+        precomputed_probe=precomputed_probe,
         coverage_index=coverage_index,
-        deadline=deps.deadline,
         progress=progress,
-        code_index=deps.code_index,
     )
-    un_blocked: UnBlockedPlaces | None = None
-    runs: tuple[_ComponentRun, ...] | None = None
-    if components is None:
-        with pinned_provenance_scope(stored.identity, code_index=deps.code_index):
-            result, un_blocked = materialise(
-                requests, ceiling=ceiling, precomputed_probe=precomputed_probe
-            )
-    else:
-        result, runs = materialise_components(
-            requests,
-            components=components,
-            ceiling=ceiling,
-            materialise=materialise,
-            stored=stored,
-            code_index=deps.code_index,
-            graph=deps.graph,
-            deadline=deps.deadline,
-            coverage_index=coverage_index,
-        )
+    result = materialised.result
+    un_blocked = materialised.un_blocked
+    runs = materialised.component_runs
     record_elapsed("profile", result.output_profile_seconds)
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.

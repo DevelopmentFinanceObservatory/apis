@@ -320,6 +320,48 @@ def complete_job(
     )
 
 
+def fence_job(tx: Transaction, *, job_id: str, attempt: int) -> Job | None:
+    """Locks a running job of this attempt until the caller's transaction ends and returns
+    it, or returns `None` when the attempt is stale or the job left `running`. A publication
+    takes it first, so a claim of the next attempt waits for the publication to commit and
+    then finds the job terminal."""
+    return _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE {_V2} AND id = %s AND state = 'running' AND attempt_count = %s "
+        "FOR UPDATE OF operation",
+        (_STATEMENT_CLOCK, job_id, attempt),
+        None,
+    )
+
+
+def fail_job(
+    tx: Transaction,
+    *,
+    job_id: str,
+    attempt: int,
+    problem: Mapping[str, object],
+    at: datetime | None = None,
+) -> Job | None:
+    """Fails a running job of this attempt with the problem body the synchronous call would
+    answer, inside the caller's transaction. Returns `None` when the attempt is stale or the
+    job left `running`. `at` replaces the database clock in tests."""
+    return _update(
+        tx,
+        set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
+        where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+        params=(
+            dict(problem),
+            problem["code"],
+            problem.get("action") == "retry",
+            _STATEMENT_CLOCK,
+            job_id,
+            attempt,
+        ),
+        clock=at,
+    )
+
+
 class JobStore(Protocol):
     """What a job's runner and the worker route call on the store."""
 
@@ -613,24 +655,10 @@ class LiveJobStore:
         )
 
     def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None:
-        """Fails a running job of this attempt with the problem body the synchronous call
-        would answer. Returns `None` when the attempt is stale or the job left `running`."""
+        """`fail_job` in a new transaction."""
         return self._one(
             f"failing job {id!r}",
-            lambda tx, clock: _update(
-                tx,
-                set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
-                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
-                params=(
-                    dict(problem),
-                    problem["code"],
-                    problem.get("action") == "retry",
-                    _STATEMENT_CLOCK,
-                    id,
-                    attempt,
-                ),
-                clock=clock,
-            ),
+            lambda tx, clock: fail_job(tx, job_id=id, attempt=attempt, problem=problem, at=clock),
         )
 
     def settle_lapsed(self, id: str, *, attempt: int, new_submission: bool) -> Job | None:
@@ -785,6 +813,8 @@ __all__ = [
     "JobStore",
     "LiveJobStore",
     "complete_job",
+    "fail_job",
+    "fence_job",
     "job_fingerprint",
     "new_job_id",
     "rebuild_mode",

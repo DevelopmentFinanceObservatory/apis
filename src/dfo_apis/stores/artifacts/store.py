@@ -45,6 +45,7 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
+from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
@@ -709,6 +710,12 @@ class LiveArtifactStore:
         view = copy.copy(self)
         view._batch = batch
         return view
+
+    def named_objects(self, tier: Tier) -> GcsNamedObjects:
+        """Create-only writes under caller-chosen names to `tier`'s bucket, through this
+        store's client, with no content-addressed name and no inventory row
+        (`named.GcsNamedObjects`)."""
+        return GcsNamedObjects(client=self._client, bucket=self._buckets[tier])
 
     def renewing(self, *, within: timedelta) -> LiveArtifactStore:
         """A view sharing this store's client, buckets, inventory and URL cache that judges

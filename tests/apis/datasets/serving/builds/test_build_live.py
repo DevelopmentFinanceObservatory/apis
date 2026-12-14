@@ -1,0 +1,397 @@
+"""A v2 build and its publication (`builds.build`, `builds.publication`) against a migrated
+Postgres clone: the build core's materialisation over a fake graph and SDMX feed, the files in a
+directory bucket, and every v2 row in the live tables. No v1 row or artefact is written."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
+from dfo_apis.datasets.serving.builds.publication import (
+    VERSION_LIFETIME,
+    BuiltVersion,
+    DatasetNotRegistered,
+    Published,
+    Refused,
+    Superseded,
+    publish_version,
+)
+from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, rebuild_mode
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.datasets.serving.builds._support import (
+    REFRESH_DATE,
+    DirectoryObjects,
+    build_deps,
+    register_definition,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_ESTIMATE = Estimate(rows=2, requests=1)
+
+# The v1 tables a v1 build writes. A v2 build leaves every one empty.
+_V1_TABLES = (
+    "version_record",
+    "materialisation",
+    "subject_head",
+    "artifact_inventory",
+    "artifact_location",
+    "version_artifact",
+)
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=4)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+@pytest.fixture
+def jobs(store) -> LiveJobStore:
+    return LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
+
+
+@pytest.fixture
+def objects(tmp_path: Path) -> DirectoryObjects:
+    return DirectoryObjects(tmp_path / "bucket")
+
+
+def _claimed(jobs: LiveJobStore, dataset: str, *, mode: str = "latest") -> Job:
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode=mode,
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    return claimed
+
+
+def _build(store, jobs, objects, job: Job, **deps_options) -> Job:
+    deps = build_deps(store, **deps_options)
+    run_build_job(
+        job=job,
+        job_store=jobs,
+        deps=deps,
+        services=BuildServices(store=store, objects=objects),
+    )
+    final = jobs.get(job.id)
+    assert final is not None
+    return final
+
+
+def _sql(statement: str, *params: object) -> list[tuple]:
+    connection = connect_live()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(statement, params)
+        rows = cursor.fetchall() if cursor.description else []
+        connection.commit()
+        return [tuple(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def _version(store, version_id: str) -> v2.Version:
+    with store.transaction() as tx:
+        version = v2.get_version(tx, version_id)
+    assert version is not None
+    return version
+
+
+def _dataset(store, dataset_id: str) -> v2.Dataset:
+    with store.transaction() as tx:
+        dataset = v2.get_dataset(tx, dataset_id)
+    assert dataset is not None
+    return dataset
+
+
+def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+
+    final = _build(store, jobs, objects, job)
+
+    assert (final.status, final.problem) == ("succeeded", None)
+    version_id = final.result_version
+    assert version_id is not None
+    version = _version(store, version_id)
+    prefix = attempt_prefix(version_id=version_id, job_id=job.id, attempt=1)
+    assert {fmt: file.object_name for fmt, file in version.files.items()} == {
+        "parquet": prefix + PARQUET_FILE,
+        "csv": prefix + CSV_FILE,
+    }
+    for file in version.files.values():
+        assert file.sha256 == objects.sha256(file.object_name)
+        assert file.bytes == (objects.root / file.object_name).stat().st_size
+    assert version.facts["rows"] == 2
+    assert version_id == base_version_id(
+        dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
+    )
+    assert version.expires_at == version.built_at + VERSION_LIFETIME
+    assert version.read_at == job.claimed_at
+    assert version.release
+    with store.transaction() as tx:
+        assert v2.version_sources(tx, version_id) == [
+            VersionSource(source="OECD_DAC2A", revision=REFRESH_DATE, known_by="refresh_date")
+        ]
+    head = _dataset(store, dataset)
+    assert head.latest_version == version_id
+    assert head.checked_at is not None
+    assert head.stale_at is None
+    assert objects.names() == sorted(f.object_name for f in version.files.values())
+    for table in _V1_TABLES:
+        assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
+
+
+def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objects):
+    dataset = register_definition(build_deps(store))
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None
+    before = _version(store, first.result_version)
+    checked = _dataset(store, dataset).checked_at
+
+    # Other labels: a version's id hashes the rows, which hold none.
+    second = _build(
+        store,
+        jobs,
+        objects,
+        _claimed(jobs, dataset),
+        labels={"OECD_DAC2A": "Another name", "country/KEN": "Kenya (renamed)"},
+    )
+
+    assert second.result_version == first.result_version
+    assert _version(store, first.result_version) == before
+    after = _dataset(store, dataset)
+    assert after.latest_version == first.result_version
+    assert checked is not None and after.checked_at is not None and after.checked_at > checked
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1,)]
+    # The second attempt's files are orphans the bucket rule removes.
+    assert len(objects.names()) == 4
+
+
+def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, objects):
+    dataset = register_definition(build_deps(store))
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first.result_version,
+    )
+    expired = _version(store, first.result_version)
+
+    second_job = _claimed(jobs, dataset)
+    second = _build(store, jobs, objects, second_job)
+
+    assert second.result_version == first.result_version
+    rebuilt = _version(store, first.result_version)
+    prefix = attempt_prefix(version_id=first.result_version, job_id=second_job.id, attempt=1)
+    assert {f.object_name for f in rebuilt.files.values()} == {
+        prefix + PARQUET_FILE,
+        prefix + CSV_FILE,
+    }
+    assert rebuilt.built_at > expired.built_at
+    assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
+    assert (rebuilt.read_at, rebuilt.facts) == (expired.read_at, expired.facts)
+
+
+def test_a_rebuild_leaves_the_latest_version_and_its_check_as_they_were(store, jobs, objects):
+    dataset = register_definition(build_deps(store))
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None
+    _sql(
+        "UPDATE datasets.v2_dataset SET latest_version = NULL, checked_at = NULL, "
+        "stale_at = now() WHERE dataset_id = %s",
+        dataset,
+    )
+
+    rebuilt = _build(
+        store, jobs, objects, _claimed(jobs, dataset, mode=rebuild_mode(first.result_version))
+    )
+
+    assert rebuilt.result_version == first.result_version
+    head = _dataset(store, dataset)
+    assert (head.latest_version, head.checked_at) == (None, None)
+    assert head.stale_at is not None
+
+
+@pytest.mark.parametrize(
+    ("replaced_by", "code"),
+    [(None, "version_withdrawn"), ("cv_" + "e" * 32, "version_replaced")],
+)
+def test_a_withdrawn_cv_is_never_published(store, jobs, objects, replaced_by, code):
+    dataset = register_definition(build_deps(store))
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", dataset)
+    _sql("DELETE FROM datasets.version_source")
+    _sql("UPDATE datasets.operation SET result_version = NULL")
+    _sql("DELETE FROM datasets.v2_version")
+    with store.transaction() as tx:
+        v2.insert_withdrawal(
+            tx,
+            version_id=first.result_version,
+            withdrawn_by="ops",
+            reason="takedown",
+            replaced_by=replaced_by,
+        )
+
+    again = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert again.status == "failed"
+    assert again.problem is not None and again.problem["code"] == code
+    assert again.problem["status"] == 410
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
+    return BuiltVersion(
+        **{
+            "dataset_id": dataset,
+            "version_id": "cv_" + "a" * 32,
+            "read_at": read_at,
+            "release": "f" * 64,
+            "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
+            "facts": {"rows": 1, "rows_sha256": "0" * 64},
+            "sources": (),
+            **fields,
+        }
+    )
+
+
+def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    input_id = "cv_" + "b" * 32
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=input_id, withdrawn_by="ops", reason="takedown")
+
+    outcome = publish_version(
+        store,
+        job=job,
+        built=_built(dataset, read_at=datetime.now(UTC), inputs={"x": input_id}),
+        release_revision=None,
+    )
+
+    assert isinstance(outcome, Refused)
+    assert outcome.problem["code"] == "version_withdrawn"
+    assert input_id in str(outcome.problem["detail"])
+    failed = jobs.get(job.id)
+    assert failed is not None and failed.status == "failed"
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, jobs):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
+
+    outcome = publish_version(
+        store,
+        job=job,
+        built=_built(dataset, read_at=datetime.now(UTC), sources=sources),
+        release_revision="digest-2",
+    )
+
+    assert isinstance(outcome, Published)
+    assert (outcome.latest, outcome.stale) == (True, True)
+    assert _dataset(store, dataset).stale_at is not None
+
+
+def test_a_stale_attempt_publishes_nothing(store, jobs):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+
+    outcome = publish_version(
+        store,
+        job=replace(job, attempt_count=job.attempt_count + 1),
+        built=_built(dataset, read_at=datetime.now(UTC)),
+        release_revision=None,
+    )
+
+    assert isinstance(outcome, Superseded)
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(0,)]
+    running = jobs.get(job.id)
+    assert running is not None and running.status == "running"
+
+
+def test_an_unregistered_dataset_is_an_internal_error_and_writes_nothing(store, jobs):
+    dataset = "spec_" + "c" * 32
+    job = _claimed(jobs, dataset)
+
+    with pytest.raises(DatasetNotRegistered):
+        publish_version(
+            store,
+            job=job,
+            built=_built(dataset, read_at=datetime.now(UTC)),
+            release_revision=None,
+        )
+
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(0,)]
+    running = jobs.get(job.id)
+    assert running is not None and running.status == "running"
+
+
+def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs, objects):
+    """An unregistered dataset refuses as a retrieval of it does, before any read."""
+    job = _claimed(jobs, "spec_" + "c" * 32)
+
+    final = _build(store, jobs, objects, job)
+
+    assert final.status == "failed"
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (404, "spec_not_found")
+    assert objects.names() == []
+
+
+def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
+    dataset = register_definition(build_deps(store))
+    now = datetime.now(UTC)
+    newer = publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=now),
+        release_revision=None,
+    )
+    older = publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=now - timedelta(hours=1), version_id="cv_" + "c" * 32),
+        release_revision=None,
+    )
+
+    assert isinstance(newer, Published) and isinstance(older, Published)
+    assert (newer.latest, older.latest, older.inserted) == (True, False, True)
+    assert _dataset(store, dataset).latest_version == "cv_" + "a" * 32

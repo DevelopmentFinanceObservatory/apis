@@ -30,6 +30,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     OperationTransientFailure,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobStore
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
@@ -39,6 +40,7 @@ from dfo_apis.datasets.serving.operations.store import (
     OperationStore,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, RetryTaskClient
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
@@ -46,6 +48,7 @@ from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
@@ -53,6 +56,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from dfo_data_tools.release.serving.service import Release
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import TEST_BASIS
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -1380,18 +1384,32 @@ class _FakeJobStore:
         return self.job if id == self.job.id else None
 
 
+_DEPS = object()
+_SERVICES = object()
+_BUILD_CALLS: list[tuple[str, int, object, object, Release]] = []
+
+
+def _failing_build(*, job: Job, job_store: JobStore, deps: object, services: object) -> None:
+    """Records what the route passed, under the release it bound, then fails the job."""
+    _BUILD_CALLS.append((job.id, job.attempt_count, deps, services, current_release()))
+    job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
+
+
 class TestV2Jobs:
     def _post(self, job_store: _FakeJobStore, *, submission_count: int = 0):
         ran: list[str] = []
+        _BUILD_CALLS.clear()
         client = TestClient(
             build_worker_app(
                 operation_store=_operation_store(),
-                deps=object(),
+                deps=cast(DefinitionDeps, _DEPS),
                 oidc_verifier=FakeOidcVerifier(),
                 worker_url=_WORKER_URL,
                 worker_invoker_service_account=_INVOKER,
                 run_in_thread=lambda **kwargs: ran.append(kwargs["operation"].id),
                 job_store=cast(JobStore, job_store),
+                job_runners={"build": _failing_build},
+                build_services=cast(BuildServices, _SERVICES),
             )
         )
         resp = client.post(
@@ -1402,12 +1420,15 @@ class TestV2Jobs:
         assert ran == []
         return resp
 
-    def test_a_build_job_reaches_the_v2_build_entry_point(self):
+    def test_a_build_job_runs_its_kinds_entry_point_with_the_runs_deps_and_services(self):
         job_store = _FakeJobStore(_job())
 
         resp = self._post(job_store)
 
         assert (resp.status_code, resp.json()) == (200, {"status": "failed"})
+        ((job_id, attempt, deps, services, release),) = _BUILD_CALLS
+        assert (job_id, attempt, deps, services) == (job_store.job.id, 1, _DEPS, _SERVICES)
+        assert release.release_id
         assert job_store.failed == [(job_store.job.id, 1, INTERNAL_ERROR)]
 
     @pytest.mark.parametrize(
