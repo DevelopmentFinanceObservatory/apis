@@ -52,6 +52,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.resolve import promote_reread as promote_reread_module
+from dfo_apis.search.resolve.options import population as options_population_module
 from dfo_apis.search.resolve.phase_rank_bind import _rank_key
 from dfo_apis.search.resolve.promote_edits import _phase_detect_edits
 from dfo_apis.search.resolve.promote_reread import _elected_members, _phase_reread_arcs
@@ -72,7 +73,6 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
-from search.engine.options import population as options_population_module
 from search.eval.cases import load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._fake_coverage import (

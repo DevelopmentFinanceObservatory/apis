@@ -31,6 +31,13 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
 )
 from dfo_apis.search.resolve import place_options
+from dfo_apis.search.resolve.options.options_response_cache import (
+    ComputedOptions,
+    OptionsResponseCache,
+    options_response_cache_key,
+)
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.resolve.place_options import (
     PlaceOptionsPool,
     build_place_options_events,
@@ -44,13 +51,6 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.envelope import now_ms
 from search.engine.events import Event, PlaceOptionsEvent, serialize_sse
-from search.engine.options.options_response_cache import (
-    ComputedOptions,
-    OptionsResponseCache,
-    options_response_cache_key,
-)
-from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.options.resolve import resolve_options_target
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise.conftest import FakeGraphReader

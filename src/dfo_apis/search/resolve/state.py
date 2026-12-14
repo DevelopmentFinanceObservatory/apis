@@ -214,6 +214,7 @@ if TYPE_CHECKING:
 
     # `candidates` imports this module.
     from dfo_apis.search.resolve.candidates import _Alternate, _Candidate
+    from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 
     # `phase_election` imports this module.
     from dfo_apis.search.resolve.phase_election import SettledShape
@@ -230,7 +231,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.resolve.requirements import Judgement
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.options.population_memo import OptionsPopulationMemo
 
 __all__ = [
     "EngineOptions",

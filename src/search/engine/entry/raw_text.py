@@ -120,6 +120,8 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.sources.wire import listed_sources, with_entry
 from dfo_apis.search.resolve.phase_rank_bind import holds_words, names_value
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.result import (
@@ -223,10 +225,8 @@ from search.engine.fanout import (
     _run_variables_streaming,
     leg_runs,
 )
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
-from search.engine.sources.wire import listed_sources, with_entry
 
 logger = logging.getLogger(__name__)
 

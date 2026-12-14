@@ -79,6 +79,15 @@ from dfo_apis.search.models.spec.scope import (
 )
 from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.options.options_response_cache import (
+    ComputedOptions,
+    OptionsResponseCache,
+    options_response_cache_key,
+)
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.options.resolve import resolve_options_target
+from dfo_apis.search.resolve.options.surface import compute_options
+from dfo_apis.search.resolve.parts.sources.mint import warm_target_rows
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
@@ -195,14 +204,6 @@ from search.engine.deps import (
 )
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
-from search.engine.options.options_response_cache import (
-    ComputedOptions,
-    OptionsResponseCache,
-    options_response_cache_key,
-)
-from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import compute_options
 from search.engine.parser_replay import (
     PARSER_ARM_HEADER,
     ReplayRecord,
@@ -211,7 +212,6 @@ from search.engine.parser_replay import (
 )
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
-from search.engine.sources.mint import warm_target_rows
 
 logger = logging.getLogger(__name__)
 

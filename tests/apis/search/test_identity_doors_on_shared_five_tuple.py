@@ -29,6 +29,9 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound
+from dfo_apis.search.resolve.options import population as population_module
+from dfo_apis.search.resolve.options.population import options_population
+from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -41,9 +44,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.options import population as population_module
-from search.engine.options.population import options_population
-from search.engine.options.resolve import resolve_options_target
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

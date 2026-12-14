@@ -34,6 +34,7 @@ from dfo_apis.search.models.parts.assumption import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit_request import served_posted_identity
@@ -66,7 +67,6 @@ from search.engine.asked import (
 )
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.options.population_memo import OptionsPopulationMemo
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:

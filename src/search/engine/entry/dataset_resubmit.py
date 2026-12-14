@@ -144,6 +144,8 @@ from dfo_apis.search.resolve.composite_answer import (
     CompositeRelaunch,
     settled_composite,
 )
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.sources.wire import keeps_origin, listed_sources
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.promote_relaunch import bind_relaunches
 from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
@@ -220,9 +222,7 @@ from search.engine.entry.placeholder_replay import (
 )
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.response_cache_flow import PartMemoScope
-from search.engine.sources.wire import keeps_origin, listed_sources
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
 
 logger = logging.getLogger(__name__)

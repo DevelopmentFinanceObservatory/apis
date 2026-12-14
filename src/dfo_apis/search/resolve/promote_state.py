@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.resolve.option_coverage import RoleServedFilter
+    from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 
     # region.place_options sits downstream of the exact same cycle (see
     # region/resubmit_promote.py's _relaunch_place_options closure for
@@ -97,7 +98,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.resolve.requirements import Judgement
     from dfo_apis.search.resolve.state import Requirement
     from dfo_apis.search.scope.composite import CompositeMint
-    from search.engine.options.population_memo import OptionsPopulationMemo
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)
