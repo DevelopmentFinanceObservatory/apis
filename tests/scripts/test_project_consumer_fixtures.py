@@ -1,0 +1,107 @@
+"""`scripts/project_consumer_fixtures.py` over three recorded contract scenarios: a definite
+answer, an ambiguous name (Congo) and a declined question."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from scripts.project_consumer_fixtures import MANIFEST_NAME, main, v1_sha256
+from tests.apis.v2.answer.conftest import schema_errors
+
+SCENARIOS = Path(__file__).parents[2] / "contract" / "client" / "scenarios"
+CASES = ("answer-definite-fetch", "search-place-ambiguous", "answer-declined")
+OUT = "v2"
+MANIFEST = {
+    "release": "ab" * 32,
+    "as_of": "2026-12-14",
+    "consumers": {
+        "contract": {
+            "repo": "contract",
+            "out": OUT,
+            "indent": 1,
+            "sources": [{"glob": "*.json", "envelopes": ["/exchanges/*/response/json"]}],
+        }
+    },
+}
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    for case in CASES:
+        shutil.copy(SCENARIOS / f"{case}.json", root)
+    return root
+
+
+def _run(repo: Path, out: Path, *extra: str) -> int:
+    manifest = repo.parent / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
+    return main([*argv, *extra], echo=lambda _: None)
+
+
+def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    rows = {row["source"]: row for row in manifest["rows"]}
+    assert sorted(rows) == sorted(f"{case}.json" for case in CASES)
+    for case in ("answer-definite-fetch", "answer-declined"):
+        assert rows[f"{case}.json"]["status"] == "valid"
+    # The Congo refusal's re-asks are `parts` bodies in the entity-row shape, which the
+    # packaged contract has yet to adopt.
+    assert rows["search-place-ambiguous.json"]["status"] in {"valid", "pending_contract_amendment"}
+
+    answers = {}
+    for source, row in rows.items():
+        envelope = json.loads((repo / source).read_text(encoding="utf-8"))["exchanges"][0]
+        assert row["pointer"] == "/exchanges/0/response/json"
+        assert row["v1_sha256"] == v1_sha256(envelope["response"]["json"])
+        answer = json.loads((out / OUT / row["v2"]).read_text(encoding="utf-8"))
+        assert answer["release"] == MANIFEST["release"]
+        assert answer["as_of"] == MANIFEST["as_of"]
+        assert bool(schema_errors(answer)) == (row["status"] != "valid")
+        answers[source] = answer
+
+    assert answers["answer-definite-fetch.json"]["parts"][0]["status"] == "definite"
+    assert answers["answer-declined.json"]["status"] == "declined"
+    congo = answers["search-place-ambiguous.json"]["parts"][0]
+    assert (congo["status"], congo["refusal"]["code"]) == ("no_data", "entity_ambiguous")
+
+
+def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert _run(repo, first) == 0
+    assert _run(repo, second) == 0
+    written = sorted(p.relative_to(first) for p in first.rglob("*.json"))
+    assert written == sorted(p.relative_to(second) for p in second.rglob("*.json"))
+    assert all((first / p).read_bytes() == (second / p).read_bytes() for p in written)
+
+    assert _run(repo, first, "--check") == 0
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    document["exchanges"][0]["response"]["json"]["query_echo"]["raw_query"] = "a new question"
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    assert _run(repo, first, "--check") == 1
+
+
+def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
+    repo: Path, tmp_path: Path
+) -> None:
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    del document["exchanges"][0]["response"]["json"]["diagnostics"]
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    row = next(r for r in manifest["rows"] if r["source"] == "answer-declined.json")
+    assert (row["status"], row["reason"]) == ("not_projected", "v1_invalid")
+    assert "v2" not in row
