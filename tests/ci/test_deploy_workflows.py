@@ -1083,3 +1083,9 @@ def test_no_paths_filter_or_parent_resolution_remain():
 
     step_ids = {step.get("id") for step in _steps()}
     assert not step_ids & {"parent", "tip", "filter", "commit"}
+
+
+def test_deploy_auth_files_stay_out_of_the_docker_context():
+    root = _WORKFLOWS.parents[1]
+    rules = (root / ".dockerignore").read_text().splitlines()
+    assert "gha-creds-*.json" in rules
