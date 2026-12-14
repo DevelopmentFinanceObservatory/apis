@@ -79,6 +79,10 @@ requests retain their cancellation behaviour.
 
 The runner uses a ten-minute watchdog per request. Auxiliary waits exceed the
 watchdog so a slow machine fails the run instead of changing an answer.
+This includes waiting for the selected availability lists and checking their
+places in Graph. The interactive time limits can otherwise drop a late list
+and change the boundaries of the recorded Graph batches. The probe count
+and individual transport limits still apply.
 Replay compares the HTTP status, degraded flag and buffered answer, excluding
 `trace_id` and `timing_ms`. A missing input fails even when Search recovers.
 A changed case set or stage also requires a fresh recording.

@@ -322,5 +322,10 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(place_scope, "_checks", place_checks),
         patch.object(place_scope, "memo", scopes),
         patch.object(default_presence, "memo", scopes),
+        # A late availability list changes every subsequent typeOf chunk.
+        # Join both phases under the case watchdog, as for other auxiliary
+        # reads in bank_cli. Keep the per-read transport limits and probe cap.
+        patch.object(default_presence, "EVERY_PLACE_SECONDS", 86400),
+        patch.object(place_scope, "PLACE_CHECK_SECONDS", 86400),
     ):
         yield
