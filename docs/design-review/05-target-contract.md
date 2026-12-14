@@ -78,7 +78,7 @@ Content-Type: application/json
 HTTP/1.1 200 OK
 Content-Type: application/json
 Cache-Control: no-store
-{"release":"rel-20261212-004","question":"ODA from Germany to Kenya in 2022","status":"definite",
+{"release":"4dcb3e91...","question":"ODA from Germany to Kenya in 2022","status":"definite",
  "sentence":"Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
  "parts":[{"index":0,"status":"definite",
    "dataset":{"id":"spec_5b0eb34175d95a52039ced27f24de73c","href":"/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"},
@@ -382,7 +382,7 @@ An answer writes a definition row for every dataset id it names before any event
  "sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.",
  "definition":{...},
  "members":{"count":2,"items":[{"id":"country/KEN","label":"Kenya"},{"id":"country/UGA","label":"Uganda"}]},
- "latest_version":{"version":"cv_51ab...","built_at":"2026-12-02T03:10:00Z","release":"rel-20261202-001",
+ "latest_version":{"version":"cv_51ab...","built_at":"2026-12-02T03:10:00Z","release":"8a405506...",
                    "stale":false,"kept":false,"permanent":false,"expires_at":"2027-01-01T03:10:00Z","href":"/v2/datasets/spec_c13e.../versions/cv_51ab..."},
  "checked_at":"2026-12-02T03:10:00Z","expires_at":"2027-12-02T03:10:00Z",
  "links":{"versions":"/v2/datasets/spec_c13e.../versions","options":"/v2/datasets/spec_c13e.../options"}}
@@ -456,7 +456,7 @@ Options (route 7) take `role=recipient|provider|place|source|unit|<facet>`, are 
 The facts, stored at build and served by route 10:
 
 ```text
-{"id":"cv_77ab...","dataset":"spec_0c41...","built_at":"2026-12-02T03:10:00Z","release":"rel-20261202-001",
+{"id":"cv_77ab...","dataset":"spec_0c41...","built_at":"2026-12-02T03:10:00Z","release":"8a405506...",
  "sentence":"Under-five mortality rate in Chad, per 1,000 live births, from UN IGME.",
  "rows_sha256":"5e0d...",
  "coverage":{"places":1,"from":1990,"to":2023,"series":1,"rows":34,"held_back":["2024 (projected)"],"gaps_known":true},
@@ -589,7 +589,7 @@ Content-Type: text/event-stream
 Cache-Control: no-store
 
 event: accepted
-data: {"release":"rel-20261212-004","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
+data: {"release":"4dcb3e91...","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
 
 event: interpretation
 data: {"parts":[{"index":0,"question":"aid from Germany to Kenya by sector 2022"}],"route":{"mode":"offer","probability":0.41}}
@@ -792,7 +792,7 @@ The rebuild returns the same `cv_` when the upstream data have not changed. A re
 Every failure has an `action`, and a client switches on it (Q-08). An ambiguous name is a choice, inside a `200`:
 
 ```text
-{"release":"rel-20261212-004","question":"aid to Congo","status":"candidates","parts":[{"index":0,"status":"candidates",
+{"release":"4dcb3e91...","question":"aid to Congo","status":"candidates","parts":[{"index":0,"status":"candidates",
   "candidates":[{"dataset":{"id":"spec_31c0..."},"sentence":"Aid to the Republic of the Congo, ...","reason":"name_ambiguous"},
                 {"dataset":{"id":"spec_77e2..."},"sentence":"Aid to the Democratic Republic of the Congo, ...","reason":"name_ambiguous"}]}]}
 ```
@@ -840,7 +840,7 @@ With Gemini failing or the caller's share of the daily model-spend ceiling spent
 
 **Presence.** A response omits a member that has no value. These are always present: answer `release`, `question`, `status` and `parts`, part `index` and `status`, refusal and problem `code` and `action`, version `id`, `dataset`, `built_at`, `rows_sha256`, `coverage`, `series`, `series_total` and `files`, job `id` and `status`, and component `id`, `kind` and `revision`.
 
-**Identifiers.** `spec_` and `cv_` are content hashes anyone can recompute from published test vectors. `job_` and `comp_` are ULIDs whose random part is drawn fresh from a CSPRNG for every id. Node ids are Data Commons ids. Releases are `rel-` plus the date and a three-digit sequence, such as `rel-20261212-004`. Old ids have the same grammars. An old id found in the id map answers `308` to its new id, and any other id that fails its grammar answers `404 not_found`. No id is reused. Identity version 2 is frozen, with published vectors and a collision report from a snapshot rehearsal, before the first identity version 2 `spec_` id is issued. No preview ids exist. A dataset id matches `^spec_[0-9a-f]{32}$` whatever its identity version, and the version is read from the stored definition. An identity version 1 `spec_` id, and an `ops_` id, that has a publishable mapping answers `308` to the same path on its identity version 2 dataset, for good. This applies on every route with a dataset id in its path, so a reference file an outside SDK user saved keeps opening its dataset. An `ocv_` id is not mapped: its dataset redirects, and the caller reads the latest version or rebuilds. Stored `ops_` and `ocv_` references are also rewritten once in the consumer databases.
+**Identifiers.** `spec_` and `cv_` are content hashes anyone can recompute from published test vectors. `job_` and `comp_` are ULIDs whose random part is drawn fresh from a CSPRNG for every id. Node ids are Data Commons ids. A release is the 64-hex SHA-256 digest that names a graph release, such as `4dcb3e91...`. Old ids have the same grammars. An old id found in the id map answers `308` to its new id, and any other id that fails its grammar answers `404 not_found`. No id is reused. Identity version 2 is frozen, with published vectors and a collision report from a snapshot rehearsal, before the first identity version 2 `spec_` id is issued. No preview ids exist. A dataset id matches `^spec_[0-9a-f]{32}$` whatever its identity version, and the version is read from the stored definition. An identity version 1 `spec_` id, and an `ops_` id, that has a publishable mapping answers `308` to the same path on its identity version 2 dataset, for good. This applies on every route with a dataset id in its path, so a reference file an outside SDK user saved keeps opening its dataset. An `ocv_` id is not mapped: its dataset redirects, and the caller reads the latest version or rebuilds. Stored `ops_` and `ocv_` references are also rewritten once in the consumer databases.
 
 **Problems.** RFC 9457, `application/problem+json`, `no-store`. The members are `type` (`https://docs.developmentfinance.org/codes/{code}`, a static page per code, F-54), `title`, `status`, `detail`, `code`, `action`, `retry_after` (seconds, beside `Retry-After`), `cause` (a sub-code that narrows a code, such as `file_pending` under `service_unavailable`), `pointer`, `alternatives`, `next` (a list of ready requests, as in the answer) and `trace_id`. `build_interrupted` is another cause under `service_unavailable`. A `412` adds `current`, the current `ETag`. Only a `422` problem has `alternatives`, as a refusal does. One code has one status and one action everywhere. Every route declares its codes in OpenAPI. A code no route raises is retired and never reused (I-64). The mapping of today's 140 codes to their v2 code, status and action, or to retirement, is the code table.
 
