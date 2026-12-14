@@ -6,12 +6,15 @@ both versions in a separate quarantine transaction, logs the stable alert marker
 Quarantined ids remain ambiguous even when a later registration matches either version.
 `register_served_definition` registers a served definition when absent and binds it to the
 posted id it serves in `datasets.spec_alias`, in one transaction.
+`name_definitions` registers every definition one answer part names, in one transaction, and
+sets each row's `last_named_at`.
 SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol, cast
 
@@ -79,6 +82,43 @@ class SpecRegistry(Protocol):
         contains other identity bytes under it.
         """
         ...
+
+
+@dataclass(frozen=True)
+class NamedDefinition:
+    """A dataset id an answer names, with the identity-core document it was minted from."""
+
+    spec_id: str
+    identity_definition: object
+
+
+class DefinitionNamer(Protocol):
+    def name_definitions(
+        self,
+        definitions: Sequence[NamedDefinition],
+        *,
+        schema_version: int,
+        trace_id: str | None = None,
+    ) -> None:
+        """Register every definition in `definitions` and set its `last_named_at` to now, all
+        in one transaction, so either every id is stored or none is.
+
+        Raises `SpecIdMismatch` before any write when an id is not the one its identity
+        mints. Raises `SpecRegistryUnavailable` or `SpecRegistryStoreError` when the store
+        fails. Raises `IdentityCollision`, quarantining the id, when the registry holds other
+        identity bytes under one of the ids, and `IdentityQuarantined` when one is
+        quarantined. Each of these leaves no id of `definitions` written.
+        """
+        ...
+
+
+class _Refused(Exception):
+    """Rolls back a naming transaction that met a collision or a quarantined id."""
+
+    def __init__(self, recomputed: RecomputedIdentity, registration: _Registration) -> None:
+        super().__init__(recomputed.spec_id)
+        self.recomputed = recomputed
+        self.registration = registration
 
 
 @dataclass(frozen=True)
@@ -289,6 +329,59 @@ class LiveSpecRegistry:
             identity_bytes=served.identity_bytes,
             identity_digest=served.identity_digest,
         )
+
+    def name_definitions(
+        self,
+        definitions: Sequence[NamedDefinition],
+        *,
+        schema_version: int,
+        trace_id: str | None = None,
+    ) -> None:
+        recomputed_by_id: dict[str, RecomputedIdentity] = {}
+        for named in definitions:
+            recomputed = recompute_identity(named.identity_definition)
+            if named.spec_id != recomputed.spec_id:
+                raise SpecIdMismatch(supplied=named.spec_id, computed=recomputed.spec_id)
+            recomputed_by_id[recomputed.spec_id] = recomputed
+        if not recomputed_by_id:
+            return
+
+        # Rows are written in id order, so two parts naming the same ids cannot deadlock.
+        # Raise safe summaries outside the except block to keep driver messages out of context.
+        failure: str | None = None
+        unavailable = False
+        refused: _Refused | None = None
+        try:
+            with self._store.transaction() as tx:
+                for spec_id in sorted(recomputed_by_id):
+                    recomputed = recomputed_by_id[spec_id]
+                    registration = _register_in(
+                        tx, recomputed, schema_version=schema_version, trace_id=trace_id
+                    )
+                    if (
+                        registration.held_bytes != recomputed.identity_bytes
+                        or registration.already_quarantined
+                    ):
+                        raise _Refused(recomputed, registration)
+                    tx.execute(
+                        "UPDATE datasets.spec_registry SET last_named_at = now() "
+                        "WHERE spec_id = %s",
+                        (spec_id,),
+                    )
+        except _Refused as exc:
+            refused = exc
+        except PoolTimeoutError as exc:
+            failure = f"naming {len(recomputed_by_id)} spec ids failed: {safe_diagnostics(exc)}"
+            unavailable = True
+        except Exception as exc:
+            failure = f"naming {len(recomputed_by_id)} spec ids failed: {safe_diagnostics(exc)}"
+
+        if failure is not None:
+            if unavailable:
+                raise SpecRegistryUnavailable(failure)
+            raise SpecRegistryStoreError(failure)
+        if refused is not None:
+            self._refuse_unregistered(refused.recomputed, refused.registration, trace_id=trace_id)
 
     def _refuse_unregistered(
         self,

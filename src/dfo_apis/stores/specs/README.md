@@ -24,7 +24,7 @@ Identity Core Document -> Projection -> Canonical JCS Bytes -> SHA-256 -> spec_<
 
 | Table | Primary Key | Description |
 | --- | --- | --- |
-| `datasets.spec_registry` | `spec_id` | Canonical identity record storing `identity_version` (e.g., `spec1`), `identity_bytes` (JCS bytes), `identity_digest` (full SHA-256 hex digest), and registration timestamp. Written once, immutable. |
+| `datasets.spec_registry` | `spec_id` | Canonical identity record storing `identity_version` (e.g., `spec1`), `identity_bytes` (JCS bytes), `identity_digest` (full SHA-256 hex digest), and registration timestamp, and `last_named_at`, when an answer last named the id. The identity columns are written once and never change. |
 | `datasets.spec_definition` | `(spec_id, schema_version)` | Append-only store for complete canonical definitions storing `definition` JSONB derived from canonical `identity_bytes`. Keyed by version to allow definitions to evolve while preserving identity bytes. |
 | `datasets.identity_quarantine` | `id` (bigserial) | Quarantine log for identity collision records (`id_kind` `spec`), storing `held_bytes`, `incoming_bytes`, and `trace_id`. |
 | `datasets.spec_alias` | `(posted_spec_id, served_spec_id)` | One row per served id a posted id has resolved to, with `bound_at`. Both ids reference `datasets.spec_registry`. |
@@ -67,6 +67,10 @@ class SpecRegistry(Protocol):
 #### Served definitions and alias bindings
 
 `register_served_definition` returns the stored definition of a served identity, the canonical form of a posted identity under the code index. One transaction checks `datasets.identity_quarantine` for the served id, the posted id and each served id `datasets.spec_alias` already binds to either, reads the served definition, registers it with the steps above when absent, and inserts the `(posted_spec_id, served_spec_id)` row into `datasets.spec_alias` with `ON CONFLICT DO NOTHING` as its last write. A `posted_spec_id` of `None` binds nothing. A quarantined id among those checked raises `IdentityQuarantined`, the rule `read_definition` and `read_served_spec_ids` apply to a read under the posted id, so a posted id refuses here in every state where a read or an address under it refuses. The identity bytes the registry has under the served id are compared with the incoming ones whether or not the definition is already stored, and a mismatch quarantines the served id and raises `IdentityCollision`. A call that raises inserts no alias row.
+
+#### Definitions an answer names
+
+`LiveSpecRegistry.name_definitions` writes the definitions one answer part names, its candidates and alternatives included, behind the `DefinitionNamer` protocol. It recomputes each `NamedDefinition`'s identity and raises `SpecIdMismatch` before any write when an id is not the one its identity mints. One transaction then registers each distinct id in id order with the steps above and sets its `last_named_at` to `now()`, on insert and on an existing row alike, so naming a definition again restarts its retention. A collision or a quarantined id rolls the whole transaction back before `IdentityCollision` (after the quarantine write) or `IdentityQuarantined` is raised, and a store failure raises `SpecRegistryUnavailable` or `SpecRegistryStoreError`, so a part's ids are all stored or none is. `dfo_apis.v2.naming.name_definitions` maps the store failures to `503 upstream_unavailable` and the identity failures to `identity_quarantined`.
 
 ### Read interface (`SpecReader` / `LiveSpecReader`)
 

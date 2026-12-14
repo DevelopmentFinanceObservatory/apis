@@ -149,7 +149,13 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 # `spec_registry`, whose rows no image deletes. The v2 job columns on `operation` are nullable
 # or defaulted, and the earlier image names none of them. Its statements accept the v2 rows: the
 # shape check admits every row it writes, and a v2 row's lease sits in the columns it reads.
+# `spec_registry.last_named_at` is nullable, and the earlier image's inserts and reads name the
+# columns they use.
 _ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1004_spec_registry_last_named.sql",
+    ): "9b3aff7587cd5278f3de20d1a2f7f3950d2dd7870cea261422afec82f7450053",
     (
         _BOOKKEEPING_TABLE,
         "1003_v2_jobs.sql",
