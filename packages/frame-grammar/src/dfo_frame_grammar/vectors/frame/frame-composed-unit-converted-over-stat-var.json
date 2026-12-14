@@ -1,0 +1,83 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-converted-over-stat-var",
+  "description": "A composed unit cell whose numerator is a converted unit, with base_year present because prices is constant, and whose denominator is a StatVar part.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.cell-domains.composed-unit",
+    "frame.cell-domains.composed-unit.converted-part"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2020
+        },
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        }
+      }
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c322e352c7b2264656e6f6d696e61746f72223a7b22737461745f766172223a22646369643a436f756e745f506572736f6e227d2c226e756d657261746f72223a7b22626173655f79656172223a323032302c2263757272656e6379223a22455552222c22707269636573223a22636f6e7374616e74227d7d2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        2.5,
+        {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": {
+            "base_year": 2020,
+            "currency": "EUR",
+            "prices": "constant"
+          }
+        },
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "d4909f6a1b4c2f06dc4c853c04a57a8321bf1e10826da8dc7cc1c29ac728c830",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "d4909f6a1b4c2f06dc4c853c04a57a8321bf1e10826da8dc7cc1c29ac728c830"
+  },
+  "expected_content_version": "cv_e9aaa418b5160374351107353836026b"
+}

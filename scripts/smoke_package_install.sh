@@ -31,10 +31,19 @@ trap 'rm -rf "$scratch"' EXIT
 # the path early or be read as the URL's fragment or revision.
 root_uri="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).as_uri())' "$root")"
 source_url="git+$root_uri@$commit#subdirectory=packages/dfo-data-tools"
+# A git-subdirectory install names the workspace dependencies at the same commit.
+contract_sources=(
+    "dfo-spec-kit @ git+$root_uri@$commit#subdirectory=packages/spec-kit"
+    "dfo-spec-kit-components @ git+$root_uri@$commit#subdirectory=packages/dfo-spec-kit-components"
+    "dfo-spec-kit-descriptions @ git+$root_uri@$commit#subdirectory=packages/descriptions"
+    "dfo-spec-kit-frame-grammar @ git+$root_uri@$commit#subdirectory=packages/frame-grammar"
+    "dfo-spec-kit-provenance-docs @ git+$root_uri@$commit#subdirectory=packages/provenance-docs"
+)
+
 
 bare="$scratch/bare"
 uv venv --quiet "$bare"
-uv pip install --quiet --python "$bare/bin/python" "dfo-data-tools @ $source_url"
+uv pip install --quiet --python "$bare/bin/python" "dfo-data-tools @ $source_url" "${contract_sources[@]}"
 
 # The bare install carries no surface, formats, sdmx, generation or storage dependency.
 installed="$(uv pip list --python "$bare/bin/python")"
@@ -94,5 +103,5 @@ absent_without dfo_data_tools.materialise.output.formats formats
 # check in an environment of its own.
 sdmx="$scratch/sdmx"
 uv venv --quiet "$sdmx"
-uv pip install --quiet --python "$sdmx/bin/python" "dfo-data-tools[sdmx] @ $source_url"
+uv pip install --quiet --python "$sdmx/bin/python" "dfo-data-tools[sdmx] @ $source_url" "${contract_sources[@]}"
 "$sdmx/bin/python" -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.datacommons.sdmx.client; import dfo_data_tools.datacommons.graph.client; print('ok: materialise, datacommons.sdmx and datacommons.graph import under the sdmx extra')"

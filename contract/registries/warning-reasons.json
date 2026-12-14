@@ -1,0 +1,88 @@
+{
+  "format_version": 1,
+  "entries": [
+    {
+      "code": "bilateral_reading_unavailable",
+      "reason": "destination_unclassified",
+      "definition": "The data holds a destination that no side declaration places, so the bilateral destinations cannot be told apart from the rest."
+    },
+    {
+      "code": "bilateral_reading_unavailable",
+      "reason": "option_not_covered",
+      "definition": "The bilateral reading lacks a year the answer shows."
+    },
+    {
+      "code": "bilateral_reading_unavailable",
+      "reason": "read_window_not_covered",
+      "definition": "The bilateral reading holds every year the answer shows but lacks a year the request reads beyond them."
+    },
+    {
+      "code": "bilateral_reading_unavailable",
+      "reason": "scope_undecided",
+      "definition": "Search could not decide which reading the answer uses, so the answer reads total ODA."
+    },
+    {
+      "code": "bilateral_reading_unavailable",
+      "reason": "slot_not_served",
+      "definition": "The bilateral reading does not serve a slot the answer binds.",
+      "params": {
+        "slot": "The property of the slot the bilateral reading does not serve."
+      }
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "all_providers",
+      "definition": "The part names no donor, and the imputed multilateral line is never added to a total naming none."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "basis",
+      "definition": "The part is counted on a measure basis the imputed multilateral line is not published on."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "composite_not_servable",
+      "definition": "The combined series the stated scope reads cannot serve what the part binds."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "constant_prices",
+      "definition": "The part is counted at constant prices, and the imputed multilateral lines are published at current prices alone."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "dataset",
+      "definition": "The part's dataset publishes no total for the stated scope."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "destination_bilateral",
+      "definition": "The destinations the part names receive bilateral flows alone, so the stated scope reads the same total as the one served."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "destination_unclassified",
+      "definition": "The data holds a destination that no side declaration places, so the scopes cannot be told apart."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "pooled_providers",
+      "definition": "The imputed multilateral line cannot be added for the donors the part names together."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "provenance_pinned",
+      "definition": "The part is pinned to a source the imputed multilateral line does not read."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "provider",
+      "definition": "The imputed multilateral table carries no rows for the donor the part names."
+    },
+    {
+      "code": "stated_choice_not_applied",
+      "reason": "slot_not_served",
+      "definition": "The series the requested provider scope combines, the bilateral destinations or the imputed multilateral line, do not serve a slot the part binds."
+    }
+  ]
+}

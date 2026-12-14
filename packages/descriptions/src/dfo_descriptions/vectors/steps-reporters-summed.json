@@ -1,0 +1,29 @@
+{
+  "id": "steps-reporters-summed",
+  "description": "An aggregate step whose values add rows that several reporting organisations of a dataset whose members report overlapping accounts filed states `reporters_summed: true`, and is accepted.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "retrieve",
+      "input": {
+        "id": "spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
+        "content_version": "cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "label": "Gross ODA disbursements"
+      }
+    },
+    {
+      "id": "s2",
+      "op": "aggregate",
+      "input": "s1",
+      "policy": "aggregate_skip_absent_grain_cells",
+      "params": {
+        "by": [
+          "recipient"
+        ]
+      },
+      "reporters_summed": true
+    }
+  ],
+  "expect": "accept"
+}

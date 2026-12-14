@@ -46,6 +46,7 @@ just lint           # ruff check and format check
 just format         # apply lint fixes and format
 just typecheck      # ty
 just test           # tests affected by your changes, offline against recorded fixtures
+just contract-test  # registry, vectors, validators and six contract packages
 just test-all       # the whole suite, offline
 just smoke          # install dfo-data-tools alone from HEAD and check its imports
 just workflow-lint  # actionlint and zizmor over .github, at ci.yml's versions
@@ -54,11 +55,11 @@ just check          # lint, type check, workflow lint, the full suite, and the s
 
 `just smoke` runs `scripts/smoke_package_install.sh`, the script `ci.yml`'s `package-install` job runs. It installs the commit at HEAD, so it warns when the tree has uncommitted changes. `just workflow-lint` needs Docker for the pinned actionlint image and uv for `uvx zizmor`.
 
-`just test` uses [pytest-testmon](https://testmon.org) to run only the tests that execute changed Python code. It runs the whole suite when a non-Python file in the repo or the `dfo-spec-kit` checkout has changed since the last run, since testmon does not see those. The first run takes about 50% longer than `just test-all` while it records coverage, and a run with nothing changed takes a few seconds.
+`just test` uses [pytest-testmon](https://testmon.org) to run only the tests that execute changed Python code. It runs the whole suite when a non-Python file in the repo has changed since the last run, since testmon does not see those. The first run takes about 50% longer than `just test-all` while it records coverage, and a run with nothing changed takes a few seconds.
 
-### Identity vectors
+### Contract checks
 
-`just check` and CI run the normative identity vector tests (`tests/apis/search/models/terms/test_identity_vectors.py`) from the `spec-kit` repository. `just check` and `just test` find a clone at `../dfo-spec-kit` or at the path in `DFO_SPEC_KIT_DIR`. Set `DFO_SPEC_KIT_DIR` in a git worktree because the sibling path resolves relative to that worktree. `just check` requires a checkout and checks its revision against the `dfo-spec-kit` pin in `pyproject.toml`, which CI also uses. `just count-vectors` makes the same check. Set `DFO_SPEC_KIT_ALLOW_UNPINNED=1` to run either command against another spec-kit commit. `just test` and `just test-all` skip the revision check.
+`just test-all`, `just check`, and CI include the contract checks. The incremental `just test` loop leaves them to `just contract-test`. The identity and unit vectors live in `contract/vectors/`. Frame, description, and provenance vectors stay in the packages that distribute them.
 
 ### Invariant grids
 
@@ -78,14 +79,10 @@ ships as `dfo-spec-kit-client-contract`. Each recorded scenario's requests and r
 validate against the app's OpenAPI document, every required member `strict-fields.json` lists
 must stay required and non-nullable, every enum value it lists must stay admitted, and every
 problem code a response includes must stay registered on its route at its status. When the test
-fails for a wire change you intend, commit the change, record the contract against your branch's
-local app with spec-kit's `tools/capture_client_contract.py`
-(`openapi --dfo-apis <checkout>`, then `record --base-url http://127.0.0.1:8083/api`), open the
-spec-kit PR, and cut a spec-kit release. Move all six spec-kit pins to that release's commit in
-the same dfo-apis PR as the change: `dfo-spec-kit` and `dfo-spec-kit-client-contract` in the root
-`pyproject.toml`, and the four in `packages/dfo-data-tools/pyproject.toml`. A change that keeps
-the shape and alters behaviour passes this test, and the sdk's scheduled end-to-end run catches
-it after merge.
+fails for an intended wire change, capture the amended OpenAPI and affected scenarios with
+`contract/tools/capture_client_contract.py`. Use `openapi --dfo-apis <checkout>` on a clean
+checkout and `record --base-url http://127.0.0.1:8083/api` on its local app. Include the
+updated client contract in the same API pull request.
 
 ### Reading the dev graph locally
 

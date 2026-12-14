@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-unknown-member-rejected",
+  "description": "A composed unit carrying a member beside numerator and denominator is refused: the object is closed.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.composed-unit-unknown-member"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        },
+        "scale": 1000
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

@@ -50,13 +50,6 @@ setup: env
     echo "Installing pre-commit hooks..."
     uv run pre-commit install
     echo ""
-    dir=$(just _spec-kit-dir)
-    if [ -z "$dir" ]; then
-        echo "No dfo-spec-kit checkout found (DFO_SPEC_KIT_DIR unset, no ../dfo-spec-kit"
-        echo "sibling). 'just check' needs one for the identity vector suite -- see"
-        echo "CONTRIBUTING.md for how to get one."
-        echo ""
-    fi
     echo "Setup complete. Run 'just dev' to start the Search API."
 
 # Create the local env file (fetches the Gemini key from Secret Manager, prompts as fallback)
@@ -200,64 +193,11 @@ dev:
 
 # ── Quality ──────────────────────────────────────────
 
-# Resolve the dfo-spec-kit checkout the identity vector suite reads:
-# DFO_SPEC_KIT_DIR from the environment when set, otherwise the sibling
-# ../dfo-spec-kit next to this checkout. Prints the resolved path, or nothing
-# when neither resolves. A git worktree has its own directory, separate from
-# the main checkout's, so the sibling fallback only finds a checkout next to
-# the worktree itself, not next to the repo it was created from.
-[private]
-_spec-kit-dir:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -n "${DFO_SPEC_KIT_DIR:-}" ]; then
-        echo "$DFO_SPEC_KIT_DIR"
-    elif [ -d "{{justfile_directory()}}/../dfo-spec-kit" ]; then
-        echo "{{justfile_directory()}}/../dfo-spec-kit"
-    fi
-
-# Fail when DIR is a git checkout whose HEAD is not the dfo-spec-kit commit
-# pyproject.toml pins, the commit CI checks the identity vectors out at. A
-# directory that is not a git checkout passes, since it has no commit to
-# compare. DFO_SPEC_KIT_ALLOW_UNPINNED=1 skips the check, for a spec-kit
-# developer testing another commit on purpose. `check` and `count-vectors`
-# call this. `test` and `test-all` do not, so a targeted run against a
-# spec-kit branch stays usable.
-[private]
-_spec-kit-pin-check DIR:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    dir="{{DIR}}"
-    if [ "${DFO_SPEC_KIT_ALLOW_UNPINNED:-}" = "1" ] || [ ! -e "$dir/.git" ]; then
-        exit 0
-    fi
-    pin=$(sed -nE 's/^dfo-spec-kit = .*rev = "([0-9a-f]+)".*/\1/p' "{{justfile_directory()}}/pyproject.toml")
-    if [ -z "$pin" ]; then
-        echo "ERROR: could not read the dfo-spec-kit rev from pyproject.toml." >&2
-        exit 1
-    fi
-    head=$(git -C "$dir" rev-parse HEAD)
-    if [ "$head" != "$pin" ]; then
-        echo "ERROR: the dfo-spec-kit checkout at $dir is at $head," >&2
-        echo "but pyproject.toml pins $pin, the commit CI tests against." >&2
-        echo "Check out the pinned commit:" >&2
-        echo "  git -C $dir fetch origin && git -C $dir checkout $pin" >&2
-        echo "or set DFO_SPEC_KIT_ALLOW_UNPINNED=1 to test against $head on purpose." >&2
-        exit 1
-    fi
-
 # Run the tests affected by changes since the last run (offline, against
 # recorded fixtures). Extra args go to pytest and run exactly what they name.
-# Exports DFO_SPEC_KIT_DIR when a dfo-spec-kit checkout resolves (env var, or
-# the sibling ../dfo-spec-kit), so the identity vector suite runs alongside the
-# rest of the suite; it skips on its own when neither resolves.
 test *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir=$(just _spec-kit-dir)
-    if [ -n "$dir" ]; then
-        export DFO_SPEC_KIT_DIR="$dir"
-    fi
     # Any ARGS means a targeted run, which stays serial for clean output and a
     # working pdb.
     if [ -n "{{ARGS}}" ]; then
@@ -269,10 +209,10 @@ test *ARGS:
     # lines each test executes in .testmondata. testmon reads Python only, so
     # the run covers the whole suite whenever the other inputs differ from the
     # last finished run: every non-Python file in the repo (fixtures, code
-    # index, SQL, YAML, uv.lock) and the dfo-spec-kit checkout, compared by
+    # index, SQL, YAML, uv.lock), compared by
     # content hash in .testmondata-inputs.
-    inputs=$(uv run {{SYNC_ARGS}} python - "${DFO_SPEC_KIT_DIR:-}" <<'PY'
-    import hashlib, pathlib, subprocess, sys
+    inputs=$(uv run {{SYNC_ARGS}} python - <<'PY'
+    import hashlib, pathlib, subprocess
 
     digest = hashlib.sha256()
 
@@ -289,9 +229,6 @@ test *ARGS:
                     digest.update(hashlib.file_digest(f, "sha256").digest())
 
     add_tree(".", lambda name: not name.endswith(".py"))
-    if spec_kit := sys.argv[1]:
-        digest.update(spec_kit.encode() + b"\0")
-        add_tree(spec_kit, lambda name: True)
     print(digest.hexdigest())
     PY
     )
@@ -310,26 +247,27 @@ test *ARGS:
     exit "$status"
 
 # Regenerate tests/fixtures/chart_count_vectors.json, the counts dfo-apis' resolver and
-# limit checks give a set of small frames and chart requests. Needs a dfo-spec-kit checkout.
+# limit checks give a set of small frames and chart requests.
 count-vectors:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir=$(just _spec-kit-dir)
-    if [ -z "$dir" ]; then
-        echo "ERROR: no dfo-spec-kit checkout found; set DFO_SPEC_KIT_DIR." >&2
-        exit 1
-    fi
-    just _spec-kit-pin-check "$dir"
-    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.data_tools.assembler.count_vectors
+    uv run {{SYNC_ARGS}} python -m tests.data_tools.assembler.count_vectors
+
+# Run contract checks with the same package boundaries as CI.
+contract-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv run {{SYNC_ARGS}} bash contract/tools/validate_all.sh
+    for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
+        (cd "packages/$package" && "$OLDPWD/.venv/bin/python" -m pytest -q -o addopts=)
+    done
+    uv run {{SYNC_ARGS}} pytest -q -n auto contract/tools/tests
 
 # Run the whole suite in parallel without testmon's selection.
 test-all:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir=$(just _spec-kit-dir)
-    if [ -n "$dir" ]; then
-        export DFO_SPEC_KIT_DIR="$dir"
-    fi
+    just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
 
 # Run the dfo_data_tools.datacommons.sdmx live suite against a real deployment. Points at the same
@@ -390,32 +328,13 @@ workflow-lint:
 
 # The checks ci.yml runs as parallel jobs, one after another: lint,
 # typecheck, workflow-lint, the full test suite, then the standalone
-# dfo-data-tools install. Requires a dfo-spec-kit checkout (env var, or the
-# sibling ../dfo-spec-kit) at the commit pyproject.toml pins, and fails
-# immediately if none resolves, so the identity vector suite always runs,
-# matching CI's DFO_SPEC_KIT_REQUIRED=1. CI also builds and runs the image
-# and checks the datasets and graph extras install alone, which `just check`
-# skips.
+# dfo-data-tools install. CI also builds the image and checks the datasets
+# and graph extras on their own.
 #
 # Run the CI checks one after another
 check:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir=$(just _spec-kit-dir)
-    if [ -z "$dir" ]; then
-        echo "ERROR: no dfo-spec-kit checkout found." >&2
-        echo "" >&2
-        echo "tests/apis/search/models/terms/test_identity_vectors.py needs one to run. Clone it as a" >&2
-        echo "sibling of this checkout:" >&2
-        echo "  git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit" >&2
-        echo "or point DFO_SPEC_KIT_DIR at an existing checkout instead. See" >&2
-        echo "CONTRIBUTING.md for details." >&2
-        echo "" >&2
-        echo "A git worktree needs DFO_SPEC_KIT_DIR set explicitly: the sibling fallback" >&2
-        echo "resolves relative to the worktree's own directory, not the main checkout's." >&2
-        exit 1
-    fi
-    just _spec-kit-pin-check "$dir"
     just lint
     just typecheck
     just lint-imports
@@ -423,7 +342,8 @@ check:
     # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
     # it never applies to a targeted `just test`, where it would interleave
     # output and break pdb.
-    DFO_SPEC_KIT_DIR="$dir" DFO_SPEC_KIT_REQUIRED=1 uv run {{SYNC_ARGS}} pytest -q -n auto
+    just contract-test
+    uv run {{SYNC_ARGS}} pytest -q -n auto
     just smoke
 
 # ── Migrations ────────────────────────────────────────

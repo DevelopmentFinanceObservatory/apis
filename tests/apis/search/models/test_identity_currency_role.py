@@ -3,29 +3,17 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 from pydantic import ValidationError
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
-
-
-def _spec_kit_dir() -> Path | None:
-    env_dir = os.environ.get("DFO_SPEC_KIT_DIR")
-    if env_dir:
-        return Path(env_dir)
-    repo_root = Path(__file__).resolve().parents[4]
-    return repo_root.parent / "dfo-spec-kit"
+from tests.spec_kit_bundle import CONTRACT_DIR
 
 
 def _vector(name: str) -> dict | None:
-    spec_kit_dir = _spec_kit_dir()
-    if spec_kit_dir is None or not spec_kit_dir.is_dir():
-        return None
-    path = spec_kit_dir / "vectors" / "identity" / f"{name}.json"
+    path = CONTRACT_DIR / "vectors" / "identity" / f"{name}.json"
     if not path.is_file():
         return None
     return json.loads(path.read_bytes())
@@ -46,17 +34,7 @@ _POSITIVE_VECTORS = [_vector(name) for name in _POSITIVE_VECTOR_NAMES]
 _NEGATIVE_VECTORS = [_vector(name) for name in _NEGATIVE_VECTOR_NAMES]
 
 if any(v is None for v in _POSITIVE_VECTORS + _NEGATIVE_VECTORS):
-    if os.environ.get("DFO_SPEC_KIT_REQUIRED"):
-        raise RuntimeError(
-            "DFO_SPEC_KIT_REQUIRED is set but one or more currency-role identity "
-            f"vectors were not found under {_spec_kit_dir()} -- the vector suite "
-            "checkout is missing, has moved, or dropped a vector this test names"
-        )
-    pytest.skip(
-        "dfo-spec-kit currency-role identity vectors not found -- set "
-        "DFO_SPEC_KIT_DIR or check out dfo-spec-kit as a sibling of dfo-apis",
-        allow_module_level=True,
-    )
+    raise RuntimeError(f"Missing currency-role identity vectors under {CONTRACT_DIR}")
 
 
 @pytest.mark.parametrize("vector", _POSITIVE_VECTORS, ids=_POSITIVE_VECTOR_NAMES)

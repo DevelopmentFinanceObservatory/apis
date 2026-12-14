@@ -45,6 +45,12 @@ on:
       - .github/workflows/migrations.yml
       - pyproject.toml
       - uv.lock
+      - packages/spec-kit/**
+      - packages/frame-grammar/**
+      - packages/descriptions/**
+      - packages/provenance-docs/**
+      - packages/client-contract/**
+      - packages/dfo-spec-kit-components/**
   pull_request:
     branches: [dev, v2, main]
     # `edited` is here for one case the default types miss: when a stacked PR's
@@ -85,6 +91,12 @@ on:
       - .github/workflows/migrations.yml
       - pyproject.toml
       - uv.lock
+      - packages/spec-kit/**
+      - packages/frame-grammar/**
+      - packages/descriptions/**
+      - packages/provenance-docs/**
+      - packages/client-contract/**
+      - packages/dfo-spec-kit-components/**
 
 permissions:
   contents: read

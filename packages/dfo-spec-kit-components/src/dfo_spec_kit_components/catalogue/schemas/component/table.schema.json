@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://developmentfinance.org/presentation/schema/v1/component/table.schema.json",
+  "title": "table component",
+  "description": "Resolved payload for the `table` catalogue member: one row per (selected coordinate, period), the cross-product of every arrayed selection.",
+  "type": "object",
+  "additionalProperties": false,
+  "unevaluatedProperties": false,
+  "required": [
+    "type",
+    "title",
+    "columns",
+    "rows"
+  ],
+  "properties": {
+    "type": {
+      "const": "table"
+    },
+    "title": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "text",
+        "authorship"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "authorship": {
+          "enum": [
+            "model"
+          ]
+        }
+      }
+    },
+    "columns": {
+      "description": "One entry per selected dimension, in select order, followed by period and value.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/column"
+      }
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    }
+  },
+  "$defs": {
+    "period": {
+      "type": "string",
+      "pattern": "^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$",
+      "maxLength": 10
+    },
+    "observed_period": {
+      "$comment": "A point at year, month or day grain, or a closed span `start/end` whose two ends share one grain. The frame grammar's period rule also requires start before end, which a pattern cannot compare.",
+      "type": "string",
+      "pattern": "^([0-9]{4}(/[0-9]{4})?|[0-9]{4}-(0[1-9]|1[0-2])(/[0-9]{4}-(0[1-9]|1[0-2]))?|[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(/[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))?)$",
+      "maxLength": 21
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "key",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "unit": {
+      "$comment": "Pass-through unit slot: null, an opaque graph-ref string, a structured object, or a composed unit, the unit of a quotient of two measures. No conversion happens in Presentation; the structured object's own field set is seam-owed to the upstream unit design.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "$ref": "#/$defs/structured_unit"
+        },
+        {
+          "$ref": "#/$defs/composed_unit"
+        }
+      ]
+    },
+    "structured_unit": {
+      "$comment": "`deflation_basis` says whose prices deflated a constant-price amount, as the frame grammar's converted unit cell states it, and is valid only when `prices` is `constant`. Two units that differ in it, or where one carries it and the other does not, are not comparable.",
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "dependentSchemas": {
+        "deflation_basis": {
+          "required": [
+            "prices"
+          ],
+          "properties": {
+            "prices": {
+              "const": "constant"
+            }
+          }
+        }
+      },
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "magnitude": {
+          "type": "string",
+          "enum": [
+            "units",
+            "thousands",
+            "millions",
+            "billions",
+            "trillions"
+          ]
+        },
+        "prices": {
+          "enum": [
+            "current",
+            "constant"
+          ]
+        },
+        "base_year": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1900,
+          "maximum": 2100
+        },
+        "deflation_basis": {
+          "enum": [
+            "donor",
+            "recipient",
+            "national"
+          ]
+        }
+      }
+    },
+    "composed_unit": {
+      "$comment": "The unit of a quotient of two measures, read `<numerator> per <denominator>`. Each part is a unit_part, so a part is never null and never itself a composed unit.",
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "properties": {
+        "numerator": {
+          "$ref": "#/$defs/unit_part"
+        },
+        "denominator": {
+          "$ref": "#/$defs/unit_part"
+        }
+      }
+    },
+    "unit_part": {
+      "$comment": "One side of a composed unit: the side's unit as a string or a structured object, or, for a measure that declares no unit, the StatVar it counts.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "$ref": "#/$defs/structured_unit"
+        },
+        {
+          "$ref": "#/$defs/counted_stat_var"
+        }
+      ]
+    },
+    "counted_stat_var": {
+      "$comment": "A unit-less measure named by its StatVar. `stat_var` is the `dcid:`-prefixed reference the frame grammar pins; `label` is the StatVar's graph name, or the reference without `dcid:` when the graph has none.",
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "stat_var",
+        "label"
+      ],
+      "properties": {
+        "stat_var": {
+          "type": "string",
+          "pattern": "^dcid:.",
+          "maxLength": 200
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "dimensions",
+        "period",
+        "source_ref",
+        "unit"
+      ],
+      "properties": {
+        "series_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$",
+          "not": {
+            "pattern": "\\n"
+          },
+          "description": "the series identity the row belongs to, equal to the id a bar or line series would carry for the same coordinates"
+        },
+        "dimensions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "period": {
+          "$ref": "#/$defs/observed_period"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/source_ref"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "value": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "missing",
+            "suppressed",
+            "not_applicable"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "status": false
+          }
+        },
+        {
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "value": false
+          }
+        }
+      ]
+    },
+    "source_ref": {
+      "description": "the source a value came from: on a payload with a `description`, the `ref` of an entry in `description.sources` (a provenance dcid such as `provenance/OECDCreditorReportingSystem`); otherwise the `src_` id of an entry in `provenance.sources`, which the envelope schema holds to the `src_` pattern",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  }
+}

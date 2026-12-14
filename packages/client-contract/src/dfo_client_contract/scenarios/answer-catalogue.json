@@ -1,0 +1,93 @@
+{
+  "format_version": 1,
+  "name": "answer-catalogue",
+  "description": "A question about what data exists answers catalogue, with no parts and no sentence, and is not complete. Fetching it raises DeclinedError with no request.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:37:39Z"
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "what data do you have?"
+    },
+    {
+      "op": "fetch"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "what data do you have?"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "a20063dbd3ff46e786e6492c01063069"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "what data do you have?",
+            "normalized_query": "what data do you have?",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "a20063dbd3ff46e786e6492c01063069",
+            "warnings": [],
+            "timing_ms": {
+              "total": 542,
+              "by_step": {
+                "coverage": 0,
+                "extract": 479,
+                "exclusion_read": 541,
+                "source_scan": 0,
+                "entity_check": 0,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3738,
+              "output_tokens": 40,
+              "cached_tokens": 976
+            },
+            "timed_out": false
+          },
+          "kind": "catalogue",
+          "scope": {}
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "answer": {
+        "kind": "catalogue",
+        "sentence": null,
+        "complete": false,
+        "specs": [],
+        "gaps": []
+      }
+    },
+    {
+      "error": {
+        "class": "DeclinedError",
+        "code": "answer_declined",
+        "trace_id": "a20063dbd3ff46e786e6492c01063069"
+      }
+    }
+  ]
+}
