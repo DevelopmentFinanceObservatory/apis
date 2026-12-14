@@ -1,6 +1,6 @@
 # Step 1 · Durable answer memo
 
-**14 December 2026 · Merged into v2. Offline replay passed after repair. The live gate remains open.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
+**14 December 2026 · Merged into v2. Offline replay passed after repair. Live lookup p95 failed at 122.844 ms. The memo is off.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
 
 The PR opened at 07:41 UTC and merged at 09:17 UTC. That interval measures PR turnaround only. [Section 15](../07-migration.md#15-the-plan-at-the-teams-measured-pace) estimated 0.2 to 0.7 full-time weeks for the implementation at team pace. Record the deployment and observation intervals separately when the gate closes.
 
@@ -107,22 +107,52 @@ The running dev mixer revision `dfo-dev-dc-datacommons-service-00329-8gl` matche
 
 The owner approved read-only use of the existing private dev mixer, including sanitised place lookups. Keep the v2 application stores separate. Do not change the dev graph for a release drill. [Infra #327](https://github.com/DevelopmentFinanceObservatory/infra/pull/327) documents the alternative standalone mixer. It remains a draft and has not been applied. Both integrated infrastructure mock suites passed five tests each. The refreshed live platform plan showed five additions and no changes or deletions.
 
-### Private dev mixer replay
+### Live comparison on 14 December
 
-The protected commit `b05e3e556` passed [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270019) and the [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270176). The [deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270054) stopped during the API service lookup before staging. The service had yet to be provisioned. Neither measurement arm ran on Cloud Run.
+The first live comparison **failed**. Lookup p95 was **122.844 ms** against a limit below 20 ms. All five instances exceeded it. Keep the setting off. The shorter end-to-end p95 does not override the lookup check.
 
-[Infra #328](https://github.com/DevelopmentFinanceObservatory/infra/pull/328) supersedes #327 for this run. The platform remains private. The application stores plan proposed 15 additions. The initial API plan with the actual private endpoint proposed 168 additions, no changes or deletions, no public invoker, no Spanner or BigQuery resources, and six paused schedules. Its five dev grants are invoker for the API, worker, and search catalogue job, and viewer for the API and worker on the named private mixer only. Review a new plan after the database setup. The drain mock removes the five grants, scales both minimums to zero, and leaves schedules paused. Verify the real transition plan before applying.
+The protected commit `b05e3e556` passed [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270019) and the [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270176). [Deployment attempt 2](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270054/attempts/2) passed after provisioning from [Infra #328](https://github.com/DevelopmentFinanceObservatory/infra/pull/328). The temporary database provisioning grant was revoked. Migrations, catalogue verification, warm probes and a queued worker operation passed. Each arm ran four probes and two public resolves before measurement. Only the memo setting changed.
 
-The private mixer served 100% of traffic on the revision named above. Graph release `8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b` and origin build `20261214T113017Z-eae7885d` named the same import. All 116 graph parts and 23 origin files matched their hashes. The local deployment verifiers opened both staged pointers. The graph builder hash matched. The declarations matched after using the dev exclusion list, which includes IATI in the release. No hold was used. Recheck the revision and the published inputs before sending traffic.
+The dev mixer stayed on `dfo-dev-dc-datacommons-service-00329-8gl` at both checks. Graph release `8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b` and origin build `20261214T113017Z-eae7885d` named the same import. The 116 graph parts and 23 origin files matched their hashes. Neither pointer moved. Neither arm recorded a swap on a serving instance. Only one of 30 available dev manifests matched the approved mixer. This static run cannot test invalidation across releases.
 
-The platform created private PostgreSQL 18 with seven retained backups and seven days of transaction logs. Google denied the final SQL provisioning script because the operator could not act as the v2 database provisioner. The refreshed plan requests only that script. The application databases, service, and mixer grants remain unapplied. The approved dev provider versions were staged separately in v2 Secret Manager. Both temporary versions were disabled while the access decision was pending. Cloud SQL reported STOPPED with activation policy NEVER. Storage and backups remain. Discard old plans and review a fresh platform plan before restarting.
+Both arms launched the same 1,153 public text requests in order, at most six at once. The historical pattern above preserves repeats and transport, with compressed timing. It cannot establish actual production hit rate or savings. Each revision below has prefix `dfo-v2-apis-`. The UTC windows include a second of padding on each side.
 
-For live replay send every selected case's public query as text. The 589 selected IDs have 589 distinct normalised question strings. Keep the 731 JSON and 422 streaming requests in order. Continue to report substitutions and excluded input kinds.
+| Measure | Off · 00002-q8p | On · 00003-95z |
+| --- | ---: | ---: |
+| Window | 15:00:37.093364–15:14:49.837175 | 15:19:16.960637–15:32:04.931254 |
+| Routed requests | 1,153 | 1,153 |
+| HTTP 200 / 500 | 1,153 / 0 | 1,152 / 1 |
+| Streams ending in done | 422 | 421 |
+| Application metrics / errors | 1,153 / 1 timeout | 1,152 / 0 |
+| Application p95, all / successful (ms) | 11,603 / 11,578 | 10,232 / 10,232 |
+| Client p95, all (ms) | 12,536 | 10,502 |
+| Reported input / output tokens | 6,792,507 / 224,856 | 6,623,468 / 223,964 |
+| Jev input / output tokens | 9,726,692 / 2,016,255 | 9,413,769 / 1,947,263 |
+| Uncounted calls | 85 | 77 |
 
-## Checks still outstanding
+The enabled arm's HTTP 500 had no corresponding application metric. Both arms had 33 buffered HTTP 200 responses outside the client's narrow resolution check. The table uses server outcomes for application errors, including errors after HTTP 200. No application row lacked an input count. Decision token counts were unavailable. Live response equality was not tested.
 
-Compare the same weekly traffic sample with the memo off and on on production-sized v2. Record the revision and UTC window for each arm. Probe each revision after configuration changes. Reconcile the client log with routed resolve counts, including rejections and failures after HTTP 200. Record successful and all-request p95 separately. Check missing usage counts before comparing reported tokens. Require at least one timed hit or miss in the enabled arm. Require per-instance hits and misses and lookup p95 below 20 ms, including failed attempts. Count backoff skips separately. Exercise same-content and changed-content releases on a surviving instance. Record daily flips and narrow the key if repeated flips empty the memo.
+| Instance | Timed | Hits | Misses | Read faults | Write faults | Backoff | Lookup p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 47 | 11 | 30 | 6 | 4 | 6 | 110.837 |
+| B | 228 | 31 | 176 | 21 | 36 | 28 | 120.395 |
+| C | 221 | 20 | 180 | 21 | 31 | 28 | 122.844 |
+| D | 302 | 39 | 221 | 42 | 22 | 38 | 153.085 |
+| E | 233 | 47 | 161 | 25 | 17 | 21 | 106.860 |
+| Total | 1,031 | 148 | 768 | 115 | 110 | 121 | 122.844 |
 
-Before a gate merge, prove v1 replay against dev on the proposed merge tree with every v2 setting off. Run the rollback drill through `deploy.yml` using a reviewed v2 push that restores the prior behaviour while retaining migration history, the deploy caller, answer-version guard and bank checks. Record both bank runs explicitly. After sampling, pause publication and render-ahead. Keep cleanup running, confirm expired rows disappear and check that export claims settle. Drain enabled instances and empty the memo before reverting cleanup. Keep the table for roll-forward. Permanent removal requires a new migration.
+Of 1,031 attempts, 367 took at least 20 ms. Hits had median 28.502 ms and p95 76.016 ms. Misses had median 9.834 ms and p95 79.954 ms. Fault p95 was 584.328 ms. The longest fault took 2,005.854 ms despite the 100 ms timeout. Measure executor wait, database time and event-loop delay separately.
 
-Record the decision and evidence in the eventual v2-to-dev PR. Turning on the memo in production remains a separate owner-approved release after /v2 goes live.
+A separate one-CPU job ran 60 synthetic misses per concurrency level through the deployed adapter. P95 was 16.947 ms for one, 24.853 ms for two and 50.739 ms for six. With the same driver, 20 timed synthetic 128 KiB reads had median 42.577 ms in a PostgreSQL array versus 5.404 ms as scalar bytes. At 32 KiB the medians were 13.294 and 4.467 ms. Test ordered scalar rows while preserving a single snapshot, purge fencing and provider checks. These diagnostics do not establish the full cause or a passing repair.
+
+### Shutdown and remaining checks
+
+Revision `00004-tnh` received all traffic with the setting removed. The enabled revision retired. Four probes passed and two resolves logged no memo lookup. The 265 answers and 655 readings each had a seven-day lifetime. The other two rows held model metadata. After drain the operator expired all 922 test rows early and removed the two finished test operations. The deployed age-operations job ran with the memo off. An independent count found zero memo rows, operations and export claims. This tests early expiry, not a seven-day wait.
+
+All six schedules are paused. Both minimums are zero. The five dev mixer grants were removed, the two temporary provider versions disabled and the four temporary jobs deleted. Cloud SQL reported STOPPED with activation policy NEVER. Keep both read-only and drain variable files on API plans. A normal platform apply can restart SQL. The local workload and copied publications were removed.
+
+Jorge owns disposal. Protected storage still incurs charges. Two successful automated backups were visible on 14 December. Retention is seven backups by count and seven days of transaction logs. Do not assign a calendar deletion date to a backup while SQL is stopped. Catalogue buckets have seven-day soft deletion, pinned artefacts 90 days and working artefacts none. Dedicated and default logging retention is 14 and 30 days respectively. Provider traces, query result expiry and final billed spend have not been independently reconciled.
+
+[Draft repair #824](https://github.com/DevelopmentFinanceObservatory/apis/pull/824) returns ordered scalar payloads. At `0a5b28600`, 70 focused tests passed including live local PostgreSQL. Alternating the old and new adapters for 40 timed reads each on PostgreSQL 16 reduced the median for a synthetic 128 KiB payload from 19.040 to 2.066 ms. Empty lookups measured 0.998 and 1.020 ms. No deployed result exists for the change.
+
+Before another live attempt, check contention and timeout behaviour locally. Repeat the paired run on the repaired tree and retain the same threshold, including faults. Stop with the owner on a second failure. A controlled same-content and changed-content drill still needs compatible approved releases on a surviving instance. The setting rollback does not cover the separate reviewed push through the deployment workflow. Retain the migrations and guard checks, and run both bank comparisons. The owner deferred the dev merge. Recheck v1 against the proposed merge tree with all settings off when that decision changes. Production activation requires separate approval.
