@@ -11,12 +11,15 @@ WHERE timestamp >= @window_start AND timestamp < @window_end
   AND JSON_VALUE(resource.labels.service_name) = 'dfo-v2-apis'
   AND JSON_VALUE(resource.labels.revision_name) = @revision;
 
--- Include faults and timeouts in the latency denominator.
+-- A stream can fail after sending HTTP 200. Keep both latency populations.
 CREATE TEMP TABLE requests AS
 SELECT DATE(timestamp) AS day,
   JSON_VALUE(json_payload.instance_id) AS instance,
   LAX_FLOAT64(json_payload.wall_ms) AS wall_ms,
-  LAX_INT64(json_payload.status) AS status,
+  (COALESCE(LAX_INT64(json_payload.status), 500) >= 400
+   OR LAX_BOOL(json_payload.search.answered) IS NOT TRUE
+   OR JSON_VALUE(json_payload.search.problem_code) IS NOT NULL
+   OR LAX_BOOL(json_payload.search.timed_out) IS TRUE) AS failed,
   LAX_INT64(json_payload.search.model_usage.input_tokens) AS input_tokens,
   LAX_INT64(json_payload.search.model_usage.output_tokens) AS output_tokens,
   LAX_INT64(json_payload.search.model_usage.jev_input_tokens) AS jev_input_tokens,
@@ -36,8 +39,9 @@ WHERE JSON_VALUE(json_payload.event) = 'request_metrics'
 ASSERT EXISTS (SELECT 1 FROM requests) AS 'No Search requests in the sample';
 ASSERT @memo_enabled = (SELECT COUNTIF(result IS NOT NULL) > 0 FROM requests)
   AS 'Memo setting does not match the sample';
-SELECT day, instance, COUNT(*) AS resolves, COUNTIF(status >= 400) AS errors,
-  APPROX_QUANTILES(wall_ms, 100)[SAFE_OFFSET(95)] AS wall_p95_ms,
+SELECT day, instance, COUNT(*) AS resolves, COUNTIF(failed) AS errors,
+  APPROX_QUANTILES(IF(failed, NULL, wall_ms), 100 IGNORE NULLS)[SAFE_OFFSET(95)] AS wall_p95_ms,
+  APPROX_QUANTILES(wall_ms, 100)[SAFE_OFFSET(95)] AS all_requests_wall_p95_ms,
   SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
   SUM(jev_input_tokens) AS jev_input_tokens,
   SUM(jev_output_tokens) AS jev_output_tokens,
@@ -49,8 +53,10 @@ ORDER BY day, instance;
 
 CREATE TEMP TABLE lookups AS SELECT * FROM requests WHERE result IS NOT NULL;
 
-ASSERT NOT @memo_enabled OR EXISTS (SELECT 1 FROM lookups WHERE ms IS NOT NULL)
-  AS 'No memo attempts for this revision and window';
+ASSERT NOT @memo_enabled OR EXISTS (
+  SELECT 1 FROM lookups WHERE result IN ('hit', 'miss') AND ms IS NOT NULL
+)
+  AS 'No timed memo hit or miss for this revision and window';
 
 SELECT day, instance, COUNT(ms) AS attempts, COUNTIF(result = 'backoff') AS backoff_skips,
   COUNTIF(result = 'hit') AS hits, COUNTIF(result = 'miss') AS misses,
