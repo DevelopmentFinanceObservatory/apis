@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RequestRateTables
 from search.engine.app import create_app
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

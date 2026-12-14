@@ -84,11 +84,13 @@ from dfo_apis.search.resolve.options.options_response_cache import (
     OptionsResponseCache,
     options_response_cache_key,
 )
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.resolve.options.surface import compute_options
 from dfo_apis.search.resolve.parts.sources.mint import warm_target_rows
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, now_ms
+from dfo_apis.search.resolve.records.events import DoneEvent, ErrorEvent, Event, serialize_sse
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
@@ -202,8 +204,6 @@ from search.engine.deps import (
     SearchDocuments,
     search_deps,
 )
-from search.engine.envelope import make_diagnostics, now_ms
-from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
 from search.engine.parser_replay import (
     PARSER_ARM_HEADER,
     ReplayRecord,

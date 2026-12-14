@@ -52,9 +52,8 @@ from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve.party_aliases import bound_party_spans
-from dfo_apis.search.resolve.phase_election import _phase_settle
-from dfo_apis.search.resolve.phase_rank_bind import (
+from dfo_apis.search.resolve.election.phase_election import _phase_settle
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _admit_qualifier_matches,
     _admit_qualifier_matches_against_elected_shape,
     _admit_qualifier_ties,
@@ -71,11 +70,12 @@ from dfo_apis.search.resolve.phase_rank_bind import (
     _unbindable_qualifiers,
     _undeclared_qualifiers,
 )
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.place_spans import provider_texts
-from dfo_apis.search.resolve.qualifier_readings import match_query_readings
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import ResolveState, shape_vocabulary
+from dfo_apis.search.resolve.grounding.state import ResolveState, shape_vocabulary
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.readings.party_aliases import bound_party_spans
+from dfo_apis.search.resolve.readings.place_spans import provider_texts
+from dfo_apis.search.resolve.readings.qualifier_readings import match_query_readings
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
@@ -95,7 +95,16 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from tests.apis.search import test_two_ended_menu as two_ended_menu
+from tests.apis.search.resolve.parts import test_two_ended_menu as two_ended_menu
+from tests.apis.search.resolve.parts.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
+from tests.apis.search.resolve.parts.test_two_ended_menu import (
+    DAC2A_ODA_SV as _TWO_ENDED_DAC2A_ODA_SV,
+)
+from tests.apis.search.resolve.parts.test_two_ended_menu import SUBJECT_SV as _TWO_ENDED_SUBJECT_SV
+from tests.apis.search.resolve.parts.test_two_ended_menu import index_row_node
+from tests.apis.search.resolve.parts.test_two_ended_menu import (
+    resolve_two_ended as _resolve_two_ended,
+)
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import (
@@ -119,11 +128,6 @@ from tests.apis.search.support._index_slots import (
 from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.support._source_scopes import part_scope
-from tests.apis.search.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
-from tests.apis.search.test_two_ended_menu import DAC2A_ODA_SV as _TWO_ENDED_DAC2A_ODA_SV
-from tests.apis.search.test_two_ended_menu import SUBJECT_SV as _TWO_ENDED_SUBJECT_SV
-from tests.apis.search.test_two_ended_menu import index_row_node
-from tests.apis.search.test_two_ended_menu import resolve_two_ended as _resolve_two_ended
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -882,7 +886,7 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
     logs the would-refuse line once. No decision model is set, so the part takes no move
     to DAC2a, the house rule's dataset (`phase_rank_bind._move_verdict`)."""
     search_settings(qualifier_coverage=mode, move_decision_model="")
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.phase_election"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.phase_election"):
         result, menu = _resolve_two_ended(
             "ODA goods donations from France to Kenya",
             ["France", "Kenya"],
@@ -1900,7 +1904,7 @@ def test_prompt_renders_an_admitted_measure_match_as_fixed_context_too():
 
 def test_trace_names_each_admitted_match_and_its_source(caplog):
     matches = _admit("ODA standard grants for health", [_CRS_SHAPE])
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
         _log_admitted_qualifiers(matches)
     logged = "\n".join(r.getMessage() for r in caplog.records)
     for match in matches:
@@ -2077,7 +2081,7 @@ def _run_e2e(
     graph = FakeGraph(
         nodes=_E2E_NODES, detect=_E2E_DETECT, resolve={"Kenya": _E2E_KEN_DCID}, obs={}
     )
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
         result = asyncio.run(
             resolve_variable(
                 variable,

@@ -17,7 +17,7 @@ spec_id, its coverage over the composite's years, its headline, its open role ax
 counts, its provenance facet naming the composite, its download facts (`composite_download`), and
 one `Component` per component with the years it serves. The table identity's observation preview
 reads one table, so the minted Spec includes none. The engine reads the composite's preview per
-component and composes it (`compose_observations`, `dfo_apis.search.resolve.composite_answer`). One
+component and composes it (`compose_observations`, `dfo_apis.search.resolve.answer.composite_answer`). One
 method derives each field.
 """
 

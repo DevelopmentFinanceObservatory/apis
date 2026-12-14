@@ -16,7 +16,8 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.families.values import walked_members
-from dfo_apis.search.resolve import grounding, related_read
+from dfo_apis.search.resolve.grounding import ground as grounding
+from dfo_apis.search.resolve.grounding import related_read
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from tests import fixtures

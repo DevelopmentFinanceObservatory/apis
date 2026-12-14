@@ -59,14 +59,15 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.resolve.facets import facet_admitted
-from dfo_apis.search.resolve.resubmit import composite_mint
-from dfo_apis.search.resolve.resubmit_request import (
+from dfo_apis.search.resolve.facets.filters import facet_admitted
+from dfo_apis.search.resolve.grounding.resubmit_request import (
     pinned_provenance_scope,
     posted_date_request,
     posted_facet_filter,
     served_posted_identity,
 )
+from dfo_apis.search.resolve.records.spec.spec_build import measure_label_for_partition
+from dfo_apis.search.resolve.resubmit.flow import composite_mint
 from dfo_apis.search.retrieval.plans.coverage import ServedRow
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilateral_default
@@ -95,7 +96,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.spec_build import measure_label_for_partition
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@
 A definite part includes its spec, a candidates part each candidate, and a no-data part its
 ``nearest_real`` suggestions, ``flagged_match`` and ``alternate_match``. Each spec may add
 ``resolved.equivalent_readings``, whose readings have no further equivalents. This is the set
-``search.engine.envelope.iter_response_specs`` walks to build the envelope's skills map.
+``dfo_apis.search.resolve.records.envelope.iter_response_specs`` walks to build the envelope's skills map.
 """
 
 from __future__ import annotations

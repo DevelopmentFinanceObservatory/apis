@@ -56,7 +56,7 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         # Restates a reading warning a part's `asked` carried
         # (`asked.restated_warnings`, `restated_response_warnings`); its code is a
         # `ReadingWarningCode` literal, each minted elsewhere in src/search.
-        ("engine/asked.py", "item.code"),
+        ("dfo_apis/search/resolve/answer/asked.py", "item.code"),
     }
 )
 
@@ -77,22 +77,22 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         ("engine/entry/dataset_resubmit.py", "exc.code"),
         # Re-wraps an EngineInputError this module already built, onto a
         # renamed pointer; the code travels unchanged.
-        ("engine/facet_refusals.py", "refusal.code"),
+        ("dfo_apis/search/resolve/facets/facet_refusals.py", "refusal.code"),
         # Carries the code fixed in NonCurrencyUnitError's/
         # RecipeNotDeclaredError's/RateCoverageGapError's own __init__
         # (dfo_data_tools.materialise.rates.recipes, outside src/search).
         ("dfo_apis/search/resolve/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
-        ("dfo_apis/search/resolve/promote_ground.py", "exc.code"),
+        ("dfo_apis/search/resolve/resubmit/ground.py", "exc.code"),
         # Rewrites a caught EngineInputError's pointer onto the nested
         # identity contract; the code travels unchanged.
-        ("dfo_apis/search/resolve/resubmit.py", "exc.code"),
+        ("dfo_apis/search/resolve/resubmit/flow.py", "exc.code"),
         # Raises the code `scope.compile` fixed on the refusal, one of the two
         # `RefusalCode` literals, both registered in `engine.codes`.
         ("dfo_apis/search/scope/build.py", "refusal.code"),
         # Raises the code `derive_whole` fixed on a `WholeRefusal`, a `RefusalCode`
         # literal registered in `engine.codes`.
-        ("scope/whole.py", "refusal.code"),
+        ("dfo_apis/search/resolve/places/wholes/whole.py", "refusal.code"),
     }
 )
 

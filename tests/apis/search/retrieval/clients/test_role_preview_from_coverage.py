@@ -296,7 +296,7 @@ def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
 
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-    from tests.apis.search import test_held_back_answer as held_back_answer
+    from tests.apis.search.resolve.grounding import test_held_back_answer as held_back_answer
 
     crs = held_back_answer.CRS
     years = ["2023", "2024", "2025"]

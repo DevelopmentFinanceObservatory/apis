@@ -12,7 +12,7 @@ import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.spec.spec import Spec
-from tests.apis.search.test_read_plan_invariants import (
+from tests.apis.search.resolve.answer.test_read_plan_invariants import (
     AAA,
     CRA,
     CRB,

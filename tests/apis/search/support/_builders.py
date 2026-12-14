@@ -43,29 +43,29 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve import related_read as related_read_module
-from dfo_apis.search.resolve.arcs import standard_bindings_from_arcs
-from dfo_apis.search.resolve.candidates import (
+from dfo_apis.search.resolve.answer.candidates.build.alternates import (
     _Alternate,
     _Candidate,
     _materialise_alt_shapes,
     alternate_representative,
     walk_alternate,
 )
-from dfo_apis.search.resolve.grounding import requested_window_from_date_request
-from dfo_apis.search.resolve.place_context import PlaceContext
-from dfo_apis.search.resolve.place_roles import (
+from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
+from dfo_apis.search.resolve.grounding import related_read as related_read_module
+from dfo_apis.search.resolve.grounding.ground import requested_window_from_date_request
+from dfo_apis.search.resolve.grounding.related_read import RelatedRead
+from dfo_apis.search.resolve.places.place_context import PlaceContext
+from dfo_apis.search.resolve.places.place_roles import (
     PlaceAssignment,
     PlaceRoles,
     settle_place_sets,
     settled_roles,
 )
-from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
-from dfo_apis.search.resolve.related_read import RelatedRead
+from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_apis.search.retrieval.materialise.results import UnsupportedDraft
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.spec_build import build_spec
 
 
 def gref(dcid: str, label: str | None = None) -> GraphRef:

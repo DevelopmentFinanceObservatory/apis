@@ -42,10 +42,10 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitNotResolved,
     bind_unit_text,
 )
+from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import unit_alternatives
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
-from dfo_apis.search.resolve.phase_place_materialise import unit_alternatives
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
-from dfo_apis.search.resolve.result import RegionResult, with_entity_words
+from dfo_apis.search.resolve.records.result import RegionResult, with_entity_words
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM

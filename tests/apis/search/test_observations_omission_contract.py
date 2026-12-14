@@ -24,11 +24,11 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from search.engine import enrichment
+from dfo_apis.search.resolve.parts import enrichment
+from dfo_apis.search.resolve.records.events import ObservationsEvent, serialize_sse
 from search.engine.app import create_app
 from search.engine.codes import WARNING_CODES
 from search.engine.core import resolve_events
-from search.engine.events import ObservationsEvent, serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, parse_sse
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -282,7 +282,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
     # Hold the trailing read alone. The answer phase's own read of the same preview, which
     # states the immediate response's facets, runs as usual.
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.observations.dispatch._observations_events",
+        "dfo_apis.search.resolve.grounding.observations.dispatch._observations_events",
         _held_observations_events,
     )
     timeout_s = search_settings().request_timeout_s

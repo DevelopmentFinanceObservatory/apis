@@ -51,17 +51,17 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.resolve import promote_reread as promote_reread_module
+from dfo_apis.search.resolve.election.rank_bind.phase import _rank_key
 from dfo_apis.search.resolve.options import population as options_population_module
-from dfo_apis.search.resolve.phase_rank_bind import _rank_key
-from dfo_apis.search.resolve.promote_edits import _phase_detect_edits
-from dfo_apis.search.resolve.promote_reread import _elected_members, _phase_reread_arcs
-from dfo_apis.search.resolve.promote_shape import _phase_build_shape
-from dfo_apis.search.resolve.promote_state import _PromoteState
-from dfo_apis.search.resolve.promote_survivors import _phase_resolve_survivors
-from dfo_apis.search.resolve.promote_validate import _phase_validate
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.steps import reread as promote_reread_module
+from dfo_apis.search.resolve.resubmit.steps.edits import _phase_detect_edits
+from dfo_apis.search.resolve.resubmit.steps.reread import _elected_members, _phase_reread_arcs
+from dfo_apis.search.resolve.resubmit.steps.shape import _phase_build_shape
+from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.survivors import _phase_resolve_survivors
+from dfo_apis.search.resolve.resubmit.steps.validate import _phase_validate
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release

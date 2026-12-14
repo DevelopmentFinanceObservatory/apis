@@ -34,7 +34,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from dfo_apis.search.resolve.related_read import RELATED_THREAD_PREFIX
+from dfo_apis.search.resolve.grounding.related_read import RELATED_THREAD_PREFIX
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise.conftest import FakeGraphReader

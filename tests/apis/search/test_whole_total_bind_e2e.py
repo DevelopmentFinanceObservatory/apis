@@ -73,20 +73,28 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve import (
-    candidate_collapse,
+from dfo_apis.search.resolve.answer import (
     phase_answer,
-    phase_election,
+)
+from dfo_apis.search.resolve.answer.candidates import (
+    collapse as candidate_collapse,
+)
+from dfo_apis.search.resolve.answer.candidates import (
     phase_place_materialise,
+)
+from dfo_apis.search.resolve.election import (
+    phase_election,
+)
+from dfo_apis.search.resolve.facets import trailing as trailing_module
+from dfo_apis.search.resolve.grounding.resubmit_request import resubmit_named_groups
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.places import (
     place_roles,
 )
-from dfo_apis.search.resolve import pipeline as pipeline_module
-from dfo_apis.search.resolve import trailing as trailing_module
-from dfo_apis.search.resolve.place_roles import group_request_names, query_role_axes
-from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
-from dfo_apis.search.resolve.resubmit_request import resubmit_named_groups
-from dfo_apis.search.resolve.state import ResolveState
-from dfo_apis.search.resolve.whole_totals import covers_unpublished
+from dfo_apis.search.resolve.places.place_roles import group_request_names, query_role_axes
+from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.places.wholes.whole_totals import covers_unpublished
 from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record

@@ -82,30 +82,39 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve import (
-    candidate_collapse,
-    phase_election,
-    phase_place_materialise,
-    promote_materialise,
+from dfo_apis.search.resolve.answer.candidates import (
+    collapse as candidate_collapse,
 )
-from dfo_apis.search.resolve.candidates import _Alternate, _materialise_alt_shapes
-from dfo_apis.search.resolve.options.population_memo import _population_key
-from dfo_apis.search.resolve.phase_place_materialise import (
+from dfo_apis.search.resolve.answer.candidates import (
+    phase_place_materialise,
+)
+from dfo_apis.search.resolve.answer.candidates.build.alternates import (
+    _Alternate,
+    _materialise_alt_shapes,
+)
+from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     _declined_open_roles,
     _members_holding_bound_values,
 )
-from dfo_apis.search.resolve.phase_rank_bind import _phase_prune_and_rank
-from dfo_apis.search.resolve.pipeline import (
+from dfo_apis.search.resolve.election import (
+    phase_election,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
+from dfo_apis.search.resolve.grounding.state import EngineOptions, shape_vocabulary
+from dfo_apis.search.resolve.options.population_memo import _population_key
+from dfo_apis.search.resolve.parts.pipeline import (
     resolve_variable,
 )
-from dfo_apis.search.resolve.promote_materialise import _phase_materialise
-from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.records.result import with_runnable_operations
 from dfo_apis.search.resolve.resubmit import (
+    materialise as promote_materialise,
+)
+from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
-from dfo_apis.search.resolve.result import with_runnable_operations
-from dfo_apis.search.resolve.state import EngineOptions, shape_vocabulary
-from dfo_apis.search.resolve.unrealisable import unbind_unrealisable
+from dfo_apis.search.resolve.resubmit.materialise import _phase_materialise
+from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.unrealisable import unbind_unrealisable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -139,6 +148,10 @@ from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
+from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import (
+    reserve_state as _prune_state,
+)
+from tests.apis.search.resolve.parts.test_two_ended_menu import index_row_node
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._builders import bound_place_context, flow_place_roles
 from tests.apis.search.support._fake_coverage import (
@@ -150,8 +163,6 @@ from tests.apis.search.support._fake_coverage import (
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
-from tests.apis.search.test_bind_slot_reserve import reserve_state as _prune_state
-from tests.apis.search.test_two_ended_menu import index_row_node
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -1673,7 +1684,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 ):
     """No election confirms an open axis on an unsupported part, so its definition keeps
     the axes the part asks for, as the resubmit door's keeps the posted ones."""
-    from dfo_apis.search.resolve.phase_shared import _unsupported_definition
+    from dfo_apis.search.resolve.answer.phase_shared import _unsupported_definition
 
     shape = debt_shape(TOTAL)
     roles = dataclasses.replace(

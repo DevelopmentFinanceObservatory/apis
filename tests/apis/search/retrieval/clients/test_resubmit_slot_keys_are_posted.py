@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.search.support._base_identity import (

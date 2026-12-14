@@ -48,13 +48,13 @@ from tests.apis.datasets.identities.test_resolve_definition_members_index import
     _person_family_graph,
     _person_family_index,
 )
-from tests.apis.search.retrieval.clients.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
-from tests.apis.search.retrieval.clients.test_crs_family_member_digest import run as _search_resolve
-from tests.apis.search.test_resubmit_alternative_measure_axis_gap import (
+from tests.apis.search.resolve.grounding.test_resubmit_alternative_measure_axis_gap import (
     five_slot_crs_resubmit,
     measure_axis_set_resubmit,
     resubmit_over_rows,
 )
+from tests.apis.search.retrieval.clients.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
+from tests.apis.search.retrieval.clients.test_crs_family_member_digest import run as _search_resolve
 
 _PROVIDER = "country/FRA"
 _RECIPIENT = "country/KEN"

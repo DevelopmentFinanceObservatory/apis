@@ -7,7 +7,14 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
+from tests.apis.search.resolve.grounding.test_path_c import (
+    PERSON_FEMALE_SV,
+    PERSON_MALE_SV,
+    PERSON_URBAN_FEMALE_SV,
+    REFINE_ENTITY_DCID,
+    standard_refine_graph,
+)
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -26,13 +33,6 @@ from tests.apis.search.support._builders import (
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.test_path_c import (
-    PERSON_FEMALE_SV,
-    PERSON_MALE_SV,
-    PERSON_URBAN_FEMALE_SV,
-    REFINE_ENTITY_DCID,
-    standard_refine_graph,
-)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

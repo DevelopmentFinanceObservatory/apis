@@ -49,6 +49,13 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
 )
+from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance import (
+    E2E_NODES,
+    E2E_OBS,
+    E2E_SV_DCID,
+    e2e_graph_for,
+    e2e_sv_arcs,
+)
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_operations_e2e import (
     EMPTY_SDMX,
@@ -56,13 +63,6 @@ from tests.apis.search.test_operations_e2e import (
     OpenFlowAndSectorBindLLM,
     ScriptedLLM,
     extraction,
-)
-from tests.apis.search.test_qualifier_suppression_and_provenance import (
-    E2E_NODES,
-    E2E_OBS,
-    E2E_SV_DCID,
-    e2e_graph_for,
-    e2e_sv_arcs,
 )
 from tests.fixtures import FakeGraph
 

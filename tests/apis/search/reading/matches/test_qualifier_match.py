@@ -28,7 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     qualifier_occurrences,
     read_by_vocabulary,
 )
-from dfo_apis.search.resolve.phase_rank_bind import _combine_matches
+from dfo_apis.search.resolve.election.rank_bind.phase import _combine_matches
 from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS,
     MEASURE_WORD_SYNONYMS_KEPT,

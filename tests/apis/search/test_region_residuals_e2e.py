@@ -37,9 +37,10 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.resolve import phase_election, scope_decision
-from dfo_apis.search.resolve import pipeline as pipeline_module
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.facets import scope_decision
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index

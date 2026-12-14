@@ -545,14 +545,14 @@ def test_available_at_place_false_never_probes_coverage(monkeypatch):
         raise AssertionError("standard_option_coverage must not be reached")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _fail_if_called
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage", _fail_if_called
     )
 
     def _fail_if_facet_called(*args, **kwargs):
         raise AssertionError("facet_options probe must not be reached")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage._facet_options", _fail_if_facet_called
+        "dfo_apis.search.resolve.options.coverage._facet_options", _fail_if_facet_called
     )
 
     req = ResolveRequest(
@@ -701,7 +701,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
         return result
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _slow_option_coverage
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage", _slow_option_coverage
     )
 
     async def _body():
@@ -764,7 +764,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
         return real_option_coverage(*args, **kwargs)
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage",
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
         _blocking_option_coverage,
     )
 
@@ -849,7 +849,8 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         return real_stream_slot_options(*args, **{**kwargs, "deadline": time.monotonic()})
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _hanging_option_coverage
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
+        _hanging_option_coverage,
     )
     monkeypatch.setattr(raw_text, "_stream_slot_options", _expired_stream_slot_options)
 
@@ -918,7 +919,8 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
         raise GraphInfraError("boom")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _raising_option_coverage
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
+        _raising_option_coverage,
     )
 
     async def _body():
@@ -960,7 +962,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
 
 def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
     """`GraphInfraError` becomes a warning; a resolver bug propagates unchanged."""
-    from dfo_apis.search.resolve.option_coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
 
     class _ResolverBug(Exception):
         pass
@@ -969,7 +971,8 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
         raise _ResolverBug("bug in the probe, not a graph error")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _raising_option_coverage
+        "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
+        _raising_option_coverage,
     )
 
     with pytest.raises(_ResolverBug):
@@ -993,7 +996,7 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
 
 def test_real_materialise_transport_failure_degrades_through_the_real_translation(monkeypatch):
     """A real `GraphReadError` becomes a coverage warning through the bridge."""
-    from dfo_apis.search.resolve.option_coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     class _RaisingGraphReader(FakeGraphReader):
@@ -1121,7 +1124,7 @@ def test_the_probe_counts_the_series_a_pick_serves_and_drops_a_value_no_member_c
     its 3 rows where counting every member carrying the activity would state 9. Each sector
     serves its part's 3 rows. Construction, which the menu lists but no member of the held
     family carries, serves nothing and is dropped."""
-    from dfo_apis.search.resolve.option_coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
 
     shape = ShapeDraft(
         shape_id="gdp",

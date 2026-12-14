@@ -16,8 +16,8 @@ from dfo_apis.search.reading.model_reads.extract import (
 from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.records.result import RegionResult
 from search.engine.core import resolve_async
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

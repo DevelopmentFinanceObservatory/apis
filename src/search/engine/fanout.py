@@ -42,10 +42,18 @@ from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.resolve.election.source_choice import (
+    ContestedOrganisation,
+    read_as_party,
+    read_as_source,
+    read_organisations,
+)
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
-from dfo_apis.search.resolve.result import (
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.records.events import Event, HeldEvents
+from dfo_apis.search.resolve.records.result import (
     RegionResult,
     empty_scope_result,
     source_code_refusal_result,
@@ -53,13 +61,6 @@ from dfo_apis.search.resolve.result import (
     with_dropped_open_roles,
     with_runnable_operations,
 )
-from dfo_apis.search.resolve.source_choice import (
-    ContestedOrganisation,
-    read_as_party,
-    read_as_source,
-    read_organisations,
-)
-from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
@@ -81,10 +82,9 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.events import Event, HeldEvents
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.state import PartExclusions
+    from dfo_apis.search.resolve.grounding.state import PartExclusions
 
 
 logger = logging.getLogger(__name__)

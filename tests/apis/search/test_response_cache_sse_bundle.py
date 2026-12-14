@@ -37,14 +37,16 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.resolve import option_coverage, pipeline, place_options
-from dfo_apis.search.resolve.observations import dispatch as obs_dispatch
-from dfo_apis.search.resolve.options import surface
+from dfo_apis.search.resolve.grounding.observations import dispatch as obs_dispatch
+from dfo_apis.search.resolve.options import coverage as option_coverage
+from dfo_apis.search.resolve.options import place_options, surface
 from dfo_apis.search.resolve.options.options_response_cache import OptionsResponseCache
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import PopulationInFlight
 from dfo_apis.search.resolve.options.surface import ComputedOptions
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts import enrichment, pipeline
+from dfo_apis.search.resolve.records.events import DoneEvent, Event, ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     fail_open_reads,
@@ -54,10 +56,9 @@ from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, G
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine import enrichment, response_cache_flow
+from search.engine import response_cache_flow
 from search.engine.app import create_app
 from search.engine.deps import SEARCH_DEPS_SLOT
-from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request

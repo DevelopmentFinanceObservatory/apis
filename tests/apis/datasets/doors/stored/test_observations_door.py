@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.doors.stored.observations as observations_door
 import dfo_apis.search.render.observations
-import dfo_apis.search.resolve.observations.bulk_role_series
+import dfo_apis.search.resolve.grounding.observations.bulk_role_series
 import dfo_apis.search.runtime.observation_settings
 import tests.fixtures
 from dfo_apis.datasets.admission import pricing
@@ -1058,7 +1058,9 @@ def test_the_door_and_the_live_role_bulk_preview_agree_on_each_series_axes(
     index, as both read the fixture index in production."""
     search_settings(role_bulk_rank_max_rows=gate)
     monkeypatch.setattr(tests.fixtures, "get_index", _index)
-    monkeypatch.setattr(dfo_apis.search.resolve.observations.bulk_role_series, "get_index", _index)
+    monkeypatch.setattr(
+        dfo_apis.search.resolve.grounding.observations.bulk_role_series, "get_index", _index
+    )
     points: dict[tuple[str, str], list[tuple[str, float]]] = {}
     for sv, recipient, year, value in flow_points:
         points.setdefault((sv, recipient), []).append((year, value))

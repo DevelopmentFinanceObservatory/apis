@@ -14,10 +14,10 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
+from dfo_apis.search.resolve.records import envelope as envelope_mod
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from search.engine import core as core_mod
-from search.engine import envelope as envelope_mod
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

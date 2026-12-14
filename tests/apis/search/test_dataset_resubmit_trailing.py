@@ -23,14 +23,14 @@ from dfo_apis.search.models.doors.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.events import DoneEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.entry.params import EntryParams
-from search.engine.events import DoneEvent
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_entry_rate_cache import gdp_identity, stub_region

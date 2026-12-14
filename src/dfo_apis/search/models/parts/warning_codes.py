@@ -1,6 +1,6 @@
 """Warning codes and probe-result aliases shared by the region package.
 
-This leaf module depends on ``search.engine.events`` and ``dfo_apis.search.models``.
+This leaf module depends on ``dfo_apis.search.resolve.records.events`` and ``dfo_apis.search.models``.
 """
 
 from __future__ import annotations

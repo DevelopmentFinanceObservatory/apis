@@ -53,9 +53,27 @@ from dfo_apis.search.reading.model_reads.studio_router import (
     routing_for,
 )
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.answer.asked import noting_left_out_once
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.artifact_checks import (
+    index_drift_warning,
+    pair_stale_warning,
+    with_warning,
+)
+from dfo_apis.search.resolve.parts.assemble import (
+    build_no_data_part,
+    skills_index_unavailable_warning,
+)
 from dfo_apis.search.resolve.parts.sources.wire import with_entry
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
+from dfo_apis.search.resolve.records.envelope import (
+    _terminal_events,
+    make_diagnostics,
+    make_response,
+    now_ms,
+    with_step_timing,
+)
+from dfo_apis.search.resolve.records.events import DoneEvent, Event, ResponseEvent
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
@@ -99,22 +117,8 @@ from dfo_data_tools.platform.telemetry.trace import (
 )
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
-from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
-from search.engine.asked import noting_left_out_once
-from search.engine.assemble import (
-    build_no_data_part,
-    skills_index_unavailable_warning,
-)
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
-from search.engine.envelope import (
-    _terminal_events,
-    make_diagnostics,
-    make_response,
-    now_ms,
-    with_step_timing,
-)
-from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.parser_replay import ReplayRecord
 from search.engine.resolve_trace import (
     TraceOutcome,

@@ -48,7 +48,7 @@ from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.parts.no_data import no_data_sentence_plan
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import heading_tokens, plan_words, sentence_from_plan
-from search.engine.spec_build import measure_label_for_partition
+from dfo_apis.search.resolve.records.spec.spec_build import measure_label_for_partition
 from tests.apis.search.render._helpers import (
     _entity_from,
     _entity_to,

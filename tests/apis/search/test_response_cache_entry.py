@@ -21,8 +21,8 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo, now_ms
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.response_cache_keys import from_entry, is_storable, to_entry
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 

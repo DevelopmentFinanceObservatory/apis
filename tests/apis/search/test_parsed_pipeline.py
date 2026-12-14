@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import settings
@@ -776,7 +776,7 @@ class TestUnitCompletionFromDeclaredSources:
 
         materialise_graph, materialise_sdmx = materialise_double_from_obs(_fertility_ken_usd_obs())
         materialise_graph._arcs = _FERTILITY_MATERIALISE_ARCS
-        with patch("dfo_apis.search.resolve.phase_answer.decide_spec_unit", _capture):
+        with patch("dfo_apis.search.resolve.answer.phase_answer.decide_spec_unit", _capture):
             for unit_text in unit_texts:
                 resolve_parsed(
                     [fertility_kenya_part(unit_text=unit_text)],

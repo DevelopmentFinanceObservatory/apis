@@ -7,6 +7,12 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from tests.apis.search.resolve.options.test_options_population import (
+    IDS_BY_CREDITOR,
+    IDS_MEMBERS,
+    ids_identity,
+    ids_reader,
+)
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._options_fixtures import (
@@ -17,12 +23,6 @@ from tests.apis.search.support._options_fixtures import (
     place_graph,
 )
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_options_population import (
-    IDS_BY_CREDITOR,
-    IDS_MEMBERS,
-    ids_identity,
-    ids_reader,
-)
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(

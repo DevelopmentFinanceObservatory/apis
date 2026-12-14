@@ -41,14 +41,14 @@ from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve import promote_reread
-from dfo_apis.search.resolve.grounding import carrier_flag_warnings
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.place_context import PlaceContext
-from dfo_apis.search.resolve.place_roles import PlaceRoles
-from dfo_apis.search.resolve.promote_state import _PromoteState
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.state import EngineOptions, served_stat_vars
+from dfo_apis.search.resolve.grounding.ground import carrier_flag_warnings
+from dfo_apis.search.resolve.grounding.state import EngineOptions, served_stat_vars
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.places.place_context import PlaceContext
+from dfo_apis.search.resolve.places.place_roles import PlaceRoles
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.steps import reread as promote_reread
+from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -72,6 +72,21 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.response_cache_keys import is_storable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.apis.datasets._member_bounds import mint_bounds
+from tests.apis.search.resolve.answer.candidates.test_place_scope_default import (
+    DETECT_QUERY,
+    EARTH_CHILDREN,
+    TOTAL_AND_PART_NODES,
+    FixedBindLLM,
+    OpenSlotsBindLLM,
+    scope_sdmx,
+)
+from tests.apis.search.resolve.answer.candidates.test_place_scope_default import SV as _POPULATION
+from tests.apis.search.resolve.answer.candidates.test_place_scope_default import (
+    SV_FEMALE as _POPULATION_FEMALE,
+)
+from tests.apis.search.resolve.answer.candidates.test_place_scope_default import (
+    run as _run_place_less,
+)
 from tests.apis.search.support._builders import (
     bound_place_context,
     materialise_alternates,
@@ -81,17 +96,6 @@ from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_place_scope_default import (
-    DETECT_QUERY,
-    EARTH_CHILDREN,
-    TOTAL_AND_PART_NODES,
-    FixedBindLLM,
-    OpenSlotsBindLLM,
-    scope_sdmx,
-)
-from tests.apis.search.test_place_scope_default import SV as _POPULATION
-from tests.apis.search.test_place_scope_default import SV_FEMALE as _POPULATION_FEMALE
-from tests.apis.search.test_place_scope_default import run as _run_place_less
 from tests.apis.search.test_role_class_shapes import (
     BY_CREDITOR,
     BY_CREDITOR_GUARANTEED,

@@ -550,7 +550,7 @@ ignore_imports =
     dfo_apis.search.families.values.bound_values -> dfo_apis.search.retrieval.clients.graph
     dfo_apis.search.families.values.measure_families -> dfo_apis.search.reading.matches.qualifier_match
     dfo_apis.search.families.values.walked_members -> dfo_apis.search.reading.matches.qualifier_match
-    dfo_apis.search.reading.frame -> dfo_apis.search.resolve.place_set
+    dfo_apis.search.reading.frame -> dfo_apis.search.resolve.places.place_set
     dfo_apis.search.reading.matches.quantity -> dfo_apis.search.retrieval.clients.graph
     dfo_apis.search.render.parts.no_data -> dfo_apis.search.binding.source_code
     dfo_apis.search.scope.axes.sector -> dfo_apis.search.reading.matches.qualifier_match

@@ -46,7 +46,7 @@ from dfo_apis.search.render.parts.no_data import (
 )
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
-from search.engine.assemble import with_sentence
+from dfo_apis.search.resolve.parts.assemble import with_sentence
 from tests.apis.search.render._helpers import (
     _entity_from,
     _entity_subject,

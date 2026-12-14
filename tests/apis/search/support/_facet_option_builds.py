@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.resolve import option_coverage
+from dfo_apis.search.resolve.options import coverage as option_coverage
 
 type Build = Callable[..., Any]
 

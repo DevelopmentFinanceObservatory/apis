@@ -31,10 +31,11 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.resolve import resubmit as resubmit_module
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.records.events import ObservationsEvent, ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.resubmit import flow as resubmit_module
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, fail_open_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -42,11 +43,20 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.core import ResolveRecord, resolve_events
-from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.response_cache_keys import part_memo_key
 from search.engine.response_cache_memo import PartMemo, region_bytes
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.search.resolve.grounding.test_resubmit_entity_groups import (
+    CONFIRMED,
+    NODE,
+    TRIANGLE,
+    nodes,
+)
+from tests.apis.search.resolve.grounding.test_resubmit_entity_groups import OBS as _TRIANGLE_OBS
+from tests.apis.search.resolve.grounding.test_resubmit_entity_groups import (
+    group_identity as _triangle_identity,
+)
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -63,9 +73,6 @@ from tests.apis.search.test_membership_authority import (
     debt_coverage,
 )
 from tests.apis.search.test_membership_authority import run as _first_answer
-from tests.apis.search.test_resubmit_entity_groups import CONFIRMED, NODE, TRIANGLE, nodes
-from tests.apis.search.test_resubmit_entity_groups import OBS as _TRIANGLE_OBS
-from tests.apis.search.test_resubmit_entity_groups import group_identity as _triangle_identity
 from tests.apis.search.test_role_class_shapes import DEBT_NODES, OBS, TOTAL, walk_reader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph, FakeLLM, _load_json
