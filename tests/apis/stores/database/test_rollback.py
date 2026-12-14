@@ -125,6 +125,10 @@ def test_rollback_denies_unreviewed_sql(run_image, name, digest):
     [
         (_MEMO, _DIGEST),
         (
+            "1001_reference_gate_registry.sql",
+            "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
+        ),
+        (
             "1002_v2_versions.sql",
             "4c4d08ffc25c736572695a9215b7055f13ca826e448b2fef429c0a1249f34ba5",
         ),
