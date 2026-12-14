@@ -195,3 +195,30 @@ def test_cancelled_waiter_stops_worker_before_commit(monkeypatch, stage):
     assert conn.rollbacks == 1
     if stage == "dial":
         assert not conn.executed
+
+
+def test_commit_guard_runs_inside_the_rollback_boundary(monkeypatch):
+    from dfo_apis.stores.database.store import LiveDatasetStore
+
+    conn = RecordingConnection()
+    pool = ConnectionPool(connect=lambda: cast(DBAPIConnection, conn), size=1)
+    store = LiveDatasetStore(connections=pool)
+    now = 0.0
+    monkeypatch.setattr(answer_memo, "monotonic", lambda: now)
+
+    def guard():
+        answer_memo._check_budget(1.0)
+
+    try:
+        with (
+            pytest.raises(answer_memo._MemoUnavailable),
+            store.transaction(commit_guard=guard) as tx,
+        ):
+            tx.execute("INSERT INTO sample VALUES (1)")
+            now = 1.0
+        assert conn.rollbacks == 1
+        assert conn.commits == 0
+        with pool.borrow(timeout=0) as next_conn:
+            assert next_conn is conn
+    finally:
+        pool.close_all()

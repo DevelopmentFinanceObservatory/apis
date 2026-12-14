@@ -72,3 +72,36 @@ def test_part_scan_is_bound_and_only_applied_on_success(cancel):
     asyncio.run(run())
     assert state.scope_selection.records == ({} if cancel else {"region": region})
     assert state.shape_held_codes == ({} if cancel else {1: "result"})
+
+
+def test_parsed_scan_yields_to_raw_lookup_on_memo_app():
+    from search.engine.region.index_reads import scheduling_index_reads
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        resume = threading.Event()
+        caller = threading.get_ident()
+
+        def scan():
+            loop.call_soon_threadsafe(entered.set)
+            assert active_request.get() is None
+            assert threading.get_ident() != caller
+            assert resume.wait(5)
+
+        with scheduling_index_reads(shared_loop=True):
+            task = asyncio.create_task(read_index(scan))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            store = ReplayStore()
+            store.begin()
+            request = MemoRequest(Memo(store), {}, "question", "2026-01-01")
+            assert await request.load() is None
+            assert not request.failed
+            assert not task.done()
+        finally:
+            resume.set()
+            await task
+        assert await read_index(threading.get_ident) == caller
+
+    asyncio.run(run())

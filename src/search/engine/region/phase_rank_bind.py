@@ -6570,10 +6570,11 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     menu = state.capped_shapes
     state.bind_menu_size = len(menu)
     await read_held_families([*menu, *state.basis_siblings])
-    per_shape, availability = await read_part_index(_initial_bind_menu, state, menu)
+    per_shape, availability, candidate_menus = await read_part_index(
+        _initial_bind_menu, state, menu
+    )
     series = series_at_places(state) if names_a_place(state) else None
     _apply_bind_menu(state, per_shape, availability)
-    candidate_menus = [_candidate_menus(state, shape) for shape in menu]
     admitted_qualifiers = [matches for matches, _ties, _unheld in per_shape]
     admitted_ties = [ties for _matches, ties, _unheld in per_shape]
     withheld_measure_axes = frozenset(
@@ -6818,9 +6819,10 @@ def _write_menu(state: ResolveState, menu: Sequence[ShapeDraft]) -> None:
 
 def _initial_bind_menu(
     state: ResolveState, menu: Sequence[ShapeDraft]
-) -> tuple[list[_ShapeRead], list[bool | None]]:
+) -> tuple[list[_ShapeRead], list[bool | None], list[tuple[CandidateMenu, ...]]]:
     series = series_at_places(state) if names_a_place(state) else None
-    return _read_bind_menu(state, menu, series=series)
+    reads, availability = _read_bind_menu(state, menu, series=series)
+    return reads, availability, [_candidate_menus(state, shape) for shape in menu]
 
 
 def _read_bind_menu(

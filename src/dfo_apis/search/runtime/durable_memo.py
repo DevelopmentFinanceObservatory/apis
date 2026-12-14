@@ -355,7 +355,6 @@ class MemoRequest:
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
         token = memo_deadline.set(deadline)
         try:
-            datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
             async def write(reading: str | None, payload: bytes) -> None:
                 if not self._current():
@@ -393,6 +392,9 @@ class MemoRequest:
                 for model, version in changed.items():
                     if self.memo.pending_versions.get(model) == (self._shared.get(model), version):
                         self.memo.pending_versions.pop(model)
+                datasets = (
+                    await asyncio.to_thread(_answer_datasets, answer) if answer is not None else ()
+                )
                 if self.failed or self.versions != self.known_versions():
                     return
                 if answer is not None:
@@ -407,6 +409,10 @@ class MemoRequest:
             _log.warning("Memo write failed, serving the computed answer")
         finally:
             memo_deadline.reset(token)
+
+
+def _answer_datasets(answer: bytes) -> tuple[str, ...]:
+    return _datasets(json.loads(answer))
 
 
 def _datasets(value: object) -> tuple[str, ...]:

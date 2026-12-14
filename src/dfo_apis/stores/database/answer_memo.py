@@ -134,7 +134,7 @@ class AnswerMemo:
             store = self._store
         try:
             _check_budget(deadline)
-            with store.transaction(simple_commit=True) as tx:
+            with store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx:
                 _check_budget(deadline)
                 # Take the lock before opening the read snapshot. Sequence changes
                 # are visible before a purge commits. A constant-only statement
@@ -146,10 +146,7 @@ class AnswerMemo:
                 if lock is None or not lock["locked"]:
                     raise _MemoUnavailable
                 _check_budget(deadline)
-                result = operation(tx)
-                # Once COMMIT starts, cancellation cannot determine its outcome.
-                _check_budget(deadline)
-                return result
+                return operation(tx)
         except _MemoUnavailable as exc:
             # TimeoutError is an OSError. Inside the pool it signals a broken connection.
             raise TimeoutError from exc

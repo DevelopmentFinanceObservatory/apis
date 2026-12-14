@@ -14,8 +14,8 @@ transactions, and so how many pool borrows, that request made.
 from __future__ import annotations
 
 import threading
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from typing import Protocol
 
 import pg8000.dbapi
@@ -115,7 +115,9 @@ class LiveDatasetStore:
         )
 
     @contextmanager
-    def transaction(self, *, simple_commit: bool = False) -> Generator[Transaction, None, None]:
+    def transaction(
+        self, *, commit_guard: Callable[[], None] | None = None
+    ) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread."""
         if getattr(self._local, "in_transaction", False):
             # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
@@ -130,31 +132,35 @@ class LiveDatasetStore:
         count("db_transactions")
         try:
             with self._connections.borrow(timeout=self._borrow_timeout) as conn:
-                try:
-                    yield _LiveTransaction(conn)
-                except BaseException as exc:
-                    # Mark failed rollbacks as broken so the pool discards the connection.
+                # pg8000.commit() uses three exchanges. A guarded transaction
+                # prepares a simple COMMIT first, so even cursor setup falls
+                # inside the caller's budget and rollback boundary.
+                simple = commit_guard is not None and isinstance(
+                    conn, (pg8000.dbapi.Connection, pg8000.legacy.Connection)
+                )
+                with closing(conn.cursor()) if simple else nullcontext() as cursor:
                     try:
-                        conn.rollback()
-                    except Exception as rollback_exc:
-                        raise DatasetStoreConnectionError(
-                            f"rollback failed ({rollback_exc!r}) after {exc!r}; connection unusable"
-                        ) from rollback_exc
-                    raise
-                else:
-                    # pg8000.commit() uses three protocol exchanges. The memo
-                    # has a short deadline and always opens a transaction, so
-                    # it can issue COMMIT in one simple query.
-                    if simple_commit and isinstance(
-                        conn, (pg8000.dbapi.Connection, pg8000.legacy.Connection)
-                    ):
+                        yield _LiveTransaction(conn)
+                        if commit_guard is not None:
+                            commit_guard()
+                    except BaseException as exc:
+                        # Mark failed rollbacks as broken so the pool discards the connection.
                         try:
-                            _LiveTransaction(conn).execute("COMMIT")
-                        except Exception as exc:
+                            conn.rollback()
+                        except Exception as rollback_exc:
                             raise DatasetStoreConnectionError(
-                                "memo commit outcome unknown"
-                            ) from exc
+                                f"rollback failed ({rollback_exc!r}) after {exc!r}; connection unusable"
+                            ) from rollback_exc
+                        raise
                     else:
-                        conn.commit()
+                        if cursor is None:
+                            conn.commit()
+                        else:
+                            try:
+                                cursor.execute("COMMIT")
+                            except Exception as exc:
+                                raise DatasetStoreConnectionError(
+                                    "memo commit outcome unknown"
+                                ) from exc
         finally:
             self._local.in_transaction = False
