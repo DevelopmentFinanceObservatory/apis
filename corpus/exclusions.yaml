@@ -12,6 +12,7 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {not_applied: [excluding humanitarian aid]}
 
 - id: exclusion-oda-kenya-not-united-states
   query: "ODA to Kenya in 2022 not from the United States"
@@ -32,6 +33,7 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: DACAfrica, role: destination}]
+      exclusions: {not_applied: [except Kenya]}
 
 - id: exclusion-oda-france-except-recipients
   query: "ODA from France except to Kenya and Uganda in 2022"
@@ -138,6 +140,7 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: DACAfrica, role: destination}]
+      exclusions: {not_applied: [excluding North Africa]}
 
 - id: exclusion-bilateral-oda-bilateral-loans
   query: "bilateral ODA to Kenya excluding bilateral loans in 2022"
