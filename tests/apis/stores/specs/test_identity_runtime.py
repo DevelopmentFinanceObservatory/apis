@@ -72,6 +72,29 @@ def _check_services():
             side_effect=AssertionError("graph read"),
         ),
     ):
+        import rfc8785
+        from dfo_spec_kit.identity import mint_spec_id
+        from fastapi import FastAPI
+        from jsonschema import Draft202012Validator
+
+        from dfo_apis.search.models.doors.schema import schema_payload
+        from dfo_apis.search.models.spec.scope import CompiledScope, Component
+        from dfo_apis.search.models.terms.definition import SpecDefinition
+
+        app = FastAPI()
+
+        @app.post("/definition")
+        def echo(body: SpecDefinition) -> SpecDefinition:
+            return body
+
+        components = app.openapi()["components"]
+        definitions = [
+            Draft202012Validator({"components": components, "$ref": f"#/components/schemas/{name}"})
+            for name in components["schemas"]
+            if name.split("-")[0] == "SpecDefinition"
+        ]
+        assert definitions
+        payload = schema_payload()
         for vector in json.loads((CONTRACT / "vectors.json").read_bytes()):
             public = json.loads(vector["canonical"])
             restored = recompute_identity(public)
@@ -81,20 +104,12 @@ def _check_services():
                 continue
             projection = runtime.registry_projection(public, "2")
             model = BaseIdentity.model_validate(projection)
-            import rfc8785
-            from dfo_spec_kit.identity import mint_spec_id
-
-            from dfo_apis.search.models.terms.definition import SpecDefinition
 
             response = SpecDefinition(spec_id=identity_spec_id(model), identity=model)
             wire = response.model_dump_json(exclude_none=True)
             served = json.loads(wire)
             assert mint_spec_id(rfc8785.dumps(served["identity"])) == served["spec_id"]
             assert SpecDefinition.model_validate_json(wire) == response
-            from jsonschema import Draft202012Validator
-
-            from dfo_apis.search.models.doors.schema import schema_payload
-            from dfo_apis.search.models.spec.scope import CompiledScope, Component
 
             scope = CompiledScope(
                 spec_id=response.spec_id,
@@ -104,7 +119,8 @@ def _check_services():
             compiled = scope.model_dump(mode="json", exclude_none=True)
             assert compiled["identity"] == compiled["components"][0]["identity"] == public
             assert CompiledScope.model_validate(compiled) == scope
-            payload = schema_payload()
+            for validator in definitions:
+                validator.validate(served)
             for side in ("request", "response"):
                 defs = payload[side]["$defs"]
                 Draft202012Validator({"$defs": defs, "$ref": "#/$defs/BaseIdentity"}).validate(
