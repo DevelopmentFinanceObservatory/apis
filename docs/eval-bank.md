@@ -144,3 +144,17 @@ after one and three seconds. Only the successful response enters the bank.
 Authentication failures and rate limits stop recording immediately. To
 allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
 recording process. Replay reads the recorded responses locally.
+
+## Step 1 measurement window
+
+Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision with `MEMO_ENABLED` set to `false` or `true`. Both runs report latency and swaps. The enabled run requires at least one timed hit or miss. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.
+
+```sh
+bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \
+  --use_legacy_sql=false \
+  --parameter="window_start:TIMESTAMP:$START_UTC" \
+  --parameter="window_end:TIMESTAMP:$END_UTC" \
+  --parameter="memo_enabled:BOOL:$MEMO_ENABLED" --parameter="revision:STRING:$REVISION" < scripts/step_one_weekly.sql
+```
+
+A missing release event is inconclusive. Confirm that at least one API process spans the controlled mixer change and observe its release swaps before assessing invalidation.

@@ -108,3 +108,17 @@ def test_graph_budget_marks_cut_without_overriding_shorter_caller_deadline():
 def test_graph_default_keeps_calling_thread_and_deadline():
     policy = ReadPolicy()
     assert policy.run("/v2/node", None, lambda end: end, GraphDeadlineExceededError) is None
+
+
+def test_metrics_identify_resolve_rejected_before_engine(monkeypatch, caplog):
+    monkeypatch.setenv("DFO_REQUEST_METRICS", "true")
+    monkeypatch.setattr(settings(), "max_query_chars", 3)
+    with caplog.at_level(logging.INFO):
+        response = make_client().post(
+            "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "health ODA"}}
+        )
+    assert response.status_code == 422
+    (line,) = [r.json_fields for r in caplog.records if r.msg == "request_metrics"]
+    assert line["route"] == "/api/search/resolve"
+    assert line["status"] == 422
+    assert "answered" not in line["search"]
