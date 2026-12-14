@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from capture_client_contract import _CAPTURE_SCRIPT, REPO_ROOT, capture_env, run_openapi
+from capture_client_contract import _CAPTURE_SCRIPT, REPO_ROOT, capture_env, dump_json, run_openapi
 from validate_client_contract import surface_problems
 
 DOCUMENT = REPO_ROOT / "openapi.json"
@@ -34,7 +34,7 @@ def main() -> int:
         document = json.loads(captured.read_text(encoding="utf-8"))
     if problems := surface_problems(document):
         raise SystemExit("\n".join(problems))
-    if document != json.loads(DOCUMENT.read_bytes()):
+    if dump_json(document).encode("utf-8") != DOCUMENT.read_bytes():
         raise SystemExit(
             "contract/openapi.json differs from the app. Regenerate it with served_openapi.py."
         )

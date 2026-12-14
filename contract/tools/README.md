@@ -8,9 +8,9 @@ python contract/tools/validate_client_contract.py
 python contract/tools/mirror.py
 ```
 
-The last command stages a temporary release and runs the validator there. An explicit target must be a disposable checkout. Staging replaces the six package directories and managed contract files.
+The last command stages a temporary release and runs the validator there. An explicit target must be a disposable checkout. Staging replaces the six package directories, managed contract files and the entire mirror tools directory. Run the other validators and their tests in apis.
 
-Publication stays off until spec-kit dev is frozen at `contract/SOURCE`, main includes that revision and has branch protection, and the release workflow has a mirror token and `DFO_CONTRACT_MIRROR=true`. If dev advances, import its changes before publishing. A published API release then updates main and its tag together.
+Publication stays off until spec-kit dev is frozen at `contract/SOURCE`, main includes that revision and has branch protection, and the release workflow has a mirror token and `DFO_CONTRACT_MIRROR=true`. If dev advances, import its changes before publishing. The publisher must be allowed to update main directly under every active pull request rule. The workflow checks the actual publisher before staging and runs the standalone package suites against the staged tree. A published API release then updates main and its tag atomically. If a release lacks its tag, compare APIS_REVISION with the release commit, inspect the failed run and rerun that release after correcting the cause. Never move a published tag or replay an older release over a newer one.
 
 ## Validators
 

@@ -23,7 +23,6 @@ DIRECTORIES = ("docs", "policies", "schemas", "registries", "vectors/identity", 
 VALIDATORS = (
     "validate_client_contract.py",
     "client_contract_jcs.py",
-    "tests/test_validate_client_contract.py",
 )
 
 
@@ -58,7 +57,7 @@ def check_order(target: Path) -> None:
 
 
 def stage(target: Path) -> None:
-    """Replace only the managed paths, preserving repository configuration and other tools."""
+    """Replace the release payload, including the complete tools directory."""
     target = target.resolve()
     if target == ROOT or target in ROOT.parents or target == ROOT / "contract":
         raise ValueError("The mirror must be a separate checkout")
@@ -75,7 +74,8 @@ def stage(target: Path) -> None:
     paths = {Path("contract", name): Path(name) for name in DIRECTORIES}
     paths.update({Path("packages", name): Path("python", name) for name in DISTRIBUTIONS})
     paths.update({Path("contract/tools", name): Path("tools", name) for name in VALIDATORS})
-    for dest in paths.values():
+    outputs = {dest for dest in paths.values() if dest.parts[0] != "tools"} | {Path("tools")}
+    for dest in outputs:
         if (target / dest).resolve() != target / dest:
             raise ValueError(f"Refusing a linked mirror path: {dest}")
     # Release checkouts contain caches after validation. Only tracked files belong in a tag.
@@ -99,7 +99,12 @@ def stage(target: Path) -> None:
         subprocess.run(
             [sys.executable, "-B", "tools/validate_client_contract.py"], cwd=staging, check=True
         )
-        for dest in paths.values():
+        (staging / "tools/README.md").write_text(
+            "Run `python tools/validate_client_contract.py` from the mirror root. "
+            "Other validators and tests run in the apis repository at APIS_REVISION. "
+            "Paths under packages/ and contract/ in the imported documentation refer to that checkout.\n"
+        )
+        for dest in outputs:
             output = target / dest
             output.parent.mkdir(parents=True, exist_ok=True)
             if output.is_dir():
