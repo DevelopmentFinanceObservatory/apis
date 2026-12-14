@@ -51,6 +51,8 @@ The dev comparison at `e0891284a` with seed 987654 and both v2 comparisons on tr
 
 Both passes logged the earlier coroutine warning. The in-memory adapter proves answer equality and reuse. It cannot establish cross-instance hits, database latency or the effect of a release change.
 
+CI on `a86e84c19` caught a test that still expected automatic live evaluation for v2 after #735 changed dev to on-demand evaluation. Commit `29795990c` changes only `tests/ci/test_v2_defaults.py`. It checks that v2 follows dev and retains label dispatch. The separate main-only check remains. The expanded local suite passed 583 tests. Both affected modules passed all 51 tests after the final edit. The replay code and bank are unchanged.
+
 ## Environment and approval
 
 The GitHub environment accepts only the `v2` branch. Twelve deployment variables and two federation references point to `v2-fin-observatory`. The dedicated pool, provider, deployer and binding were applied. A repeat plan showed no drift. The existing [fixture job](https://github.com/DevelopmentFinanceObservatory/infra/pull/322) keeps its separate identity. Only the fixture runs. The [fixture rehearsal on the combined tip](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49267045297) passed.
