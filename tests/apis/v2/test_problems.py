@@ -1,0 +1,110 @@
+"""`/v2` problems take status and action from the contract's registry, and the app's
+handlers answer routing and unhandled failures with them."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi import APIRouter, FastAPI, Response
+from fastapi.testclient import TestClient
+
+from dfo_apis.v2.problems import (
+    ProblemError,
+    include_routes,
+    install_problem_handlers,
+    problem_response,
+)
+from tests.apis.v2.support import contract
+
+
+def _registry() -> dict[str, dict]:
+    return {
+        code: entry
+        for code, entry in contract()["x-problem-registry"].items()
+        if isinstance(entry, dict)
+    }
+
+
+@pytest.mark.parametrize("code", sorted(_registry()))
+def test_every_registered_code_answers_its_status_and_action(code: str) -> None:
+    entry = _registry()[code]
+    response = problem_response(code)
+    assert response.status_code == entry["status"]
+    assert response.media_type == "application/problem+json"
+    assert response.headers["cache-control"] == "no-store"
+    problem = json.loads(response.body)
+    assert problem["code"] == code
+    assert problem["action"] == entry["action"]
+    assert problem["status"] == entry["status"]
+    assert problem["type"].endswith("/" + code)
+    if entry["action"] == "retry":
+        assert int(response.headers["retry-after"]) == problem["retry_after"] >= 0
+    else:
+        assert "retry-after" not in response.headers
+        assert "retry_after" not in problem
+
+
+def test_an_unregistered_code_is_refused() -> None:
+    with pytest.raises(KeyError):
+        problem_response("no_such_code")
+
+
+def _app() -> FastAPI:
+    app = FastAPI()
+    install_problem_handlers(app)
+    router = APIRouter()
+
+    @router.get("/v2/things")
+    def read() -> Response:
+        return Response("{}")
+
+    @router.post("/v2/things")
+    def write() -> Response:
+        return Response("{}")
+
+    @router.get("/v2/raise")
+    def raise_problem() -> Response:
+        raise ProblemError(
+            "rate_limited",
+            retry_after=30,
+            next_requests=[{"method": "GET", "href": "/v2"}],
+        )
+
+    @router.get("/v2/fail")
+    def fail() -> Response:
+        raise RuntimeError("boom")
+
+    include_routes(app, router)
+    return app
+
+
+def test_a_method_the_path_does_not_offer_lists_every_method_it_does() -> None:
+    response = TestClient(_app()).put("/v2/things")
+    assert response.status_code == 405
+    assert response.json()["code"] == "method_not_allowed"
+    assert response.json()["action"] == "stop"
+    assert response.headers["allow"] == "GET, POST"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_an_unknown_path_is_not_found() -> None:
+    response = TestClient(_app()).get("/v2/nothing")
+    assert response.status_code == 404
+    assert response.json()["code"] == "not_found"
+
+
+def test_a_raised_problem_keeps_its_wait_and_next_requests() -> None:
+    response = TestClient(_app()).get("/v2/raise")
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "30"
+    assert response.json()["retry_after"] == 30
+    assert response.json()["next"] == [{"method": "GET", "href": "/v2"}]
+
+
+def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
+    response = TestClient(_app(), raise_server_exceptions=False).get("/v2/fail")
+    assert response.status_code == 500
+    assert response.json()["code"] == "internal_error"
+    assert response.json()["action"] == "retry"
+    assert "retry-after" in response.headers
