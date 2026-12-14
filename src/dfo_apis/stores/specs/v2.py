@@ -436,7 +436,9 @@ def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> byte
         if not isinstance(slot["property"], str):
             raise _invalid("A slot must name a property")
         prop = normalize("NFC", slot["property"])
-        if rules.aliases.get(prop, prop) in opened:
+        prop = rules.aliases.get(prop, prop)
+        axis = role_key_axis(prop)
+        if prop in opened or ROLES.get(prop) in opened or (axis and ROLES[axis] in opened):
             raise _invalid("An open role cannot also be constrained by a slot")
     projection = canonical_projection(internal, rules=rules)
     result = public_definition(projection)
