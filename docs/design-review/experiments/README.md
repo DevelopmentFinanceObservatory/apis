@@ -10,6 +10,8 @@ Two more pieces of work followed. Agents tried the contract on a mock, and the e
 
 [Step 1 memo redesign](memo-redesign/README.md) sets out how to separate database contention from API scheduling delays after the third failed comparison. The [local contention tests](memo-redesign/local-results.md) found delays both inside the database worker and after it finished.
 
+The [process isolation experiment](memo-redesign/process-isolation.md) compares local and shared reuse, concurrency limits and a lightweight reader under load.
+
 ## Results
 
 | Experiment            | Question                                                                        | Verdict                       | Evidence                                                                                                                                                                                                                                                                                                                                                                                                               | Change to the design                                                                                                                                                                                                                                                                              |
