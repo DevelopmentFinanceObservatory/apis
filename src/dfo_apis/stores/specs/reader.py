@@ -34,6 +34,7 @@ class StoredDefinition:
     identity: Mapping[str, object]
     identity_bytes: bytes
     identity_digest: str
+    identity_version: str = "spec1"
 
 
 class SpecReader(Protocol):
@@ -74,7 +75,7 @@ def read_stored_definitions(
     placeholders = ", ".join(["%s"] * len(spec_ids))
     quarantined_ids = _quarantined(tx, spec_ids)
     registry_rows = tx.fetch_all(
-        "SELECT spec_id, identity_bytes, identity_digest "
+        "SELECT spec_id, identity_bytes, identity_digest, identity_version "
         f"FROM datasets.spec_registry WHERE spec_id IN ({placeholders})",
         tuple(spec_ids),
     )
@@ -116,6 +117,7 @@ def read_stored_definitions(
             identity=cast("Mapping[str, object]", identity),
             identity_bytes=cast(bytes, registry_row["identity_bytes"]),
             identity_digest=cast(str, registry_row["identity_digest"]),
+            identity_version=cast(str, registry_row["identity_version"]),
         )
     return quarantined_ids, result
 
