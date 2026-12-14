@@ -26,20 +26,24 @@ from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
-    _CSV_BODY,
+    _CSV_HEADER,
     _FACET,
     _STAT_VAR,
     _STAT_VAR_REF,
-    _coverage_service,
+    _csv_row,
 )
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 REFRESH_DATE = "2026-10-07"
 LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
+# The years the feed and the coverage index hold, a row of value `year - 2014` thousand each.
+YEARS = (2015, 2016)
 
 
 class NoV1Artifacts:
@@ -49,17 +53,34 @@ class NoV1Artifacts:
         raise AssertionError(f"the v2 build called the v1 artefact store's {name!r}")
 
 
-def sdmx() -> SdmxClient:
+def sdmx(years: tuple[int, ...] = YEARS) -> SdmxClient:
+    body = _CSV_HEADER + "".join(
+        _csv_row(recipient="country/KEN", year=str(year), value=str((year - 2014) * 1000))
+        for year in years
+    )
     return SdmxClient(
         base_url="https://datacommons.one.org/core/api",
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
                 200,
-                text=_CSV_BODY,
+                text=body,
                 headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
             )
         ),
     )
+
+
+def coverage(years: tuple[int, ...] = YEARS) -> FakeCoverageService:
+    index = build_coverage_index(
+        [(_STAT_VAR, "facet1", ABSENT_ENTITY, "country/KEN", list(years))],
+        role_names={_STAT_VAR: RoleNames(donor=None, recipient="recipient")},
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    return FakeCoverageService(index)
 
 
 def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
@@ -83,15 +104,17 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
     )
 
 
-def build_deps(store: DatasetStore, *, labels: Mapping[str, str] = LABELS) -> DefinitionDeps:
+def build_deps(
+    store: DatasetStore, *, labels: Mapping[str, str] = LABELS, years: tuple[int, ...] = YEARS
+) -> DefinitionDeps:
     """The deps a worker build reads, with the registry and spec reader on `store` and every
-    v1 writer left at its null default."""
+    v1 writer left at its null default. The feed and the coverage index hold `years`."""
     reader = graph(labels)
     return DefinitionDeps(
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         graph=reader,
-        sdmx=sdmx(),
+        sdmx=sdmx(years),
         artifact_store=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
         materialiser_build="test-build",
         capability_version="dset_test",
@@ -101,15 +124,15 @@ def build_deps(store: DatasetStore, *, labels: Mapping[str, str] = LABELS) -> De
         enrichment=EnrichmentLookup(reader),
         code_index=get_index(),
         rate_cache=RateTableCache(),
-        coverage=_coverage_service(),
+        coverage=coverage(years),
         head_recheck_interval=timedelta(0),
         head_max_age=timedelta(0),
     )
 
 
-def register_definition(deps: DefinitionDeps) -> str:
-    """Register the definition a `statvar_set` mint of `_STAT_VAR_REF` registers, and return
-    its `spec_` id."""
+def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | None = None) -> str:
+    """Register the definition a `statvar_set` mint of `_STAT_VAR_REF` registers, over
+    `window` when given, and return its `spec_` id."""
     scope = Scope.model_validate(
         {
             "entities": {"recipient": ["country/KEN"]},
@@ -119,6 +142,7 @@ def register_definition(deps: DefinitionDeps) -> str:
                 "unit": {"ref": "USD"},
             },
         }
+        | ({"window": window} if window is not None else {})
     )
     shape = resolve_shape(_STAT_VAR_REF, graph=deps.graph)
     recomputed = recompute_identity(build_identity_document(shape, scope=scope, graph=deps.graph))

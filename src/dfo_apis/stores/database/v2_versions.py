@@ -306,22 +306,28 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
 
 
 def list_versions(
-    tx: Transaction, dataset_id: str, *, limit: int, after: VersionCursor | None = None
+    tx: Transaction,
+    dataset_id: str,
+    *,
+    limit: int,
+    after: VersionCursor | None = None,
+    since: VersionCursor | None = None,
 ) -> list[Version]:
     """Up to `limit` of the dataset's versions, newest `built_at` first, ties by id
-    descending, starting after `after`."""
-    if after is None:
-        rows = tx.fetch_all(
-            f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE dataset_id = %s "
-            "ORDER BY built_at DESC, id DESC LIMIT %s",
-            (dataset_id, limit),
-        )
-    else:
-        rows = tx.fetch_all(
-            f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE dataset_id = %s "
-            "AND (built_at, id) < (%s, %s) ORDER BY built_at DESC, id DESC LIMIT %s",
-            (dataset_id, after.built_at, after.version_id, limit),
-        )
+    descending, starting after `after`, and only those built after `since`."""
+    where = ["dataset_id = %s"]
+    params: list[object] = [dataset_id]
+    if after is not None:
+        where.append("(built_at, id) < (%s, %s)")
+        params += [after.built_at, after.version_id]
+    if since is not None:
+        where.append("(built_at, id) > (%s, %s)")
+        params += [since.built_at, since.version_id]
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE {' AND '.join(where)} "
+        "ORDER BY built_at DESC, id DESC LIMIT %s",
+        (*params, limit),
+    )
     return [_version(row) for row in rows]
 
 

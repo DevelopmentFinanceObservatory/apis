@@ -1,8 +1,202 @@
-"""The jobs route group: route 12, mounted by `DFO_V2_MOUNT_JOBS`."""
+"""The jobs route group: route 12, mounted by `DFO_V2_MOUNT_JOBS`.
 
-from fastapi import APIRouter
+`GET /v2/jobs/{id}` reads the job row (`LiveJobStore.get`) and answers it as the contract's
+`Job`: its status (`pending` is `queued`, `done` is `succeeded`), progress, a succeeded job's
+`result` naming the exact version it published, and a failed job's `problem`. The problem is
+rendered from the stored code, detail and cause through the code registry
+(`dfo_apis.v2.problems.problem_body`), so its status and action are the registry's whatever the
+row stored.
+
+Every row the route reads goes through the job's recovery
+(`operations.dispatch.claim_and_dispatch_job`): a running job whose lease lapsed is settled
+and dispatched to the worker, and a queued job whose dispatch was lost is dispatched again. That
+makes the read the one `GET` that writes.
+
+`Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
+out. The wait counts against the open waits of the caller and the instance
+(`runtime.OpenWaits`), as route 8's does, and finding no room it answers at once with no
+`Preference-Applied`. Without `Prefer` the route answers at once. A job row created more than `JOB_READABLE_FOR` ago
+answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
+with `operation_retention_days`, 30) does.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Any
+
+from fastapi import APIRouter, Request, Response
+
+from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
+from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.v2.caching import CacheClass
+from dfo_apis.v2.callers import v2_caller
+from dfo_apis.v2.problems import ProblemError, problem_body
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
+
+JOB_READABLE_FOR = timedelta(days=30)
+POLL_SECONDS = 0.25
+MAX_WAIT_SECONDS = 60
+REBUILD_PREFIX = "rebuild:"
+
+_JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
+_WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*(\d+)", re.IGNORECASE)
 
 
-def jobs_router() -> APIRouter:
-    """The group's routes. It declares none yet."""
-    return APIRouter()
+def prefer_wait(request: Request, *, default: int) -> int:
+    """The seconds `Prefer: wait=N` asks for, at most `MAX_WAIT_SECONDS`, or `default` when the
+    request states none."""
+    header = request.headers.get("prefer")
+    found = _WAIT.search(header) if header else None
+    return default if found is None else min(int(found.group(1)), MAX_WAIT_SECONDS)
+
+
+def job_href(job_id: str) -> str:
+    return f"/v2/jobs/{job_id}"
+
+
+def job_retry_after(job: Job) -> int:
+    """The `Retry-After` of a `202` with `job`: 3 s for a running build, 8 s for a queued one."""
+    return 3 if job.status == "running" else 8
+
+
+def job_problem(stored: Mapping[str, object] | None) -> dict[str, Any]:
+    """A failed job's problem: the stored code, detail and cause, with the registry's status
+    and action. A code the registry lacks answers `internal_error`."""
+    stored = stored or {}
+    code = stored.get("code")
+    detail = stored.get("detail")
+    cause = stored.get("cause")
+    try:
+        return problem_body(
+            code if isinstance(code, str) else "internal_error",
+            detail=detail if isinstance(detail, str) else None,
+            cause=cause if isinstance(cause, str) else None,
+        )
+    except KeyError:
+        return problem_body("internal_error", detail="The build failed.")
+
+
+def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
+    """A succeeded job's `result`: the version it published, and for a rebuild that returned
+    another `cv_`, what changed."""
+    assert job.result_version is not None
+    result: dict[str, Any] = {
+        "version": job.result_version,
+        "href": version_href(job.dataset, job.result_version),
+    }
+    if job.mode.startswith(REBUILD_PREFIX):
+        with runtime.store.transaction() as tx:
+            built = v2_versions.get_version(tx, job.result_version)
+            requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
+            if built is not None:
+                result.update(rebuild_changes(tx, requested, built=built))
+    return result
+
+
+def job_body(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
+    """The contract's `Job` for `job`."""
+    body: dict[str, Any] = {
+        "id": job.id,
+        "kind": job.kind,
+        "dataset": job.dataset,
+        "status": job.status,
+        "progress": {"rows_written": job.rows_written, "rows_estimated": job.estimate.rows},
+        "created_at": wire_time(job.created_at),
+    }
+    if job.status == "succeeded" and job.result_version is not None:
+        body["result"] = job_result(runtime, job)
+    elif job.status == "failed":
+        body["problem"] = job_problem(job.problem)
+    return body
+
+
+def json_response(
+    body: object, *, status_code: int = 200, headers: Mapping[str, str] | None = None
+) -> Response:
+    """`body` as a `no-store` JSON response."""
+    return Response(
+        json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(),
+        status_code=status_code,
+        media_type="application/json",
+        headers={"Cache-Control": CacheClass.NO_STORE.cache_control, **(headers or {})},
+    )
+
+
+def _recovered(runtime: DatasetsRuntime, job: Job) -> Job:
+    return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
+
+
+async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
+    """The job row after its recovery, or `None` for an id that names no readable job."""
+    job = await asyncio.to_thread(runtime.job_store.get, job_id)
+    if job is None or job.created_at < job.read_at - JOB_READABLE_FOR:
+        return None
+    return await asyncio.to_thread(_recovered, runtime, job)
+
+
+async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, seconds: float) -> Job:
+    """`job` as it stands once it ends or `seconds` pass, read every `POLL_SECONDS`."""
+    deadline = time.monotonic() + seconds
+    while job.status in ("queued", "running"):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(POLL_SECONDS, remaining))
+        current = await read_job(runtime, job.id)
+        if current is not None:
+            job = current
+    return job
+
+
+def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
+    """Route 12, reading the runtime in `cell`. Without a cell the group declares no route."""
+    router = APIRouter()
+    if cell is None:
+        return router
+
+    @router.get("/v2/jobs/{job_id}")
+    async def get_job(job_id: str, request: Request) -> Response:
+        runtime = cell.get()
+        if not _JOB_ID.fullmatch(job_id):
+            raise ProblemError("not_found", detail=f"No job {job_id}.")
+        job = await read_job(runtime, job_id)
+        if job is None:
+            raise ProblemError("not_found", detail=f"No job {job_id}.")
+        wait = prefer_wait(request, default=0)
+        headers: dict[str, str] = {}
+        if wait:
+            caller = v2_caller(
+                request, principals=runtime.principals, caller=runtime.settings.caller
+            )
+            with runtime.waits.holding(caller.key) as admitted:
+                if admitted:
+                    job = await wait_for_job(runtime, job, seconds=wait)
+                    headers["Preference-Applied"] = f"wait={wait}"
+        body = await asyncio.to_thread(job_body, runtime, job)
+        return json_response(body, headers=headers)
+
+    return router
+
+
+__all__ = [
+    "JOB_READABLE_FOR",
+    "MAX_WAIT_SECONDS",
+    "POLL_SECONDS",
+    "job_body",
+    "job_href",
+    "job_problem",
+    "job_retry_after",
+    "jobs_router",
+    "json_response",
+    "prefer_wait",
+    "read_job",
+    "wait_for_job",
+]

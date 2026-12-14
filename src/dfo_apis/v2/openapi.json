@@ -1286,7 +1286,7 @@
     "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
     "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.",
     "x-cors": "first-party allow-list",
-    "x-join": "The join key is the resolved build request, the dataset, the mode (latest, or rebuild of a named version with its recorded window end and resolved periods), the input versions it resolved and the build-rule revision. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
+    "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
     "x-metered": "build",
     "x-reads-headers": [
@@ -1389,6 +1389,7 @@
      "recipe_not_declared",
      "rate_coverage_gap",
      "version_withdrawn",
+     "version_replaced",
      "internal_error",
      "service_unavailable",
      "compare_no_key_matched",
@@ -1693,7 +1694,7 @@
      {
       "name": "page_token",
       "in": "query",
-      "description": "Pages series beyond 500.",
+      "description": "Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.",
       "schema": {
        "type": "string"
       }
@@ -1703,6 +1704,7 @@
      }
     ],
     "x-problem-codes": [
+     "request_invalid",
      "not_found",
      "version_expired",
      "version_replaced",
@@ -1735,6 +1737,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "308": {
       "description": "An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.",
@@ -5996,6 +6001,7 @@
      },
      "next_page_token": {
       "type": "string",
+      "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
       "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
      },

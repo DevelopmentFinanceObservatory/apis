@@ -31,8 +31,10 @@ A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lap
 A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
 the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
 included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
-backlog, since it runs in the API. `queued_jobs` counts a caller's queued jobs, the count the
-caller cap of `CALLER_QUEUED_MAX` compares.
+backlog, since it runs in the API. A worker insert for a caller is also refused
+(`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
+lock. Only an insert counts against either cap: a request that joins a live job is never refused
+by them.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
@@ -97,6 +99,17 @@ KEEP_RETRY_AFTER = timedelta(minutes=10)
 
 # Queued jobs one caller may have.
 CALLER_QUEUED_MAX = 4
+
+
+class CallerQueueFull(Exception):
+    """Raised when a worker job would be inserted for a caller who already has
+    `CALLER_QUEUED_MAX` queued jobs. A request that joins a live job never raises it."""
+
+    def __init__(self, *, queued: int, limit: int) -> None:
+        super().__init__(f"the caller has {queued} queued jobs, at the limit of {limit}")
+        self.queued = queued
+        self.limit = limit
+
 
 _STATUS: Mapping[OperationState, JobStatus] = {
     "pending": "queued",
@@ -443,12 +456,15 @@ class LiveJobStore:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
         call inserted it. An inline job starts `running` at attempt 1 under this call's lease.
         A worker job starts `pending` with no dispatch, and its insert raises
-        `OperationBacklogFull` when the live rows reach the backlog cap. A key whose last job
+        `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
+        when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
         key = (dataset, fingerprint)
 
-        def _run() -> tuple[Job, bool] | None:
+        # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
+        # refusal comes back as a value and is raised past it.
+        def _run() -> tuple[Job, bool] | CallerQueueFull | None:
             with self._store.transaction() as tx:
                 clock = self._clock()
                 for _ in range(3):
@@ -475,6 +491,8 @@ class LiveJobStore:
                         return repeat, False
                     if not inline:
                         self._check_backlog(tx, clock)
+                        if caller is not None and (full := _caller_queue_full(tx, caller)):
+                            return full
                     inserted = self._insert(
                         tx,
                         clock,
@@ -492,6 +510,8 @@ class LiveJobStore:
                 return None
 
         written = _guarded(f"creating a {kind} job for {dataset!r}", _run)
+        if isinstance(written, CallerQueueFull):
+            raise written
         if written is None:
             raise DatasetsStoreUnavailable(
                 f"creating a {kind} job for {dataset!r} failed: the join key changed under "
@@ -811,18 +831,31 @@ class LiveJobStore:
         return _guarded("listing the v2 jobs to recover", _run)
 
     def queued_jobs(self, caller: str) -> int:
-        """How many queued jobs `caller` has, for the cap of `CALLER_QUEUED_MAX`."""
+        """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""
 
         def _run() -> int:
             with self._store.transaction() as tx:
-                row = tx.fetch_one(
-                    "SELECT count(*) AS n FROM datasets.operation "
-                    f"WHERE {_V2} AND state = 'pending' AND caller = %s",
-                    (caller,),
-                )
-            return cast(int, row["n"]) if row is not None else 0
+                return _queued_jobs(tx, caller)
 
         return _guarded(f"counting the queued jobs of {caller!r}", _run)
+
+
+def _queued_jobs(tx: Transaction, caller: str) -> int:
+    row = tx.fetch_one(
+        "SELECT count(*) AS n FROM datasets.operation "
+        f"WHERE {_V2} AND state = 'pending' AND caller = %s",
+        (caller,),
+    )
+    return cast(int, row["n"]) if row is not None else 0
+
+
+def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
+    """The refusal of a new worker job for `caller` at the cap. Runs under the backlog lock
+    `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
+    queued = _queued_jobs(tx, caller)
+    if queued >= CALLER_QUEUED_MAX:
+        return CallerQueueFull(queued=queued, limit=CALLER_QUEUED_MAX)
+    return None
 
 
 __all__ = [
@@ -837,6 +870,7 @@ __all__ = [
     "OOM_REPEAT_WINDOW",
     "QUEUED_REDISPATCH_AFTER",
     "TOO_MANY_ROWS",
+    "CallerQueueFull",
     "Job",
     "JobStore",
     "LiveJobStore",

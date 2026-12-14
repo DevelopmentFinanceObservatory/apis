@@ -1,0 +1,336 @@
+"""Route 8's admission and builds: from a version request to a version or a job.
+
+`request_version` runs, in order:
+
+1. The dataset must be registered (`spec_registry`), else `404 dataset_unknown` with `next`
+   naming `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
+   dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
+2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
+   dataset is not stale and the version has not expired.
+3. The estimate (`admission.sync_estimate`) of the dataset's served definition, read under the
+   request scope's release and catalogue. Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
+   `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
+   `ANONYMOUS_REQUESTS`, or asking `priority=background`, answers `401 unauthenticated`. Both
+   checks come before the request joins a job.
+4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
+   inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
+   finds none answers `503 capacity_exhausted`. Any other caller's build goes to the worker.
+5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
+   `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
+   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
+   that joins a live job is never refused by that cap. A new inline job starts its build in
+   a thread, under a copy of the request's context with the release and catalogue bound, as the
+   worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
+   `JobProgress.writing`). A new worker job is dispatched, and a joined one goes through its
+   recovery.
+
+The route then waits on the job (`jobs.wait_for_job`) unless the request has
+`priority=background` or the wait finds no room (`runtime.OpenWaits`): the caller already has
+`OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import logging
+import threading
+from dataclasses import dataclass
+from typing import Literal
+
+from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
+from dfo_apis.datasets.doors.minting.definition import (
+    classify_definition_exception,
+    resolve_spec_requests,
+)
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.operations.dispatch import (
+    claim_and_dispatch_job,
+    dispatch_job_if_due,
+)
+from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+
+logger = logging.getLogger(__name__)
+
+CEILING_ROWS = 2_000_000
+CEILING_REQUESTS = 800
+ANONYMOUS_ROWS = 100_000
+ANONYMOUS_REQUESTS = 40
+CAPACITY_RETRY_AFTER_SECONDS = 3
+
+type Priority = Literal["foreground", "background"]
+
+
+@dataclass(frozen=True)
+class Served:
+    """The stored latest version, served at once."""
+
+    version: Version
+
+
+@dataclass(frozen=True)
+class Building:
+    """The job the request created or joined. `requested` is the version a rebuild named."""
+
+    job: Job
+    requested: Version | None
+
+
+def dataset_unknown(dataset_id: str) -> ProblemError:
+    return ProblemError(
+        "dataset_unknown",
+        detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
+        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+    )
+
+
+def refusal_problem(exc: BaseException) -> ProblemError:
+    """The `/v2` problem for a refusal the build core raised, by its v1 classification. A code
+    the contract does not register answers `internal_error`."""
+    with bound_registry_endpoint("datasets.mint"):
+        spec = classify_definition_exception(exc)
+    if spec is None:
+        raise exc
+    code = spec.code if spec.code in code_rules() else "internal_error"
+    return ProblemError(
+        code,
+        detail=spec.detail,
+        pointer=spec.pointer,
+        cause=spec.cause.code if spec.cause is not None else None,
+    )
+
+
+def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
+    """The estimate of the dataset's served definition, as the build reads it
+    (`builds.build.build_and_publish`). Runs under the request scope."""
+    deps = runtime.definition_deps()
+    stored, requests = resolve_spec_requests(spec_id=dataset_id, deps=deps)
+    return sync_estimate(
+        requests,
+        index=deps.coverage.snapshot().index,
+        member_concurrency=deps.member_concurrency,
+        composite=identity_composite(stored.identity, code_index=deps.code_index),
+    )
+
+
+def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
+    """The contract ceilings, the anonymous cap and the anonymous background refusal, in that
+    order."""
+    if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
+        raise ProblemError(
+            "too_many_rows",
+            detail=(
+                f"The build needs about {estimate.rows} rows and {estimate.requests} source "
+                f"requests, over the {CEILING_ROWS:,} rows or {CEILING_REQUESTS} requests any "
+                "build may read. Ask for fewer places, years or members."
+            ),
+        )
+    if caller.anonymous and (
+        estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
+    ):
+        raise ProblemError(
+            "unauthenticated",
+            detail=(
+                f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
+                "needs a signed-in caller."
+            ),
+        )
+    if caller.anonymous and priority == "background":
+        raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
+
+
+def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
+    """Run the inline job's build in a thread under a copy of the current context, which the
+    caller has bound to the request scope. The thread frees the slot it was given."""
+    context = contextvars.copy_context()
+
+    def build() -> None:
+        try:
+            run_build_job(
+                job=job,
+                job_store=runtime.job_store,
+                deps=runtime.definition_deps(),
+                services=runtime.build_services,
+            )
+        except Exception:
+            logger.exception("v2 inline build of job %r raised", job.id)
+        finally:
+            runtime.slots.release()
+
+    threading.Thread(target=context.run, args=(build,), name=f"build-{job.id}", daemon=True).start()
+
+
+def _job_for(
+    runtime: DatasetsRuntime,
+    *,
+    dataset_id: str,
+    mode: str,
+    estimate: Estimate,
+    caller: V2Caller,
+    priority: Priority,
+) -> Job:
+    """Create or join the job of the key, start or dispatch a new one, and recover a joined
+    one. Runs under the request scope, in a worker thread."""
+    budget = within_sync_budget(
+        estimate,
+        sync_budget_rows=runtime.settings.sync_budget_rows,
+        sync_budget_requests=runtime.settings.sync_budget_requests,
+    )
+    inline = budget and priority == "foreground"
+    slot = False
+    if inline:
+        slot = runtime.slots.try_acquire(caller.tier)
+        if not slot and caller.anonymous:
+            raise ProblemError(
+                "capacity_exhausted",
+                detail="Every build slot open to anonymous callers is busy.",
+                retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+            )
+        inline = slot
+    try:
+        try:
+            job, inserted = runtime.job_store.create_or_join(
+                kind="build",
+                dataset=dataset_id,
+                mode=mode,
+                build_rule=runtime.build_rule,
+                estimate=estimate,
+                inline=inline,
+                priority=priority,
+                caller=caller.key,
+            )
+        except OperationBacklogFull:
+            raise ProblemError(
+                "capacity_exhausted", detail="The build queue is full.", retry_after=30
+            ) from None
+        except CallerQueueFull as exc:
+            raise ProblemError(
+                "rate_limited",
+                detail=f"A caller may have {exc.limit} queued builds.",
+                retry_after=60,
+            ) from None
+        if inserted and inline:
+            _start_inline(runtime, job)
+            slot = False
+            return job
+        if inserted:
+            return dispatch_job_if_due(
+                job, job_store=runtime.job_store, task_client=runtime.task_client
+            )
+        return claim_and_dispatch_job(
+            job, job_store=runtime.job_store, task_client=runtime.task_client
+        )
+    finally:
+        if slot:
+            runtime.slots.release()
+
+
+def _admitted_job(
+    runtime: DatasetsRuntime,
+    *,
+    dataset_id: str,
+    mode: str,
+    caller: V2Caller,
+    priority: Priority,
+) -> Job:
+    with runtime.request_scope():
+        try:
+            estimate = _estimate(runtime, dataset_id)
+        except ProblemError:
+            raise
+        except Exception as exc:
+            raise refusal_problem(exc) from exc
+        admit(estimate, caller=caller, priority=priority)
+        return _job_for(
+            runtime,
+            dataset_id=dataset_id,
+            mode=mode,
+            estimate=estimate,
+            caller=caller,
+            priority=priority,
+        )
+
+
+def _stored_state(
+    runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
+) -> Served | Version | None:
+    """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
+    the request builds the latest version."""
+    with runtime.store.transaction() as tx:
+        if v2_versions.registered_identity_version(tx, dataset_id) is None:
+            raise dataset_unknown(dataset_id)
+        if rebuild is not None:
+            withdrawal = v2_versions.get_withdrawal(tx, rebuild)
+            if withdrawal is not None:
+                raise withdrawal_problem(withdrawal, dataset_id=dataset_id)
+            named = v2_versions.get_version(tx, rebuild)
+            if named is None or named.dataset_id != dataset_id:
+                raise ProblemError(
+                    "dataset_unknown",
+                    detail=f"Version {rebuild} of {dataset_id} is no longer stored.",
+                    next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+                )
+            return named
+        dataset = v2_versions.get_dataset(tx, dataset_id)
+        if dataset is None or dataset.latest_version is None or dataset.stale_at is not None:
+            return None
+        latest = v2_versions.get_version(tx, dataset.latest_version)
+        if latest is None:
+            return None
+        problem = version_problem(
+            tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
+        )
+        if problem is None:
+            return Served(latest)
+        if problem.code == "version_expired":
+            return None
+        raise problem
+
+
+async def request_version(
+    runtime: DatasetsRuntime,
+    *,
+    dataset_id: str,
+    caller: V2Caller,
+    priority: Priority,
+    rebuild: str | None,
+) -> Served | Building:
+    """Serve the stored latest version, or the job that builds the requested one."""
+    state = await asyncio.to_thread(_stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild)
+    if isinstance(state, Served):
+        return state
+    mode = "latest" if rebuild is None else rebuild_mode(rebuild)
+    job = await asyncio.to_thread(
+        _admitted_job,
+        runtime,
+        dataset_id=dataset_id,
+        mode=mode,
+        caller=caller,
+        priority=priority,
+    )
+    return Building(job=job, requested=state)
+
+
+__all__ = [
+    "ANONYMOUS_REQUESTS",
+    "ANONYMOUS_ROWS",
+    "CEILING_REQUESTS",
+    "CEILING_ROWS",
+    "Building",
+    "Served",
+    "admit",
+    "dataset_unknown",
+    "refusal_problem",
+    "request_version",
+]

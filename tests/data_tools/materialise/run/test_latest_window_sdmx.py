@@ -339,6 +339,7 @@ def _served_latest(
     live: dict[str, tuple[str, ...]],
     build_year: int | None = None,
     undispatched: tuple[str, ...] = (),
+    pinned_year: int | None = None,
 ) -> tuple[
     list[tuple[str, str]], list[tuple[str, str | None]], tuple[int | None, int | None, bool] | None
 ]:
@@ -347,7 +348,8 @@ def _served_latest(
     index and SDMX both hold at the first three periods of `live` and read in one chunk
     with A (`group`), or a preview of A (`preview`). The index also dates A at every
     recipient by `undispatched` under a facet of another source, which the request's bound
-    provenance leaves out. Returns A's `(recipient, period)` rows, the SDMX reads, and the
+    provenance leaves out. `pinned_year` pins the year of every member's window. Returns
+    A's `(recipient, period)` rows, the SDMX reads, and the
     year A elected, the year it served and whether it fell back (`LatestYear`), None for a
     preview."""
     beside = {r: periods[:3] for r, periods in live.items()} if path == "group" else {}
@@ -387,7 +389,7 @@ def _served_latest(
             role_bindings={"recipient": list(_RECIPIENTS)},
             declared_roles=("recipient",),
             facet_bindings=_BOUND_FACETS,
-            window=RequestedWindow(kind="latest"),
+            window=RequestedWindow(kind="latest", pinned_year=pinned_year),
         )
         for bare in members
     ]
@@ -521,6 +523,19 @@ def test_latest_serves_the_elected_year_from_the_members_holding_it(path: str):
 
     assert reads == _elected_reads(path, "2017")
     assert served == [(recipient, "2017") for recipient in _RECIPIENTS[:3]]
+    assert year in (None, (2017, 2017, False))
+
+
+@_PATHS
+def test_latest_serves_a_pinned_year_in_place_of_the_year_the_index_elects(path: str):
+    """Every series reaches 2018, which the index elects, and the window pins 2017, the year a
+    recorded version served. The read serves 2017, read again as an elected year is."""
+    held = dict.fromkeys(_RECIPIENTS, _TO_2018)
+
+    served, reads, year = _served_latest(path, indexed=held, live=held, pinned_year=2017)
+
+    assert reads == _elected_reads(path, "2017")
+    assert served == [(recipient, "2017") for recipient in _RECIPIENTS]
     assert year in (None, (2017, 2017, False))
 
 
