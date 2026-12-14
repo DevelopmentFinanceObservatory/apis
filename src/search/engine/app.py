@@ -636,7 +636,7 @@ async def resolve(
         "part_memo": None if uncached else deps.part_memo,
         "generation": deps.generation,
     }
-    if deps.response_cache is not None and deps.response_cache.durable is not None:
+    if getattr(deps.response_cache, "durable", None) is not None:
         pipeline_deps["shared_memo_loop"] = True
     if replay_record is not None:
         pipeline_deps["extract_llm"] = replay_extraction_llm(replay_record)
