@@ -68,7 +68,7 @@ def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]
 
 
 class AnswerMemo:
-    """One per app. At most two workers may hold a Datasets pool slot.
+    """One per app. At most two workers can borrow Datasets connections at once.
 
     A cancelled await cannot stop pg8000. Workers retain their slots through
     rollback and check the deadline again after a cold dial.
@@ -190,8 +190,8 @@ class AnswerMemo:
         """Keep the first complete result for a key. Pass the normalised question."""
 
         def write(tx: Transaction) -> None:
-            # Hold the model rows until commit, refreshing them to at least
-            # this answer's expiry without changing any observed version.
+            # Lock the model rows until commit. Keep them at least as long
+            # as the answer without changing any observed version.
             if versions:
                 _observe(tx, versions, {})
             tx.execute(

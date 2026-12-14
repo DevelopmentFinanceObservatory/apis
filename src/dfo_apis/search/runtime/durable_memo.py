@@ -245,8 +245,8 @@ class MemoRequest:
                 )
 
             async with asyncio.timeout(self.memo.timeout), asyncio.TaskGroup() as tasks:
-                # A live call can discover a new revision even when its own
-                # answer cannot be stored. Fence slow calls against newer observations.
+                # A live call can discover a new revision even when we cannot store
+                # its answer. A slow call must preserve any newer observation.
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
                 if changed and not await self.memo.store.observe(changed, expected=self._shared):
                     return

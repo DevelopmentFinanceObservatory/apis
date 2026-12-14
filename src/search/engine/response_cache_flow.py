@@ -603,7 +603,7 @@ class CacheScope:
             return None
         assert self._scope is not None
         if self.durable is not None:
-            # Extraction may have just discovered a revision change. Never join
+            # Extraction may have detected a revision change. Never join
             # a layer-2 flight that began under the previous model.
             if self.durable.failed or self.durable.versions != self.durable.known_versions():
                 return None
