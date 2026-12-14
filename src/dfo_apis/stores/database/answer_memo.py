@@ -289,7 +289,8 @@ class AnswerMemo:
 
 
 def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> int:
-    """Delete all memo variants of a normalised question or named dataset."""
+    """Delete all memo variants of a normalised question or named dataset. Definition rows
+    have no question and an empty `datasets`, so no purge matches them."""
     if (question is None) == (dataset is None):
         raise ValueError("provide either a question or a dataset")
     with store.transaction() as tx:
@@ -317,7 +318,8 @@ def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> 
 
 
 def delete_expired_memos(store: DatasetStore) -> int:
-    """Age rows in short batches even after lookup has been switched off."""
+    """Age rows in short batches even after lookup has been switched off. Definition rows
+    stay: they keep a dataset an answer named (`definition_rows`)."""
     with store.transaction() as tx:
         if tx.fetch_one("SELECT 1 WHERE to_regclass('datasets.memo') IS NOT NULL") is None:
             return 0
@@ -327,8 +329,9 @@ def delete_expired_memos(store: DatasetStore) -> int:
             rows = tx.fetch_all(
                 """
                 DELETE FROM datasets.memo WHERE key_hash IN (
-                    SELECT key_hash FROM datasets.memo WHERE expires_at <= now()
-                    ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+                    SELECT key_hash FROM datasets.memo
+                     WHERE expires_at <= now() AND kind <> 'definition'
+                     ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
                 ) RETURNING 1
                 """
             )

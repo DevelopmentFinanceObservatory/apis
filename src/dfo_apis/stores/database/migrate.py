@@ -150,6 +150,9 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 # `spec_registry`, whose rows no image deletes. The v2 job columns on `operation` are nullable
 # or defaulted, and the earlier image names none of them. Its statements accept the v2 rows: the
 # shape check admits every row it writes, and a v2 row's lease sits in the columns it reads.
+# The widened memo checks admit every row the earlier image writes. Its statements leave
+# definition rows alone until they expire: lookups and purges read by key, question and
+# `datasets`, which a definition row does not share, and its expiry is 12 months on.
 _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
@@ -167,6 +170,10 @@ _ROLLBACK_SAFE = {
         _BOOKKEEPING_TABLE,
         "1000_memo.sql",
     ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+    (
+        _BOOKKEEPING_TABLE,
+        "1004_memo_definition.sql",
+    ): "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25",
 }
 
 

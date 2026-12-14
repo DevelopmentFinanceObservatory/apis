@@ -2,8 +2,10 @@
 
 `request_version` runs, in order:
 
-1. The dataset must be registered (`spec_registry`), else `404 dataset_unknown` with `next`
-   naming `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
+1. The dataset must be registered (`spec_registry`). On a miss, a version 2 definition row an
+   answer stored (`stores.database.definition_rows`) is promoted (`promote_definition`).
+   Without one the request answers `404 dataset_unknown` with `next` naming
+   `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
    dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
    dataset is not stale and the version has not expired.
@@ -33,10 +35,13 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import logging
 import threading
 from dataclasses import dataclass
 from typing import Literal
+
+from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import (
@@ -51,8 +56,13 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 )
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
@@ -262,14 +272,55 @@ def _admitted_job(
         )
 
 
+def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
+    """Register the version 2 definition row of `dataset_id` and write its dataset row.
+    Return whether the dataset is registered afterwards.
+
+    A row of another identity version, a row that does not hash to `dataset_id` and a
+    deployment with identity version 2 off promote nothing. The registry write and the
+    dataset row each insert when absent, so two concurrent promotions both succeed and write
+    one row of each."""
+    with runtime.store.transaction() as tx:
+        row = definition_rows.read_definition_row(tx, dataset_id)
+    if row is None or row.identity_version != 2 or mint_version() != 2:
+        return False
+    try:
+        _, canonical = prepare_definition(
+            row.definition, rules=enabled_rules(), supplied_id=dataset_id
+        )
+    except IdentityError as exc:
+        logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
+        return False
+    try:
+        LiveSpecRegistry(store=runtime.store).register_definition(
+            identity_definition=json.loads(canonical),
+            schema_version=SCHEMA_VERSION,
+            supplied_spec_id=dataset_id,
+        )
+    except SpecRegistryUnavailable:
+        raise ProblemError(
+            "service_unavailable",
+            detail="The dataset registry did not answer.",
+            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        ) from None
+    with runtime.store.transaction() as tx:
+        v2_versions.insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
+    return True
+
+
+def _registered(runtime: DatasetsRuntime, dataset_id: str) -> bool:
+    with runtime.store.transaction() as tx:
+        return v2_versions.registered_identity_version(tx, dataset_id) is not None
+
+
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version."""
+    if not _registered(runtime, dataset_id) and not promote_definition(runtime, dataset_id):
+        raise dataset_unknown(dataset_id)
     with runtime.store.transaction() as tx:
-        if v2_versions.registered_identity_version(tx, dataset_id) is None:
-            raise dataset_unknown(dataset_id)
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
@@ -331,6 +382,7 @@ __all__ = [
     "Served",
     "admit",
     "dataset_unknown",
+    "promote_definition",
     "refusal_problem",
     "request_version",
 ]
