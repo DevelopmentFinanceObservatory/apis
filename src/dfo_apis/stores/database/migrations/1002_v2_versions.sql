@@ -25,8 +25,9 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- One row per `cv_`, written once by the publication transaction. `facts` are frozen at
 -- build. `files` maps a format to the object name, bytes and SHA-256 the winning attempt
 -- wrote, and every read resolves files through it. `read_at` is when the build began
--- reading its sources under its one release, which orders two builds' reads for
--- `latest_version`. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
+-- reading its sources under its one release, and `release_read_at` when that release read the
+-- graph (its manifest's `read_timestamp`). The pair `(release_read_at, read_at)` orders two
+-- builds' reads for `latest_version`, so a build under an older release never moves it back. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
 -- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
 -- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS datasets.v2_version (
     built_at timestamptz NOT NULL,
     read_at timestamptz NOT NULL,
     release text NOT NULL,
+    release_read_at timestamptz NOT NULL,
     facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     files jsonb NOT NULL CHECK (jsonb_typeof(files) = 'object'),
     window_end jsonb,
@@ -71,7 +73,9 @@ CREATE INDEX IF NOT EXISTS v2_version_expiry
 CREATE TABLE IF NOT EXISTS datasets.hold (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     version_id text NOT NULL REFERENCES datasets.v2_version (id),
-    holder_kind text NOT NULL CHECK (holder_kind IN ('component', 'page', 'share', 'version')),
+    -- `pin` is the v1 pin route's caller (its principal label or caller key) and goes with that route.
+    holder_kind text NOT NULL
+        CHECK (holder_kind IN ('component', 'page', 'share', 'version', 'pin')),
     holder_id text NOT NULL CHECK (holder_id <> ''),
     created_at timestamptz NOT NULL DEFAULT now(),
     released_at timestamptz,

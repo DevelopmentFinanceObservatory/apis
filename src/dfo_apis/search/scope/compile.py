@@ -313,7 +313,11 @@ def _compiled_identity(
     # table's invariants, and compile cannot tell it from a fresh answer's canonical one.
     # The family query `canonical_identity` reads is memoised per index.
     document = identity.model_dump(mode="json", exclude_none=True)
-    canonical = canonical_identity(get_index(), document)
+    canonical = (
+        document
+        if document.get("identity_version") == 2
+        else canonical_identity(get_index(), document)
+    )
     if not edited and canonical is document:
         return base, base_spec_id
     spec_id, minted = mint_identity(canonical)
