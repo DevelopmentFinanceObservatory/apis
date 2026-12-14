@@ -12,7 +12,12 @@ name: Deploy production
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Verify both stores against reviewed rollback checksums without applying migrations
+        type: boolean
+        default: false
 
 permissions:
   contents: read

@@ -27,7 +27,12 @@ on:
     # The branch the triggering run ran on. CI runs on pull requests too, but
     # those runs report the PR's head branch, so only a run on dev matches.
     branches: [dev]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Verify both stores against reviewed rollback checksums without applying migrations
+        type: boolean
+        default: false
 
 permissions:
   contents: read
