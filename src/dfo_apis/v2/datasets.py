@@ -6,49 +6,56 @@
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60). A failed job answers its problem.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
-  `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`.
+  `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
+  token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
+  is left out, and `version=` of one answers `404 not_found`, since nothing more is published
+  about it. `since=` of one still lists the versions built after it.
 - Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves the stored facts in the `stored`
   class with `Cache-Tag: cv_...`. `page_token` pages `series` past the first
   `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the stored Parquet in the `short` class. A format the version has not stored answers
+  the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
+  a `page_token` bound to the version. A Parquet object the bucket no longer has answers
+  `410 version_expired` with the rebuild request, and a page past the instance's open page
+  reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the version has not stored answers
   `503 service_unavailable` with cause `file_pending`. It takes `GET` alone, so a `POST` answers
   `405` with `Allow: GET`.
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
-(`versions.available_version`).
+(`versions.available_version`). A dataset id outside the `spec_` grammar answers
+`404 not_found` on every route. A token of another query answers `400 request_invalid`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import re
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, BinaryIO, Literal
 
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import Served, dataset_unknown, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
+from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
-    job_problem,
     job_retry_after,
     json_response,
     prefer_wait,
     wait_for_job,
 )
-from dfo_apis.v2.problems import ProblemError, problem_response
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     available_version,
@@ -57,6 +64,7 @@ from dfo_apis.v2.versions import (
     encode_page_token,
     live_facts,
     rebuild_changes,
+    rebuild_request,
     series_offset,
     stored_facts,
     version_href,
@@ -67,6 +75,7 @@ DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
+PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
@@ -87,7 +96,7 @@ def _dumps(body: object) -> bytes:
 
 def _check_dataset_id(dataset_id: str) -> None:
     if not re.fullmatch(_SPEC_ID, dataset_id):
-        raise dataset_unknown(dataset_id)
+        raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
 
 
 def _check_version_id(dataset_id: str, version_id: str) -> None:
@@ -157,6 +166,8 @@ def datasets_router(
             )
         _check_dataset_id(dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        # Read before the request, so a malformed wait starts no build.
+        wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(
             runtime,
             dataset_id=dataset_id,
@@ -175,7 +186,6 @@ def datasets_router(
                 headers={},
             )
         job = outcome.job
-        wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         headers: dict[str, str] = {}
         if priority is None:
             with runtime.waits.holding(caller.key) as admitted:
@@ -195,12 +205,7 @@ def datasets_router(
                     headers=headers,
                 )
         if job.status == "failed":
-            problem = job_problem(job.problem)
-            return problem_response(
-                problem["code"],
-                detail=problem.get("detail"),
-                cause=problem.get("cause"),
-            )
+            raise stored_problem(job.problem)
         body_out = await asyncio.to_thread(job_body, runtime, job)
         headers |= {"Location": job_href(job.id), "Retry-After": str(job_retry_after(job))}
         return json_response(body_out, status_code=202, headers=headers)
@@ -219,18 +224,26 @@ def datasets_router(
         after: VersionCursor | None = None
         if page_token is not None:
             decoded = decode_page_token(page_token)
+            if (
+                not isinstance(decoded, dict)
+                or decoded.get("d") != dataset_id
+                or decoded.get("s") != since
+            ):
+                raise _token_invalid()
             try:
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
-                raise ProblemError(
-                    "request_invalid", detail="The page_token is not one this route issued."
-                ) from None
+                raise _token_invalid() from None
         with runtime.store.transaction() as tx:
             if v2_versions.registered_identity_version(tx, dataset_id) is None:
                 raise dataset_unknown(dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
-                if one is None or one.dataset_id != dataset_id:
+                if (
+                    one is None
+                    or one.dataset_id != dataset_id
+                    or v2_versions.get_withdrawal(tx, version) is not None
+                ):
                     raise ProblemError("not_found", detail=f"No version {version} of {dataset_id}.")
                 items, more = [one], False
             else:
@@ -250,7 +263,9 @@ def datasets_router(
         headers: dict[str, str] = {}
         if more:
             last = items[-1]
-            token = encode_page_token({"b": last.built_at.isoformat(), "v": last.version_id})
+            token = encode_page_token(
+                {"d": dataset_id, "s": since, "b": last.built_at.isoformat(), "v": last.version_id}
+            )
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
@@ -316,6 +331,49 @@ def datasets_router(
     return router
 
 
+def _token_invalid() -> ProblemError:
+    return ProblemError("request_invalid", detail="The page_token is not one this route issued.")
+
+
+def _row_offset(page_token: str | None, version: Version) -> int:
+    """The first row the `page_token` of `version`'s rows names, 0 without a token.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a token of another version or a malformed one.
+    """
+    if page_token is None:
+        return 0
+    decoded = decode_page_token(page_token)
+    if not isinstance(decoded, dict) or decoded.get("v") != version.version_id:
+        raise _token_invalid()
+    offset = decoded.get("o")
+    if type(offset) is not int or offset < 0:
+        raise _token_invalid()
+    return offset
+
+
+def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
+    """The rows `offset` to `offset + page_size` of the Parquet file `source`, and the file's
+    row count. Only the row groups that hold those rows are read, so a page of a large file
+    reads its footer and a few row groups."""
+    parquet = pq.ParquetFile(source)
+    metadata = parquet.metadata
+    groups: list[int] = []
+    first_row = 0
+    start = 0
+    for index in range(metadata.num_row_groups):
+        rows = metadata.row_group(index).num_rows
+        if start + rows > offset and start < offset + page_size:
+            if not groups:
+                first_row = start
+            groups.append(index)
+        start += rows
+    if not groups:
+        return [], metadata.num_rows
+    table = parquet.read_row_groups(groups)
+    return table.slice(offset - first_row, page_size).to_pylist(), metadata.num_rows
+
+
 def _json_rows(
     runtime: DatasetsRuntime,
     request: Request,
@@ -324,15 +382,11 @@ def _json_rows(
     page_size: int,
     page_token: str | None,
 ) -> Response:
-    """A page of the version's rows, read from its stored Parquet."""
-    offset = 0
-    if page_token is not None:
-        decoded = decode_page_token(page_token)
-        if not isinstance(decoded, int) or decoded < 0:
-            raise ProblemError(
-                "request_invalid", detail="The page_token is not one this route issued."
-            )
-        offset = decoded
+    """A page of the version's rows, read from the row groups of its stored Parquet that hold
+    them. A Parquet object the bucket no longer has answers `410 version_expired` with the
+    rebuild request, and a read past the instance's open page reads (`PageReads`) answers
+    `503 capacity_exhausted`."""
+    offset = _row_offset(page_token, version)
     recorded = version.files.get("parquet")
     if recorded is None:
         raise ProblemError(
@@ -342,14 +396,31 @@ def _json_rows(
             retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
         )
     tier, object_name = file_location(version, "parquet")
-    table = pq.read_table(io.BytesIO(runtime.files.read(tier, object_name)))
-    rows = table.slice(offset, page_size).to_pylist()
+    try:
+        with runtime.page_reads.holding() as admitted:
+            if not admitted:
+                raise ProblemError(
+                    "capacity_exhausted",
+                    detail="Every row-page read on this instance is busy.",
+                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
+                )
+            with runtime.files.open(tier, object_name) as source:
+                rows, total = page_rows(source, offset=offset, page_size=page_size)
+    except ObjectMissing:
+        raise ProblemError(
+            "version_expired",
+            detail=f"The rows of {version.version_id} are no longer stored. Rebuild it to "
+            "read them again.",
+            next_requests=[rebuild_request(version.dataset_id, version.version_id)],
+        ) from None
     page: dict[str, Any] = {"items": rows}
-    if offset + page_size < table.num_rows:
-        page["next_page_token"] = encode_page_token(offset + page_size)
+    if offset + page_size < total:
+        page["next_page_token"] = encode_page_token(
+            {"v": version.version_id, "o": offset + page_size}
+        )
     response = cached_response(request, _dumps(page), CacheClass.SHORT)
     response.headers["Cache-Tag"] = version.version_id
     return response
 
 
-__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "datasets_router"]
+__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "datasets_router", "page_rows"]

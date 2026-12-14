@@ -5,6 +5,7 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import functools
+import logging
 import os
 from collections.abc import Iterator
 from dataclasses import replace
@@ -17,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
 from dfo_apis.datasets.serving.builds.publication import (
@@ -100,6 +102,15 @@ def _claimed(jobs: LiveJobStore, dataset: str, *, mode: str = "latest") -> Job:
     claimed = jobs.claim(job.id, submission_count=job.submission_count)
     assert claimed is not None
     return claimed
+
+
+def _build_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    """The warnings the build's progress writer logged: each one a write the fence refused."""
+    return [
+        record
+        for record in caplog.records
+        if record.name == build_module.__name__ and record.levelno >= logging.WARNING
+    ]
 
 
 def _build(store, jobs, objects, job: Job, **deps_options) -> Job:
@@ -192,13 +203,16 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     assert columns[: len(columns) - 3] == list(rows[0])
 
 
-def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects):
+def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects, caplog):
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
 
-    final = _build(store, jobs, objects, job)
+    with caplog.at_level(logging.WARNING, logger=build_module.__name__):
+        final = _build(store, jobs, objects, job)
 
     assert (final.status, final.problem) == ("succeeded", None)
+    # The progress writer stops before publication, so no write follows the job's end.
+    assert _build_warnings(caplog) == []
     version_id = final.result_version
     assert version_id is not None
     version = _version(store, version_id)
@@ -338,7 +352,7 @@ def test_a_rebuild_reads_latest_at_the_recorded_year_after_a_newer_one_arrives(
     ("replaced_by", "code"),
     [(None, "version_withdrawn"), ("cv_" + "e" * 32, "version_replaced")],
 )
-def test_a_withdrawn_cv_is_never_published(store, jobs, objects, replaced_by, code):
+def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replaced_by, code):
     dataset = register_definition(build_deps(store))
     first = _build(store, jobs, objects, _claimed(jobs, dataset))
     assert first.result_version is not None
@@ -355,9 +369,11 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, replaced_by, co
             replaced_by=replaced_by,
         )
 
-    again = _build(store, jobs, objects, _claimed(jobs, dataset))
+    with caplog.at_level(logging.WARNING, logger=build_module.__name__):
+        again = _build(store, jobs, objects, _claimed(jobs, dataset))
 
     assert again.status == "failed"
+    assert _build_warnings(caplog) == []
     assert again.problem is not None and again.problem["code"] == code
     assert again.problem["status"] == 410
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]

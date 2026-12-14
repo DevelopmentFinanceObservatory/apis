@@ -91,7 +91,7 @@ CREATE INDEX IF NOT EXISTS hold_live_holder
 
 -- A withdrawn or replaced `cv_`. The row has no foreign key, so it outlives the version row
 -- and its definition, and a rebuild of identical bytes still finds it. Rows are kept for
--- good: the runtime role cannot delete them.
+-- good and as written: the runtime role cannot delete or update them.
 CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     version_id text PRIMARY KEY CHECK (version_id ~ '^cv_[0-9a-f]{32}$'),
     withdrawn_by text NOT NULL CHECK (withdrawn_by <> ''),
@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     replaced_by text CHECK (replaced_by ~ '^cv_[0-9a-f]{32}$' AND replaced_by <> version_id)
 );
 
-REVOKE DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
+REVOKE UPDATE, DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
 
 -- Each source revision a version read, and how the revision was known. Stale marking joins
 -- a release's moved sources on `source`.

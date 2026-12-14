@@ -18,7 +18,7 @@ reads under the window end and the `latest` years the named version recorded
 return the same `cv_`, a newer year included; a job whose version row is gone fails with
 `404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
-synchronous call would answer (`job_problem` of `classify_definition_exception`), a version 2
+synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
 unclassified failure with `internal_error`. An attempt that lost its job stops at its next
 chunk and writes nothing more.
@@ -76,9 +76,11 @@ class JobRunner(Protocol):
 
 
 def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
-    """The problem body a job stores for a classified refusal: its status, code and detail,
-    with action `retry` for a retryable refusal and `fix` otherwise, and the cause code where
-    the refusal has one."""
+    """The problem body a job stores for a classified refusal: its v1 status, code and detail,
+    with action `retry` for a retryable refusal and `fix` otherwise, and the cause code, the
+    pointer and the `Retry-After` seconds where the refusal has them. The `/v2` routes render
+    it under its v2 code (`dfo_apis.v2.codes.stored_problem`), as they render the synchronous
+    refusal."""
     problem: dict[str, object] = {
         "status": spec.status,
         "code": spec.code,
@@ -87,6 +89,11 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
     }
     if spec.cause is not None:
         problem["cause"] = spec.cause.code
+    if spec.pointer is not None:
+        problem["pointer"] = spec.pointer
+    retry_after = _retry_after(spec.headers)
+    if retry_after is not None:
+        problem["retry_after"] = retry_after
     return problem
 
 
@@ -112,6 +119,14 @@ def resolve_build_requests(
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
     check_family(stored, requests)
     return stored, requests
+
+
+def _retry_after(headers: Mapping[str, str] | None) -> int | None:
+    """The whole seconds of a `Retry-After` header, or `None` without one."""
+    for name, value in (headers or {}).items():
+        if name.lower() == "retry-after" and value.strip().isdigit():
+            return int(value.strip())
+    return None
 
 
 def run_build_job(

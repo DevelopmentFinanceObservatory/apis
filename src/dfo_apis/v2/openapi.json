@@ -1407,7 +1407,13 @@
      "share_of_key_unmatched",
      "share_of_zero_denominator",
      "sum_of_no_key_matched",
-     "upstream_error"
+     "upstream_error",
+     "deadline_exceeded",
+     "identity_quarantined",
+     "rollup_not_summable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "responses": {
      "200": {
@@ -1537,6 +1543,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1556,6 +1565,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "502": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "504": {
       "$ref": "#/components/responses/Problem"
      },
      "default": {
@@ -1833,6 +1845,7 @@
      "licence_not_redistributable",
      "provenance_unavailable",
      "too_many_rows",
+     "capacity_exhausted",
      "service_unavailable",
      "internal_error"
     ],
@@ -1990,6 +2003,7 @@
     "x-problem-codes": [
      "not_found",
      "request_invalid",
+     "unauthenticated",
      "rate_limited",
      "internal_error",
      "service_unavailable"
@@ -2020,6 +2034,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -6368,7 +6385,7 @@
       "type": "string",
       "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
-      "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
+      "x-note": "The contract design pages series beyond 500 with page_token but names no member for the next token. next_page_token is this contract's choice, the member name pagination uses elsewhere."
      },
      "preview": {
       "type": "array",

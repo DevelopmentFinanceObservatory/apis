@@ -7,6 +7,8 @@ new object, uploads it on a clean exit with `if_generation_match=0`, and raises
 `ObjectNameTaken` when the name already has an object. A block that raises uploads nothing.
 `NamedReads.read` returns one object's bytes, for a read that renders from a recorded file, and
 raises `ObjectMissing` when the bucket has no object under the name (`GcsNamedObjects.read`).
+`GcsNamedObjects.open_reader` opens a seekable reader that downloads byte ranges, so a reader
+of a Parquet file fetches the footer and the row groups it needs.
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
 (`LiveArtifactStore.named_objects`).
 
@@ -20,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
-from typing import Protocol, cast
+from typing import BinaryIO, Protocol, cast
 
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
@@ -28,6 +30,8 @@ from google.cloud.storage import fileio
 
 # The chunk size of a resumable upload, a multiple of GCS's required 256 KiB.
 _CHUNK_BYTES = 16 * 1024 * 1024
+# The least a ranged read downloads at once.
+_READ_CHUNK_BYTES = 1024 * 1024
 
 
 class ObjectSink(Protocol):
@@ -119,6 +123,24 @@ class GcsNamedObjects:
         """
         try:
             return self._client.bucket(self._bucket).blob(object_name).download_as_bytes()
+        except NotFound as exc:
+            raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
+
+    @contextmanager
+    def open_reader(self, object_name: str) -> Generator[BinaryIO]:
+        """A seekable reader of the object `object_name` for the block, which downloads only
+        the byte ranges its reads ask for, in chunks of `_READ_CHUNK_BYTES`, from the
+        generation it found.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name, or it went in the block.
+        """
+        try:
+            blob = self._client.bucket(self._bucket).get_blob(object_name)
+            if blob is None:
+                raise ObjectMissing(bucket=self._bucket, object_name=object_name)
+            with blob.open("rb", chunk_size=_READ_CHUNK_BYTES) as reader:
+                yield cast("BinaryIO", reader)
         except NotFound as exc:
             raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
 

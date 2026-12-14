@@ -19,8 +19,9 @@ progress write sets `lease_seconds` to the whole seconds since `claimed_at` plus
 `JOB_LEASE_SECONDS`, so the lease ends `JOB_LEASE_SECONDS` after the last progress write. Every
 v2 claim stores `final_delivery` FALSE. v1's lease, abandonment and backlog rules in
 `operations.store` therefore read a v2 row with no edit: its renewed lease is live, and a lapsed
-one is abandoned by a v1 poll or `fail_abandoned_operations` only once the operation deadline
-has passed, which leaves the lapse to `settle_lapsed` first.
+one is abandoned by `fail_abandoned_operations` only once the operation deadline has passed,
+which leaves the lapse to `settle_lapsed` first. v1's reads by id (`LiveOperationStore.get`)
+see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
 
 A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lapsed attempt in
 `oom_attempts` when its last progress write recorded a `memory_fraction` above
@@ -34,7 +35,8 @@ included, is a live row in the counts v1 takes. An inline insert is not refused 
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them.
+by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+`foreground` priority.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
@@ -460,7 +462,6 @@ class LiveJobStore:
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
-        key = (dataset, fingerprint)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
         # refusal comes back as a value and is raised past it.
@@ -468,27 +469,9 @@ class LiveJobStore:
             with self._store.transaction() as tx:
                 clock = self._clock()
                 for _ in range(3):
-                    found = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
+                    found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
                         return found, False
-                    repeat = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
-                        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
-                        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
-                        "ORDER BY updated_at DESC LIMIT 1",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
-                    if repeat is not None:
-                        return repeat, False
                     if not inline:
                         self._check_backlog(tx, clock)
                         if caller is not None and (full := _caller_queue_full(tx, caller)):
@@ -518,6 +501,16 @@ class LiveJobStore:
                 "each attempt to read or insert it"
             )
         return written
+
+    def live_job(self, *, kind: JobKind, dataset: str, mode: str, build_rule: str) -> Job | None:
+        """The job `create_or_join` would return for this key without inserting one: the
+        non-terminal job of the key, else its job that failed out of memory within
+        `OOM_REPEAT_WINDOW`, else `None`."""
+        fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
+        return self._one(
+            f"reading the live {kind} job of {dataset!r}",
+            lambda tx, clock: _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint),
+        )
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
         tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
@@ -838,6 +831,33 @@ class LiveJobStore:
                 return _queued_jobs(tx, caller)
 
         return _guarded(f"counting the queued jobs of {caller!r}", _run)
+
+
+def _joined_job(
+    tx: Transaction, clock: datetime | None, *, dataset: str, fingerprint: str
+) -> Job | None:
+    """The job a request of the key joins: the non-terminal job of the key, else its job that
+    failed out of memory within `OOM_REPEAT_WINDOW`, whose `422` the request answers."""
+    key = (dataset, fingerprint)
+    found = _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
+    if found is not None:
+        return found
+    return _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
+        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
+        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
+        "ORDER BY updated_at DESC LIMIT 1",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
 
 
 def _queued_jobs(tx: Transaction, caller: str) -> int:
