@@ -7,7 +7,9 @@
   at most 60). A failed job answers its problem.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
-  token is bound to the dataset and the `since` that issued it.
+  token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
+  is left out, and `version=` of one answers `404 not_found`, since nothing more is published
+  about it. `since=` of one still lists the versions built after it.
 - Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves the stored facts in the `stored`
   class with `Cache-Tag: cv_...`. `page_token` pages `series` past the first
   `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
@@ -15,7 +17,8 @@
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
   a `page_token` bound to the version. A Parquet object the bucket no longer has answers
-  `410 version_expired` with the rebuild request. A format the version has not stored answers
+  `410 version_expired` with the rebuild request, and a page past the instance's open page
+  reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the version has not stored answers
   `503 service_unavailable` with cause `file_pending`. It takes `GET` alone, so a `POST` answers
   `405` with `Allow: GET`.
 
@@ -72,6 +75,7 @@ DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
+PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
@@ -162,6 +166,8 @@ def datasets_router(
             )
         _check_dataset_id(dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        # Read before the request, so a malformed wait starts no build.
+        wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(
             runtime,
             dataset_id=dataset_id,
@@ -180,7 +186,6 @@ def datasets_router(
                 headers={},
             )
         job = outcome.job
-        wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         headers: dict[str, str] = {}
         if priority is None:
             with runtime.waits.holding(caller.key) as admitted:
@@ -234,7 +239,11 @@ def datasets_router(
                 raise dataset_unknown(dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
-                if one is None or one.dataset_id != dataset_id:
+                if (
+                    one is None
+                    or one.dataset_id != dataset_id
+                    or v2_versions.get_withdrawal(tx, version) is not None
+                ):
                     raise ProblemError("not_found", detail=f"No version {version} of {dataset_id}.")
                 items, more = [one], False
             else:
@@ -375,7 +384,8 @@ def _json_rows(
 ) -> Response:
     """A page of the version's rows, read from the row groups of its stored Parquet that hold
     them. A Parquet object the bucket no longer has answers `410 version_expired` with the
-    rebuild request."""
+    rebuild request, and a read past the instance's open page reads (`PageReads`) answers
+    `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)
     recorded = version.files.get("parquet")
     if recorded is None:
@@ -387,8 +397,15 @@ def _json_rows(
         )
     tier, object_name = file_location(version, "parquet")
     try:
-        with runtime.files.open(tier, object_name) as source:
-            rows, total = page_rows(source, offset=offset, page_size=page_size)
+        with runtime.page_reads.holding() as admitted:
+            if not admitted:
+                raise ProblemError(
+                    "capacity_exhausted",
+                    detail="Every row-page read on this instance is busy.",
+                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
+                )
+            with runtime.files.open(tier, object_name) as source:
+                rows, total = page_rows(source, offset=offset, page_size=page_size)
     except ObjectMissing:
         raise ProblemError(
             "version_expired",

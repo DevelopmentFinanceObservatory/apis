@@ -1987,8 +1987,13 @@ def test_a_version_revoked_after_its_export_refuses_the_link_and_a_repeat_prepar
     frame = {**rig.frame, "spec_id": posted}
     body = rig.prepare("csv", frame=frame).json()
     if revoked == "bound-later":
-        rig.spec_store.state.spec_alias.append((posted, "spec_later"))
-    rig.revoke({"served": served, "posted": posted, "bound-later": "spec_later"}[revoked])
+        state = rig.spec_store.state
+        state.spec_registry["spec_later"] = dict(state.spec_registry[served])
+        state.spec_alias.append((posted, "spec_later"))
+    subject = {"served": served, "posted": posted, "bound-later": "spec_later"}[revoked]
+    if subject != served:
+        _store_root(rig.store, subject, frame["content_version"])
+    rig.revoke(subject)
 
     link = rig.link(body["export_id"])
     repeat = rig.prepare("csv", frame=frame)

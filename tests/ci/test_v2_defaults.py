@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.stores.database.definition_rows import definition_rows_enabled
+from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
 
@@ -14,6 +16,8 @@ from scripts.check_migration_numbers import check
     [
         pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, id="answer-memo"),
         pytest.param("DFO_V2_KEEPING", keeping_enabled, id="keeping"),
+        pytest.param("DFO_V2_IDENTITY", lambda: IdentitySettings().v2_identity, id="identity"),
+        pytest.param("DFO_V2_DEFINITION_ROWS", definition_rows_enabled, id="definition-rows"),
     ],
 )
 def test_v2_production_defaults(

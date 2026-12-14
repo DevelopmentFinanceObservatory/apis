@@ -4,12 +4,13 @@ and the worker played by the test where a build goes there."""
 
 from __future__ import annotations
 
+import base64
 import contextvars
 import json
 import os
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -20,10 +21,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.doors.minting.definition import (
+    ROUTE_EXCEPTION_EXEMPLARS,
+    resolve_spec_requests,
+)
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.identities.adapter import SpecNotExportable
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
@@ -32,8 +38,12 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
@@ -61,6 +71,7 @@ pytestmark = [
 ]
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "identity-v2"
 _FIRST_PARTY = {"x-dfo-principal": "first-party-secret"}
 _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
 _JSON = {"Content-Type": "application/json"}
@@ -186,6 +197,58 @@ def _rig(
     )
 
 
+# The public version 2 form of the definition `register_definition` registers.
+_V2_DEFINITION = {
+    "facets": {"measurement_method": "GrantEquivalent", "provenance": "OECD_DAC2A", "unit": "USD"},
+    "identity_version": 2,
+    "roles": {"recipient": ["country/KEN"]},
+    "shape": {"variable": "MalariaGrantDisbursements"},
+    "window": {"kind": "all"},
+}
+
+
+@pytest.fixture
+def v2_identity(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Callable[[], None]:
+    """Turn identity version 2 on, over the contract's fixture taxonomy. Tests call it after
+    `_rig`, whose definition is a version 1 mint."""
+
+    def enable() -> None:
+        _enable_v2_identity(monkeypatch, request)
+
+    return enable
+
+
+def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    taxonomy = identity_runtime.Taxonomy.model_validate_json(
+        (_CONTRACT / "taxonomy.fixture.json").read_bytes()
+    )
+    rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    identity_runtime.mint_version.cache_clear()
+    request.addfinalizer(identity_runtime.mint_version.cache_clear)
+
+
+def _promotable() -> tuple[str, dict]:
+    dataset_id, _ = prepare_definition(_V2_DEFINITION, rules=identity_runtime.enabled_rules())
+    return dataset_id, _V2_DEFINITION
+
+
+def _store_definition(store: LiveDatasetStore, dataset_id: str, definition: dict) -> None:
+    """Store the definition row an answer naming `dataset_id` writes."""
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx,
+            {
+                dataset_id: DefinitionRow(
+                    identity_version=definition["identity_version"], definition=definition
+                )
+            },
+        )
+
+
 def _secret(value: str):
     from pydantic import SecretStr
 
@@ -277,17 +340,146 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
     assert response.json()["code"] == code
 
 
+@pytest.mark.parametrize("stored", [None, "spec1"], ids=["no-row", "version-1-row"])
 def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_post(
-    store, tmp_path
+    store, tmp_path, v2_identity, stored
 ):
     rig = _rig(store, tmp_path)
-    response = rig.client.post(
-        f"/v2/datasets/spec_{'0' * 32}/versions", content="{}", headers=_JSON
-    )
+    v2_identity()
+    dataset_id, definition = _promotable()
+    if stored is not None:
+        # A version 1 row goes to the importer, never to the registry.
+        _store_definition(store, dataset_id, dict(definition, identity_version=stored))
+    response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
     assert response.status_code == 404
+    assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
     problem = response.json()
     assert (problem["code"], problem["action"]) == ("dataset_unknown", "fix")
     assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+
+
+def _imported(rig: _Rig) -> tuple[str, str, dict]:
+    """Register the version 1 query of `_V2_DEFINITION` and return its id, and the version 2
+    id and canonical definition the importer gives it."""
+    rules = identity_runtime.enabled_rules()
+    _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
+    query = identity_runtime.legacy_member_document(
+        identity_runtime.registry_projection(json.loads(canonical), "2")
+    )
+    source = recompute_identity(query)
+    rig.deps.registry.register_definition(
+        identity_definition=source.identity, schema_version=1, supplied_spec_id=source.spec_id
+    )
+    reference = Reference(key="source", definition=dict(source.identity), spec_id=source.spec_id)
+    imported = json.loads(import_base(reference, rules.baseline, rules.working, {}))
+    dataset_id, _ = prepare_definition(imported, rules=rules)
+    return source.spec_id, dataset_id, imported
+
+
+def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source(
+    store, tmp_path, v2_identity
+):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    source_id, dataset_id, definition = _imported(rig)
+    assert definition == _V2_DEFINITION
+    v1 = rig.client.post(f"/v2/datasets/{source_id}/versions", content="{}", headers=_JSON)
+    assert v1.status_code == 201, v1.text
+    v1_facts = v1.json()
+    _store_definition(store, dataset_id, definition)
+
+    created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["dataset"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
+    # The same rows under another dataset id give another version.
+    assert facts["rows_sha256"] == v1_facts["rows_sha256"]
+    assert facts["id"] != v1_facts["id"]
+    # The version records the definition its id hashes, and no served definition.
+    [(manifest,)] = _sql("SELECT manifest FROM datasets.v2_version WHERE id = %s", facts["id"])
+    recorded = manifest["definition"]
+    assert recorded["spec_id"] == dataset_id
+    rules = identity_runtime.enabled_rules()
+    assert prepare_definition(recorded["identity"], rules=rules) == prepare_definition(
+        definition, rules=rules
+    )
+    assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
+    # The v1 doors still refuse the version 2 id.
+    with pytest.raises(SpecNotExportable, match="v2 data path"):
+        resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None}),
+        {
+            "family": "test-flow",
+            "identity_version": 2,
+            "open_roles": ["provider"],
+            "party_totals": "left_out",
+            "shape": {
+                "measure": "amount",
+                "population_type": "FinancialFlow",
+                "stat_type": "measuredValue",
+            },
+            "window": {"kind": "all"},
+        },
+    ],
+    ids=["public-form-only", "party-totals-left-out"],
+)
+def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
+    store, tmp_path, v2_identity, definition
+):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    _store_definition(store, dataset_id, definition)
+
+    refused = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "requested_option_unavailable"
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_path, v2_identity):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    v2_identity()
+    dataset_id, definition = _promotable()
+    _store_definition(store, dataset_id, definition)
+    barrier = threading.Barrier(2)
+    answers: list[dict] = []
+
+    def request() -> None:
+        barrier.wait()
+        answers.append(
+            rig.client.post(
+                f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_NO_WAIT
+            ).json()
+        )
+
+    threads = [
+        threading.Thread(target=contextvars.copy_context().run, args=(request,)) for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert {answer.get("id") for answer in answers} == {answers[0]["id"]}, answers
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == [
+        (1,)
+    ]
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == [
+        (1,)
+    ]
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
 
 
 @pytest.mark.parametrize(
@@ -660,8 +852,9 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     # A token is bound to the version that issued it.
     other = "cv_" + "e" * 32
     _sql(
-        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
-        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, facts, files, "
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, read_at, "
+        "release, release_read_at, facts, files, "
         "expires_at FROM datasets.v2_version WHERE id = %s",
         other,
         cv,
@@ -780,7 +973,9 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
     assert [item["version"] for item in one["items"]] == [older[2]]
     assert one["items"][0]["expires_at"].endswith("Z")
     # A kept version has no expiry, and its item leaves `expires_at` out.
-    _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", older[2])
+    _sql(
+        "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", older[2]
+    )
     kept = rig.client.get(f"{href}?version={older[2]}").json()["items"][0]
     assert kept["kept"] is True
     assert "expires_at" not in kept
@@ -859,6 +1054,79 @@ def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
         job["id"],
     )
     assert rig.client.get(f"/v2/jobs/{job['id']}").json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("replaced_by", [None, "cv_" + "1" * 32])
+def test_route_9_leaves_a_withdrawn_or_replaced_version_out(store, tmp_path, replaced_by):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    older = "cv_" + "2" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, "
+        "built_at - interval '1 day', read_at, release, release_read_at, facts, files, "
+        "expires_at FROM datasets.v2_version WHERE id = %s",
+        older,
+        cv,
+    )
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, 'test', 'test', %s)",
+        cv,
+        replaced_by,
+    )
+    href = f"/v2/datasets/{rig.dataset}/versions"
+
+    listed = rig.client.get(href).json()
+    one = rig.client.get(f"{href}?version={cv}")
+
+    assert [item["version"] for item in listed["items"]] == [older]
+    assert (one.status_code, one.json()["code"]) == (404, "not_found")
+    # A withdrawn version still anchors `since=`, so its holder can find newer data.
+    since = rig.client.get(f"{href}?since={cv}")
+    assert (since.status_code, since.json()["items"]) == (200, [])
+
+
+def test_route_11_answers_capacity_exhausted_past_the_instance_page_reads(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json"
+    reads = rig.runtime.page_reads
+
+    with ExitStack() as held:
+        assert all(held.enter_context(reads.holding()) for _ in range(reads.limit))
+        refused = rig.client.get(url)
+
+    assert refused.status_code == 503
+    assert refused.json()["code"] == "capacity_exhausted"
+    assert int(refused.headers["retry-after"]) >= 1
+    assert rig.client.get(url).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["versions", "data"])
+def test_a_deeply_nested_page_token_answers_400(store, tmp_path, route):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    token = base64.urlsafe_b64encode(b"[" * 2_000 + b"]" * 2_000).decode().rstrip("=")
+    path = "" if route == "versions" else f"/{cv}/data?format=json&"
+    href = f"/v2/datasets/{rig.dataset}/versions{path or '?'}page_token={token}"
+
+    response = rig.client.get(href)
+
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+
+
+def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    huge = {"Prefer": "wait=" + "9" * 5_000}
+
+    built = rig.post(headers=huge)
+
+    assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
+    assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
 
 
 def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:

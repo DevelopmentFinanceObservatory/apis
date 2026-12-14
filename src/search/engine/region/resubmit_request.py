@@ -44,6 +44,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBinding,
+    IdentityBindingAbsent,
     IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityBindingValue,
@@ -176,6 +177,8 @@ def _identity_slots_to_wire(
             binding=_binding_from_identity(slot.binding, "enum_value"),
         )
         for slot in identity_slots
+        # The legacy engine expresses exclusion by omitting the property.
+        if not isinstance(slot.binding, IdentityBindingAbsent)
     ]
 
 

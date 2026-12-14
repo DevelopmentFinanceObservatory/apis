@@ -144,11 +144,15 @@ class FakeTransaction:
             row = s.spec_registry.get(spec_id)
             return [{"identity_bytes": row["identity_bytes"]}] if row else []
 
-        if "SELECT spec_id, identity_bytes, identity_digest FROM datasets.spec_registry" in sql:
+        if (
+            "SELECT spec_id, identity_bytes, identity_digest, identity_version FROM datasets.spec_registry"
+            in sql
+        ):
             return [
                 {
                     "spec_id": spec_id,
                     "identity_bytes": row["identity_bytes"],
+                    "identity_version": row["identity_version"],
                     "identity_digest": row["identity_digest"],
                 }
                 for spec_id, row in s.spec_registry.items()
@@ -212,7 +216,9 @@ class FakeTransaction:
             ]
 
         if "SELECT 1 FROM datasets.spec_definition" in sql:
-            (spec_id,) = params
+            spec_id, enabled = params
+            if not enabled and s.spec_registry.get(spec_id, {}).get("identity_version") == "2":
+                return []
             return [{"1": 1}] if any(key[0] == spec_id for key in s.spec_definition) else []
 
         if "INSERT INTO datasets.spec_alias" in sql:
@@ -224,11 +230,12 @@ class FakeTransaction:
             return []
 
         if "SELECT served_spec_id FROM datasets.spec_alias" in sql:
-            (posted_spec_id,) = params
+            posted_spec_id, enabled = params
             return [
                 {"served_spec_id": served}
                 for posted, served in reversed(s.spec_alias)
                 if posted == posted_spec_id
+                and (enabled or s.spec_registry[served]["identity_version"] == "spec1")
             ]
 
         raise AssertionError(f"FakeTransaction has no handler for statement: {sql!r}")
