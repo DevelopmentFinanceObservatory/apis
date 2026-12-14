@@ -78,8 +78,11 @@ class Snapshot(BaseModel):
             raise ValueError("Reference counts differ from the source inventory")
         if any(ref.rows_sha256 and ref.rows_release != self.release for ref in self.references):
             raise ValueError("Every row comparison must name the rehearsal release")
-        if self.working_taxonomy is not None:
-            self.working_taxonomy.check_extension(self.taxonomy)
+        IdentityRules(
+            baseline=self.taxonomy,
+            working=self.working_taxonomy or self.taxonomy,
+            aliases=self.aliases,
+        )
 
 
 def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:

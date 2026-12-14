@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.identities.definition import public_definition
+from dfo_apis.datasets.identities.definition import ENGINE_ROLES, ROLES, public_definition
 from dfo_apis.datasets.identities.derived import column_name
 from dfo_apis.datasets.identities.v2 import (
     Family,
@@ -39,8 +39,6 @@ class Held(Exception):
 
 
 def place(doc: dict, families: tuple[Family, ...]) -> Family:
-    if len(families) == 1:
-        return families[0]
     if refs := provenance_refs(doc):
         pinned = [
             family
@@ -50,6 +48,8 @@ def place(doc: dict, families: tuple[Family, ...]) -> Family:
         if len(pinned) != 1:
             raise Held("placement_error")
         return pinned[0]
+    if len(families) == 1:
+        return families[0]
     declared = set().union(*(f.properties for f in families))
     keys = {
         s["property"]
@@ -76,11 +76,13 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
         options.get("without_party_totals", False), bool
     ):
         raise Held("placement_error")
-    if any(
-        rules.aliases.get(key, key) in {"provider", "recipient", "place"} for key in doc["entities"]
-    ):
-        # The public spelling is reserved for an axis and would broaden the exact role.
-        raise Held("placement_error")
+    for role in doc["entities"]:
+        if role in ROLES:
+            continue
+        # A graph role and a public axis cannot share a wire key.
+        target = rules.aliases.get(role, role)
+        if role in ENGINE_ROLES or target in ENGINE_ROLES or target in ROLES:
+            raise Held("placement_error")
     if options.get("without_party_totals"):
         # A legacy cut also acts on implicit open axes of the built frame.
         known = set(doc.get("open_roles", [])) | {role_key_axis(role) for role in doc["entities"]}

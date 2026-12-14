@@ -170,3 +170,14 @@ def test_import_sorts_after_alias_resolution_and_preserves_wire_columns():
     rank = document({"op": "rank", "by": "value"})
     rules = IdentityRules(baseline=EMPTY, working=EMPTY, aliases=aliases)
     assert prepare_definition(rank, rules=rules) == prepare_definition(rank, rules=RULES)
+
+
+def test_frame_grammar_columns_do_not_follow_node_aliases():
+    from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
+
+    for column in RESERVED_COLUMN_NOUNS:
+        rules = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={column: "graphNode"})
+        doc = document(
+            {"op": "filter", "where": {"column": column, "comparison": "=", "value": "literal"}}
+        )
+        assert prepare_definition(doc, rules=rules) == prepare_definition(doc, rules=RULES)

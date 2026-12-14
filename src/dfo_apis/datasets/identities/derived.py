@@ -9,6 +9,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_confi
 from typing_extensions import TypedDict
 
 from dfo_apis.datasets.identities.definition import invalid
+from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
 
 Name = Annotated[str, Field(min_length=1)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
@@ -135,19 +136,12 @@ def _nfc(value: Any) -> Any:
 def column_name(name: str, aliases: Mapping[str, str]) -> str:
     """Frame column tokens are stable even if a graph node has the same spelling."""
     name = normalize("NFC", name)
-    if name in {
+    if name in RESERVED_COLUMN_NOUNS or name in {
         "provider",
         "recipient",
         "place",
         "period",
-        "time_period",
         "series",
-        "value",
-        "unit",
-        "status",
-        "provenance",
-        "stat_var",
-        "reporting_organisation",
     }:
         return name
     return aliases.get(name, name)

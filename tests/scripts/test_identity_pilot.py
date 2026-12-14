@@ -263,3 +263,26 @@ def test_member_provenance_selects_its_logical_dataset_without_broadening_scope(
     result = json.loads(rehearse(ref, data))
     assert result["family"] == "A"
     assert result["facets"]["provenance"]["ref"] == "provenance/member"
+
+
+@pytest.mark.parametrize(
+    ("role", "target"),
+    [("provider", "aidProvider"), ("creditor", "origin"), ("aidProvider", "provider")],
+)
+def test_role_aliases_cannot_turn_exact_bindings_into_axes(role, target):
+    data = snapshot(reference("exact", entities={role: ["country/KEN"]}))
+    data.aliases = {role: target}
+    assert pilot(data)["references"]["exact"]["status"] == "held"
+
+
+def test_single_family_must_also_cover_the_provenance():
+    ref = reference("foreign", facets={"provenance": {"state": "value", "ref": "other"}})
+    assert pilot(snapshot(ref))["references"]["foreign"]["status"] == "held"
+
+
+@pytest.mark.parametrize("later", ["sector", "amount"])
+def test_snapshot_refuses_noncanonical_taxonomy(later):
+    data = snapshot(reference("one")).model_dump()
+    data["aliases"] = {later: "oldName"}
+    with pytest.raises(ValueError, match="later node name"):
+        Snapshot.model_validate(data)

@@ -154,6 +154,23 @@ class IdentityRules:
             raise _invalid("Node names must be nonempty NFC strings")
         if aliases.keys() & set(aliases.values()):
             raise _invalid("Aliases must point directly to first names")
+        # Lookup follows aliases, so the taxonomy must use first names too.
+        if aliases:
+            for family in self.working.families:
+                names = {
+                    *family.five_tuple.split("|"),
+                    *family.properties,
+                    *family.datasets,
+                    *family.members,
+                    *family.invariants.values(),
+                    *(
+                        ref
+                        for fixed in family.dataset_invariants.values()
+                        for ref in fixed.values()
+                    ),
+                }
+                if names & aliases.keys():
+                    raise _invalid(f"Taxonomy family {family.id!r} contains a later node name")
         object.__setattr__(self, "aliases", MappingProxyType(aliases))
 
 
