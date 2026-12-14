@@ -12,7 +12,7 @@ Missing and unsupported filters map to ``RoleNotDeclaredError``. Incompatible
 variables and role ceilings map to ``RoleSignatureError``. Transport,
 response, containment, and HTTP errors map to ``GraphInfraError``.
 ``SdmxQueryError`` and ``SdmxCapExceededError`` propagate. This module must
-not import ``search.eval``.
+not import ``dfo_apis.search.eval``.
 """
 
 from __future__ import annotations

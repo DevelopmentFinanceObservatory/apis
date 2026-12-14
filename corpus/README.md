@@ -1,6 +1,6 @@
 # Eval corpus
 
-The cases the Search eval sends to the engine, and what a correct answer to each looks like. `src/search/eval/cases.py` defines the format as one pydantic model, `Case`. `just corpus-schema` prints its JSON schema.
+The cases the Search eval sends to the engine, and what a correct answer to each looks like. `src/dfo_apis/search/eval/cases.py` defines the format as one pydantic model, `Case`. `just corpus-schema` prints its JSON schema.
 
 ## Layout
 
@@ -100,4 +100,4 @@ A case gates when it sits in the `main` slice, its activation is `live`, it hold
 
 ## Expectation hash
 
-`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new.
+`dfo_apis.search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new.

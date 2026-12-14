@@ -29,7 +29,7 @@ Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touch
 
 ## `eval_corpus.py`
 
-Loads `corpus/*.yaml` with the families in `corpus/families/`, checks them, and prints each case that cannot gate with its reasons. `check` fails on a schema error, a duplicate id, an unknown family, a `why` over 200 characters, or a `known_failure` naming an unknown check. `schema` prints the JSON schema of a case file, generated from `search.eval.cases.Case`.
+Loads `corpus/*.yaml` with the families in `corpus/families/`, checks them, and prints each case that cannot gate with its reasons. `check` fails on a schema error, a duplicate id, an unknown family, a `why` over 200 characters, or a `known_failure` naming an unknown check. `schema` prints the JSON schema of a case file, generated from `dfo_apis.search.eval.cases.Case`.
 
 ```bash
 uv run python scripts/eval_corpus.py check     # validate the corpus
@@ -42,7 +42,7 @@ Run by `just corpus-check` / `just corpus-schema`, and by the `corpus-check` pre
 
 ## `eval_paired.py`
 
-Posts each eligible case to a running Search app's `/api/search/resolve`, scores every response with the checks in `search.eval.checks`, and applies the paired gate rule from `search.eval.gate`. Paired mode (`--head-url`, `--base-url`, `--base-ref`) runs head and base apps, reads the base corpus from `git show <base-ref>:corpus/...`, and re-runs at base only the cases whose verdict needs it. Single mode (`--single-url`) scores one app and prints every check that did not pass, per case. Both modes write a JSON report (`--report`), a Markdown summary (`--summary`), and every response (`--responses`) on request.
+Posts each eligible case to a running Search app's `/api/search/resolve`, scores every response with the checks in `dfo_apis.search.eval.checks`, and applies the paired gate rule from `dfo_apis.search.eval.gate`. Paired mode (`--head-url`, `--base-url`, `--base-ref`) runs head and base apps, reads the base corpus from `git show <base-ref>:corpus/...`, and re-runs at base only the cases whose verdict needs it. Single mode (`--single-url`) scores one app and prints every check that did not pass, per case. Both modes write a JSON report (`--report`), a Markdown summary (`--summary`), and every response (`--responses`) on request.
 
 ```bash
 uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100 --file crs
@@ -52,7 +52,7 @@ uv run python scripts/eval_paired.py --head-url http://127.0.0.1:8100 \
 
 Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. Exit code 0 means nothing blocks, 1 a blocking verdict, 2 a setup error, 3 an infrastructure failure.
 
-Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m search.eval.sync --nightly`.
+Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m dfo_apis.search.eval.sync --nightly`.
 
 ## `eval_role_direction.py`
 
@@ -98,7 +98,7 @@ Run by `.github/workflows/bundle-round-trip.yml`, same trigger as `bundle_round_
 
 Extends `tests/fixtures/llm_responses.json` by replaying the engine offline against the frozen graph fixtures, calling the live LLM only for prompts the offline suite cannot answer yet.
 
-The offline suite includes `tests/eval/test_corpus_offline.py`, which runs every corpus case, so one harvest covers the corpus keys too. A test that fails for any reason other than a missing fixture stops the harvest before any LLM call. A module that fails to import stops it too, and so does a run that reports fewer tests than it collected, as when xdist shuts down after too many worker crashes.
+The offline suite includes `tests/apis/search/eval/test_corpus_offline.py`, which runs every corpus case, so one harvest covers the corpus keys too. A test that fails for any reason other than a missing fixture stops the harvest before any LLM call. A module that fails to import stops it too, and so does a run that reports fewer tests than it collected, as when xdist shuts down after too many worker crashes.
 
 The offline suite runs under pytest-xdist on `--workers` processes (default `auto`). It runs serially when `SEARCH_RECORD_REQUESTS`, `SEARCH_RECORD_SCENARIOS` or `SEARCH_RECORD_BASELINE_DEPTH` is 1, because those recording modes fail under xdist.
 

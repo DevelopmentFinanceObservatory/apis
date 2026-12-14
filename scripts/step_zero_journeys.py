@@ -26,7 +26,7 @@ from typing import Any
 
 import httpx
 
-from search.eval.apis_auth import ApisAuthError, apis_auth
+from dfo_apis.search.eval.apis_auth import ApisAuthError, apis_auth
 
 _DEV = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
 _LOOPBACK = {"localhost", "127.0.0.1", "::1"}

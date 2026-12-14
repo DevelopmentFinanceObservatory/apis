@@ -16,9 +16,9 @@ from dfo_evals.records import Run, Verdict, iter_runs, read_run
 from dfo_evals.summary import TrialOutcome, trial_outcome
 from pydantic import BaseModel
 
-from search.eval.cases import CHECK_NAMES, load_case_files
-from search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
-from search.eval.degradation import ModalAnswer, degradation_summary
+from dfo_apis.search.eval.cases import CHECK_NAMES, load_case_files
+from dfo_apis.search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
+from dfo_apis.search.eval.degradation import ModalAnswer, degradation_summary
 
 ANSWER = "answer"
 WINDOW = 14

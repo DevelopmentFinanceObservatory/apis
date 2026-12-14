@@ -47,7 +47,7 @@ name: Eval gate
 # (the PR's app or migrations failed), infra, or crash.
 #
 # The eval is advisory. The report job merges the shards into one Markdown
-# comment (python -m search.eval.summary pr-comment) and uploads it as the
+# comment (python -m dfo_apis.search.eval.summary pr-comment) and uploads it as the
 # `eval-comment` artifact. The comment job, which runs no PR code, posts it as
 # one sticky comment on the PR and edits it on every later run. The verdict
 # job reads every shard's code: 3 if any shard exited 3, else 1 if any exited
@@ -165,7 +165,7 @@ jobs:
         if: steps.filter.outputs.eval == 'true'
         run: |
           set -euo pipefail
-          pattern='^(src/search/eval/|scripts/eval_|scripts/stage_eval_data\.py$|corpus/families/|\.github/workflows/eval-(gate|nightly|sync)\.yml$)'
+          pattern='^(src/dfo_apis/search/eval/|scripts/eval_|scripts/stage_eval_data\.py$|corpus/families/|\.github/workflows/eval-(gate|nightly|sync)\.yml$)'
           touched="$(git diff --name-only HEAD^1 HEAD | grep -E "$pattern" || true)"
           if [ -n "$touched" ]; then
             {
@@ -537,7 +537,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$SHARDS_DIR" "$(dirname "$COMMENT")"
-          uv run python -m search.eval.summary pr-comment "$SHARDS_DIR" \
+          uv run python -m dfo_apis.search.eval.summary pr-comment "$SHARDS_DIR" \
             --shards "$EVAL_SHARDS" --out "$COMMENT" \
             --run-url "$RUN_URL" --base-name "$BASE_NAME" --head-sha "$RUN_HEAD_SHA"
           cat "$COMMENT" >> "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.eval.cases import Case, load_cases, validate_case
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, RawTextInput
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import LLM
@@ -41,7 +42,6 @@ from promptlab.store import (
     ExtractRecord,
     StoreError,
 )
-from search.eval.cases import Case, load_cases, validate_case
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 from tests.fixtures.keys import fixture_key

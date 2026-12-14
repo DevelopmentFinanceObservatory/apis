@@ -227,7 +227,7 @@ def test_a_pr_that_changes_the_eval_says_so_in_the_summary():
     note = next(step for step in _steps("changes") if "eval itself" in step.get("run", ""))
 
     assert "GITHUB_STEP_SUMMARY" in note["run"]
-    assert "src/search/eval/" in note["run"]
+    assert "src/dfo_apis/search/eval/" in note["run"]
 
 
 def test_eval_workflows_authenticate_with_repository_secrets():
@@ -385,7 +385,7 @@ def test_the_report_job_renders_every_shard_and_uploads_one_comment():
     steps = _steps("report")
     download = next(s for s in steps if str(s.get("uses", "")).startswith("actions/download"))
     upload = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload"))
-    render = next(s for s in steps if "search.eval.summary pr-comment" in s.get("run", ""))
+    render = next(s for s in steps if "dfo_apis.search.eval.summary pr-comment" in s.get("run", ""))
 
     assert download["with"]["pattern"] == "eval-gate-[0-9]*"
     assert '--shards "$EVAL_SHARDS"' in render["run"]

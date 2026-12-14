@@ -16,7 +16,7 @@ def fake_live_clients(monkeypatch):
 
     Returns the list of graphs the skills index was built on.
     """
-    import search.eval.live_clients as live_clients
+    import dfo_apis.search.eval.live_clients as live_clients
 
     index_graphs: list[object] = []
 

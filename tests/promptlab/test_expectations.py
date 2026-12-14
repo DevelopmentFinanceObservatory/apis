@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.eval.cases import Case, validate_case
 from promptlab.expectations import case_entities, case_stat_vars, leg_expectation
-from search.eval.cases import Case, validate_case
 
 _SHAPE = {"population_type": "Person", "measured_property": "count"}
 

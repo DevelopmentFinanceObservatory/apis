@@ -5,14 +5,14 @@ Paired mode (``--head-url``, ``--base-url``, ``--base-ref``) loads the cases at 
 the base corpus from ``git show <base-ref>:corpus/...``, runs every eligible case on the
 head app, and scores every sample. Beside the head round it runs the base probe: one base
 sample of every case that is not new, scored with the head case. Both rounds share one
-bound of ``--concurrency`` posts. The regression rules (``search.eval.gate``) never read
+bound of ``--concurrency`` posts. The regression rules (``dfo_apis.search.eval.gate``) never read
 the probe. A case whose verdict needs base takes the probe, extended to ``--samples``, as
 its base round, then one interleaved confirm round, a head sample and then a base sample,
 for each candidate regression.
 
 The probe measures improvement. Head's first sample and the first probe sample on
 ``answer`` give each case's ``rate_pair``, from which the PR comment
-(``search.eval.summary``) computes the paired change in pass rate. A case is an
+(``dfo_apis.search.eval.summary``) computes the paired change in pass rate. A case is an
 improvement candidate when every head sample passes ``answer`` and the first probe sample
 is a plain failure of it: answered, neither degraded nor refused as a malformed request.
 Both sides then extend to ``--samples``, and the case is improved only when every head
@@ -21,7 +21,7 @@ Each case's ``movement`` (``case_movement``) names what the change did to it.
 
 The eval is advisory: the reviewer decides whether a regression is acceptable. The run
 writes a JSON report and a Markdown summary and exits 0 when no verdict is a regression
-outcome (``search.eval.gate.BLOCKING``), 1 when one is, and 3 when a base run or a
+outcome (``dfo_apis.search.eval.gate.BLOCKING``), 1 when one is, and 3 when a base run or a
 check's graph or coverage read failed on infrastructure, or when a base pass a regression
 would rest on was degraded (``base_inconclusive``). A setup error, such as an unreadable
 head corpus or an unknown base ref, or any crash exits 2.
@@ -54,7 +54,7 @@ another answer. A case that stops after one sample is not reported unstable. A c
 ``agreement`` check fails on each of them unless all give one answer.
 
 Beside the per-check verdicts, each case is judged on the derived ``answer`` check
-(``search.eval.checks.base.answer_result``): per sample, a failure when any check outside
+(``dfo_apis.search.eval.checks.base.answer_result``): per sample, a failure when any check outside
 the case's known failures fails on that sample. A head that answers differently wrongly on
 each sample then fails ``answer`` on every sample, though each check passes on one.
 
@@ -66,7 +66,7 @@ paired mode.
 
 Single mode runs the eligible cases as the corpus dataset through Pydantic Evals: each case's
 task samples and judges it as above, and returns its modal sample's scores, which
-``search.eval.evaluator.SearchChecks`` labels. With ``--records DIR`` it writes a
+``dfo_apis.search.eval.evaluator.SearchChecks`` labels. With ``--records DIR`` it writes a
 ``dfo-evals`` run record under ``DIR/apis-search/<run id>/``: one trial per case, its modal
 sample with every check's verdict, scored by ``answer`` and tagged with its case file. A
 case whose modal sample failed on infrastructure, or whose ``answer`` is not a definite
@@ -93,7 +93,7 @@ head and base apps, and combines their exit codes: 1 if any shard exits 1, else 
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
 Scoring reads the graph, SDMX and the graph release's coverage view
-(``search.eval.live_clients``), so the environment needs the same graph settings and
+(``dfo_apis.search.eval.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
@@ -122,13 +122,8 @@ import httpx
 from dfo_evals.records import write_run
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import bound_served_release
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
-from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-from search.eval.apis_auth import apis_auth
-from search.eval.cases import (
+from dfo_apis.search.eval.apis_auth import apis_auth
+from dfo_apis.search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
     Case,
@@ -137,7 +132,7 @@ from search.eval.cases import (
     ineligibility,
     load_case_files,
 )
-from search.eval.checks import (
+from dfo_apis.search.eval.checks import (
     ANSWER,
     CHECKS,
     MODAL_ONLY_CHECKS,
@@ -148,10 +143,16 @@ from search.eval.checks import (
     answer_result,
     score_with_answer,
 )
-from search.eval.corpus_dataset import SUITE, CaseInputs, CorpusCase, corpus_dataset, corpus_digest
-from search.eval.evaluate import evaluate_or_raise
-from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
-from search.eval.gate import (
+from dfo_apis.search.eval.corpus_dataset import (
+    SUITE,
+    CaseInputs,
+    CorpusCase,
+    corpus_dataset,
+    corpus_digest,
+)
+from dfo_apis.search.eval.evaluate import evaluate_or_raise
+from dfo_apis.search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
+from dfo_apis.search.eval.gate import (
     CONTENT_CHECKS,
     NOT_JUDGED,
     WRONG_ANSWER_CHECKS,
@@ -162,9 +163,9 @@ from search.eval.gate import (
     is_new_case,
     judge,
 )
-from search.eval.live_clients import score_clients
-from search.eval.run_record import parse_run_id, record_manifest, run_record
-from search.eval.runner import (
+from dfo_apis.search.eval.live_clients import score_clients
+from dfo_apis.search.eval.run_record import parse_run_id, record_manifest, run_record
+from dfo_apis.search.eval.runner import (
     EVAL_HEADERS,
     CaseRun,
     Sample,
@@ -175,12 +176,17 @@ from search.eval.runner import (
     modal_sample,
     run_cases,
 )
-from search.eval.summary import paired_markdown, single_markdown, single_text
+from dfo_apis.search.eval.summary import paired_markdown, single_markdown, single_text
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 
 if TYPE_CHECKING:
+    from dfo_apis.search.eval.graph import GraphClient
     from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-    from search.eval.graph import GraphClient
 
 type Side = Literal["head", "base"]
 type Round = Literal["head", "base_probe", "base", "confirm_head", "confirm_base"]
@@ -201,10 +207,10 @@ ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "conf
 BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
 
 # The infrastructure error the runner records for a 504, the app's own deadline or the
-# gateway's (search.eval.runner._post).
+# gateway's (dfo_apis.search.eval.runner._post).
 _TIMEOUT_ERROR = "HTTP 504"
 
-# Above the engine's 45-second request deadline, as in search.eval.runner.
+# Above the engine's 45-second request deadline, as in dfo_apis.search.eval.runner.
 _TIMEOUT_S = 90.0
 
 
@@ -253,7 +259,7 @@ class SampleScore:
         """The check's observation on this sample. A failed run is infra at base and a
         scored sample at head, where the PR may be what made it fail. A base observation of
         a check a wrong answer can pass carries the sample's content checks
-        (``search.eval.gate.WRONG_ANSWER_CHECKS``) and ``part_count``, the parts the case
+        (``dfo_apis.search.eval.gate.WRONG_ANSWER_CHECKS``) and ``part_count``, the parts the case
         expects."""
         result = self.results.get(check)
         if result is None:
@@ -883,7 +889,7 @@ async def run_single(
 ) -> SingleRun:
     """Run every eligible case on one app as head, sampling as the paired head does.
 
-    The eligible cases run as the corpus dataset (``search.eval.corpus_dataset``), at most
+    The eligible cases run as the corpus dataset (``dfo_apis.search.eval.corpus_dataset``), at most
     ``concurrency`` at a time, sharing one bound of ``concurrency`` posts and a pool of
     ``concurrency`` scoring threads. Each case's task runs and judges it alone and returns
     its modal sample's scores, which ``SearchChecks`` labels. Every request is built before
@@ -1003,7 +1009,7 @@ def case_movement(state: CaseState) -> Movement:
       against the PR's own response models and is n/a at base, so no base sample bears on
       it;
     - ``new_failing``: a check failed on the new or changed case;
-    - ``not_judged``: a check could not be judged (``search.eval.gate.NOT_JUDGED``), or an
+    - ``not_judged``: a check could not be judged (``dfo_apis.search.eval.gate.NOT_JUDGED``), or an
       improvement candidate's check was lost to infrastructure;
     - ``improved``: a confirmed improvement (``run_paired``);
     - ``fixed``: a known failure passed on every head sample;

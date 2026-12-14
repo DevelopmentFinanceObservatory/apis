@@ -126,9 +126,9 @@ The Search API evaluation scores the engine's answers to a set of cases. Each ca
 
 - `corpus/*.yaml` contains the cases, one file per source, each with the status the answer may return and what it must include.
 - `corpus/families/` contains the measure families the cases name.
-- `src/search/eval/checks/` contains the checks, such as `disposition`, `measure`, `entities`, `structural`, and `groundedness`.
+- `src/dfo_apis/search/eval/checks/` contains the checks, such as `disposition`, `measure`, `entities`, `structural`, and `groundedness`.
 - `scripts/eval_paired.py` posts each case to `/api/search/resolve` over HTTP and scores the responses.
-- `src/search/eval/corpus_dataset.py` contains the eligible cases as one Pydantic Evals dataset, which single mode and the nightly run, and `src/search/eval/run_record.py` turns a run into a [`dfo-evals`](https://github.com/DevelopmentFinanceObservatory/evals) run record.
+- `src/dfo_apis/search/eval/corpus_dataset.py` contains the eligible cases as one Pydantic Evals dataset, which single mode and the nightly run, and `src/dfo_apis/search/eval/run_record.py` turns a run into a [`dfo-evals`](https://github.com/DevelopmentFinanceObservatory/evals) run record.
 
 `corpus/README.md` describes the case format. Scoring needs a running app and live credentials (see `.env.example`).
 

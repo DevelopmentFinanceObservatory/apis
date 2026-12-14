@@ -1,0 +1,380 @@
+"""Record or replay all gate-eligible Search requests against a staged local release."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import socket
+import sys
+from collections.abc import Generator
+from contextlib import AsyncExitStack, ExitStack, contextmanager
+from dataclasses import asdict, replace
+from datetime import UTC, date, datetime, time, tzinfo
+from pathlib import Path
+from typing import Any, override
+from unittest.mock import patch
+
+import httpx
+
+from dfo_apis.search.eval.bank import Bank, BankError, canonical, data_reads, digest, neutral
+
+_DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
+
+
+def staged_inputs(root: Path) -> dict[str, str]:
+    """Fail before opening the app if any local snapshot file differs."""
+    inputs = {}
+    for directory in _DATA.values():
+        folder = root / directory
+        paths = [path for path in folder.rglob("*") if path.is_file()]
+        if not paths:
+            raise BankError(f"missing staged {directory}")
+        for path in paths:
+            with path.open("rb") as stream:
+                inputs[path.relative_to(root).as_posix()] = hashlib.file_digest(
+                    stream, "sha256"
+                ).hexdigest()
+    return inputs
+
+
+@contextmanager
+def fixed_day(day: date) -> Generator[None]:
+    """Pin only the domain clock. Keep asyncio and transport clocks advancing."""
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls) -> FixedDate:
+            return cls(day.year, day.month, day.day)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> FixedDatetime:
+            return cls.combine(day, time(), tzinfo=tz)
+
+    with ExitStack() as stack:
+        for module in (
+            "dfo_apis.search.reading.model_reads.extract",
+            "dfo_apis.search.reading.model_reads.exclusion_read",
+            "dfo_apis.search.resolve.election.rank_bind.phase",
+            "dfo_apis.search.scope.axes.provider",
+            "dfo_data_tools.materialise.vocabulary.window",
+            "dfo_data_tools.indexes.entity_resolution.pack.membership",
+        ):
+            stack.enter_context(patch(f"{module}.date", FixedDate))
+        for module in (
+            "dfo_apis.search.service.core",
+            "dfo_apis.search.reading.matches.stated_scope",
+            "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
+            "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
+        ):
+            stack.enter_context(patch(f"{module}.datetime", FixedDatetime))
+        yield
+
+
+@contextmanager
+def offline(bank: Bank) -> Generator[None]:
+    """Block unexpected network paths and skip Cloud Run credential minting."""
+    from dfo_data_tools.platform.cloud_run_auth import CloudRunIdTokenAuth
+
+    def denied(*args: object, **kwargs: object) -> None:
+        bank.fail("unexpected network operation during replay")
+
+    with (
+        patch.object(CloudRunIdTokenAuth, "auth_flow", httpx.Auth.auth_flow),
+        patch.object(socket.socket, "connect", denied),
+        patch.object(socket.socket, "connect_ex", denied),
+        patch.object(socket, "getaddrinfo", denied),
+    ):
+        yield
+
+
+def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Use corpus order for both a pilot and a full gate."""
+    from dfo_apis.search.eval.cases import ineligibility, load_cases
+    from dfo_apis.search.eval.checks.base import CHECKS
+    from dfo_apis.search.eval.runner import build_request
+
+    wanted = set(case_ids)
+    if len(wanted) != len(case_ids):
+        raise BankError("duplicate pilot case id")
+    requests = {
+        case.id: build_request(case)
+        for case in load_cases()
+        if (not wanted or case.id in wanted) and not ineligibility(case, implemented_checks=CHECKS)
+    }
+    missing = wanted - requests.keys()
+    if missing:
+        raise BankError(f"unknown or ineligible cases: {', '.join(sorted(missing))}")
+    if not requests:
+        raise BankError("no eligible cases")
+    return requests
+
+
+async def post_cases(
+    bank: Bank, client: httpx.AsyncClient, requests: dict[str, dict[str, Any]], *, concurrency: int
+) -> dict[str, dict[str, Any]]:
+    from dfo_apis.search.eval.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH
+
+    if not 1 <= concurrency <= 8:
+        raise BankError("concurrency must be between 1 and 8")
+    pending = iter(requests.items())
+    answers = {}
+
+    async def worker() -> None:
+        for case_id, request in pending:
+            # An exceeded watchdog fails the run. A partial response on a busy
+            # runner must never become the expected answer.
+            async with asyncio.timeout(600):
+                response = await client.post(RESOLVE_PATH, json=request)
+            bank.check()
+            # As in the eval runner, 501 is a deterministic capability refusal.
+            # Keep its problem body so a changed refusal fails comparison.
+            if response.status_code not in {200, 400, 409, 422, 501}:
+                raise BankError(f"{case_id}: HTTP {response.status_code}")
+            answers[case_id] = {
+                "status": response.status_code,
+                "degraded": response.headers.get(DEGRADED_LEG_HEADER) == "1",
+                "answer": neutral(response.json()),
+            }
+            print(
+                f"[{len(answers)}/{len(requests)}] {case_id} HTTP {response.status_code}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(min(concurrency, len(requests))):
+            group.create_task(worker())
+    return answers
+
+
+@contextmanager
+def recorded_skills(bank: Bank) -> Generator[None]:
+    """The builder batches subjects differently across hash seeds. Use its frozen output."""
+    saved = bank.lookup("skills")
+    if saved is None:
+        yield
+        return
+    from pydantic import TypeAdapter
+
+    from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+
+    index = TypeAdapter(SkillsIndex).validate_json(canonical(saved))
+    with patch("dfo_data_tools.indexes.skills_index.shared.build_index", return_value=index):
+        yield
+
+
+async def run_cases(
+    bank: Bank, *, requests: dict[str, dict[str, Any]] | None = None, concurrency: int = 3
+) -> dict[str, dict[str, Any]]:
+    from fastapi import Request
+
+    from dfo_apis.search.eval.bank_model import BankModel
+    from dfo_apis.search.service.surface.app import create_app
+    from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
+    from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
+    from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+
+    class Rates(RateTableCache):
+        @override
+        def admit(self, table: RateTable) -> RateTable:
+            admitted = super().admit(table)
+            key = digest([admitted.stat_var, admitted.provenance_id, admitted.refresh_date])
+            # The content version covers all rows. Their raw SDMX replies are
+            # already in the transport bank.
+            bank.snapshot(f"rate-{key}", admitted.version)
+            return admitted
+
+    if requests is None:
+        requests = case_requests(())
+    app = create_app(llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates())
+    async with AsyncExitStack() as stack:
+        stack.enter_context(recorded_skills(bank))
+        await stack.enter_async_context(app.router.lifespan_context(app))
+        client = await stack.enter_async_context(
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://eval")
+        )
+
+        deps = SEARCH_DEPS_SLOT(Request({"type": "http", "app": app}))
+        if deps.skills_index is None:
+            raise BankError("missing skills index")
+        await deps.skills_index.wait_for_first_build_attempt()
+        bank.check()
+        if deps.skills_index.index is None or deps.skills_index.index.failed_reads:
+            raise BankError("skills build failed")
+        bank.snapshot("skills", asdict(deps.skills_index.index))
+        # Always exercise the engine, including when two cases have the same wording.
+        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None, part_memo=None))
+        return await post_cases(bank, client, requests, concurrency=concurrency)
+
+
+def run(
+    root: Path,
+    *,
+    recording: bool,
+    case_ids: tuple[str, ...] = (),
+    pilot: bool = False,
+    concurrency: int | None = None,
+) -> None:
+    """Run in a fresh process. Set endpoints before Search reads its settings."""
+    if (recording and pilot) or (not recording and case_ids):
+        raise BankError("use --case-id to record a pilot and --pilot to replay it")
+    manifest = root / "manifest.json"
+    files = staged_inputs(root)
+    metadata: dict[str, Any]
+    if recording:
+        if manifest.exists() or (root / "reads.json.gz").exists():
+            raise BankError("record into a fresh staging directory")
+        base = httpx.URL(os.environ["SEARCH_GRAPH_BASE"])
+        if base.userinfo or base.query or base.fragment:
+            raise BankError("expected a bare graph base")
+        metadata = {"files": files, "day": datetime.now(UTC).date().isoformat(), "base": str(base)}
+    else:
+        metadata = json.loads(manifest.read_text())
+        if metadata["scope"] != ("pilot" if pilot else "full"):
+            raise BankError("bank scope mismatch: replay a pilot with --pilot only")
+        if pilot:
+            case_ids = tuple(metadata["answers"])
+            if not case_ids:
+                raise BankError("empty pilot")
+        if metadata["files"] != files:
+            raise BankError("staged release or catalogue changed")
+
+    if concurrency is None:
+        concurrency = 3 if recording else metadata["concurrency"]
+    if not 1 <= concurrency <= 8:
+        raise BankError("concurrency must be between 1 and 8")
+    for key, directory in _DATA.items():
+        os.environ[key] = (root / directory).resolve().as_uri()
+    resolver_cache = root / ".resolvekit"
+    resolver_cache.mkdir(exist_ok=True)
+    os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
+    os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
+    os.environ["SEARCH_BINDER"] = "gemini"
+    os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
+    os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
+    os.environ["SEARCH_EXTRACT_STORE"] = "off"
+    # Join auxiliary reads within the run's external watchdog instead of
+    # timing them out on a busy runner. Keep ordinary transport timeouts.
+    for setting in (
+        "REQUEST_TIMEOUT_S",
+        "RESUBMIT_FULL_READ_TIMEOUT_S",
+        "RELATED_MEASURES_TIMEOUT_S",
+        "UN_RESOLVE_TIMEOUT_S",
+        "UN_FIRST_PASS_WAIT_S",
+        "FAIL_OPEN_READ_BUDGET_S",
+        "NEAREST_REAL_BUDGET_S",
+        "LLM_SECOND_SAMPLE_SETTLE_S",
+    ):
+        os.environ["SEARCH_" + setting] = "86400"
+    reads = root / "reads.json.gz"
+    if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
+        raise BankError("recorded reads changed")
+    bank = Bank(reads, recording=recording)
+    with ExitStack() as stack:
+        if not recording:
+            stack.enter_context(offline(bank))
+        stack.enter_context(data_reads(bank))
+        stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
+        from dfo_apis.search.eval.bank_model import decision_reads, finish_samples, stage_versions
+        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
+        from dfo_data_tools.indexes.binding.release import (
+            bound_release_or_none,
+            bound_served_release,
+        )
+        from dfo_data_tools.release.serving.service import (
+            get_release_service,
+            release_release_service,
+        )
+
+        async def wait_for_rates(service: ConversionCatalogueService) -> None:
+            if not await asyncio.to_thread(service.wait_first_load, 600):
+                raise BankError("conversion catalogue unavailable")
+
+        stack.enter_context(
+            patch(
+                "dfo_apis.search.service.surface.app._wait_for_conversion_catalogue", wait_for_rates
+            )
+        )
+        stack.enter_context(decision_reads(bank))
+        stack.enter_context(finish_samples(bank))
+
+        versions = stage_versions()
+        if not recording and metadata["stages"] != versions:
+            raise BankError("model contract changed, re-record the bank")
+        # A dataset resubmission builds its identity against the code index
+        # before the request enters the app. Reuse that release during lifespan.
+        if bound_release_or_none() is None:
+            service = get_release_service()
+            stack.callback(release_release_service, service)
+            stack.enter_context(bound_served_release(service))
+        requests = case_requests(case_ids)
+        if not recording and (
+            requests.keys() != metadata["answers"].keys()
+            or digest(requests) != metadata["requests_sha256"]
+        ):
+            raise BankError("eligible corpus or request changed")
+        if recording:
+            bank.resume_recording({**metadata, "requests": digest(requests), "stages": versions})
+        answers = asyncio.run(run_cases(bank, requests=requests, concurrency=concurrency))
+        bank.check()
+    if recording:
+        bank.save()
+        metadata.update(
+            stages=versions,
+            scope="pilot" if case_ids else "full",
+            concurrency=concurrency,
+            requests_sha256=digest(requests),
+            answers=answers,
+            reads_sha256=hashlib.sha256(reads.read_bytes()).hexdigest(),
+        )
+        with manifest.open("x", encoding="utf-8") as stream:
+            stream.write(canonical(metadata) + "\n")
+    else:
+        expected = metadata["answers"]
+        changes = sorted(
+            key
+            for key in answers.keys() | expected.keys()
+            if canonical(answers.get(key)) != canonical(expected.get(key))
+        )
+        if changes:
+            raise BankError(f"answer differences: {', '.join(changes)}")
+    print(
+        f"{metadata['scope']}: {len(answers)} eligible answers, {sum(answer['degraded'] for answer in answers.values())} degraded"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["record", "replay"])
+    parser.add_argument("staged", type=Path)
+    parser.add_argument(
+        "--case-id",
+        action="append",
+        default=[],
+        help="record one eligible pilot case, repeat for more",
+    )
+    parser.add_argument(
+        "--pilot", action="store_true", help="replay only the pilot cases in the manifest"
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        choices=range(1, 9),
+        help="maximum posts in flight (default 3 or recorded value)",
+    )
+    args = parser.parse_args()
+    run(
+        args.staged,
+        recording=args.mode == "record",
+        case_ids=tuple(args.case_id),
+        pilot=args.pilot,
+        concurrency=args.concurrency,
+    )
+
+
+if __name__ == "__main__":
+    main()

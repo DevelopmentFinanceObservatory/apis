@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.binding.bind import _build_universal_bind_prompt, _UniversalBindOutput
+from dfo_apis.search.eval.cases import CHECK_NAMES, Case, validate_case
 from dfo_apis.search.families.shape import ShapeDraft
 from promptlab import report
 from promptlab.graphcache import GraphCache
 from promptlab.report import MetricTable, ReportError
 from promptlab.store import CellManifest, CellStore
-from search.eval.cases import CHECK_NAMES, Case, validate_case
 from tests.fixtures import FakeGraph
 
 # ---------------------------------------------------------------------------

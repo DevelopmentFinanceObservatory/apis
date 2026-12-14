@@ -265,7 +265,7 @@ jobs:
           tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
       - name: Compare all eligible answers without cloud credentials
         if: matrix.group == 1 && vars.SEARCH_BANK_SHA256 != ''
-        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
+        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m dfo_apis.search.eval.bank_cli replay "$RUNNER_TEMP/bank"
 
       # The per-test durations `--shard` weighs each test file by, as
       # `passed-tree` read them for this run. A file with no recorded test

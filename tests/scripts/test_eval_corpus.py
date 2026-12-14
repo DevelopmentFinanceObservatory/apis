@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import scripts.eval_corpus as m
-from search.eval.cases import CHECK_NAMES
+from dfo_apis.search.eval.cases import CHECK_NAMES
 
 CASES = """
 - id: population-kenya
@@ -85,12 +85,12 @@ def test_check_fails_on_a_warning_outside_the_doors_allowlist(corpus_dir, all_ch
 
 def test_implemented_checks_reads_the_checks_registry(monkeypatch):
     registry = types.SimpleNamespace(CHECKS={"measure": object(), "entities": object()})
-    monkeypatch.setitem(sys.modules, "search.eval.checks", registry)
+    monkeypatch.setitem(sys.modules, "dfo_apis.search.eval.checks", registry)
     assert m.implemented_checks() == {"measure", "entities"}
 
 
 def test_implemented_checks_is_empty_before_the_registry_exists(monkeypatch):
-    monkeypatch.setitem(sys.modules, "search.eval.checks", None)
+    monkeypatch.setitem(sys.modules, "dfo_apis.search.eval.checks", None)
     assert m.implemented_checks() == frozenset()
 
 

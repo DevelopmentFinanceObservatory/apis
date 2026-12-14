@@ -34,7 +34,7 @@ that builds a frame `sdmx_rows` and `build_rows_kept`), with the header's `total
 kind reports p50 and p95 latency and, per count, its p50, p95 and maximum. The JSON report also records the base URL, the seed, the sample count and, per
 shape, the deployed build (`x-dfo-commit`).
 
-`search.eval.apis_auth` adds the Cloud Run ID token an `https` base URL needs. Set
+`dfo_apis.search.eval.apis_auth` adds the Cloud Run ID token an `https` base URL needs. Set
 `DFO_APIS_ID_TOKEN`, or point the base URL at `gcloud run services proxy` on localhost.
 
 Usage:
@@ -60,8 +60,8 @@ from typing import cast
 
 import httpx
 
+from dfo_apis.search.eval.apis_auth import apis_auth
 from dfo_apis.stores.specs.identity import recompute_identity
-from search.eval.apis_auth import apis_auth
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _RECORDED_DEFINITIONS = _REPO_ROOT / "tests/apis/search/render/heading_words_specs.json"
