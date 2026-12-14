@@ -68,11 +68,13 @@ on:
     # A PR into dev runs the eval only through the `run-eval` label
     # (eval-request.yml), which still covers dev and main.
     branches: [main]
-    # `synchronize` is omitted so a push spends no Gemini calls. `edited` is
-    # omitted because a skipped check on a commit would replace the failed one
-    # (see the hazard recorded in ci.yml), and `labeled` for the same reason:
-    # eval-request.yml handles the `run-eval` label.
-    types: [opened, reopened, ready_for_review]
+    # `synchronize` reruns the eval on each push to a PR into main, so a
+    # change merged into dev after the release PR opened is judged before it
+    # reaches main; the concurrency group cancels the superseded run. `edited`
+    # is omitted because a skipped check on a commit would replace the failed
+    # one (see the hazard recorded in ci.yml), and `labeled` for the same
+    # reason: eval-request.yml handles the `run-eval` label.
+    types: [opened, reopened, synchronize, ready_for_review]
   # Dispatched by eval-request.yml on the PR's head branch.
   workflow_dispatch:
     inputs:
