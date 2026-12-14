@@ -1,0 +1,165 @@
+"""RFC 9457 problems for `/v2`.
+
+A problem's status and action come from the contract's code registry
+(`dfo_apis.v2.contract.code_rules`), so one code has one status and one action on every route.
+A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
+is `no-store`.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match, Route
+
+from dfo_apis.v2.caching import CacheClass
+from dfo_apis.v2.contract import code_rules
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+
+PROBLEM_JSON = "application/problem+json"
+TYPE_BASE = "https://docs.developmentfinance.org/codes/"
+DEFAULT_RETRY_AFTER_SECONDS = 1
+"""`retry_after` of a retryable problem whose raiser names no wait: v1's shortest
+`Retry-After` (`dfo_data_tools.platform.wire.problem.BACKPRESSURE_HEADERS`)."""
+
+
+class ProblemError(Exception):
+    """Raised inside a `/v2` request to answer with the problem for `code`.
+
+    `next_requests` is the problem's `next`, a list of ready requests. `headers` adds response
+    headers, such as `Allow` on a 405.
+    """
+
+    def __init__(
+        self,
+        code: str,
+        *,
+        detail: str | None = None,
+        retry_after: int | None = None,
+        pointer: str | None = None,
+        cause: str | None = None,
+        next_requests: Sequence[Mapping[str, Any]] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
+        self.retry_after = retry_after
+        self.pointer = pointer
+        self.cause = cause
+        self.next_requests = next_requests
+        self.headers = headers
+
+
+def problem_response(
+    code: str,
+    *,
+    detail: str | None = None,
+    retry_after: int | None = None,
+    pointer: str | None = None,
+    cause: str | None = None,
+    next_requests: Sequence[Mapping[str, Any]] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> Response:
+    """The `application/problem+json` response for `code`.
+
+    Raises:
+        KeyError: the contract registers no code `code`.
+    """
+    rule = code_rules()[code]
+    body: dict[str, Any] = {
+        "type": TYPE_BASE + code,
+        "title": code.replace("_", " ").capitalize(),
+        "status": rule.status,
+    }
+    if detail is not None:
+        body["detail"] = detail
+    body["code"] = code
+    body["action"] = rule.action
+    out = {"Cache-Control": CacheClass.NO_STORE.cache_control, **(headers or {})}
+    if rule.action == "retry":
+        wait = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
+        body["retry_after"] = wait
+        out["Retry-After"] = str(wait)
+    if cause is not None:
+        body["cause"] = cause
+    if pointer is not None:
+        body["pointer"] = pointer
+    if next_requests:
+        body["next"] = [dict(request) for request in next_requests]
+    body["trace_id"] = get_trace_id()
+    return Response(
+        json.dumps(body, ensure_ascii=False).encode(),
+        status_code=rule.status,
+        media_type=PROBLEM_JSON,
+        headers=out,
+    )
+
+
+def include_routes(app: FastAPI, router: APIRouter) -> None:
+    """Include `router` in `app` and record its routes for the `Allow` header of a 405.
+
+    FastAPI includes a router as one entry that does not list the router's routes, so the 405
+    handler reads the routes recorded here.
+    """
+    app.include_router(router)
+    app.state.offered_routes = (*getattr(app.state, "offered_routes", ()), *router.routes)
+
+
+def _allowed_methods(request: Request) -> str:
+    """Every method a route recorded by `include_routes` offers on the request's path."""
+    methods: set[str] = set()
+    for route in getattr(request.app.state, "offered_routes", ()):
+        if isinstance(route, Route) and route.methods:
+            match, _ = route.matches(request.scope)
+            if match is not Match.NONE:
+                methods |= route.methods
+    return ", ".join(sorted(methods))
+
+
+async def _on_problem(_request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, ProblemError)
+    return problem_response(
+        exc.code,
+        detail=exc.detail,
+        retry_after=exc.retry_after,
+        pointer=exc.pointer,
+        cause=exc.cause,
+        next_requests=exc.next_requests,
+        headers=exc.headers,
+    )
+
+
+async def _on_http(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, StarletteHTTPException)
+    if exc.status_code == 404:
+        return problem_response("not_found")
+    if exc.status_code == 405:
+        return problem_response("method_not_allowed", headers={"Allow": _allowed_methods(request)})
+    if exc.status_code < 500:
+        return problem_response("request_invalid")
+    return problem_response("internal_error")
+
+
+async def _on_validation(_request: Request, _exc: Exception) -> Response:
+    return problem_response("request_invalid")
+
+
+async def _on_unhandled(_request: Request, _exc: Exception) -> Response:
+    return problem_response("internal_error")
+
+
+def install_problem_handlers(app: FastAPI) -> None:
+    """Answer every failure of a request `app` serves with a `/v2` problem: a raised
+    `ProblemError` as its code, a routing 404 as `not_found`, a method the path does not offer
+    as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, and any
+    other exception as `internal_error`."""
+    app.add_exception_handler(ProblemError, _on_problem)
+    app.add_exception_handler(StarletteHTTPException, _on_http)
+    app.add_exception_handler(RequestValidationError, _on_validation)
+    app.add_exception_handler(Exception, _on_unhandled)
