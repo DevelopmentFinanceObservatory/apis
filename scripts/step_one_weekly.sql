@@ -19,6 +19,11 @@ SELECT DATE(timestamp) AS day,
   LAX_INT64(json_payload.status) AS status,
   LAX_INT64(json_payload.search.model_usage.input_tokens) AS input_tokens,
   LAX_INT64(json_payload.search.model_usage.output_tokens) AS output_tokens,
+  LAX_INT64(json_payload.search.model_usage.jev_input_tokens) AS jev_input_tokens,
+  LAX_INT64(json_payload.search.model_usage.jev_output_tokens) AS jev_output_tokens,
+  LAX_INT64(json_payload.search.model_usage.decision_input_tokens) AS decision_input_tokens,
+  LAX_INT64(json_payload.search.model_usage.decision_output_tokens) AS decision_output_tokens,
+  LAX_INT64(json_payload.search.model_usage.uncounted_calls) AS uncounted_calls,
   JSON_VALUE(json_payload.search.memo_result) AS result,
   LAX_FLOAT64(json_payload.search.memo_lookup_ms) AS ms,
   JSON_VALUE(json_payload.search.memo_write) AS write_result,
@@ -33,7 +38,12 @@ ASSERT @memo_enabled = (SELECT COUNTIF(result IS NOT NULL) > 0 FROM requests)
   AS 'Memo setting does not match the sample';
 SELECT day, instance, COUNT(*) AS resolves, COUNTIF(status >= 400) AS errors,
   APPROX_QUANTILES(wall_ms, 100)[SAFE_OFFSET(95)] AS wall_p95_ms,
-  SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens
+  SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+  SUM(jev_input_tokens) AS jev_input_tokens,
+  SUM(jev_output_tokens) AS jev_output_tokens,
+  SUM(decision_input_tokens) AS decision_input_tokens,
+  SUM(decision_output_tokens) AS decision_output_tokens,
+  SUM(uncounted_calls) AS uncounted_calls
 FROM requests GROUP BY GROUPING SETS ((day, instance), (day), ())
 ORDER BY day, instance;
 
