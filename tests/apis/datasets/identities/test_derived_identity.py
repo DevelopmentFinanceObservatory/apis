@@ -158,3 +158,15 @@ def test_derived_role_and_code_aliases_restore_without_renaming_step_names():
         prepare_definition(
             document({"op": "aggregate", "by": ["sector", "subSector"]}), rules=rules
         )
+
+
+def test_import_sorts_after_alias_resolution_and_preserves_wire_columns():
+    from dfo_apis.datasets.identities.import_v1 import grouped_definition
+
+    aliases = {"zSector": "sector", "value": "renamed"}
+    options = {"op": "sum", "by": ["time_period", "zSector"], "levels": {"zSector": 1}}
+    old = {"op": "sum", "by": ["time_period", "sector"], "levels": {"sector": 1}}
+    assert grouped_definition(BASE, options, aliases=aliases) == grouped_definition(BASE, old)
+    rank = document({"op": "rank", "by": "value"})
+    rules = IdentityRules(baseline=EMPTY, working=EMPTY, aliases=aliases)
+    assert prepare_definition(rank, rules=rules) == prepare_definition(rank, rules=RULES)

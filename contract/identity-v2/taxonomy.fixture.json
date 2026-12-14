@@ -17,7 +17,7 @@
     {
       "id": "flow",
       "five_tuple": "|developmentFinanceFlow|||",
-      "datasets": [],
+      "datasets": ["OECD_DAC2A", "test/CaféFixture"],
       "properties": [
         "DevelopmentFinancePurpose",
         "DevelopmentFinanceScheme"

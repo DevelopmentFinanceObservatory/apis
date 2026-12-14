@@ -35,6 +35,12 @@ def export_taxonomy(payload: dict, release: str) -> dict:
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,
+                    "members": {
+                        member: name
+                        for name in datasets
+                        for member in index.provenances_of(name)
+                        if member != name
+                    },
                     "invariants": {} if distinct else common,
                     "dataset_invariants": rules if distinct else {},
                     "key_sets": sorted(sorted(keys) for keys in family.key_sets),

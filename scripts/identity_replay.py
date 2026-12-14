@@ -9,6 +9,7 @@ import json
 import re
 from pathlib import Path
 
+from dfo_apis.datasets.wire.models.mint import fold_party_totals
 from scripts.identity_pilot import Snapshot, pilot
 
 
@@ -17,7 +18,12 @@ def _mapped_ids(snapshot: Snapshot) -> dict[str, str]:
     mappings: dict[str, set[str]] = {}
     held = set()
     for ref in snapshot.references:
-        if ref.options.get("without_party_totals") or ref.options.get("groupby") is not None:
+        options = fold_party_totals(ref.options)
+        if (
+            "party_totals" in options
+            or options.get("without_party_totals")
+            or options.get("groupby") is not None
+        ):
             continue
         result = report["references"][ref.key]
         if result["status"] == "held":

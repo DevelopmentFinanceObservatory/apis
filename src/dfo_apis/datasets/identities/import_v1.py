@@ -1,10 +1,13 @@
 """Import legacy references using the cutover taxonomy alone for placement."""
 
+from collections.abc import Mapping
+
 from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
 from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.v2 import (
     IdentityRules,
     Taxonomy,
@@ -13,6 +16,7 @@ from dfo_apis.stores.specs.v2 import (
     project_v1,
     select_family,
 )
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 class Reference(BaseModel):
@@ -24,6 +28,8 @@ class Reference(BaseModel):
     options: dict = Field(default_factory=dict)
     graph_walk: bool = True
     rows_release: str | None = None
+    derived_id: str | None = Field(default=None, pattern=r"^spec_[a-f0-9]{32}$")
+    derived_rows_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     rows_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -36,15 +42,24 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
-    if not isinstance(ref.options.get("without_party_totals", False), bool):
+    options = fold_party_totals(ref.options)
+    if "party_totals" in options or not isinstance(
+        options.get("without_party_totals", False), bool
+    ):
         raise Held("placement_error")
-    if ref.options.get("without_party_totals") and not doc.get("open_roles"):
-        # Older renderers also cut totals based on unbound frame columns.
-        # Without the axes we cannot prove which rows the option excluded.
+    if any(
+        rules.aliases.get(key, key) in {"provider", "recipient", "place"} for key in doc["entities"]
+    ):
+        # The public spelling is reserved for an axis and would broaden the exact role.
         raise Held("placement_error")
+    if options.get("without_party_totals"):
+        # A legacy cut also acts on implicit open axes of the built frame.
+        known = set(doc.get("open_roles", [])) | {role_key_axis(role) for role in doc["entities"]}
+        if not {"origin", "destination"} <= known:
+            raise Held("placement_error")
     doc["identity_version"] = 2
     if doc.get("open_roles"):
-        doc["party_totals"] = "left_out" if ref.options.get("without_party_totals") else "kept"
+        doc["party_totals"] = "left_out" if options.get("without_party_totals") else "kept"
     families = frozen.families_for(doc["shape"])
     if families:
         try:
@@ -68,7 +83,9 @@ def import_base(
     return canonicalize(doc, rules=rules)
 
 
-def grouped_definition(base_id: str, options: dict) -> dict:
+def grouped_definition(
+    base_id: str, options: dict, *, aliases: Mapping[str, str] | None = None
+) -> dict:
     """Translate a legacy sum when a single aggregate preserves its checks."""
     try:
         group = GroupbyOptions.model_validate(options)
@@ -79,9 +96,12 @@ def grouped_definition(base_id: str, options: dict) -> dict:
         # filter on the aggregate output would check discarded groups too.
         raise Held("placement_error")
     levels = group.levels or {}
+    roles = {column_name(role, aliases or {}): role for role in group.by}
+    if len(roles) != len(group.by):
+        raise Held("placement_error")
     by = [
-        {"role": role, "level": levels[role]} if role in levels else role
-        for role in sorted(group.by)
+        {"role": name, "level": levels[role]} if role in levels else name
+        for name, role in sorted(roles.items())
     ]
     steps = [{"as": "total", "input": "base", "op": "aggregate", "by": by, "operation": "sum"}]
     return {"identity_version": 2, "inputs": {"base": base_id}, "steps": steps}
