@@ -8,12 +8,13 @@ from collections.abc import Sequence
 import pytest
 
 import tests.fixtures.record as record
-from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.reads.provenance_doc import PROVENANCE_NAME_PROPERTIES
 from search.eval.cases import Case, validate_case
 from search.eval.runner import build_request
-from tests.engine._fake_sdmx import FakeSdmxClient, _facet_from_dict, _parse_role_tuple
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient, facet_from_dict, parse_role_tuple
 from tests.fixtures import FakeGraph
 from tests.fixtures.record import (
     _facet_to_dict,
@@ -39,7 +40,7 @@ def test_facet_to_dict_round_trips_through_facet_from_dict():
         facet_id="facet1",
     )
 
-    rebuilt = _facet_from_dict(_facet_to_dict(facet))
+    rebuilt = facet_from_dict(_facet_to_dict(facet))
 
     assert rebuilt == facet
 
@@ -49,7 +50,7 @@ def test_facet_to_dict_round_trips_with_no_optional_fields():
         earliest_date="2020", latest_date="2020", obs_count=1, dates=("2020",), values=(5.0,)
     )
 
-    rebuilt = _facet_from_dict(_facet_to_dict(facet))
+    rebuilt = facet_from_dict(_facet_to_dict(facet))
 
     assert rebuilt == facet
 
@@ -1175,7 +1176,7 @@ def test_role_tuple_key_produces_the_string_parse_role_tuple_inverts():
 
     variable, role_tuple_text = key.split("|", 1)
     assert variable == "v1"
-    assert _parse_role_tuple(role_tuple_text) == tuple(sorted(role_tuple))
+    assert parse_role_tuple(role_tuple_text) == tuple(sorted(role_tuple))
 
 
 def test_role_series_writes_facets_under_role_tuple_key_in_facet_to_dict_shape(monkeypatch):
@@ -1399,9 +1400,9 @@ def test_recorded_role_series_round_trips_through_fake_sdmx_client(monkeypatch):
     observations: dict[str, dict[tuple, list[Facet]]] = {}
     for key, facet_dicts in sdmx._obs.items():
         variable, role_tuple_text = key.split("|", 1)
-        parsed_role_tuple = _parse_role_tuple(role_tuple_text)
+        parsed_role_tuple = parse_role_tuple(role_tuple_text)
         observations.setdefault(variable, {})[parsed_role_tuple] = [
-            _facet_from_dict(d) for d in facet_dicts
+            facet_from_dict(d) for d in facet_dicts
         ]
 
     fake_client = FakeSdmxClient(observations=observations, availability={})
@@ -1646,9 +1647,9 @@ def test_a_case_whose_every_attempt_fails_stops_the_run_before_any_fixture_is_wr
 ):
     """A recording that cannot resolve a case exits non-zero, names the case and its last
     error, and writes no fixture file, so a broken recorder cannot pass for a clean one."""
-    import search.engine.clients.graph_client as graph_client
-    import search.engine.clients.llm as llm
-    import search.engine.clients.sdmx as sdmx
+    import dfo_apis.search.retrieval.clients.graph_client as graph_client
+    import dfo_apis.search.retrieval.clients.sdmx as sdmx
+    import dfo_apis.search.runtime.clients.llm as llm
     import search.engine.core as core
     import search.eval.live_clients as live_clients
 

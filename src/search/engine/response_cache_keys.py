@@ -15,8 +15,6 @@ Entry encoding and storability checks also live here.
 from __future__ import annotations
 
 import hashlib
-import re
-import unicodedata
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict
@@ -25,11 +23,23 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import rfc8785
 from pydantic import BaseModel
 
-from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
-from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
-from search.engine.region.codes import (
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedInput,
+    ResolveOptions,
+    ResubmitIdentityPayload,
+    SourceMention,
+)
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    NoDataPart,
+    Part,
+    ResolveResponse,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     AVAILABILITY_PROBE_FAILED,
     MEMBERS_ABSENT_FROM_GRAPH,
@@ -43,19 +53,17 @@ from search.engine.region.codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
-from search.engine.region.result import RegionResult
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
-    NoDataPart,
-    Operation,
-    ParsedInput,
-    Part,
-    ResolveOptions,
-    ResolveResponse,
-    ResubmitIdentityPayload,
-    SourceMention,
-    Warning,
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    recall_text,
 )
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.normalise import normalise_query
+from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
+from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
+from search.engine.region.result import RegionResult
 
 # Warnings that mark an answer a dependency could not complete: the skills index not yet
 # built (an index that may omit published skills is judged by its state, `is_storable`), a UN
@@ -82,19 +90,8 @@ _UNSTORABLE_WARNING_CODES = frozenset(
     }
 )
 
-_INTERNAL_WHITESPACE = re.compile(r"\s+")
-
 if TYPE_CHECKING:
-    from search.engine.exclusion_read import ExcludedSource, LeftOut
-
-
-def normalise_query(query: str) -> str:
-    """NFKC-normalise, strip, and collapse whitespace while preserving case.
-
-    Layer 1 preserves case because extraction can depend on it. Layer 2 can
-    still share results when case variants produce the same extraction.
-    """
-    return _INTERNAL_WHITESPACE.sub(" ", unicodedata.normalize("NFKC", query).strip())
+    from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
 
 
 def _resolved_options(options: ResolveOptions | None, *, max_candidates: int) -> dict[str, object]:

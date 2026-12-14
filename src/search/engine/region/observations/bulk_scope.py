@@ -1,10 +1,10 @@
 """Fetch one shared facet for a scope-defaulted standard query.
 
-The read plan (`read_plan.PairPlan` with `scope`) names the facet every place serves. One
+The read plan (`plan_kinds.PairPlan` with `scope`) names the facet every place serves. One
 `subject_observations` call reads it, or for UN System Data Commons variables one dated facet
 read through the origin graph client. The read fetches each place's latest point of the
 facet. Under `latest` the read serves one period, the newest across every variable
-(`materialise.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
+(`dfo_data_tools.materialise.vocabulary.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
 contain it, as a mint of the same scope does. A dateless read serves each place's latest point.
 Under a unit request the served points convert as a bulk role read's do (`bulk_conversion`).
 Coverage names the span the served points fall in (`retrieval.coverage`).
@@ -18,24 +18,36 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index
-from dc_graph import GraphCapExceededError
-from dc_sdmx import SdmxCapExceededError, SdmxObservation
-from materialise.place_scope import is_worldwide
-from materialise.window import latest_period
-from origin_catalogue.origins import UN_ID_PREFIX
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import UPSTREAM_READ_ERRORS, GraphInfraError
-from search.engine.region.codes import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_NO_DISPATCHABLE_FACET,
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_SCOPE_PARTIAL,
 )
+from dfo_apis.search.models.spec.observations import (
+    ObservationPoint,
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.render.observations import SeriesRead, assemble_scope_bulk
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
+from dfo_data_tools.materialise.reads.place_scope import is_worldwide
+from dfo_data_tools.materialise.vocabulary.window import latest_period
 from search.engine.region.facets import candidate_facet_refs
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
@@ -47,18 +59,10 @@ from search.engine.region.observations.bulk_conversion import (
     left_out_warning,
 )
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.read_plan import PairPlan
-from search.models import (
-    ObservationPoint,
-    SpecObservations,
-    Warning,
-    omitted_observations,
-)
-from search.observations import SeriesRead, assemble_scope_bulk
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.materialise.results import Materialised
     from search.engine.region.place_context import PlaceContext
-    from search.engine.retrieval.retrieve import Materialised
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +203,7 @@ def _bulk_scope_series(
     serves only when it includes the chosen facet and the probe admitted that facet for its
     `StatVar` at its entity. `total_obs` sums those pairs' probe counts. Under `latest` a place
     whose point is not at the read's latest period across the served pairs
-    (`materialise.window.latest_period`) does not serve either. `conversion` converts the
+    (`dfo_data_tools.materialise.vocabulary.window.latest_period`) does not serve either. `conversion` converts the
     served points to its unit (`bulk_conversion.convert_pairs`); a `StatVar` it leaves out, and
     a place whose point it leaves out for a missing deflator or currency, is named in an
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` warning, or in an omission with that reason
@@ -210,8 +214,8 @@ def _bulk_scope_series(
 
     `member_constraints` supplies row labels, falling back to the resolved `StatVar` label,
     and `stated_units` the unit each member's rows with none are in, by bare dcid
-    (`search.observations.assemble_scope_bulk`).
-    Rows sort by `search.observations.series_rank`: latest year, then latest value, both
+    (`dfo_apis.search.render.observations.assemble_scope_bulk`).
+    Rows sort by `dfo_apis.search.render.observations.series_rank`: latest year, then latest value, both
     descending, then `(stat_var, entity)`, within groups of one unit.
     """
     groups = [s for s in plan.served if s.group]

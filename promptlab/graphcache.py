@@ -26,22 +26,23 @@ from typing import Any, Protocol
 
 from pydantic import TypeAdapter
 
-from dc_graph import ArcTarget, FacetDefaultPolicy, parse_arc_targets
-from graph_generation import GenerationStamp
-from origin_catalogue import current_catalogue
-from origin_catalogue.graph import UnAvailabilityClient
-from search.engine.clients.graph import (
+from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
     DetectLegs,
     EngineGraphClient,
-    Facet,
     SubjectsCoverage,
     SubjectsPage,
-    _force_full_facets,
     admit_legs,
+    force_full_facets_var,
 )
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arc_targets
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 _DETECTED_SVS_ADAPTER: TypeAdapter[list[DetectedSV]] = TypeAdapter(list[DetectedSV])
 
@@ -600,7 +601,7 @@ class GraphCache:
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
-        resolved = needs_dates or _force_full_facets.get()
+        resolved = needs_dates or force_full_facets_var.get()
         key = _key("obs", stat_var, entity, resolved)
         hit, raw = self._store.get(key)
         if hit:
@@ -623,7 +624,7 @@ class GraphCache:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        resolved = needs_dates or _force_full_facets.get()
+        resolved = needs_dates or force_full_facets_var.get()
         if not stat_vars or not entities:
             return {}
         result: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
@@ -666,7 +667,7 @@ class GraphCache:
     ) -> list[list[str]]:
         """The inner client's request groups for the read, cached so a replay of an
         early-stopping read stops where its capture did."""
-        resolved = needs_dates or _force_full_facets.get()
+        resolved = needs_dates or force_full_facets_var.get()
         return self._lookup(
             "observation_read_groups",
             (stat_vars, entities, resolved),

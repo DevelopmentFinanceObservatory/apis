@@ -1,0 +1,98 @@
+"""Private offline snapshot tests for the identity pilot."""
+
+import json
+
+import pytest
+from dfo_spec_kit import identity
+
+from scripts.identity_pilot import Family, Reference, Snapshot, Taxonomy, canonical, pilot, rehearse
+
+
+def reference(key: str, **fields) -> Reference:
+    doc = {
+        "identity_version": "spec1",
+        "shape": {"kind": "statvar_schema", "measured_property": "amount"},
+        "slots": [],
+        "entities": {},
+        "requested_window": {"kind": "all"},
+        **fields,
+    }
+    return Reference(key=key, definition=doc, spec_id=identity.spec_id_from_value(doc))
+
+
+def snapshot(*refs: Reference) -> Snapshot:
+    family = Family(
+        id="flow", five_tuple="|amount|||", properties=frozenset({"sector"}), datasets=frozenset()
+    )
+    return Snapshot(
+        release="test",
+        aliases={"laterAmount": "amount"},
+        taxonomy=Taxonomy(families=[family]),
+        references=list(refs),
+    )
+
+
+def test_omission_is_absent_only_at_import():
+    bare = reference("bare")
+    unbound = reference("open", slots=[{"property": "sector", "binding": {"state": "unbound"}}])
+    data = snapshot(bare, unbound)
+    excluded = json.loads(rehearse(bare, data))
+    assert excluded["slots"] == [{"property": "sector", "binding": {"state": "absent"}}]
+    assert excluded["family"] == "flow"
+    assert canonical(dict(excluded, slots=[]), data.taxonomy, data.aliases) == rehearse(
+        unbound, data
+    )
+    assert pilot(data)["collisions"] == []
+
+
+def test_totals_change_only_open_party_roles():
+    ref = reference("original", open_roles=["origin"])
+    cut = ref.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})
+    closed = reference("closed")
+    data = snapshot(ref, cut, closed)
+    assert json.loads(rehearse(ref, data))["party_totals"] == "kept"
+    assert json.loads(rehearse(cut, data))["party_totals"] == "left_out"
+    closed_bytes = rehearse(closed, data)
+    assert (
+        canonical(dict(json.loads(closed_bytes), party_totals="kept"), data.taxonomy, data.aliases)
+        == closed_bytes
+    )
+    assert len({v["candidate"] for v in pilot(data)["references"].values()}) == 3
+
+
+@pytest.mark.parametrize(
+    ("graph_walk", "hashes", "support"),
+    [
+        (True, [None, None], None),
+        (True, ["a" * 64, "a" * 64], "rows_equal"),
+        (False, [None, None], "bytes_equal"),
+        (False, ["a" * 64, "b" * 64], None),
+    ],
+)
+def test_merges_need_evidence_for_both_old_ids(graph_walk, hashes, support):
+    old = reference("one")
+    renamed = reference("two", shape={"kind": "statvar_schema", "measured_property": "laterAmount"})
+    for ref, digest in zip([old, renamed], hashes, strict=True):
+        ref.graph_walk = graph_walk
+        ref.rows_sha256 = digest
+    report = pilot(snapshot(old, renamed))
+    assert report["collisions"] == [sorted([old.spec_id, renamed.spec_id])]
+    for result in report["references"].values():
+        if support:
+            assert result["status"] == "publishable"
+            assert result["support"] == support
+        else:
+            assert result == {"status": "held", "reason": "merge_unverified"}
+
+
+def test_quarantine_keeps_every_reference_and_omits_candidate_ids():
+    pinned = reference("pinned", shape={"kind": "stat_var", "id": "Count_Person"})
+    unknown = reference("unknown", shape={"kind": "statvar_schema", "population_type": "Person"})
+    grouped = reference("grouped")
+    grouped.options = {"groupby": {"sector": 1}}
+    report = pilot(snapshot(pinned, unknown, grouped, reference("good")))
+    assert report["held_share"] == 0.75
+    assert report["held"] == {"placement_error": 1, "no_family": 1, "pinned_variable": 1}
+    assert [key for key, result in report["references"].items() if "candidate" in result] == [
+        "good"
+    ]

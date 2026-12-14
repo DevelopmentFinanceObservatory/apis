@@ -11,15 +11,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from code_index.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
-from code_index.shared import get_index, get_measure_index
-from code_index.types import BroadReading, MeasureAxis
-from search.engine.bind import (
-    SlotBindingDraft,
+from dfo_apis.search.binding.bind import (
     claim_needs_walk,
     validate_requested_all_bindings,
 )
-from search.engine.bind_repair import (
+from dfo_apis.search.binding.bind_repair import (
     FiredDefault,
     apply_broad_readings,
     apply_declared_defaults,
@@ -28,28 +24,93 @@ from search.engine.bind_repair import (
     defaulted_slot_notes,
     defaulted_slots_named,
 )
-from search.engine.binders import StatedWordsRequest
-from search.engine.binders.house_policy import slot_values
-from search.engine.clients.llm import sum_usage
-from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.departures import whole_total_ended_fact
-from search.engine.errors import LLMInfraError
-from search.engine.exclusion_read import LeftOut
-from search.engine.extract import slot_default_answers
-from search.engine.qualifier_match import (
-    QualifierMatch,
-    QualifierReadings,
-    QualifierTie,
-    _normalize,
+from dfo_apis.search.binding.binders.base import StatedWordsRequest
+from dfo_apis.search.binding.binders.house_policy import slot_values
+from dfo_apis.search.families.series.member_facts import MemberFacts, asserted_constraint_properties
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    identity_member_facts,
+    read_held_families,
+    shape_for_part,
 )
-from search.engine.region.admissibility import draft_evidence
-from search.engine.region.codes import (
+from dfo_apis.search.families.values.measure_election import (
+    PartNotServed,
+    RoleKeys,
+    collapse_bindings,
+    elect_measure_family,
+    named_scope,
+    part_source,
+    shape_part_datasets,
+    shape_query,
+    without_values,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    shape_datasets,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    bind_member_values,
+    bind_shared_values,
+    canonical_pin_bindings,
+    shape_invariants,
+    sole_shared_value,
+)
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
     RETRIEVAL_SCORE_WEAK,
     SLOT_DEFAULT_NOT_APPLIED,
     SLOT_DEFAULTED,
 )
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    normalize,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierReadings,
+    QualifierTie,
+)
+from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+from dfo_apis.search.reading.model_reads.extracted import slot_default_answers
+from dfo_apis.search.reading.words.written_phrase import written_phrase
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.standard_members import (
+    BreakdownDecision,
+    Narrow,
+    bind_named_member_values,
+    bind_partition_values,
+    breakdown_decision,
+    family_totals,
+    holds_broader_reading,
+)
+from dfo_apis.search.retrieval.units.departures import whole_total_ended_fact
+from dfo_apis.search.runtime.clients.llm_clients import sum_usage
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.search.scope.axes.basis import (
+    BASIS_RULE,
+    HEADLINE_OPTION,
+    SERVED_DIFFERS_RULE,
+    BasisElection,
+    elect_part_basis,
+    measure_of,
+    oda_flows,
+    sector_systems,
+)
+from dfo_apis.search.scope.axes.sector import SECTOR_PROPERTIES, read_sector
+from dfo_apis.search.scope.state import AxisRecord, ScopeState
+from dfo_apis.search.scope.vocabulary import measure_basis_option_id
+from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
+from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
+from search.engine.region.admissibility import draft_evidence
 from search.engine.region.coverage_series import holds_series, requested_window, series_reach
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
 from search.engine.region.phase_rank_bind import (
@@ -111,55 +172,6 @@ from search.engine.region.state import (
 )
 from search.engine.region.value_labels import held_value_labels
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    PartNotServed,
-    RoleKeys,
-    _collapse_bindings,
-    bind_member_values,
-    bind_shared_values,
-    canonical_pin_bindings,
-    elect_measure_family,
-    identity_member_facts,
-    named_scope,
-    part_source,
-    read_held_families,
-    shape_datasets,
-    shape_for_part,
-    shape_invariants,
-    shape_part_datasets,
-    shape_query,
-    sole_shared_value,
-    without_values,
-)
-from search.engine.retrieval.member_facts import MemberFacts, asserted_constraint_properties
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import (
-    BreakdownDecision,
-    Narrow,
-    bind_named_member_values,
-    bind_partition_values,
-    breakdown_decision,
-    family_totals,
-    holds_broader_reading,
-)
-from search.engine.shape import ShapeDraft
-from search.engine.written_phrase import written_phrase
-from search.heading.departure_fact import DepartureFact
-from search.models import GraphRef, ResolvedQualifier, Warning
-from search.scope.basis import (
-    BASIS_RULE,
-    HEADLINE_OPTION,
-    SERVED_DIFFERS_RULE,
-    BasisElection,
-    elect_part_basis,
-    measure_of,
-    oda_flows,
-    sector_systems,
-)
-from search.scope.sector import SECTOR_PROPERTIES, read_sector
-from search.scope.state import AxisRecord, ScopeState
-from search.scope.vocabulary import measure_basis_option_id
 
 logger = logging.getLogger(__name__)
 
@@ -605,7 +617,7 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
     satisfied_phrases: set[str] = set()
     held = without_sampled_claims(state.bind_result.bindings)
     for match in state.measure_query_matches:
-        phrase = _normalize(match.matched_text)
+        phrase = normalize(match.matched_text)
         if answer_reads_measure(shape_draft, match, held):
             satisfied_phrases.add(phrase)
         else:
@@ -614,9 +626,9 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
         if kept is r.measure or (
             kept is None and bound_value_reads_measure(shape_draft, r.measure, held)
         ):
-            satisfied_phrases.add(_normalize(r.matched_text))
+            satisfied_phrases.add(normalize(r.matched_text))
         elif kept is None:
-            unsatisfied.setdefault(_normalize(r.matched_text), r.measure)
+            unsatisfied.setdefault(normalize(r.matched_text), r.measure)
     state.satisfied_measure_phrases = frozenset(satisfied_phrases)
     owned = state.variable_matched_qualifier_phrases
     for phrase in sorted(unsatisfied):
@@ -744,7 +756,7 @@ def _settle_reply(
             and binding.kind == "value"
             and row.code_dcid in binding.value_dcids
         ]
-        phrase = _normalize(tie.matched_text)
+        phrase = normalize(tie.matched_text)
         if len(bound_rows) == 1:
             elected_tie_phrases.add(phrase)
         else:
@@ -1117,7 +1129,7 @@ def _validate_sole_option_bindings(
     complete = not claim_needs_walk(shape_draft)
     constraints = [member.read_constraints() for member in population.values()]
     # Other claims are under validation themselves, so only the rest state values.
-    stated = _collapse_bindings([b for b in bindings if b.evidence != "sole_option"])
+    stated = collapse_bindings([b for b in bindings if b.evidence != "sole_option"])
     validated: list[SlotBindingDraft] = []
     for binding in bindings:
         prop = binding.property_dcid
@@ -1171,7 +1183,7 @@ def _unbind_implied_values(
             or binding.value_dcids != [implied.get(prop)]
         ):
             continue
-        totals = family_totals(population, _collapse_bindings(settled[:i] + settled[i + 1 :]))
+        totals = family_totals(population, collapse_bindings(settled[:i] + settled[i + 1 :]))
         asserted = [asserted_constraint_properties(population[sv]) for sv in totals]
         if totals and all(props is not None and prop not in props for props in asserted):
             settled[i] = binding.model_copy(
@@ -1211,7 +1223,7 @@ def _keep_the_noun_pinned_property(
         ):
             properties_by_value.setdefault(b.value_dcids[0], []).append(b.property_dcid)
     population, _ = identity_member_facts(shape_draft)
-    stated = _collapse_bindings(bindings)
+    stated = collapse_bindings(bindings)
     released: set[str] = set()
     for value, drafted in properties_by_value.items():
         props = set(drafted)
@@ -1341,13 +1353,13 @@ def _name_served_dataset(
 ) -> ShapeDraft:
     """`shape`, the elected shape, naming the dataset the part is served from under
     `bindings`, where it names none and its unnamed identity would resolve to another
-    dataset at the mint (`bound_values.part_source`): a part excluding the table that would
+    dataset at the mint (`measure_election.part_source`): a part excluding the table that would
     serve, or a shape whose slot keys select a different family. `role_keys` gives
     the query's role keys, read where several tables could serve. Otherwise `shape` as
     candidacy stamped it, and the part mints the plain question's identity. An alternate is
     named the same way under its bindings when it is settled (`settle_shape`).
 
-    Raises `bound_values.PartNotServed` when no table the part may answer the shape from,
+    Raises `measure_election.PartNotServed` when no table the part may answer the shape from,
     the one it names included, has a row matching `bindings` together.
     """
     source = part_source(shape, bindings, role_keys, scope=state.scope)
@@ -1373,7 +1385,7 @@ def _served(
 ) -> tuple[ShapeDraft, list[SlotBindingDraft]]:
     """The elected shape naming the dataset the part is served from under `bindings`
     (`_name_served_dataset`), with `bindings` in that dataset's canonical form where the
-    shape named none before (`canonical_pin_bindings`). Raises `bound_values.PartNotServed`
+    shape named none before (`canonical_pin_bindings`). Raises `measure_election.PartNotServed`
     as `_name_served_dataset` does."""
     served = _name_served_dataset(state, shape, bindings, lambda: role_keys)
     if shape.named_dataset is None and served.named_dataset is not None:
@@ -1385,7 +1397,7 @@ def _narrow_to_breakdown(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> tuple[BreakdownDecision, ShapeDraft]:
     """Decide which what and how slots the identity of the elected `shape` includes under
-    its settled `bindings` and the query's `role_keys` (`standard.breakdown_decision`), and
+    its settled `bindings` and the query's `role_keys` (`standard_members.breakdown_decision`), and
     return the decision with the shape it leaves.
 
     A `Narrow` decision leaves every other what or how slot out of the shape's slot keys
@@ -1638,7 +1650,7 @@ def _settle_repair(
     (`assign_places`), and the steps that read their role keys settle the bindings under
     them (`_settle_query_places`): the measure election, the shape's slot defaults, the
     named-member and partition binds, the canonical pins, the slots the identity includes
-    (`standard.breakdown_decision`), and the dataset the part is served from, where a part
+    (`standard_members.breakdown_decision`), and the dataset the part is served from, where a part
     no table serves refuses ``qualifier_not_bound``.
 
     Every rule up to the slots the identity includes reads each claim a recall sample alone
@@ -1780,7 +1792,7 @@ def _default_disclosures(
             warnings=named_warnings[prop] + note_warnings[prop],
             fired_on_word=triggers[prop] == "when_named",
             phrases=frozenset(
-                _normalize(phrase)
+                normalize(phrase)
                 for phrase in state.dropped_qualifier_phrases
                 if any(
                     slot_default_answers(phrase, plain_name=plain_name, variable=state.variable)
@@ -1886,7 +1898,7 @@ async def judge_coverage(state: ResolveState) -> None:
         state.requirements = with_requirement(
             state.requirements,
             unjudged_requirement(
-                _normalize(record.text),
+                normalize(record.text),
                 asked=record.text,
                 property_dcid=systems.pop() if len(systems) == 1 else None,
                 origin="bind",
@@ -2069,7 +2081,7 @@ class _SettledBindings:
     shape: ShapeDraft
     # Whether a table of the part has a row for `bindings` together.
     served: bool
-    # The measure election (`bound_values.elect_measure_family`): the properties it forced,
+    # The measure election (`measure_election.elect_measure_family`): the properties it forced,
     # the open axes the elected measure's members do not declare, and the partition.
     measure_forced: frozenset[str]
     measure_dropped_axes: tuple[str, ...]

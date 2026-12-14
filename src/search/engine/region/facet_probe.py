@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from search.models import IdentityFacetBinding
+from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.elected_dataset import ElectedDatasets
-    from search.engine.retrieval.read_plan import PlanYears
+    from dfo_apis.search.retrieval.plans.elected_dataset import ElectedDatasets
+    from dfo_apis.search.retrieval.plans.plan_series import PlanYears
 
 
 @dataclass(frozen=True)

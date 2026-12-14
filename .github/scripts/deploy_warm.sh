@@ -8,7 +8,7 @@
 # those builds until the first readers arrive and pay for them. The probes:
 #
 #   /api/skills                        the skills index's first build
-#                                      (`skills_api.deps.built_index`, up to
+#                                      (`dfo_apis.skills.deps.built_index`, up to
 #                                      30 s, then 503)
 #   /api/graph/schema                  the schema document (up to 10 s, then
 #                                      503 `schema_building`)

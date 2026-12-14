@@ -253,7 +253,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.13.13"
           enable-cache: true
@@ -270,7 +270,7 @@ jobs:
       # The graph service admits only callers holding roles/run.invoker. This
       # step writes the workload identity credentials that both apps read as
       # Application Default Credentials. For each *.run.app host,
-      # dfo_platform.cloud_run_auth mints an ID token as the eval reader, which
+      # dfo_data_tools.platform.cloud_run_auth mints an ID token as the eval reader, which
       # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
       # refreshes it before it expires.
       - name: Authenticate to Google Cloud as the eval reader
@@ -287,7 +287,7 @@ jobs:
         id: keys
         run: |
           set -euo pipefail
-          entity_resolution=packages/dfo-data-tools/src/entity_resolution
+          entity_resolution=packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution
           for side in head base; do
             rev=HEAD
             if [ "$side" = base ]; then rev=HEAD^1; fi
@@ -361,7 +361,7 @@ jobs:
             echo infra > "$out/reason"
             exit 0
           elif [ "$rc" -eq 4 ]; then
-            echo "::error::The head tree could not rebuild the release's DFO layer (graph_release/rebuild.py); see the log above."
+            echo "::error::The head tree could not rebuild the release's DFO layer (dfo_data_tools/release/jobs/rebuild.py); see the log above."
             echo head_crash > "$out/reason"
             exit 1
           elif [ "$rc" -ne 0 ]; then
@@ -388,7 +388,7 @@ jobs:
               DATASET_STORE_MIGRATOR_DB_USER=dataset_store_migrator \
               DATASET_STORE_MIGRATOR_DB_PASSWORD=ci-throwaway \
               DATASET_STORE_WORKER_DB_USER=worker-placeholder@ci.dev \
-              uv run python -m dataset_store.migrate up
+              uv run python -m dfo_apis.stores.database.migrate up
           }
           # Head's migrations are the PR's, so their failure fails the run. A
           # base that does not migrate is infrastructure.
@@ -525,7 +525,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.13.13"
           enable-cache: true
@@ -545,7 +545,7 @@ jobs:
 
       - name: Write the comment
         env:
-          # search.engine.config builds its settings on import and requires a graph
+          # dfo_apis.search.runtime.config builds its settings on import and requires a graph
           # root. The renderer reads no graph, so a placeholder that resolves
           # nowhere is enough.
           SEARCH_GRAPH_BASE: https://eval-report.invalid

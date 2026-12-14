@@ -7,11 +7,22 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    ResolveResponse,
+)
+from dfo_apis.search.models.parts.refusing_departures import (
+    REFUSING_DEPARTURES,
+)
+from dfo_apis.search.models.terms.vocab import (
+    DepartureCode,
+    ObservationsOmissionReason,
+)
+from dfo_apis.search.runtime.errors import EngineInputError
 from search.catalogue.check import (
     DATA_DESCRIBING_DEPARTURES,
     EMPTY_PREVIEW_REASONS,
     INFRA_FAILURES,
-    REFUSING_DEPARTURES,
     ROLE_KEYS,
     FailedRun,
     RunFailure,
@@ -20,13 +31,6 @@ from search.catalogue.check import (
     judge,
 )
 from search.catalogue.examples import Example
-from search.engine.errors import EngineInputError
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
-    DepartureCode,
-    ObservationsOmissionReason,
-    ResolveResponse,
-)
 from tests.conftest import base_response
 from tests.search_catalogue.support import (
     Elected,
