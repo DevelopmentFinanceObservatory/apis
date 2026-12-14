@@ -34,9 +34,6 @@ logger = logging.getLogger(__name__)
 # Cloud Logging alert policies use this stable marker.
 IDENTITY_COLLISION_QUARANTINED_MARKER = "identity_collision_quarantined"
 
-# Identity version accepted by the spec-id projection.
-_SPEC_IDENTITY_VERSION = "spec1"
-
 
 @dataclass(frozen=True)
 class RegisteredDefinition:
@@ -101,6 +98,7 @@ def _register_in(
 ) -> _Registration:
     """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
     and store its definition when the bytes match and the id is not quarantined."""
+    document = recomputed.identity
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
         "(spec_id, identity_version, identity_bytes, identity_digest, trace_id) "
@@ -108,7 +106,7 @@ def _register_in(
         "ON CONFLICT (spec_id) DO NOTHING RETURNING spec_id",
         (
             recomputed.spec_id,
-            _SPEC_IDENTITY_VERSION,
+            str(document["identity_version"]),
             recomputed.identity_bytes,
             recomputed.identity_digest,
             trace_id,
@@ -149,7 +147,7 @@ def _register_in(
                     {
                         "schema_version": schema_version,
                         "spec_id": recomputed.spec_id,
-                        "identity": recomputed.identity,
+                        "identity": document,
                     },
                 ),
             )
@@ -267,10 +265,12 @@ class LiveSpecRegistry:
         self._refuse_unregistered(served, registration, trace_id=trace_id)
         if stored is not None:
             return stored
+        document = served.identity
         return StoredDefinition(
             spec_id=served.spec_id,
             schema_version=schema_version,
-            identity=served.identity,
+            identity=document,
+            identity_version=str(document["identity_version"]),
             identity_bytes=served.identity_bytes,
             identity_digest=served.identity_digest,
         )
