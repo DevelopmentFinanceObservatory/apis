@@ -354,10 +354,11 @@ class MemoRequest:
         day = self.today if self.dated or self.read_day else None
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
         token = memo_deadline.set(deadline)
-        accessing_store = False
+        pending_store_calls = 0
         try:
 
             async def write(reading: str | None, payload: bytes) -> None:
+                nonlocal pending_store_calls
                 if not self._current():
                     return
                 # UN has no serving revision. Match its daily freshness boundary
@@ -370,9 +371,15 @@ class MemoRequest:
                     as_of=as_of,
                     key=self._key(reading, as_of, self.versions),
                 )
+                key = self._key(reading, as_of, {})
+                data = header.model_dump_json().encode() + b"\n" + payload
+                if monotonic() >= deadline:
+                    raise TimeoutError
+                # Only failed or interrupted store calls justify shared backoff.
+                pending_store_calls += 1
                 await self.memo.store.put(
-                    self._key(reading, as_of, {}),
-                    header.model_dump_json().encode() + b"\n" + payload,
+                    key,
+                    data,
                     question=self.query,
                     datasets=datasets,
                     versions_hash=header.key,
@@ -380,6 +387,7 @@ class MemoRequest:
                     versions=self.versions,
                     kind="answer" if reading is None else "extraction",
                 )
+                pending_store_calls -= 1
 
             remaining = deadline - monotonic()
             if remaining <= 0:
@@ -389,10 +397,12 @@ class MemoRequest:
                 # its answer. A slow call must preserve any newer observation.
                 changed = {m: v for m, v in self._observed.items() if self._shared.get(m) != v}
                 if changed:
-                    accessing_store = True
+                    if monotonic() >= deadline:
+                        raise TimeoutError
+                    pending_store_calls += 1
                     if not await self.memo.store.observe(changed, expected=self._shared):
                         return
-                    accessing_store = False
+                    pending_store_calls -= 1
                 for model, version in changed.items():
                     if self.memo.pending_versions.get(model) == (self._shared.get(model), version):
                         self.memo.pending_versions.pop(model)
@@ -407,14 +417,13 @@ class MemoRequest:
                     raise TimeoutError
                 if self.failed or self.versions != self.known_versions():
                     return
-                accessing_store = True
                 if answer is not None:
                     tasks.create_task(write(None, answer))
                 for key, payload in self.pending.items():
                     tasks.create_task(write(key, payload))
         except Exception:
             self.memo.failures += 1
-            if accessing_store and not self.memo.offline:
+            if pending_store_calls and not self.memo.offline:
                 self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")

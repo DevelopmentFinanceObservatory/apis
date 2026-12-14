@@ -129,3 +129,29 @@ def test_local_publication_timeout_does_not_disable_healthy_memo(monkeypatch):
         assert not reader.unavailable
 
     asyncio.run(run())
+
+
+def test_expiry_while_encoding_header_never_starts_storage_or_backoff(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 0.0
+    key = MemoRequest._key
+
+    def slow_key(self, *args):
+        nonlocal now
+        now = 2.0
+        return key(self, *args)
+
+    async def run():
+        store = ReplayStore()
+        store.begin()
+        memo = Memo(store, timeout=1.0)
+        writer = MemoRequest(memo, {}, "question", "2026-01-01")
+        monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+        monkeypatch.setattr(MemoRequest, "_key", slow_key)
+        await writer.publish(b"{}")
+        assert not store.stored()
+        assert memo.failures == 1
+        assert memo.outage() is None
+
+    asyncio.run(run())
