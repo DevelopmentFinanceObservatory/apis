@@ -107,3 +107,29 @@ def test_a_series_span_ends_before_the_partial_year_a_read_holds_back(
         )
 
     assert found == span
+
+
+@pytest.mark.parametrize("place", [KEN, "unknown"])
+@pytest.mark.parametrize("years", [(None, None), (2025, 2025), (2026, 2028)])
+@pytest.mark.parametrize("include", [frozenset(), frozenset({"partial", "projected"})])
+def test_availability_matches_full_series_read(place, years, include):
+    index = election_index(
+        donor_rows(WINDOW_SV, {2023: 2, 2025: 1}),
+        {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
+    )
+    crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
+    with bound_catalogue(documenting(crs)):
+        full = index.series_years(
+            variables=[WINDOW_SV],
+            bound={"recipient": frozenset({place})},
+            first_year=years[0],
+            last_year=years[1],
+            include=include,
+        )
+        assert index.has_series(
+            variables=[WINDOW_SV],
+            bound={"recipient": frozenset({place})},
+            first_year=years[0],
+            last_year=years[1],
+            include=include,
+        ) is (full is not None)

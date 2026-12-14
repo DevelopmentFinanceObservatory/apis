@@ -86,6 +86,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     WindowAskedKind,
@@ -937,7 +938,7 @@ def _measure_values(identity: BaseIdentity) -> list[tuple[str, str]]:
         return []
     slots = {
         slot.property: slot.binding.ref
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         if isinstance(slot.binding, IdentityBindingValue)
     }
     values: list[tuple[str, str]] = []
