@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
+    legacy_read_identity,
 )
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.composite import table_document
@@ -269,7 +270,7 @@ def sector_concept(base: BaseIdentity, index: CodeIndex) -> str | None:
 def _sector_binding(base: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
     """The sector property `base` binds and the codes it binds there, None when it binds
     none."""
-    for slot in base.slots:
+    for slot in legacy_read_identity(base).slots:
         if slot.property not in SECTOR_PROPERTIES:
             continue
         if isinstance(slot.binding, IdentityBindingValue):

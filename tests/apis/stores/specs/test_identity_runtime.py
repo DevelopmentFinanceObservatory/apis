@@ -91,6 +91,28 @@ def _check_services():
             served = json.loads(wire)
             assert mint_spec_id(rfc8785.dumps(served["identity"])) == served["spec_id"]
             assert SpecDefinition.model_validate_json(wire) == response
+            from jsonschema import Draft202012Validator
+
+            from dfo_apis.search.models.doors.schema import schema_payload
+            from dfo_apis.search.models.spec.scope import CompiledScope, Component
+
+            scope = CompiledScope(
+                spec_id=response.spec_id,
+                identity=model,
+                components=[Component(role="whole", identity=model)],
+            )
+            compiled = scope.model_dump(mode="json", exclude_none=True)
+            assert compiled["identity"] == compiled["components"][0]["identity"] == public
+            assert CompiledScope.model_validate(compiled) == scope
+            payload = schema_payload()
+            for side in ("request", "response"):
+                defs = payload[side]["$defs"]
+                Draft202012Validator({"$defs": defs, "$ref": "#/$defs/BaseIdentity"}).validate(
+                    public
+                )
+            assert (
+                "$ref" in payload["response"]["$defs"]["SpecDefinition"]["properties"]["identity"]
+            )
             validate_edited_identity(model)
             assert identity_spec_id(model) == vector["id"]
             assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
@@ -279,8 +301,20 @@ def _check_measure_reads(query, rules):
     assert [s.property for s in fixed.slots] == ["sector"]
     assert legacy_read_identity(fixed).model_dump()["slots"] == [net]
     binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
+    from types import SimpleNamespace
+
+    from dfo_apis.search.scope.axes import basis
+
+    with patch.object(basis, "table_document", return_value=None) as preview:
+        option = basis._availability(
+            fixed, binding, [binding], dataset="testFlow", facts=SimpleNamespace(index=None)
+        )
+        assert option.status == "unavailable"
+        assert preview.call_args.args[0].identity_version == "spec1"
     family = rules.baseline.families[0]
-    later = family.model_copy(update={"id": "later-family"})
+    later = family.model_copy(
+        update={"id": "later-family", "datasets": family.datasets | {"provenance/newFlow"}}
+    )
     other = family.model_copy(
         update={
             "id": "other-family",
@@ -306,6 +340,12 @@ def _check_measure_reads(query, rules):
     ):
         assert runtime.import_search_query(query) == fresh.model_dump(exclude_none=True)
         assert runtime.search_projection(query)["family"] == family.id
+        assert runtime.import_search_query(pinned)["family"] == family.id
+        new_pin = dict(
+            query, facets={"provenance": {"state": "value", "ref": "provenance/newFlow"}}
+        )
+        assert runtime.import_search_query(new_pin)["family"] == later.id
+        assert runtime.search_projection(new_pin)["family"] == later.id
         removed = _edit_shape(fixed, binding, [])
         expected = dict(pinned, shape=dict(query["shape"], population_type="FinancialObligation"))
         assert removed.model_dump(exclude_none=True) == runtime.import_search_query(expected)

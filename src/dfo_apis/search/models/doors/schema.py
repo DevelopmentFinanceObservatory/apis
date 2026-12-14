@@ -5,6 +5,7 @@ from __future__ import annotations
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.specs.runtime import mint_version, public_identity_schema
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 
 
@@ -28,12 +29,23 @@ def _with_declared_datasets(request_schema: dict) -> dict:
     return request_schema
 
 
+def _wire_schema(schema: dict) -> dict:
+    if mint_version() == 2:
+        definitions = schema["$defs"]
+        legacy = definitions["BaseIdentity"]
+        legacy["properties"]["identity_version"] = {"const": "spec1", "default": "spec1"}
+        for field in ("family", "party_totals"):
+            legacy["properties"].pop(field, None)
+        definitions["BaseIdentity"] = {"oneOf": [legacy, public_identity_schema()]}
+    return schema
+
+
 def schema_payload() -> dict:
     """The versioned, unauthenticated contract schema. Capabilities are linked by relative
     path."""
     return {
         "schema_version": SCHEMA_VERSION,
-        "request": _with_declared_datasets(ResolveRequest.model_json_schema()),
-        "response": RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization"),
+        "request": _wire_schema(_with_declared_datasets(ResolveRequest.model_json_schema())),
+        "response": _wire_schema(RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")),
         "capabilities": "/api/search/capabilities",
     }
