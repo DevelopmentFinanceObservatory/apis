@@ -426,6 +426,7 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "0064_file_read.sql",
         "0065_operation_resume_state.sql",
         "1000_memo.sql",
+        "1002_v2_versions.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
@@ -453,6 +454,7 @@ def test_apply_pending_applies_every_real_migration_in_order():
         for sql in statements
     )
     assert any("CREATE TABLE datasets.subject_head" in sql for sql in statements)
+    assert any("CREATE TABLE IF NOT EXISTS datasets.v2_version" in sql for sql in statements)
     assert any(
         "ALTER TABLE datasets.artifact_location DROP CONSTRAINT artifact_location_check" in sql
         for sql in statements

@@ -1,0 +1,280 @@
+"""The v2 version tables (`1002_v2_versions.sql`) and their store functions, against a
+migrated Postgres clone."""
+
+import os
+import threading
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import pg8000.exceptions
+import pytest
+
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_T0 = datetime(2026, 12, 1, tzinfo=UTC)
+_DATASET = "spec_" + "d" * 32
+_OTHER = "spec_" + "e" * 32
+
+
+def _cv(n: int) -> str:
+    return f"cv_{n:032x}"
+
+
+def _pool(size: int = 1) -> ConnectionPool:
+    """Connections that act as the runtime role when one is named, as the service does."""
+    return ConnectionPool(
+        connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=size
+    )
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = _pool()
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _dataset(tx: Transaction, dataset_id: str = _DATASET) -> None:
+    tx.execute(
+        "INSERT INTO datasets.spec_registry "
+        "(spec_id, identity_version, identity_bytes, identity_digest) VALUES (%s, 'spec2', %s, '')",
+        (dataset_id, b"{}"),
+    )
+    assert v2.insert_dataset(tx, dataset_id=dataset_id, identity_version="spec2")
+
+
+def _version(n: int, *, read_at: datetime, dataset_id: str = _DATASET, **fields) -> v2.Version:
+    return v2.Version(
+        version_id=_cv(n),
+        dataset_id=dataset_id,
+        built_at=read_at + timedelta(minutes=1),
+        read_at=read_at,
+        release="rel-20261201-001",
+        facts={"rows_sha256": "5e0d", "coverage": {"rows": 34}},
+        files={"csv": v2.RecordedFile(object_name=f"working/{n}.csv", bytes=1840, sha256="ab")},
+        **{"expires_at": read_at + timedelta(days=30), **fields},
+    )
+
+
+def test_versions_round_trip_once_and_list_newest_first(store):
+    derived = _version(
+        3,
+        read_at=_T0 + timedelta(hours=3),
+        window_end={"period": "2023", "origin": "latest"},
+        resolved_periods={"period": "2022", "rule": "half1", "left_out": []},
+        inputs={"u5": _cv(1)},
+        cited_at=_T0,
+        expires_at=None,
+    )
+    with store.transaction() as tx:
+        _dataset(tx)
+        assert not v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="other")
+        for n in (1, 2):
+            assert v2.insert_version(tx, _version(n, read_at=_T0 + timedelta(hours=n)))
+        assert v2.insert_version(tx, derived)
+        assert not v2.insert_version(tx, _version(3, read_at=_T0))
+        dataset = v2.get_dataset(tx, _DATASET)
+        first = v2.list_versions(tx, _DATASET, limit=2)
+        rest = v2.list_versions(
+            tx, _DATASET, limit=2, after=v2.VersionCursor(first[-1].built_at, first[-1].version_id)
+        )
+        stored = v2.get_version(tx, _cv(3))
+        missing = v2.get_version(tx, _cv(9))
+
+    assert dataset is not None
+    assert (dataset.identity_version, dataset.latest_version) == ("spec2", None)
+    assert stored == derived
+    assert missing is None
+    assert [v.version_id for v in first + rest] == [_cv(3), _cv(2), _cv(1)]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param({"version_id": "cv_short"}, id="id-shape"),
+        pytest.param({"cited_at": _T0}, id="cited-with-expiry"),
+        pytest.param({"dataset_id": _OTHER}, id="unknown-dataset"),
+    ],
+)
+def test_a_version_row_refuses_what_the_schema_rules_out(store, bad):
+    version = _version(1, read_at=_T0)
+    with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, v2.Version(**{**version.__dict__, **bad}))
+
+
+def test_latest_version_moves_forward_only(store):
+    with store.transaction() as tx:
+        _dataset(tx)
+        _dataset(tx, _OTHER)
+        for n, hours in ((1, 2), (2, 1), (3, 3)):
+            v2.insert_version(tx, _version(n, read_at=_T0 + timedelta(hours=hours)))
+        v2.insert_version(tx, _version(4, read_at=_T0 + timedelta(hours=9), dataset_id=_OTHER))
+        moves = [
+            v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(n))
+            for n in (1, 2, 1, 3, 4)
+        ]
+        latest = v2.get_dataset(tx, _DATASET)
+
+    # 2 read before 1, and 4 is another dataset's version.
+    assert moves == [True, False, True, True, False]
+    assert latest is not None
+    assert latest.latest_version == _cv(3)
+
+
+def test_a_later_read_publishing_concurrently_becomes_latest(store):
+    """Two publications of one dataset race. The later read waits on the earlier one's lock
+    and becomes latest once the earlier one commits, although its snapshot predates that
+    commit."""
+    with store.transaction() as tx:
+        _dataset(tx)
+    pool = _pool(size=3)
+    racing = LiveDatasetStore(connections=pool)
+    moved: list[bool] = []
+
+    def publish_later() -> None:
+        with racing.transaction() as tx:
+            v2.insert_version(tx, _version(2, read_at=_T0 + timedelta(hours=2)))
+            moved.append(v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(2)))
+
+    try:
+        with racing.transaction() as tx:
+            v2.insert_version(tx, _version(1, read_at=_T0 + timedelta(hours=1)))
+            assert v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(1))
+            later = threading.Thread(target=publish_later)
+            later.start()
+            _wait_for_lock_wait()
+        later.join(timeout=10)
+    finally:
+        pool.close_all()
+
+    with store.transaction() as tx:
+        dataset = v2.get_dataset(tx, _DATASET)
+    assert moved == [True]
+    assert dataset is not None
+    assert dataset.latest_version == _cv(2)
+
+
+def _wait_for_lock_wait() -> None:
+    """Return once another session waits on a lock in this database. The DSN's role reads
+    `pg_stat_activity`, since a session that only set the runtime role sees no wait events."""
+    deadline = time.monotonic() + 10
+    connection = connect_live()
+    try:
+        while time.monotonic() < deadline:
+            [[waiting]] = connection.run(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+            )
+            connection.rollback()
+            if waiting:
+                return
+            time.sleep(0.05)
+    finally:
+        connection.close()
+    raise AssertionError("the later publication never waited on the earlier one's lock")
+
+
+def test_checked_and_stale_marks(store):
+    with store.transaction() as tx:
+        _dataset(tx)
+        assert v2.set_checked(tx, _DATASET)
+        assert not v2.set_checked(tx, _OTHER)
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET stale_at = %s WHERE dataset_id = %s",
+            (_T0 + timedelta(hours=2), _DATASET),
+        )
+        # A build that began reading before the mark leaves it.
+        kept = v2.clear_stale(tx, dataset_id=_DATASET, read_at=_T0 + timedelta(hours=1))
+        still = v2.get_dataset(tx, _DATASET)
+        cleared = v2.clear_stale(tx, dataset_id=_DATASET, read_at=_T0 + timedelta(hours=2))
+        after = v2.get_dataset(tx, _DATASET)
+
+    assert still is not None
+    assert after is not None
+    assert (kept, still.stale_at) == (False, _T0 + timedelta(hours=2))
+    assert (cleared, after.stale_at) == (True, None)
+    assert after.checked_at is not None
+
+
+def test_one_live_hold_per_holder(store):
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+        placed = [
+            v2.insert_hold(tx, version_id=_cv(1), holder_kind=kind, holder_id=holder)
+            for kind, holder in (("component", "c1"), ("component", "c1"), ("page", "c1"))
+        ]
+        released = v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
+        again = v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
+        live = v2.live_holds(tx, _cv(1))
+        rehold = v2.insert_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
+
+    assert placed == [True, False, True]
+    assert (released, again, rehold) == (True, False, True)
+    assert [(h.holder_kind, h.holder_id) for h in live] == [("page", "c1")]
+
+
+def test_a_withdrawal_is_recorded_once_and_kept(store):
+    with store.transaction() as tx:
+        first = v2.insert_withdrawal(
+            tx, version_id=_cv(1), withdrawn_by="ops", reason="takedown", replaced_by=_cv(2)
+        )
+        second = v2.insert_withdrawal(tx, version_id=_cv(1), withdrawn_by="x", reason="y")
+        withdrawal = v2.get_withdrawal(tx, _cv(1))
+
+    assert (first, second) == (True, False)
+    assert withdrawal is not None
+    assert (withdrawal.withdrawn_by, withdrawal.replaced_by) == ("ops", _cv(2))
+    if _RUNTIME:
+        with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+            tx.execute("DELETE FROM datasets.withdrawal")
+
+
+def test_version_sources_and_id_map(store):
+    mapping = v2.IdMapping(
+        old_id="spec_" + "1" * 32, new_id=_DATASET, kind="spec_v1", support="single"
+    )
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+        sources = [
+            v2.VersionSource(source="dfo/crs", revision="r7", known_by="release"),
+            v2.VersionSource(source="dc/wdi", revision="2026-11-30", known_by="refresh_date"),
+        ]
+        v2.record_version_sources(tx, _cv(1), sources)
+        v2.record_version_sources(
+            tx, _cv(1), [v2.VersionSource(source="dfo/crs", revision="r8", known_by="release")]
+        )
+        recorded = v2.version_sources(tx, _cv(1))
+        inserted = v2.insert_id_mapping(tx, mapping)
+        repeated = v2.insert_id_mapping(tx, v2.IdMapping(**{**mapping.__dict__, "new_id": _OTHER}))
+        found = v2.get_id_mapping(tx, mapping.old_id)
+
+    assert recorded == sorted(sources, key=lambda s: s.source)
+    assert (inserted, repeated, found) == (True, False, mapping)
+
+
+def test_id_map_refuses_a_kind_its_ids_do_not_fit(store):
+    with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+        v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=_cv(1), new_id=_DATASET, kind="pinned_cv", support="single")
+        )

@@ -1,0 +1,388 @@
+"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`).
+
+Every function runs inside a caller's `Transaction`, so one publication transaction can
+insert a version, record its sources and move `latest_version` together. The functions contain
+no rule beyond what the SQL states: a version row is written once, `latest_version` moves only
+to a version that read its sources later, a holder has one live hold on a version, and a
+withdrawal is kept for good. Timestamps the functions write come from the database clock.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal, NamedTuple, cast
+
+from dfo_apis.stores.database.store import Transaction
+
+type FileFormat = Literal["parquet", "csv", "xlsx", "bundle"]
+type HolderKind = Literal["component", "page", "share", "version"]
+type KnownBy = Literal["release", "refresh_date", "age"]
+type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
+type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
+
+
+@dataclass(frozen=True)
+class RecordedFile:
+    """One stored file of a version: the object name the winning attempt wrote, its size and
+    its SHA-256."""
+
+    object_name: str
+    bytes: int
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Dataset:
+    """A v2 dataset row. Its definition is the `spec_registry` row with the same id."""
+
+    dataset_id: str
+    identity_version: str
+    latest_version: str | None
+    checked_at: datetime | None
+    last_used_at: datetime
+    stale_at: datetime | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class Version:
+    """A v2 version row. `read_at` is when the build began reading its sources, and orders two
+    builds' reads for `latest_version`."""
+
+    version_id: str
+    dataset_id: str
+    built_at: datetime
+    read_at: datetime
+    release: str
+    facts: Mapping[str, object]
+    files: Mapping[FileFormat, RecordedFile]
+    window_end: Mapping[str, object] | None = None
+    resolved_periods: Mapping[str, object] | None = None
+    inputs: Mapping[str, str] = field(default_factory=dict)
+    expires_at: datetime | None = None
+    kept_at: datetime | None = None
+    released_at: datetime | None = None
+    cited_at: datetime | None = None
+    delete_marked_at: datetime | None = None
+
+
+class VersionCursor(NamedTuple):
+    """The position after a versions page: the last item's `built_at` and id."""
+
+    built_at: datetime
+    version_id: str
+
+
+@dataclass(frozen=True)
+class Hold:
+    hold_id: int
+    version_id: str
+    holder_kind: HolderKind
+    holder_id: str
+    created_at: datetime
+    released_at: datetime | None
+
+
+@dataclass(frozen=True)
+class Withdrawal:
+    version_id: str
+    withdrawn_by: str
+    reason: str
+    withdrawn_at: datetime
+    replaced_by: str | None
+
+
+@dataclass(frozen=True)
+class VersionSource:
+    """A source revision a version read, and how the revision was known."""
+
+    source: str
+    revision: str
+    known_by: KnownBy
+
+
+@dataclass(frozen=True)
+class IdMapping:
+    """A publishable mapping from an old id to its v2 id."""
+
+    old_id: str
+    new_id: str
+    kind: MappingKind
+    support: MappingSupport
+
+
+_DATASET_COLUMNS = (
+    "dataset_id, identity_version, latest_version, checked_at, last_used_at, stale_at, created_at"
+)
+_VERSION_COLUMNS = (
+    "id, dataset_id, built_at, read_at, release, facts, files, window_end, resolved_periods, "
+    "inputs, expires_at, kept_at, released_at, cited_at, delete_marked_at"
+)
+_HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
+
+
+def insert_dataset(tx: Transaction, *, dataset_id: str, identity_version: str) -> bool:
+    """Write the dataset row with no latest version. Return whether this call wrote it. An
+    existing row stays as it was."""
+    row = tx.fetch_one(
+        "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, %s) "
+        "ON CONFLICT (dataset_id) DO NOTHING RETURNING dataset_id",
+        (dataset_id, identity_version),
+    )
+    return row is not None
+
+
+def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
+    row = tx.fetch_one(
+        f"SELECT {_DATASET_COLUMNS} FROM datasets.v2_dataset WHERE dataset_id = %s",
+        (dataset_id,),
+    )
+    return None if row is None else Dataset(**cast("dict[str, Any]", row))
+
+
+def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
+    """Make `version_id` the dataset's latest version when it read its sources later than the
+    current latest did, or when the dataset has none. Return whether it is the latest version
+    afterwards.
+
+    A first statement locks the dataset row. Under READ COMMITTED the update then
+    reads with a snapshot taken after the lock, so it sees the version row of a concurrent
+    call that moved the latest version and committed first."""
+    tx.execute("SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s FOR UPDATE", (dataset_id,))
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_dataset d SET latest_version = v.id "
+        "FROM datasets.v2_version v "
+        "WHERE d.dataset_id = %s AND v.id = %s AND v.dataset_id = d.dataset_id "
+        "AND (d.latest_version IS NULL OR d.latest_version = v.id "
+        "OR v.read_at > (SELECT l.read_at FROM datasets.v2_version l "
+        "WHERE l.id = d.latest_version)) "
+        "RETURNING d.dataset_id",
+        (dataset_id, version_id),
+    )
+    return row is not None
+
+
+def set_checked(tx: Transaction, dataset_id: str) -> bool:
+    """Set the dataset's `checked_at` to now. Return whether the dataset exists."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_dataset SET checked_at = now() WHERE dataset_id = %s "
+        "RETURNING dataset_id",
+        (dataset_id,),
+    )
+    return row is not None
+
+
+def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
+    """Clear the dataset's stale mark when it was set at or before `read_at`, the moment a
+    build of its latest version began reading. A mark set after that read stays. Return
+    whether the dataset is not stale afterwards."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_dataset SET stale_at = NULL "
+        "WHERE dataset_id = %s AND (stale_at IS NULL OR stale_at <= %s) RETURNING dataset_id",
+        (dataset_id, read_at),
+    )
+    return row is not None
+
+
+def insert_version(tx: Transaction, version: Version) -> bool:
+    """Write the version row. Return whether this call wrote it. A `cv_` has one row, and an
+    existing row stays as it was."""
+    row = tx.fetch_one(
+        f"INSERT INTO datasets.v2_version ({_VERSION_COLUMNS}) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (id) DO NOTHING RETURNING id",
+        (
+            version.version_id,
+            version.dataset_id,
+            version.built_at,
+            version.read_at,
+            version.release,
+            dict(version.facts),
+            {
+                format_: {"object": f.object_name, "bytes": f.bytes, "sha256": f.sha256}
+                for format_, f in version.files.items()
+            },
+            None if version.window_end is None else dict(version.window_end),
+            None if version.resolved_periods is None else dict(version.resolved_periods),
+            dict(version.inputs),
+            version.expires_at,
+            version.kept_at,
+            version.released_at,
+            version.cited_at,
+            version.delete_marked_at,
+        ),
+    )
+    return row is not None
+
+
+def get_version(tx: Transaction, version_id: str) -> Version | None:
+    row = tx.fetch_one(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s", (version_id,)
+    )
+    return None if row is None else _version(row)
+
+
+def list_versions(
+    tx: Transaction, dataset_id: str, *, limit: int, after: VersionCursor | None = None
+) -> list[Version]:
+    """Up to `limit` of the dataset's versions, newest `built_at` first, ties by id
+    descending, starting after `after`."""
+    if after is None:
+        rows = tx.fetch_all(
+            f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE dataset_id = %s "
+            "ORDER BY built_at DESC, id DESC LIMIT %s",
+            (dataset_id, limit),
+        )
+    else:
+        rows = tx.fetch_all(
+            f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE dataset_id = %s "
+            "AND (built_at, id) < (%s, %s) ORDER BY built_at DESC, id DESC LIMIT %s",
+            (dataset_id, after.built_at, after.version_id, limit),
+        )
+    return [_version(row) for row in rows]
+
+
+def _version(row: Mapping[str, object]) -> Version:
+    files = cast("Mapping[FileFormat, Mapping[str, object]]", row["files"])
+    return Version(
+        version_id=cast(str, row["id"]),
+        dataset_id=cast(str, row["dataset_id"]),
+        built_at=cast(datetime, row["built_at"]),
+        read_at=cast(datetime, row["read_at"]),
+        release=cast(str, row["release"]),
+        facts=cast("Mapping[str, object]", row["facts"]),
+        files={
+            format_: RecordedFile(
+                object_name=cast(str, f["object"]),
+                bytes=cast(int, f["bytes"]),
+                sha256=cast(str, f["sha256"]),
+            )
+            for format_, f in files.items()
+        },
+        window_end=cast("Mapping[str, object] | None", row["window_end"]),
+        resolved_periods=cast("Mapping[str, object] | None", row["resolved_periods"]),
+        inputs=cast("Mapping[str, str]", row["inputs"]),
+        expires_at=cast("datetime | None", row["expires_at"]),
+        kept_at=cast("datetime | None", row["kept_at"]),
+        released_at=cast("datetime | None", row["released_at"]),
+        cited_at=cast("datetime | None", row["cited_at"]),
+        delete_marked_at=cast("datetime | None", row["delete_marked_at"]),
+    )
+
+
+def insert_hold(
+    tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
+) -> bool:
+    """Place a live hold on the version. Return whether this call placed it. A second call
+    for the same holder and version leaves the one live hold."""
+    row = tx.fetch_one(
+        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) VALUES (%s, %s, %s) "
+        "ON CONFLICT (version_id, holder_kind, holder_id) WHERE released_at IS NULL "
+        "DO NOTHING RETURNING id",
+        (version_id, holder_kind, holder_id),
+    )
+    return row is not None
+
+
+def release_hold(
+    tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
+) -> bool:
+    """End the holder's live hold on the version. Return whether there was one."""
+    row = tx.fetch_one(
+        "UPDATE datasets.hold SET released_at = now() "
+        "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s "
+        "AND released_at IS NULL RETURNING id",
+        (version_id, holder_kind, holder_id),
+    )
+    return row is not None
+
+
+def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
+    """The version's live holds, oldest first."""
+    rows = tx.fetch_all(
+        f"SELECT {_HOLD_COLUMNS} FROM datasets.hold "
+        "WHERE version_id = %s AND released_at IS NULL ORDER BY created_at, id",
+        (version_id,),
+    )
+    return [
+        Hold(
+            hold_id=cast(int, row["id"]),
+            version_id=cast(str, row["version_id"]),
+            holder_kind=cast(HolderKind, row["holder_kind"]),
+            holder_id=cast(str, row["holder_id"]),
+            created_at=cast(datetime, row["created_at"]),
+            released_at=cast("datetime | None", row["released_at"]),
+        )
+        for row in rows
+    ]
+
+
+def insert_withdrawal(
+    tx: Transaction,
+    *,
+    version_id: str,
+    withdrawn_by: str,
+    reason: str,
+    replaced_by: str | None = None,
+) -> bool:
+    """Record the `cv_` as withdrawn, or replaced by `replaced_by`. Return whether this call
+    recorded it. An existing withdrawal stays as it was."""
+    row = tx.fetch_one(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, %s, %s, %s) ON CONFLICT (version_id) DO NOTHING RETURNING version_id",
+        (version_id, withdrawn_by, reason, replaced_by),
+    )
+    return row is not None
+
+
+def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
+    row = tx.fetch_one(
+        "SELECT version_id, withdrawn_by, reason, withdrawn_at, replaced_by "
+        "FROM datasets.withdrawal WHERE version_id = %s",
+        (version_id,),
+    )
+    return None if row is None else Withdrawal(**cast("dict[str, Any]", row))
+
+
+def record_version_sources(
+    tx: Transaction, version_id: str, sources: Sequence[VersionSource]
+) -> None:
+    """Record the source revisions the version read. A source already recorded for the
+    version keeps its first revision."""
+    for source in sources:
+        tx.execute(
+            "INSERT INTO datasets.version_source (version_id, source, revision, known_by) "
+            "VALUES (%s, %s, %s, %s) ON CONFLICT (version_id, source) DO NOTHING",
+            (version_id, source.source, source.revision, source.known_by),
+        )
+
+
+def version_sources(tx: Transaction, version_id: str) -> list[VersionSource]:
+    """The source revisions the version read, by source."""
+    rows = tx.fetch_all(
+        "SELECT source, revision, known_by FROM datasets.version_source "
+        "WHERE version_id = %s ORDER BY source",
+        (version_id,),
+    )
+    return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
+
+
+def insert_id_mapping(tx: Transaction, mapping: IdMapping) -> bool:
+    """Write the mapping. Return whether this call wrote it. An old id maps to one new id,
+    and an existing row stays as it was."""
+    row = tx.fetch_one(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) VALUES (%s, %s, %s, %s) "
+        "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
+        (mapping.old_id, mapping.new_id, mapping.kind, mapping.support),
+    )
+    return row is not None
+
+
+def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
+    row = tx.fetch_one(
+        "SELECT old_id, new_id, kind, support FROM datasets.id_map WHERE old_id = %s",
+        (old_id,),
+    )
+    return None if row is None else IdMapping(**cast("dict[str, Any]", row))

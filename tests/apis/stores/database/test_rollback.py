@@ -120,12 +120,22 @@ def test_rollback_denies_unreviewed_sql(run_image, name, digest):
         run_image([_BASE], [_row(_BASE, 0), _row(name, 1, digest)])
 
 
-def test_review_is_scoped_to_the_datasets_table(run_image, request):
-    history = [_row(_BASE, 0), _row(_MEMO, 1, _DIGEST)]
+@pytest.mark.parametrize(
+    ("name", "digest"),
+    [
+        (_MEMO, _DIGEST),
+        (
+            "1002_v2_versions.sql",
+            "bf4f29ccd083c87d728eabe1ee7fd42e4ef529b79c7f81c09c5385cb298c6ff9",
+        ),
+    ],
+)
+def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest):
+    history = [_row(_BASE, 0), _row(name, 1, digest)]
     if request.node.callspec.params["run_image"].startswith("datasets."):
         assert run_image([_BASE], history) == []
     else:
-        with pytest.raises(MigrationChecksumError, match=_MEMO):
+        with pytest.raises(MigrationChecksumError, match=name):
             run_image([_BASE], history)
 
 

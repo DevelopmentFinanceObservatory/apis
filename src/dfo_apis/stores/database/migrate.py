@@ -144,8 +144,14 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 
 
 # Review the raw SQL for compatibility with the earlier image before adding a digest.
-# The memo table, index and sequence introduce no changes to existing objects.
+# The memo table, index and sequence introduce no changes to existing objects. The v2 version
+# tables change no existing object either. Their foreign key adds a referential check to
+# `spec_registry`, whose rows no image deletes.
 _ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1002_v2_versions.sql",
+    ): "bf4f29ccd083c87d728eabe1ee7fd42e4ef529b79c7f81c09c5385cb298c6ff9",
     (
         _BOOKKEEPING_TABLE,
         "1000_memo.sql",
