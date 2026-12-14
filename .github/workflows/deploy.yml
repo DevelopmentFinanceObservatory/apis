@@ -709,7 +709,7 @@ jobs:
       # error everywhere and ends the probe, since a revision that answers no
       # request within its deadline has hung. On dev, a route still slow at
       # its deadline, an answer of 401 or 403, or an unreadable URL or token
-      # warns and the deploy goes on. In production (REQUIRE_PROBE) each of
+      # warns and the deploy goes on. In v2 and production (REQUIRE_PROBE) each of
       # those is an error, so every route must answer 200. Any other status is
       # an error everywhere, except a 404 `origin_not_served` from the UN
       # terms route, which a deployment with the UN origin off answers and
@@ -726,7 +726,7 @@ jobs:
           DEPLOYER: ${{ secrets.WIF_SA }}
           REVISION: ${{ steps.stage.outputs.revision }}
           PROBE_TAG: candidate
-          REQUIRE_PROBE: ${{ inputs.environment == 'production' }}
+          REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: .github/scripts/deploy_warm.sh
 
       # Traffic moves on `warm`, and on dev also on `slow`, `forbidden` or
@@ -736,7 +736,7 @@ jobs:
         if: steps.decide.outputs.deploy == 'true'
         env:
           WARM_STATUS: ${{ steps.warm.outputs.status }}
-          REQUIRE_PROBE: ${{ inputs.environment == 'production' }}
+          REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: |
           set -euo pipefail
           echo "warm status: $WARM_STATUS"

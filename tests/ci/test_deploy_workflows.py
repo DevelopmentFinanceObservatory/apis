@@ -853,7 +853,11 @@ def test_the_run_fails_unless_the_released_image_serves(
         ("warm", "true", 0),
         ("forbidden", "false", 0),
         ("slow", "false", 0),
-        # Production moves traffic only on `warm`.
+        # Both v2 and production move traffic only on a successful probe.
+        ("slow", "true", 1),
+        ("unavailable", "true", 1),
+        ("error", "true", 1),
+        ("", "true", 1),
         ("forbidden", "true", 1),
         # A missing status is not a pass.
         ("", "false", 1),
@@ -870,7 +874,10 @@ def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
     assert warm["env"]["SERVICE"] == "${{ vars.SERVICE_APIS }}"
     assert warm["env"]["DEPLOYER"] == "${{ secrets.WIF_SA }}"
     assert warm["env"]["PROBE_TAG"] == "candidate"
-    assert warm["env"]["REQUIRE_PROBE"] == "${{ inputs.environment == 'production' }}"
+    assert (
+        warm["env"]["REQUIRE_PROBE"]
+        == "${{ inputs.environment == 'production' || inputs.environment == 'v2' }}"
+    )
     assert "continue-on-error" not in warm
 
     last = _named("Fail on errors the candidate revision answered while warming")
