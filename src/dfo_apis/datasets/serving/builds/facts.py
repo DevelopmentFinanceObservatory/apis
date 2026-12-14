@@ -73,7 +73,7 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.frames.reported_share import YearTotals
 from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS, SeriesStatisticsFile
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.projection import split_unit
+from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -309,11 +309,17 @@ def _label(fields: EntityFields, ref: str) -> str:
     return fields.get(ref, {}).get("label") or ref
 
 
-def _unit_text(unit: object, fields: EntityFields) -> str | None:
-    """A unit's label: a native unit node's as v1's long download names it (`unit_label`),
-    a converted or composed unit's key text (`unit_key_text`)."""
+def _unit_text(
+    unit: object,
+    fields: EntityFields,
+    *,
+    price_basis: PriceBasis | None,
+) -> str | None:
+    """A unit's label: a native unit node's as v1's long download names it (`unit_label`,
+    with the row's `price_basis`), a converted or composed unit's key text
+    (`unit_key_text`)."""
     if isinstance(unit, str):
-        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=None)
+        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
         name = fields.get(unit, {}).get("label")
         return (unit_label(parts, name) if parts is not None else None) or name or unit
     if isinstance(unit, Mapping):
@@ -321,10 +327,16 @@ def _unit_text(unit: object, fields: EntityFields) -> str | None:
     return None
 
 
-def series_entries(statistics: bytes, *, fields: EntityFields) -> list[dict[str, object]]:
+def series_entries(
+    statistics: bytes,
+    *,
+    fields: EntityFields,
+    price_basis: Callable[[object], PriceBasis | None],
+) -> list[dict[str, object]]:
     """One entry per observation group of v1's `series-statistics/1` table, in frame order.
     The label names the group's entities by role order, after its variable when the version
-    has two or more variables."""
+    has two or more variables. `price_basis` gives a native unit's price basis from the
+    group's `stat_var`, as v1's long layout reads it (`bundle.native_price_basis`)."""
     table = pq.read_table(io.BytesIO(statistics)) if statistics else None
     if table is None or table.num_rows == 0:
         return []
@@ -336,7 +348,11 @@ def series_entries(statistics: bytes, *, fields: EntityFields) -> list[dict[str,
         variable = _label(fields, str(row["stat_var"]).removeprefix(_STAT_VAR_PREFIX))
         label = ", ".join([variable, *names] if several or not names else names)
         entry: dict[str, object] = {"label": label}
-        unit = _unit_text(json.loads(row["facet"]).get("unit"), fields)
+        unit = _unit_text(
+            json.loads(row["facet"]).get("unit"),
+            fields,
+            price_basis=price_basis(row["stat_var"]),
+        )
         if unit is not None:
             entry["unit"] = unit
         entry["first"] = {"period": row["first_period"], "value": row["first_value"]}
@@ -509,12 +525,13 @@ def version_facts(
     release: str,
     sources: Sequence[VersionSource],
     dependencies: Dependencies,
+    price_basis: Callable[[object], PriceBasis | None],
 ) -> dict[str, object]:
     """The facts a v2 version stores, every member route 10 serves but `id`, `dataset` and
-    `built_at`, which the version row has."""
+    `built_at`, which the version row has. `release` is the graph release the build bound."""
     manifest = described.manifest
-    series = series_entries(statistics, fields=fields)
-    facts: dict[str, object] = {}
+    series = series_entries(statistics, fields=fields, price_basis=price_basis)
+    facts: dict[str, object] = {"release": release}
     if described.title:
         facts["sentence"] = described.title
     facts["rows_sha256"] = rows_sha256

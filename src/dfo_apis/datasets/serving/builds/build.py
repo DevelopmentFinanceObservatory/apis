@@ -43,7 +43,8 @@ from dfo_apis.datasets.admission.admission import (
     sync_estimate,
 )
 from dfo_apis.datasets.admission.ledger import rss_bytes
-from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
+from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
@@ -61,7 +62,10 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
-from dfo_apis.datasets.serving.reads.persisted_responses import raw_fetch_guard
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    raw_fetch_guard,
+    refs_from_resolved_stat_vars,
+)
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.stores.artifacts.named import NamedObjects
@@ -264,6 +268,11 @@ def build_and_publish(
         release=release.release_id,
         sources=sources,
         dependencies=dependencies,
+        price_basis=native_price_basis(
+            deps.code_index,
+            resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
+            shape_qualifier=shape_measurement_qualifier(stored.identity),
+        ),
     )
     built = BuiltVersion(
         dataset_id=job.dataset,

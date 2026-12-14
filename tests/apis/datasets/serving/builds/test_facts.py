@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import stream_frame_sha256
 
+from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.serving.builds.facts import change_facts, series_entries
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -34,6 +35,7 @@ _LABELS = {
     "dfo/G7": {"label": "G7"},
     "SV_A": {"label": "Aid"},
 }
+_CURRENT = native_price_basis(None, resolved_stat_var_refs=[], shape_qualifier="Nominal")
 _DATASET = "spec_" + "d" * 32
 
 
@@ -101,7 +103,7 @@ class TestChange:
 
 class TestSeries:
     def test_every_observed_number_is_a_row_value_at_its_period(self):
-        entries = series_entries(_statistics(), fields=_LABELS)
+        entries = series_entries(_statistics(), fields=_LABELS, price_basis=_CURRENT)
 
         values = {(row[1], row[3]): row[4] for row in _ROWS}
         assert [entry["label"] for entry in entries] == ["Germany, Kenya", "G7, Kenya"]
@@ -120,10 +122,11 @@ class TestSeries:
         # A first value below zero leaves `change` out and keeps `change_value`.
         assert g7["change_value"] == 10.0
         assert "change" not in g7
-        assert germany["unit"] == "US dollars"
+        # A current-prices unit reads as v1's long layout words it.
+        assert germany["unit"] == "Current US dollars"
 
     def test_a_series_of_one_observation_has_no_change(self):
-        (entry,) = series_entries(_statistics(_ROWS[:1]), fields=_LABELS)
+        (entry,) = series_entries(_statistics(_ROWS[:1]), fields=_LABELS, price_basis=_CURRENT)
 
         assert entry["first"] == entry["latest"] == {"period": "2020", "value": 100.0}
         assert "change" not in entry and "change_value" not in entry
@@ -132,7 +135,7 @@ class TestSeries:
         rows = [*_ROWS[:1], ("dcid:SV_B", *_ROWS[0][1:])]
         labels = {**_LABELS, "SV_B": {"label": "Loans"}}
 
-        entries = series_entries(_statistics(rows), fields=labels)
+        entries = series_entries(_statistics(rows), fields=labels, price_basis=_CURRENT)
 
         assert [entry["label"] for entry in entries] == [
             "Aid, Germany, Kenya",

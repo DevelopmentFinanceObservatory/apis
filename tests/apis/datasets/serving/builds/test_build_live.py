@@ -15,7 +15,6 @@ from typing import Any, cast
 import jsonschema
 import pyarrow.parquet as pq
 import pytest
-import yaml
 
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds.build import BuildServices
@@ -48,6 +47,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import contract
 
 pytestmark = [
     pytest.mark.live,
@@ -143,7 +143,7 @@ def _dataset(store, dataset_id: str) -> v2.Dataset:
 
 @functools.cache
 def _version_facts_validator() -> jsonschema.Draft202012Validator:
-    document = yaml.safe_load((Path(__file__).parent / "v2_openapi.yaml").read_text())
+    document = contract()
     schema = {"$ref": "#/components/schemas/VersionFacts", "components": document["components"]}
     return jsonschema.Draft202012Validator(schema)
 
@@ -182,6 +182,7 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     assert {row["recipient"] for row in preview} == {"Kenya"}
     trace = cast("dict[str, Any]", facts["trace"])
     assert trace["release"] == version.release
+    assert facts["release"] == version.release
     assert trace["sources"] == [
         {"source": "OECD_DAC2A", "revision": REFRESH_DATE, "known_by": "refresh_date"}
     ]
