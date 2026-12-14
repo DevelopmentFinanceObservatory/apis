@@ -1,7 +1,7 @@
 # Step 0 · Measure v1 and stabilise the eval gate
 
 Claimed by Jorge Rivera with Codex on 13 December 2026. Work starts from
-`apis` dev `426aaf5a` against design `cb46eafd`. Status **offline replay passed, v2 gate pending**.
+`apis` dev `426aaf5a` against design `cb46eafd`. Status **merged into dev, offline replay passed, v2 gate pending**.
 
 ## Brief
 
@@ -33,9 +33,9 @@ consumer revisions and timings here. Persist no new id.
 
 ## Implementation against dev
 
-The infrastructure change merged into dev. Both offline replays passed.
+Both pull requests merged into dev. Both offline replays passed.
 [apis #804](https://github.com/DevelopmentFinanceObservatory/apis/pull/804)
-is at `eb5a9d2fc` and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
+merged as [`fef777685`](https://github.com/DevelopmentFinanceObservatory/apis/commit/fef777685fdc2133012c299ebc44b127569621e4) and [infra #321](https://github.com/DevelopmentFinanceObservatory/infra/pull/321)
 merged as `97fac867e`. Neither requires a database migration.
 The [dev Terraform apply](https://github.com/DevelopmentFinanceObservatory/infra/actions/runs/49164205697) passed. Follow `docs/step-zero.md` and
 `docs/eval-bank.md` in the API checkout.
@@ -401,6 +401,11 @@ warning also seen before the Search move. Its origin is unconfirmed.
 The verified archive has SHA-256
 `eec7c3e959572de9f264da360bbcdc2d605f85dbcac89deedae5cc56fc573e2a`.
 Keep it private until distribution for CI is approved.
+
+All eight [PR test shards](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49233862020)
+and the remaining required checks passed. The squash merge on 14 December
+has the same Git tree as the reviewed head `eb5a9d2fc`. This verifies the
+merge. Deployment and feature rollout require separate evidence.
 
 ### Remaining gate
 
