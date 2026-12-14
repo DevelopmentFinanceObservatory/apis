@@ -233,7 +233,7 @@ _CAPTURE_ENV = {
 }
 _PASSED_ENV = ("HOME", "PATH", "TMPDIR", "UV_CACHE_DIR", "UV_PYTHON")
 # The dfo-apis extras the composed app imports.
-_EXTRAS = tuple(f"--extra={extra}" for extra in ("eval", "engine", "datasets", "graph"))
+_EXTRAS = tuple(f"--extra={extra}" for extra in ("eval", "api", "engine", "datasets", "graph"))
 
 
 def capture_env(environ: Mapping[str, str]) -> dict[str, str]:
