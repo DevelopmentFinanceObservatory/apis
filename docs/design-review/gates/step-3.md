@@ -1,10 +1,28 @@
 # Step 3 · Identity version 2
 
-Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation in progress, gate pending**. Step 2 and step 3 run in parallel. Step 2 must pass before step 3 merges into v2.
+Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation in progress, gate pending**. Step 2 and step 3 run in parallel. The owner approved the limited integration exception below.
 
 ## Gate evidence from 14 December
 
-The Step 3 gate is open. No durable v2 identity was issued. The default setting remains off. The v2 project now has a running Cloud SQL instance, datasets and presentation databases, and a named graph release. The earlier infrastructure observation below has been superseded. There is no verified fresh scrubbed clone or complete consumer inventory in this evidence.
+The Step 3 gate is open. No durable v2 identity was issued. The default setting remains off. The v2 project has a stopped Cloud SQL instance and a named graph release. There is no verified fresh scrubbed clone or complete consumer inventory in this evidence.
+
+### Integration with Step 2
+
+The owner approved merging reviewed Step 3 changes with passing checks into v2 once Step 2 releases the shared deployment window. This exception covers v2 integration only. Keep the answer memo and identity switches off. It does not approve data movement, deployment, promotion to dev or activation.
+
+[Runtime #817](https://github.com/DevelopmentFinanceObservatory/apis/pull/817) at `1cf823013` includes [#812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) at `0de5c4e62`, [#814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) at `9ed27901c` and Step 2 on v2 at `00a155db3`. The focused suite passed 2,032 tests with two expected failures. [Contract #823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) at `008bc67b7` changes nine contract files. Three independent reviewers checked the integration. Both branches passed lint, type checks and 72 import contracts.
+
+The preview matched the served v1 schema. It passed 61 conformance checks, ten journeys with 74 response checks and 16 tasks with 75 HTTP calls. Ranking accepts only the value metric. An explicit aggregate sum and the default produce the same id and build. The mock keeps files separate across trial worlds. Python and TypeScript at SDK `d4f1783` each restored the eight vectors, all 359 sampled references and the expired familyless definition. The 839 recorded outcomes and 358 mapped byte sequences stayed unchanged.
+
+### Rehearsal inputs and controls
+
+The Cloud SQL instance was stopped when checked on 14 December. The v2 graph bucket had one manifest, `8a405506`. Twelve local full recordings all used the other release, `4dcb3e91`. The [infrastructure plan](https://github.com/DevelopmentFinanceObservatory/infra/blob/dfb5637d0ca28432045dab82139d43e943e436b5/infra/dfo-v2/README.md) requires separate approval of data movement. The Step 1 authority covers sanitised dev inputs only. No production data was copied.
+
+Before the registry rehearsal, agree on the source snapshot time, sanitised fields, access list, retention and disposal owner, including backup and log expiry. Approve an isolated compute window and spending ceiling. Verify private access, disabled messaging and removal of credentials, sessions and tokens before use. The current infrastructure excludes caller records. Any plan to retain consumer records must reconcile that restriction with section 5 of the implementation plan before copying.
+
+On the approved fresh clone, reconcile the 15 source counts in [Snapshot.check_evidence](https://github.com/DevelopmentFinanceObservatory/apis/blob/1cf823013/scripts/identity_pilot.py) with independent counts from Datasets, Presentation, website and AI. Keep opaque reference keys, definitions, rendering options and any same-release row hashes private. Record the frozen taxonomy digest and approved alias table. Run the pilot, retain every held reason and review merge evidence. Publish only aggregate counts and the held share.
+
+Record the same eligible requests on a second real release under the approved provider and graph scope. Replay both banks offline, then run `scripts.identity_replay` with the verified snapshot. The comparator refuses missing, held or ambiguous bare ids. The graph growth check cannot replace this comparison.
 
 ### Recorded answers and graph growth
 
