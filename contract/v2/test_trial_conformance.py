@@ -405,6 +405,10 @@ def test_an_expired_version_rebuilt_to_another_version():
     assert r.text.index("Problem version_expired") < r.text.index(f"version {new}"), r.text
     assert r.structured["id"] == new and r.structured["requested"] == old
     assert r.structured["rows_changed"] is True
+    assert (
+        "The rows of this version differ" in r.text
+        and "Another id means the rows changed" in r.text
+    )
     assert r.structured["changed"] == ["source_revision"]
     assert "source_revision" in r.text, r.text
 

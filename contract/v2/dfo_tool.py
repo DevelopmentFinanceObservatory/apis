@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import os
 import re
 import sys
 import time
@@ -229,21 +228,9 @@ def alternative_line(api: Api, alt: dict) -> str:
     return f"- {label}" + (f": node {alt['node']}" if alt.get("node") else "")
 
 
-# Second wording, tried after the first round of the trial. `DFO_WORDING=2` turns it on.
-W2 = os.environ.get("DFO_WORDING") in ("2", "3")
-# Third wording: a series with one value prints that value alone.
-W3 = os.environ.get("DFO_WORDING") == "3"
-W2_PROBLEM = {
-    "version_expired": "A rebuild returns the same version id only when its rows are identical. "
-    "Another id means the rows changed.",
-    "version_withdrawn": "Nothing more is published about a withdrawn version, and describe "
-    "returns this same answer. For current data call get_data with the dataset id alone, and "
-    "tell the user it is another version.",
-}
-
-W2_GET_DATA = (
-    " For a question across more series than a page shows (highest, largest rise, top N), "
-    "use run_steps."
+WITHDRAWN_NOTE = (
+    "Nothing more is published about a withdrawn version, and describe returns this same answer. "
+    "For current data call get_data with the dataset id alone, and tell the user it is another version."
 )
 
 ACTION_LINE = {
@@ -278,8 +265,8 @@ def render_problem(api: Api, body: dict) -> str:
         how = " at the pointer"
     else:
         how = ""
-    if W2 and body["code"] in W2_PROBLEM:
-        lines.append(W2_PROBLEM[body["code"]])
+    if body["code"] == "version_withdrawn":
+        lines.append(WITHDRAWN_NOTE)
     lines.append(
         ACTION_LINE[body["action"]].format(retry_after=body.get("retry_after", "?"), how=how)
     )
@@ -363,7 +350,9 @@ def part_lines(api: Api, p: dict, step: int, shown_part: dict) -> list[str]:
         lines.append(
             f"  refused {r['code']} (action {r['action']}): {r.get('detail', '')}".rstrip()
         )
-        lines += ["  " + alternative_line(api, a) for a in r.get("alternatives") or []]
+        if r.get("alternatives"):
+            lines.append("  Offer these alternatives to the user:")
+            lines += ["  " + alternative_line(api, a) for a in r["alternatives"]]
         lines += [f"  Next: {next_call(api, n)}" for n in r.get("next") or []]
     for w in p.get("warnings") or []:
         lines.append(
@@ -509,7 +498,7 @@ def page_of(ans: dict) -> dict:
 
 def series_line(s: dict) -> str:
     first, latest = s.get("first"), s.get("latest")
-    if W3 and first and latest and first["period"] == latest["period"]:
+    if first and latest and first["period"] == latest["period"]:
         return (
             f"- {fence(s['label'])}, {s.get('unit', '')}: {latest['value']} "
             f"(one value, {latest['period']})"
@@ -523,6 +512,35 @@ def series_line(s: dict) -> str:
         f" (relative {s['change']})" if s.get("change") is not None else ""
     )
     return f"- {fence(s['label'])}, {s.get('unit', '')}: " + ", ".join(parts) + f", {change}"
+
+
+def series_lines(series: list[dict]) -> list[str]:
+    """Print shared column headings once when every series has the same two periods."""
+    first = series[0].get("first")
+    last = series[0].get("latest")
+    if len(series) < 2 or not first or not last or first["period"] == last["period"]:
+        return [series_line(s) for s in series]
+    rows = []
+    for s in series:
+        start, end = s.get("first"), s.get("latest")
+        if (
+            not start
+            or not end
+            or start["period"] != first["period"]
+            or end["period"] != last["period"]
+            or s.get("lowest") not in (start, end)
+            or s.get("highest") not in (start, end)
+            or s.get("change") is None
+        ):
+            return [series_line(item) for item in series]
+        low, high = (s[k]["period"] for k in ("lowest", "highest"))
+        rows.append(
+            f"- {fence(s['label'])}, {s.get('unit', '')}: {start['value']}, {end['value']}, {low}, {high}, {s['change_value']}, {s['change']}"
+        )
+    return [
+        f"First ({first['period']}), latest ({last['period']}), lowest year, highest year, change, relative change:",
+        *rows,
+    ]
 
 
 # What the facts page keeps of a version. `preview`, `trace` and `dimensions` stay at the facts
@@ -602,28 +620,21 @@ def more_call(body: dict, page: int) -> str:
 def file_note(f: dict) -> str:
     if f.get("state") != "pending":
         return ""
-    if W2:
-        return (
-            f" (being written, ready about {f.get('ready_in', '?')} s from now at this same link: "
-            "give the user the link and say so, no further call is needed)"
-        )
     return (
-        f" (not ready: file_pending, retry after {f.get('ready_in', '?')} s; the link works once "
-        "it is stored)"
+        f" file_pending (being written, ready about {f.get('ready_in', '?')} s from now at this same link: "
+        "give the user the link and say so, no further call is needed)"
     )
 
 
 def rebuild_lines(body: dict) -> list[str]:
     """What a rebuild that landed on another id says. A new id alone is never changed numbers."""
     changed = ", ".join(body.get("changed", []))
-    if body.get("rows_changed") and W2:
+    if body.get("rows_changed"):
         return [
             "The rows of this version differ from the last build of the dataset (a version id "
             f"names its rows). What changed underneath: {changed}. The earlier rows are deleted, "
             "so which values moved cannot be shown."
         ]
-    if body.get("rows_changed"):
-        return [f"Changed in this build against an earlier build of the dataset: {changed}."]
     if body.get("rows_changed") is False:
         return [
             "The numbers match the version you asked for. An input changed, so this version has "
@@ -657,7 +668,14 @@ def render_facts(
                 "keeps it."
             )
     if stale or any(w["code"] == "not_refreshed" for w in body.get("warnings") or []):
-        lines.append("Stale: newer data may exist. The figures below are from the stored version.")
+        lines.append("Stale: tell the user these figures may be out of date. Newer data may exist.")
+    if body.get("rows_changed"):
+        lines.append(
+            "Changed in this build: the expired version was rebuilt and the figures changed."
+        )
+        lines.append(
+            "A rebuild returns the same version id only when its rows are identical. Another id means the rows changed."
+        )
     lines += rebuild_lines(body)
     cov = body["coverage"]
     cov_line = (
@@ -678,25 +696,18 @@ def render_facts(
     total, start = body["series_total"], (page - 1) * SERIES_PAGE
     if body["series"]:
         lines.append(f"Series {start + 1} to {start + len(body['series'])} of {total}:")
-        lines += [series_line(s) for s in body["series"]]
+        lines += series_lines(body["series"])
     else:
         lines.append(f"No series on page {page}.")
-    if "next_page_token" in body and W2:
+    if "next_page_token" in body:
         lines.append(
             f"series_total {total}, five shown. A question across series (highest, largest rise, "
             'top N) is one run_steps call on this dataset: for the largest rise, a "growth" step '
             f'then a "rank" step. Pages are for reading. {more_call(body, page)}'
         )
     else:
-        lines.append(
-            f"series_total {total}."
-            + (f" {more_call(body, page)}" if "next_page_token" in body else "")
-        )
-    lines.append(
-        "Files (a link is the whole file: give it to the user, you do not download it):"
-        if W2
-        else "Files:"
-    )
+        lines.append(f"series_total {total}.")
+    lines.append("Files (a link is the whole file: give it to the user, you do not download it):")
     for fmt, f in body.get("files", {}).items():
         size = f" ({f['bytes']} bytes)" if f.get("bytes") else ""
         lines.append(f"- {fmt} {api.absolute(f['href'])}{size}{file_note(f)}")
@@ -1194,8 +1205,6 @@ def main() -> None:
         # What a host shows the model from `tools/list`: names, descriptions and input schemas.
         for t in TOOLS.values():
             schema = t.get("inputSchema") or t.get("input_schema") or {}
-            if W2 and t["name"] == "get_data":
-                t = {**t, "description": t["description"] + W2_GET_DATA}
             print(
                 f"## {names[t['name']]}\n{visible(t['description'])}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n"
             )
