@@ -208,8 +208,8 @@ import json, os, sys, tempfile
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as tmp:
-    from tests.graph_release.support import build_session_release
-    from tests.origin_catalogue.support import publish_sample
+    from tests.data_tools.release.support import build_session_release
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
     os.environ["ORIGIN_CATALOGUE_URI"] = f"file://{tmp}/origin-catalogue"
     publish_sample(os.environ["ORIGIN_CATALOGUE_URI"])
@@ -233,7 +233,7 @@ _CAPTURE_ENV = {
 }
 _PASSED_ENV = ("HOME", "PATH", "TMPDIR", "UV_CACHE_DIR", "UV_PYTHON")
 # The dfo-apis extras the composed app imports.
-_EXTRAS = tuple(f"--extra={extra}" for extra in ("eval", "api", "engine", "datasets", "graph"))
+_EXTRAS = tuple(f"--extra={extra}" for extra in ("eval", "engine", "datasets", "graph"))
 
 
 def capture_env(environ: Mapping[str, str]) -> dict[str, str]:

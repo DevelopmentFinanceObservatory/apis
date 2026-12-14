@@ -1,0 +1,557 @@
+{
+  "format_version": 1,
+  "name": "fetch-spec-poll-not-found",
+  "description": "A refused poll that is not retryable raises its error at once, with the one poll made in long_builds.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "mint-async-build",
+    "edit": "As fetch-spec-async-build, with a 404 operation_not_found answering the first poll, and the exchanges after it go."
+  },
+  "call": [
+    {
+      "op": "fetch",
+      "spec": {
+        "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "FinancialFlow",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_qualifier": "Nominal"
+            },
+            "slots": [
+              {
+                "property": "dac2aAidType",
+                "binding": {
+                  "state": "value",
+                  "ref": "DAC2aAidType206"
+                }
+              },
+              {
+                "property": "dacTypeOfFinance",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "financialFlowType",
+                "binding": {
+                  "state": "value",
+                  "ref": "Disbursement"
+                }
+              },
+              {
+                "property": "nettingBasis",
+                "binding": {
+                  "state": "value",
+                  "ref": "Gross"
+                }
+              }
+            ],
+            "entities": {
+              "destination": [
+                "country/AFG",
+                "country/AGO",
+                "country/ARE",
+                "country/ARG",
+                "country/ATG",
+                "country/AZE",
+                "country/BDI",
+                "country/BEN",
+                "country/BFA",
+                "country/BGD",
+                "country/BHR",
+                "country/BHS",
+                "country/BLZ",
+                "country/BOL",
+                "country/BRA",
+                "country/BRB",
+                "country/BRN",
+                "country/BTN",
+                "country/BWA",
+                "country/CAF",
+                "country/CHL",
+                "country/CHN",
+                "country/CIV",
+                "country/CMR",
+                "country/COD",
+                "country/COG",
+                "country/COL",
+                "country/COM",
+                "country/CPV",
+                "country/CRI",
+                "country/CUB",
+                "country/DJI",
+                "country/DMA",
+                "country/DOM",
+                "country/DZA",
+                "country/ECU",
+                "country/EGY",
+                "country/ERI",
+                "country/ETH",
+                "country/FJI",
+                "country/FSM",
+                "country/GAB",
+                "country/GHA",
+                "country/GIN",
+                "country/GMB",
+                "country/GNB",
+                "country/GNQ",
+                "country/GRD",
+                "country/GTM",
+                "country/GUY",
+                "country/HND",
+                "country/HTI",
+                "country/IDN",
+                "country/IND",
+                "country/IRN",
+                "country/IRQ",
+                "country/JAM",
+                "country/JOR",
+                "country/KEN",
+                "country/KHM",
+                "country/KIR",
+                "country/KNA",
+                "country/KWT",
+                "country/LAO",
+                "country/LBN",
+                "country/LBR",
+                "country/LBY",
+                "country/LCA",
+                "country/LKA",
+                "country/LSO",
+                "country/MAR",
+                "country/MDG",
+                "country/MDV",
+                "country/MHL",
+                "country/MLI",
+                "country/MMR",
+                "country/MNG",
+                "country/MOZ",
+                "country/MRT",
+                "country/MUS",
+                "country/MWI",
+                "country/MYS",
+                "country/NAM",
+                "country/NER",
+                "country/NGA",
+                "country/NIC",
+                "country/NPL",
+                "country/NRU",
+                "country/OMN",
+                "country/PAK",
+                "country/PAN",
+                "country/PER",
+                "country/PHL",
+                "country/PNG",
+                "country/PRK",
+                "country/PRY",
+                "country/QAT",
+                "country/RWA",
+                "country/SAU",
+                "country/SDN",
+                "country/SEN",
+                "country/SGP",
+                "country/SLB",
+                "country/SLE",
+                "country/SLV",
+                "country/SOM",
+                "country/SSD",
+                "country/STP",
+                "country/SUR",
+                "country/SWZ",
+                "country/SYC",
+                "country/SYR",
+                "country/TCD",
+                "country/TGO",
+                "country/THA",
+                "country/TJK",
+                "country/TKM",
+                "country/TLS",
+                "country/TON",
+                "country/TTO",
+                "country/TUN",
+                "country/TZA",
+                "country/UGA",
+                "country/URY",
+                "country/VCT",
+                "country/VEN",
+                "country/VNM",
+                "country/VUT",
+                "country/WSM",
+                "country/YEM",
+                "country/ZAF",
+                "country/ZMB",
+                "country/ZWE"
+              ],
+              "origin": [
+                "country/AUS",
+                "country/AUT",
+                "country/BEL",
+                "country/CAN",
+                "country/CHE",
+                "country/CZE",
+                "country/DEU",
+                "country/DNK",
+                "country/ESP",
+                "country/EST",
+                "country/FIN",
+                "country/FRA",
+                "country/GBR",
+                "country/GRC",
+                "country/HUN",
+                "country/IRL",
+                "country/ISL",
+                "country/ITA",
+                "country/JPN",
+                "country/KOR",
+                "country/LTU",
+                "country/LUX",
+                "country/LVA",
+                "country/NLD",
+                "country/NOR",
+                "country/NZL",
+                "country/POL",
+                "country/PRT",
+                "country/SVK",
+                "country/SVN",
+                "country/SWE",
+                "country/USA"
+              ]
+            },
+            "requested_window": {
+              "kind": "range",
+              "start_year": 1974,
+              "end_year": 2024
+            },
+            "facets": {
+              "provenance": {
+                "state": "value",
+                "ref": "provenance/ONEDAC2aBilateral"
+              }
+            }
+          }
+        },
+        "sentence": "Gross disbursements (bilateral flows) to the 133 Group of 77 members from the 32 OECD Development Assistance Committee members for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a.",
+        "entity_groups": {
+          "destination": {
+            "label": "Group of 77",
+            "group_id": "groups/G77"
+          },
+          "origin": {
+            "label": "OECD Development Assistance Committee",
+            "group_id": "groups/OECD.DAC",
+            "sum_differs": true
+          }
+        }
+      },
+      "party_totals": true
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "spec_id",
+            "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+              "identity": {
+                "identity_version": "spec1",
+                "shape": {
+                  "kind": "statvar_schema",
+                  "population_type": "FinancialFlow",
+                  "measured_property": "amount",
+                  "stat_type": "measuredValue",
+                  "measurement_qualifier": "Nominal"
+                },
+                "slots": [
+                  {
+                    "property": "dac2aAidType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "DAC2aAidType206"
+                    }
+                  },
+                  {
+                    "property": "dacTypeOfFinance",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "financialFlowType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Disbursement"
+                    }
+                  },
+                  {
+                    "property": "nettingBasis",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Gross"
+                    }
+                  }
+                ],
+                "entities": {
+                  "destination": [
+                    "country/AFG",
+                    "country/AGO",
+                    "country/ARE",
+                    "country/ARG",
+                    "country/ATG",
+                    "country/AZE",
+                    "country/BDI",
+                    "country/BEN",
+                    "country/BFA",
+                    "country/BGD",
+                    "country/BHR",
+                    "country/BHS",
+                    "country/BLZ",
+                    "country/BOL",
+                    "country/BRA",
+                    "country/BRB",
+                    "country/BRN",
+                    "country/BTN",
+                    "country/BWA",
+                    "country/CAF",
+                    "country/CHL",
+                    "country/CHN",
+                    "country/CIV",
+                    "country/CMR",
+                    "country/COD",
+                    "country/COG",
+                    "country/COL",
+                    "country/COM",
+                    "country/CPV",
+                    "country/CRI",
+                    "country/CUB",
+                    "country/DJI",
+                    "country/DMA",
+                    "country/DOM",
+                    "country/DZA",
+                    "country/ECU",
+                    "country/EGY",
+                    "country/ERI",
+                    "country/ETH",
+                    "country/FJI",
+                    "country/FSM",
+                    "country/GAB",
+                    "country/GHA",
+                    "country/GIN",
+                    "country/GMB",
+                    "country/GNB",
+                    "country/GNQ",
+                    "country/GRD",
+                    "country/GTM",
+                    "country/GUY",
+                    "country/HND",
+                    "country/HTI",
+                    "country/IDN",
+                    "country/IND",
+                    "country/IRN",
+                    "country/IRQ",
+                    "country/JAM",
+                    "country/JOR",
+                    "country/KEN",
+                    "country/KHM",
+                    "country/KIR",
+                    "country/KNA",
+                    "country/KWT",
+                    "country/LAO",
+                    "country/LBN",
+                    "country/LBR",
+                    "country/LBY",
+                    "country/LCA",
+                    "country/LKA",
+                    "country/LSO",
+                    "country/MAR",
+                    "country/MDG",
+                    "country/MDV",
+                    "country/MHL",
+                    "country/MLI",
+                    "country/MMR",
+                    "country/MNG",
+                    "country/MOZ",
+                    "country/MRT",
+                    "country/MUS",
+                    "country/MWI",
+                    "country/MYS",
+                    "country/NAM",
+                    "country/NER",
+                    "country/NGA",
+                    "country/NIC",
+                    "country/NPL",
+                    "country/NRU",
+                    "country/OMN",
+                    "country/PAK",
+                    "country/PAN",
+                    "country/PER",
+                    "country/PHL",
+                    "country/PNG",
+                    "country/PRK",
+                    "country/PRY",
+                    "country/QAT",
+                    "country/RWA",
+                    "country/SAU",
+                    "country/SDN",
+                    "country/SEN",
+                    "country/SGP",
+                    "country/SLB",
+                    "country/SLE",
+                    "country/SLV",
+                    "country/SOM",
+                    "country/SSD",
+                    "country/STP",
+                    "country/SUR",
+                    "country/SWZ",
+                    "country/SYC",
+                    "country/SYR",
+                    "country/TCD",
+                    "country/TGO",
+                    "country/THA",
+                    "country/TJK",
+                    "country/TKM",
+                    "country/TLS",
+                    "country/TON",
+                    "country/TTO",
+                    "country/TUN",
+                    "country/TZA",
+                    "country/UGA",
+                    "country/URY",
+                    "country/VCT",
+                    "country/VEN",
+                    "country/VNM",
+                    "country/VUT",
+                    "country/WSM",
+                    "country/YEM",
+                    "country/ZAF",
+                    "country/ZMB",
+                    "country/ZWE"
+                  ],
+                  "origin": [
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ]
+                },
+                "requested_window": {
+                  "kind": "range",
+                  "start_year": 1974,
+                  "end_year": 2024
+                },
+                "facets": {
+                  "provenance": {
+                    "state": "value",
+                    "ref": "provenance/ONEDAC2aBilateral"
+                  }
+                }
+              }
+            }
+          },
+          "options": {
+            "format": "parquet",
+            "bundle": false
+          }
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+          "retry-after": "2",
+          "x-dfo-trace-id": "fc4ebc4493f548d498bb3e339c12c7c5"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1500
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/operation_not_found",
+          "title": "Not Found",
+          "status": 404,
+          "detail": "No operation has this id.",
+          "code": "operation_not_found",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": false
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "NotFoundError",
+        "code": "operation_not_found",
+        "trace_id": "00000000000000000000000000000000",
+        "long_builds": [
+          {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "poll_waits": [
+              1.5
+            ],
+            "resubmissions": 0
+          }
+        ]
+      }
+    }
+  ]
+}

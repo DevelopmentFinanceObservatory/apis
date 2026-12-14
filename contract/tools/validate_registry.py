@@ -272,8 +272,24 @@ def registry_at_ref(ref: str) -> Any:
 
     Raises ValidationError when git cannot read it or it is not JSON.
     """
+    path = f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"
+    # Before the fold, the base branch recorded the published revision in uv sources.
+    if subprocess.run(
+        ["git", "cat-file", "-e", path], cwd=REPO_ROOT, capture_output=True
+    ).returncode:
+        import tomllib
+
+        project = subprocess.run(
+            ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
+        )
+        if project.returncode == 0:
+            source = tomllib.loads(project.stdout.decode())["tool"]["uv"]["sources"].get(
+                "dfo-spec-kit", {}
+            )
+            if source.get("git", "").endswith("/spec-kit.git"):
+                path = f"{source['rev']}:{REGISTRY_RELATIVE_PATH}"
     result = subprocess.run(
-        ["git", "show", f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"],
+        ["git", "show", path],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

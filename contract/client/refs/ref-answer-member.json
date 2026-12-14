@@ -1,0 +1,97 @@
+{
+  "format_version": 1,
+  "name": "ref-answer-member",
+  "description": "A member built from an answer names the part it answers, the member of answer-definite-fetch.",
+  "scenario": "answer-definite-fetch",
+  "ref": {
+    "format_version": 1,
+    "members": [
+      {
+        "parts": [
+          "ODA disbursements for basic health care"
+        ],
+        "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+        "spec": {
+          "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+          "definition": {
+            "schema_version": 1,
+            "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+            "identity": {
+              "shape": {
+                "kind": "statvar_schema",
+                "stat_type": "measuredValue",
+                "population_type": "FinancialFlow",
+                "measured_property": "amount",
+                "measurement_qualifier": "Nominal"
+              },
+              "slots": [
+                {
+                  "binding": {
+                    "state": "unbound"
+                  },
+                  "property": "crsCooperationModality"
+                },
+                {
+                  "binding": {
+                    "ref": "CRSPurposeCode12220",
+                    "state": "value"
+                  },
+                  "property": "crsPurpose"
+                },
+                {
+                  "binding": {
+                    "state": "unbound"
+                  },
+                  "property": "crsTypeOfFinance"
+                },
+                {
+                  "binding": {
+                    "ref": "CRSTypeOfFlow10",
+                    "state": "value"
+                  },
+                  "property": "crsTypeOfFlow"
+                },
+                {
+                  "binding": {
+                    "ref": "Disbursement",
+                    "state": "value"
+                  },
+                  "property": "financialFlowType"
+                },
+                {
+                  "binding": {
+                    "ref": "Gross",
+                    "state": "value"
+                  },
+                  "property": "nettingBasis"
+                }
+              ],
+              "entities": {
+                "origin": [
+                  "country/DEU"
+                ],
+                "destination": [
+                  "country/NGA"
+                ]
+              },
+              "identity_version": "spec1",
+              "requested_window": {
+                "kind": "all"
+              }
+            }
+          }
+        },
+        "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+        "artifact": {
+          "digest": "sha256:421efacc2dc010af38112a087b0b49ff5539f61d2afd12a88272b27e99b5f5db",
+          "rendering": {
+            "format": "parquet",
+            "bundle": false,
+            "without_party_totals": true
+          }
+        }
+      }
+    ]
+  },
+  "expect": "accept"
+}

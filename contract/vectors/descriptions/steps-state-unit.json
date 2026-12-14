@@ -1,0 +1,21 @@
+{
+  "id": "steps-state-unit",
+  "description": "A step that states a unit the source leaves unstated, for a growth-rate variable, with the reason and the statistical type in its params, is accepted.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "state_unit",
+      "policy": "state_unit_for_stat_type",
+      "params": {
+        "reason": "source_unstated_for_stat_type",
+        "stat_type": "growthRate"
+      },
+      "unit": {
+        "ref": "Percent",
+        "label": "per cent"
+      }
+    }
+  ],
+  "expect": "accept"
+}

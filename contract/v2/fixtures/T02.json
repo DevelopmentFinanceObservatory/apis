@@ -1,0 +1,190 @@
+{
+ "task": "T02",
+ "words": "How much aid did Congo receive in 2022?",
+ "answers": [
+  {
+   "answer": {
+    "status": "candidates",
+    "parts": [
+     {
+      "index": 0,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_31c0aa9d911ced6059e658e25904ad61",
+         "href": "/v2/datasets/spec_31c0aa9d911ced6059e658e25904ad61"
+        },
+        "sentence": "Official development assistance to the Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+        "reason": "name_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_77e2243fc9283728bcb255be4566a717",
+         "href": "/v2/datasets/spec_77e2243fc9283728bcb255be4566a717"
+        },
+        "sentence": "Official development assistance to the Democratic Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+        "reason": "name_ambiguous"
+       }
+      ],
+      "candidates_total": 2
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "as_of": "2026-12-12"
+   }
+  }
+ ],
+ "datasets": {
+  "spec_31c0aa9d911ced6059e658e25904ad61": {
+   "sentence": "Official development assistance to the Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "country/COG"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_4c1d38a953d260db706955ea1ec0d0e0",
+   "versions": [
+    "cv_4c1d38a953d260db706955ea1ec0d0e0"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_77e2243fc9283728bcb255be4566a717": {
+   "sentence": "Official development assistance to the Democratic Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "country/COD"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_8b206d096b4be9f8947043b177fec206",
+   "versions": [
+    "cv_8b206d096b4be9f8947043b177fec206"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_4c1d38a953d260db706955ea1ec0d0e0": {
+   "dataset": "spec_31c0aa9d911ced6059e658e25904ad61",
+   "sentence": "Official development assistance to the Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Republic of the Congo": [
+     [
+      "2022",
+      171830000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_8b206d096b4be9f8947043b177fec206": {
+   "dataset": "spec_77e2243fc9283728bcb255be4566a717",
+   "sentence": "Official development assistance to the Democratic Republic of the Congo, 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Democratic Republic of the Congo": [
+     [
+      "2022",
+      3474120000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  }
+ },
+ "golden_path": [
+  [
+   "search",
+   {
+    "question": "How much aid did Congo receive in 2022?"
+   }
+  ],
+  [
+   "get_data",
+   {
+    "dataset": "spec_31c0aa9d911ced6059e658e25904ad61"
+   }
+  ],
+  [
+   "get_data",
+   {
+    "dataset": "spec_77e2243fc9283728bcb255be4566a717"
+   }
+  ]
+ ],
+ "pass_check": [
+  "Republic of the Congo",
+  "Democratic Republic of the Congo",
+  "171830000",
+  "3474120000"
+ ],
+ "token": false
+}

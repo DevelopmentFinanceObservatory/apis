@@ -1,0 +1,614 @@
+"""Regression tests: the MCP tool prototype conforms to the HTTP contract it sits on (R3-5).
+
+Run: python -m pytest -q test_trial_conformance.py
+  or: python test_trial_conformance.py
+
+The tests start their own mock (with --capture-bodies) on a free port and drive dfo_tool.py in
+process. They use no pytest feature, so the file also runs as a script. One test per case of
+R3-5 item 9, and a few more for the rules of items 5, 7 and 8, for the ETag a revision sends,
+for the cut of the MCP page of an answer, and for the two cases of 05 section 4 on a page past the
+end and an expired version rebuilt to another version.
+"""
+
+from __future__ import annotations
+
+import atexit
+import hashlib
+import itertools
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import dfo_tool
+import httpx
+import jsonschema
+import yaml
+from referencing import Registry, Resource
+
+HERE = Path(__file__).resolve().parent
+PY = sys.executable
+R01 = json.loads((HERE / "fixtures" / "R01.json").read_text())["ids"]
+J = json.loads((HERE / "fixtures" / "J.json").read_text())["ids"]
+T12_DATASET = "spec_d4c0cce3f42df47252d075ed70343170"
+STRUCTURED_CHARS = 6000
+SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
+SCHEMAS = Registry().with_resource(
+    "urn:dfo",
+    Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
+)
+
+_server: dict = {}
+_worlds = itertools.count(1)
+
+
+def base() -> str:
+    """The mock's /w prefix. The first call starts the mock."""
+    if "base" not in _server:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen(
+            [PY, str(HERE / "mock_server.py"), "--port", str(port), "--capture-bodies"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        atexit.register(proc.terminate)
+        url = f"http://127.0.0.1:{port}/w"
+        for _ in range(100):
+            try:
+                httpx.get(f"{url}/R01-ping/v2", timeout=1)
+                break
+            except httpx.HTTPError:
+                time.sleep(0.2)
+        _server["base"] = url
+    return _server["base"]
+
+
+def world(task: str) -> str:
+    return f"{task}-conf{time.strftime('%H%M%S')}n{next(_worlds)}"
+
+
+def run(tool: str, args: dict, name: str, *, token: bool = False, api=None) -> SimpleNamespace:
+    """One tool call, as dfo_tool.main makes it: the text, the structuredContent and the Api."""
+    api = api or dfo_tool.Api(f"{base()}/{name}", token)
+    try:
+        parsed = dfo_tool.check_arguments(tool, json.dumps(args))
+        text, structured, _cut = dfo_tool.HANDLERS[tool](api, parsed)
+    except dfo_tool.ToolError as e:
+        text, structured = dfo_tool.render_problem(api, e.body), e.body
+    return SimpleNamespace(text=text, structured=structured, api=api)
+
+
+def http_log(name: str) -> list[dict]:
+    path = HERE / "runs" / name / "http.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def compact_size(obj: object) -> int:
+    return len(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+
+
+def schema_errors(instance: object, name: str) -> list[str]:
+    """The errors of `instance` against the OpenAPI schema `name`, empty when it is valid."""
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": f"urn:dfo#/components/schemas/{name}"}, registry=SCHEMAS
+    )
+    return [
+        f"/{'/'.join(map(str, e.absolute_path))} {e.message[:160]}"
+        for e in validator.iter_errors(instance)
+    ]
+
+
+def is_problem_text(text: str) -> bool:
+    return text.startswith("Problem ")
+
+
+def post_datasets(name: str, body: dict) -> httpx.Response:
+    return httpx.post(f"{base()}/{name}/v2/datasets", json=body)
+
+
+# ------------------------------------------------------------------ refine
+
+
+def test_refine_clear_alone():
+    name = world("R01")
+    r = run("refine", {"dataset": R01["roles"], "clear": ["roles.provider"]}, name)
+    assert not is_problem_text(r.text), r.text
+    assert "provider" not in r.structured["definition"]["roles"]
+    assert [c["method"] for c in r.api.calls] == ["POST"]
+
+
+def test_refine_set_with_clear():
+    name = world("R01")
+    args = {
+        "dataset": R01["roles"],
+        "set": {"roles": {"recipient": ["country/KEN", "country/UGA"]}},
+        "clear": ["roles.provider"],
+    }
+    r = run("refine", args, name)
+    assert not is_problem_text(r.text), r.text
+    roles = r.structured["definition"]["roles"]
+    assert roles == {"recipient": ["country/KEN", "country/UGA"]}
+
+
+def test_refine_options_second_page():
+    name = world("R01")
+    first = run("refine", {"dataset": R01["roles"], "role": "recipient", "page_size": 2}, name)
+    assert "Kenya" in first.text and "Uganda" in first.text and "Tanzania" not in first.text
+    token = first.structured["next_page_token"]
+    assert f'"page_token":"{token}"' in first.text  # the text names the next call
+    second = run(
+        "refine",
+        {"dataset": R01["roles"], "role": "recipient", "page_size": 2, "page_token": token},
+        name,
+    )
+    assert not is_problem_text(second.text), second.text
+    assert "Tanzania" in second.text and "Kenya" not in second.text
+    assert "page_token=" in second.api.calls[0]["path"]
+
+
+# ------------------------------------------------------------------ run_steps
+
+
+def steps(*step: dict) -> dict:
+    return {"inputs": {"aid": T12_DATASET}, "steps": list(step)}
+
+
+def test_rank_without_by_refused():
+    name = world("T12")
+    step = {"as": "top", "op": "rank", "input": "aid"}
+    r = run("run_steps", steps(step), name)
+    assert is_problem_text(r.text) and "request_invalid" in r.text, r.text
+    assert r.api.calls == []  # refused at the tool, before any request
+    route = post_datasets(name, {"derive": steps(step)})
+    assert route.status_code == 400 and route.json()["code"] == "request_invalid"
+
+
+def test_rank_with_quotient_refused():
+    name = world("T12")
+    step = {"as": "top", "op": "rank", "input": "aid", "by": "value", "operation": "quotient"}
+    r = run("run_steps", steps(step), name)
+    assert is_problem_text(r.text) and "request_invalid" in r.text, r.text
+    assert r.api.calls == []
+    route = post_datasets(name, {"derive": steps(step)})
+    assert route.status_code == 400 and route.json()["code"] == "request_invalid"
+
+
+def test_filter_with_where_accepted():
+    where = {"column": "value", "comparison": ">", "value": 300_000_000}
+    r = run(
+        "run_steps",
+        steps({"as": "f", "op": "filter", "input": "aid", "where": where}),
+        world("T12"),
+    )
+    assert not is_problem_text(r.text), r.text
+    assert 0 < r.structured["series_total"] < 44
+
+
+def test_relative_growth_accepted():
+    step = {
+        "as": "g",
+        "op": "growth",
+        "input": "aid",
+        "operation": "relative",
+        "period": {"from": 2015, "to": "latest"},
+    }
+    r = run("run_steps", steps(step), world("T12"))
+    assert not is_problem_text(r.text), r.text
+    assert r.structured["series_total"] == 44
+    assert r.structured["series"][0]["unit"] == "ratio"
+
+
+def test_tool_and_route_validators_agree():
+    """The same valid and invalid examples through both validators (05 section 4)."""
+    name = world("T12")
+    sid = R01["roles"]
+    refine = [
+        {"clear": ["roles.provider"]},
+        {"set": {"roles": {"recipient": ["country/KEN"]}}, "clear": ["roles.provider"]},
+        {"set": {"open_roles": ["sector"]}},
+        {"clear": []},
+        {"clear": ["bogus"]},
+        {"set": {"roles": {"mars": ["x"]}}},
+        {"set": {"window": {"kind": "sometimes"}}},
+    ]
+    derive = [
+        {"as": "s", "op": "rank", "input": "aid", "by": "value", "order": "desc", "limit": 5},
+        {"as": "s", "op": "rank", "input": "aid", "by": "value", "period": {"latest": -1}},
+        {"as": "s", "op": "rank", "input": "aid"},
+        {"as": "s", "op": "rank", "input": "aid", "by": "value", "operation": "sum"},
+        {"as": "s", "op": "aggregate", "input": "aid", "by": "provider"},
+        {"as": "s", "op": "aggregate", "input": "aid"},
+        {"as": "s", "op": "share", "input": "aid", "of": "aid", "operation": "quotient"},
+        {"as": "s", "op": "share", "input": "aid", "of": "aid", "operation": "sum"},
+        {"as": "s", "op": "growth", "input": "aid", "operation": "relative"},
+        {"as": "s", "op": "growth", "input": "aid", "period": {"from": 2015, "to": "latest"}},
+        {"as": "s", "op": "growth", "input": "aid", "by": "value"},
+        {"as": "s", "op": "compare", "input": "aid", "of": "aid", "operation": "sum"},
+        {"as": "s", "op": "join", "input": "aid", "of": "aid"},
+        {
+            "as": "s",
+            "op": "filter",
+            "input": "aid",
+            "where": {"column": "value", "comparison": ">", "value": 1},
+        },
+        {"as": "s", "op": "filter", "input": "aid"},
+        {"as": "s", "op": "pivot", "input": "aid"},
+    ]
+    disagreements = []
+    for edit in refine:
+        try:
+            dfo_tool.check_arguments("refine", json.dumps({"dataset": sid, **edit}))
+            tool_refuses = False
+        except dfo_tool.ToolError:
+            tool_refuses = True
+        route_refuses = post_datasets(world("R01"), {"base": sid, **edit}).status_code == 400
+        if tool_refuses != route_refuses:
+            disagreements.append(("refine", edit, tool_refuses, route_refuses))
+    for step in derive:
+        body = steps(step)
+        try:
+            dfo_tool.check_arguments("run_steps", json.dumps(body))
+            tool_refuses = False
+        except dfo_tool.ToolError:
+            tool_refuses = True
+        route_refuses = post_datasets(name, {"derive": body}).status_code == 400
+        if tool_refuses != route_refuses:
+            disagreements.append(("run_steps", step, tool_refuses, route_refuses))
+    assert not disagreements, disagreements
+
+
+# ------------------------------------------------------------------ facts pages
+
+
+def test_structured_caps_on_the_44_series_version():
+    name = world("T12")
+    r = run("get_data", {"question": "aid to Kenya by DAC member 2015 to 2022"}, name, token=True)
+    assert len(r.text) <= 2000
+    assert r.structured["series_total"] == 44
+    assert len(r.structured["series"]) <= 5
+    assert compact_size(r.structured) <= STRUCTURED_CHARS, compact_size(r.structured)
+    assert "preview" not in r.structured and "trace" not in r.structured
+    # the text and structuredContent render from one page: the same five labels
+    assert all(s["label"] in r.text for s in r.structured["series"])
+
+
+def test_delayed_rebuild_keeps_its_comparison():
+    name = world("R01")
+    first = run(
+        "get_data", {"dataset": R01["changed_dataset"], "version": R01["changed_old"]}, name
+    )
+    assert "Building. Call get_data with job" in first.text, first.text
+    job = first.structured["id"]
+    done = run("get_data", {"job": job}, name)
+    assert done.structured["requested"] == R01["changed_old"]
+    assert done.structured["rows_changed"] is True
+    assert done.structured["changed"] == ["source_revision"]
+    assert "Changed in this build" in done.text and "source_revision" in done.text
+
+
+def test_unknown_digest_says_another_id_and_not_changed_numbers():
+    name = world("R01")
+    first = run(
+        "get_data", {"dataset": R01["unknown_dataset"], "version": R01["unknown_old"]}, name
+    )
+    done = run("get_data", {"job": first.structured["id"]}, name)
+    assert done.structured["requested"] == R01["unknown_old"]
+    assert "rows_changed" not in done.structured
+    assert (
+        "This version has another id. DFO cannot tell whether the numbers changed, so check "
+        "them before you cite."
+    ) in done.text
+    assert "Changed in this build" not in done.text
+
+
+def test_quickstart_takes_two_http_calls():
+    r = run("get_data", {"question": "latest under-five mortality in Chad"}, world("J"))
+    assert "103.3" in r.text, r.text
+    assert [(c["method"], c["path"].split("?")[0].rsplit("/", 1)[-1]) for c in r.api.calls] == [
+        ("POST", "resolve"),
+        ("POST", "versions"),
+    ]
+
+
+def test_a_dataset_alone_takes_one_request():
+    r = run("get_data", {"dataset": R01["roles"]}, world("R01"))
+    assert [(c["method"], c["path"].rsplit("/", 1)[-1]) for c in r.api.calls] == [
+        ("POST", "versions")
+    ]
+    assert r.structured["kept"] is False and "expires_at" in r.structured
+    assert all(f["state"] == "stored" for f in r.structured["files"].values())
+
+
+def test_page_101_of_a_version_with_501_series():
+    name = world("R01")
+    args = {"dataset": R01["big"], "version": R01["big_cv"], "page": 101}
+    r = run("get_data", args, name)
+    assert not is_problem_text(r.text), r.text
+    assert "Series 501 to 501 of 501" in r.text and "Pair 501" in r.text
+    assert [s["label"] for s in r.structured["series"]] == ["Pair 501"]
+    assert "next_page_token" not in r.structured
+
+
+def test_a_page_past_the_end_is_refused():
+    name = world("R01")
+    args = {"dataset": R01["big"], "version": R01["big_cv"], "page": 102}
+    r = run("get_data", args, name)
+    assert is_problem_text(r.text), r.text
+    assert r.structured["code"] == "request_invalid" and r.structured["pointer"] == "/page"
+    assert r.structured["status"] == 400 and r.structured["action"] == "fix"
+
+
+def test_an_expired_version_rebuilt_to_another_version():
+    name = world("R01")
+    old, new = R01["inline_old"], R01["inline_new"]
+    r = run("get_data", {"dataset": R01["inline_dataset"], "version": old}, name)
+    # the version_expired line, then the facts of the new version
+    assert f"version {new}" in r.text, r.text
+    assert r.text.index("Problem version_expired") < r.text.index(f"version {new}"), r.text
+    assert r.structured["id"] == new and r.structured["requested"] == old
+    assert r.structured["rows_changed"] is True
+    assert r.structured["changed"] == ["source_revision"]
+    assert "source_revision" in r.text, r.text
+
+
+def test_paging_line_binds_the_version():
+    name = world("R01")
+    first = run("get_data", {"dataset": R01["big"]}, name)
+    more = f"More: get_data with dataset {R01['big']}, version {R01['big_cv']}, page 2"
+    assert more in first.text, first.text
+    second = run("get_data", {"dataset": R01["big"], "version": R01["big_cv"], "page": 2}, name)
+    assert "Series 6 to 10 of 501" in second.text
+    # a call with a version reads that version, and never asks for the latest
+    assert all(c["method"] == "GET" for c in second.api.calls)
+    assert not any(
+        c["path"].endswith("/versions") and c["method"] == "POST" for c in second.api.calls
+    )
+
+
+# ------------------------------------------------------------------ the deadline
+
+
+class ClockedApi(dfo_tool.Api):
+    """An Api on a clock a test drives: the answer (route 4) takes `answer_s` seconds."""
+
+    def __init__(self, url: str, answer_s: float) -> None:
+        self.now = 0.0
+        self.answer_s = answer_s
+        super().__init__(url, False, clock=lambda: self.now)
+
+    def request(self, method, path, **kw):
+        response = super().request(method, path, **kw)
+        if path.endswith("/search/resolve"):
+            self.now += self.answer_s
+        return response
+
+
+def deadline_run(answer_s: float) -> SimpleNamespace:
+    name = world("J")
+    api = ClockedApi(f"{base()}/{name}", answer_s)
+    return run("get_data", {"question": "latest under-five mortality in Chad"}, name, api=api)
+
+
+def test_deadline_wait_is_what_the_answer_left():
+    r = deadline_run(20)  # 25 s left, so the wait is min(25, 25 - 2)
+    assert r.api.calls[-1]["prefer"] == "wait=23", r.api.calls
+    r = deadline_run(40)  # 5 s left, the shortest wait that starts
+    assert r.api.calls[-1]["prefer"] == "wait=3", r.api.calls
+    r = deadline_run(0)  # all 45 s left, the wait is capped at 25
+    assert r.api.calls[-1]["prefer"] == "wait=25", r.api.calls
+
+
+def test_under_five_seconds_left_starts_no_wait():
+    r = deadline_run(41)
+    assert len(r.api.calls) == 1 and r.api.calls[0]["path"].endswith("/search/resolve")
+    sid = J["chad"]
+    assert f"Call get_data with dataset {sid} to get the data." in r.text, r.text
+    assert "Building" not in r.text
+
+
+# ------------------------------------------------------------------ roles, components, generator
+
+
+def test_a_real_edit_merges_roles_by_key_and_keeps_germany():
+    name = world("R01")
+    sid = R01["roles"]
+    added = post_datasets(
+        name, {"base": sid, "set": {"roles": {"recipient": ["country/KEN", "country/UGA"]}}}
+    )
+    assert added.status_code == 201, added.text
+    body = added.json()
+    assert body["definition"]["roles"]["provider"] == ["country/DEU"]
+    assert body["definition"]["roles"]["recipient"] == ["country/KEN", "country/UGA"]
+    assert "Germany" in {m["label"] for m in body["members"]["items"]}
+    # an edit that adds a provider keeps the recipient, and Germany stays in the list
+    r = run(
+        "refine",
+        {"dataset": sid, "set": {"roles": {"provider": ["country/DEU", "country/FRA"]}}},
+        name,
+    )
+    assert not is_problem_text(r.text), r.text
+    roles = r.structured["definition"]["roles"]
+    assert roles["provider"] == ["country/DEU", "country/FRA"] and roles["recipient"] == [
+        "country/KEN"
+    ]
+    assert "Germany" in r.text and "France" in r.text
+
+
+def test_a_revision_sends_the_etag_it_read():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"], "title": "Aid"}, name, token=True)
+    cid = made.structured["id"]
+    revised = run(
+        "chart", {"component": cid, "revision": 1, "title": "Aid, revised"}, name, token=True
+    )
+    assert not is_problem_text(revised.text), revised.text
+    log = http_log(name)
+    here = f"/v2/components/{cid}"
+    # the plain read of the component, not the image fetch that follows a draw
+    reads = [
+        i
+        for i, h in enumerate(log)
+        if h["method"] == "GET" and h["path"] == here and not h["query"]
+    ]
+    patch = next(i for i, h in enumerate(log) if h["method"] == "PATCH" and h["path"] == here)
+    assert reads and reads[-1] < patch, [(h["method"], h["path"]) for h in log]
+    read = reads[-1]
+    etag = {k.lower(): v for k, v in log[read]["response_headers"].items()}["etag"]
+    assert log[patch]["headers"]["if-match"] == etag
+
+
+def test_a_component_etag_is_a_digest_of_the_body():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    read = httpx.get(f"{base()}/{name}/v2/components/{made.structured['id']}")
+    digest = hashlib.sha256(read.content).hexdigest()
+    assert read.headers["etag"] == f'"{digest}"', read.headers["etag"]
+
+
+def test_a_revise_cannot_change_kind():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    etag = httpx.get(here).headers["etag"]
+    headers = {
+        "Authorization": "Bearer trial-signed-in-user",
+        "If-Match": etag,
+        "Content-Type": "application/merge-patch+json",
+    }
+    changed = httpx.patch(here, content=json.dumps({"kind": "bar"}), headers=headers)
+    assert changed.status_code == 400, changed.text
+    assert changed.json()["code"] == "request_invalid" and changed.json()["pointer"] == "/kind"
+    same = httpx.patch(here, content=json.dumps({"kind": "line", "title": "x"}), headers=headers)
+    assert same.status_code == 200, same.text
+
+
+def test_a_stale_revision_is_refused_with_the_current_etag():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    cid = made.structured["id"]
+    run("chart", {"component": cid, "revision": 1, "title": "First"}, name, token=True)
+    r = run("chart", {"component": cid, "revision": 1, "title": "Second"}, name, token=True)
+    current = httpx.get(f"{base()}/{name}/v2/components/{cid}").headers["etag"]
+    assert "edit_conflict" in r.text and f"Current: {current}." in r.text, r.text
+    assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
+
+
+def test_the_two_503s_of_journey_i_are_served():
+    name = world("J")
+    for code in ("capacity_exhausted", "model_unavailable"):
+        r = httpx.post(
+            f"{base()}/{name}/v2/search/resolve",
+            json={"question": "ODA from Germany to Kenya in 2022"},
+            headers={"X-Mock-Fault": code},
+        )
+        assert r.status_code == 503 and r.json()["code"] == code and r.json()["action"] == "retry"
+        assert r.headers["retry-after"] == str(r.json()["retry_after"])
+
+
+def test_the_generator_check_passes_on_the_committed_file():
+    done = subprocess.run(
+        [PY, str(HERE / "gen_tool_schemas.py"), "--check"], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "x-generated-by" in json.loads((HERE / "tool-schemas.json").read_text())
+
+
+def test_the_generator_check_fails_on_a_changed_file():
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / "tool-schemas.json"
+        copy.write_text(
+            (HERE / "tool-schemas.json").read_text().replace('"minimum": 1', '"minimum": 2', 1)
+        )
+        done = subprocess.run(
+            [PY, str(HERE / "gen_tool_schemas.py"), "--check", "--out", str(copy)],
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 1, done.stdout
+
+
+# ------------------------------------------------------------------ the answer page
+
+
+def test_a_six_part_answer_page_is_cut_to_the_cap():
+    """The six-part answer with alternatives of every relation in every part is over the cap
+    before the cut. The cut keeps it within 6,000 characters, the first part keeps its
+    alternatives, and a part whose alternatives were cut has `alternatives_truncated`."""
+    name = world("R01")
+    r = run("search", {"question": "six parts"}, name)
+    full = next(
+        h["body"] for h in http_log(name) if h["path"].endswith("/search/resolve") and "body" in h
+    )
+    assert all(p.get("alternatives") for p in full["parts"]), "a part has no alternatives"
+    assert compact_size(dfo_tool.page_of(full)) > STRUCTURED_CHARS  # the cut has work to do
+    assert len(r.structured["parts"]) == 6
+    assert compact_size(r.structured) <= STRUCTURED_CHARS, compact_size(r.structured)
+    assert len(r.text) <= 2000
+    assert "open_axes" not in r.structured
+    assert not schema_errors(r.structured, "McpAnswer"), schema_errors(r.structured, "McpAnswer")
+    first = r.structured["parts"][0]
+    relations = [a["relation"] for a in first["alternatives"]]
+    assert {"measure", "related", "scope"} <= set(relations), relations
+    singles = [x for x in relations if x != "scope"]
+    assert len(singles) == len(set(singles)), relations
+    for alt in first["alternatives"]:
+        assert "about" not in alt and "rows" not in alt, alt
+        if alt["relation"] == "scope":
+            assert alt["active"] is True, alt
+    assert all("detail" not in a for a in first.get("assumptions", [])), first
+    cut = [p for p in r.structured["parts"][1:] if "alternatives" not in p]
+    assert cut and all(p["alternatives_truncated"] is True for p in cut), r.structured["parts"]
+    assert "a cap cut the list" in r.text, r.text
+
+
+def test_a_part_with_every_relation_keeps_the_active_scope_option_of_each_axis():
+    r = run("search", {"question": "one part with alternatives"}, world("R01"))
+    part = r.structured["parts"][0]
+    scopes = [a for a in part["alternatives"] if a["relation"] == "scope"]
+    assert scopes and all(a["active"] for a in scopes), scopes
+    assert len({a["axis"] for a in scopes}) == len(scopes)
+
+
+def test_a_no_data_part_keeps_its_nearest_and_alternate():
+    r = run("search", {"question": "no data part"}, world("R01"))
+    part = r.structured["parts"][0]
+    assert part["status"] == "no_data"
+    relations = {a["relation"] for a in part["alternatives"]}
+    assert {"nearest", "alternate"} <= relations, relations
+
+
+# ------------------------------------------------------------------ permanent versions
+
+
+def test_permanent_reaches_the_tool_output():
+    r = run("get_data", {"dataset": R01["cited"]}, world("R01"))
+    assert r.structured["permanent"] is True and r.structured["kept"] is True
+    assert "expires_at" not in r.structured
+    assert "Permanent: " in r.text, r.text
+
+
+def test_a_version_read_goes_to_route_9_then_route_10():
+    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, world("R01"))
+    paths = [(c["method"], c["path"]) for c in r.api.calls]
+    assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
+    assert r.structured["permanent"] is True
+
+
+if __name__ == "__main__":
+    failed = 0
+    for fn_name, fn in list(globals().items()):
+        if not fn_name.startswith("test_"):
+            continue
+        try:
+            fn()
+            print(f"ok   {fn_name}")
+        except Exception as e:  # report every failing test, as pytest would
+            failed += 1
+            print(f"FAIL {fn_name}: {type(e).__name__}: {str(e)[:300]}")
+    sys.exit(1 if failed else 0)
