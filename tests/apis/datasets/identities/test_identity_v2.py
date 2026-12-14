@@ -227,17 +227,13 @@ def test_growth_cannot_rewrite_invariants():
         Taxonomy(families=(changed, *TAXONOMY.families[1:])).check_extension(TAXONOMY)
 
 
-def test_code_filters_apply_to_the_rolled_up_code():
+def test_legacy_grouping_order_does_not_change_the_id():
     from dfo_apis.datasets.identities.import_v1 import grouped_definition
 
-    doc = grouped_definition(
-        "spec_" + "0" * 32,
-        {"op": "sum", "by": ["sector"], "levels": {"sector": 1}, "codes": {"sector": ["A"]}},
-    )
-    aggregate, selected = doc["steps"]
-    assert aggregate["by"] == [{"role": "sector", "level": 1}]
-    assert selected["input"] == aggregate["as"]
-    assert selected["where"] == {"column": "sector", "in": ["A"]}
+    def grouped(by):
+        return grouped_definition("spec_" + "0" * 32, {"op": "sum", "by": by})
+
+    assert grouped(["sector", "time_period"]) == grouped(["time_period", "sector"])
 
 
 def test_null_provenance_is_a_binding():
@@ -402,3 +398,89 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
     (family,) = Taxonomy.model_validate(result).families
     assert family.datasets == {"provenance/Undeclared", "known"}
     assert not family.invariants
+    assert family.dataset_invariants["known"] == {"sector": "Health"}
+    assert family.dataset_invariants["provenance/Undeclared"] == {}
+    taxonomy = Taxonomy(families=(family,))
+    rules = rules_for(taxonomy, baseline=taxonomy)
+    for dataset in family.datasets:
+        doc = {
+            "identity_version": 2,
+            "family": family.id,
+            "shape": {
+                "population_type": "FinancialFlow",
+                "measure": "amount",
+                "stat_type": "measuredValue",
+                "slots": {"sector": "Health"},
+            },
+            "facets": {"provenance": dataset},
+        }
+        stored = json.loads(canonicalize(doc, rules=rules))
+        assert ("slots" in stored["shape"]) == (dataset != "known")
+
+
+def test_bound_graph_role_remains_exact_and_open_names_are_stable():
+    doc = {"identity_version": 2, "shape": {"measure": "amount"}}
+    bound = dict(doc, roles={"creditor": ["country/FRA"]})
+    assert json.loads(canonical(bound))["roles"] == bound["roles"]
+    rules = rules_for(
+        aliases={"provider": "aidProvider", "observationLocation": "observationAbout"}
+    )
+    data = canonicalize(dict(doc, open_roles=["creditor", "observationLocation"]), rules=rules)
+    assert json.loads(data)["open_roles"] == ["place", "provider"]
+    assert canonicalize(json.loads(data), rules=rules) == data
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"window": {"kind": "range"}},
+        {"window": {"kind": "all", "from": 2015}},
+        {"roles": {"origin": ["country/FRA"]}},
+        {"shape": {"variable": "Count_Person"}, "open_roles": ["sector"]},
+        {"unit": {"currency": "USD", "prices": "current"}, "facets": {"unit": "USD"}},
+    ],
+)
+def test_closed_schema_and_canonicalizer_refuse_the_same_shapes(changes):
+    doc = {"identity_version": 2, "shape": {"measure": "amount"}, **changes}
+    schema = Draft202012Validator(json.loads((CONTRACT / "definition.schema.json").read_bytes()))
+    assert not schema.is_valid(doc)
+    with pytest.raises(IdentityError):
+        canonical(doc)
+
+
+def test_release_manifest_pins_the_index(tmp_path):
+    import hashlib
+
+    from dfo_data_tools.release.format import Manifest, PartRef
+    from scripts.identity_taxonomy import export_release
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    data = fixture.read_bytes()
+    part = PartRef(
+        name="code_index_blocks",
+        layer="dfo",
+        sha256=hashlib.sha256(data).hexdigest(),
+        bytes=len(data),
+        rows=None,
+        columns=(),
+        source="fixture",
+        produced_by_execution="test",
+        suffix=".json.gz",
+    )
+    release = Manifest(
+        import_execution_id="test",
+        import_completed_at="today",
+        ingested_imports=(),
+        read_timestamp="today",
+        dc_serving_revision="test",
+        builder_code_hash="test",
+        declarations_hash="test",
+        parts=(part,),
+    )
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(release.to_json())
+    assert export_release(fixture, manifest)["release"] == release.release_id
+    changed = tmp_path / "other.gz"
+    changed.write_bytes(data + b"x")
+    with pytest.raises(ValueError, match="does not match"):
+        export_release(changed, manifest)

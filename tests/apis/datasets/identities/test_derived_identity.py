@@ -138,3 +138,23 @@ def test_v1_groupby_and_implicit_sum_match():
     imported = grouped_definition(BASE, {"op": "sum", "by": ["sector"], "levels": {"sector": 1}})
     fresh = document({"as": "total", "op": "aggregate", "by": {"role": "sector", "level": 1}})
     assert restore(fresh) == restore(imported)
+
+
+def test_derived_role_and_code_aliases_restore_without_renaming_step_names():
+    rules = IdentityRules(
+        baseline=EMPTY, working=EMPTY, aliases={"subSector": "sector", "new": "old", "s0": "other"}
+    )
+    fresh = document(
+        {"op": "aggregate", "by": {"role": "subSector", "level": 1}},
+        {"op": "filter", "input": "s0", "where": {"column": "subSector", "in": ["new", "old"]}},
+    )
+    original = document(
+        {"op": "aggregate", "by": {"role": "sector", "level": 1}},
+        {"op": "filter", "input": "s0", "where": {"column": "sector", "in": ["old"]}},
+    )
+    key, data = prepare_definition(original, rules=RULES)
+    assert prepare_definition(fresh, rules=rules, supplied_id=key) == (key, data)
+    with pytest.raises(IdentityError):
+        prepare_definition(
+            document({"op": "aggregate", "by": ["sector", "subSector"]}), rules=rules
+        )

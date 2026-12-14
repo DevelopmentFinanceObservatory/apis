@@ -3,6 +3,9 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["identity_version", "shape"],
+  "not": {"required": ["unit", "facets"], "properties": {"facets": {"required": ["unit"]}}},
+  "if": {"properties": {"shape": {"required": ["variable"]}}},
+  "then": {"properties": {"open_roles": {"maxItems": 0}, "family": false}},
   "properties": {
     "identity_version": {"const": 2},
     "family": {"type": "string", "minLength": 1},
@@ -48,12 +51,18 @@
         }
       ]
     },
-    "roles": {"type": "object", "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/nodes"}},
-    "open_roles": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "roles": {"type": "object", "propertyNames": {"$ref": "#/$defs/roleName"}, "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/nodes"}},
+    "open_roles": {"type": "array", "items": {"$ref": "#/$defs/roleName"}},
     "party_totals": {"enum": ["left_out", "kept"]},
     "window": {
       "type": "object",
       "required": ["kind"],
+      "if": {"properties": {"kind": {"const": "range"}}},
+      "then": {"anyOf": [
+        {"required": ["from"], "properties": {"from": {"type": "integer"}}},
+        {"required": ["to"], "properties": {"to": {"type": "integer"}}}
+      ]},
+      "else": {"properties": {"from": {"type": "null"}, "to": {"type": "null"}}},
       "additionalProperties": false,
       "properties": {
         "kind": {"enum": ["all", "latest", "range"]},
@@ -89,6 +98,7 @@
     }
   },
   "$defs": {
+    "roleName": {"type": "string", "minLength": 1, "not": {"enum": ["origin", "destination", "observationAbout"]}},
     "role": {"type": "object", "required": ["role"], "additionalProperties": false, "properties": {"role": {"enum": ["provider", "recipient", "place"]}}},
     "node": {"type": "string", "minLength": 1},
     "nodes": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"$ref": "#/$defs/node"}},

@@ -58,13 +58,13 @@ def compare(first: dict, second: dict, snapshot: Snapshot) -> dict:
         raise ValueError("The eligible questions differ")
     releases = [
         {
-            key: digest
-            for key, digest in manifest["files"].items()
-            if key.startswith("graph-release-head/")
+            Path(key).stem
+            for key in manifest["files"]
+            if re.fullmatch(r"graph-release-head/manifests/[^/]+\.json", key)
         }
         for manifest in (first, second)
     ]
-    if not all(releases) or releases[0] == releases[1]:
+    if any(len(ids) != 1 for ids in releases) or releases[0] == releases[1]:
         raise ValueError("Two different graph release recordings are required")
     mapping = _mapped_ids(snapshot)
     total = 0

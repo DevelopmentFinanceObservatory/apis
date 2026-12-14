@@ -39,7 +39,25 @@ class Family(BaseModel, frozen=True):
     properties: frozenset[str]
     datasets: frozenset[str]
     invariants: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
+    dataset_invariants: Mapping[str, Mapping[str, str]] = Field(
+        default_factory=dict, validate_default=True
+    )
     key_sets: tuple[frozenset[str], ...] = ()
+
+    @field_validator("dataset_invariants")
+    @classmethod
+    def immutable_dataset_rules(
+        cls, values: Mapping[str, Mapping[str, str]]
+    ) -> Mapping[str, Mapping[str, str]]:
+        return MappingProxyType(
+            {key: MappingProxyType(dict(value)) for key, value in values.items()}
+        )
+
+    @field_serializer("dataset_invariants")
+    def dump_dataset_rules(
+        self, values: Mapping[str, Mapping[str, str]]
+    ) -> dict[str, dict[str, str]]:
+        return {key: dict(value) for key, value in values.items()}
 
     @field_validator("invariants")
     @classmethod
@@ -52,6 +70,8 @@ class Family(BaseModel, frozen=True):
 
 
 class Taxonomy(BaseModel, frozen=True):
+    release: str | None = None
+    content_hash: str | None = None
     families: tuple[Family, ...]
 
     @model_validator(mode="after")
@@ -61,6 +81,15 @@ class Taxonomy(BaseModel, frozen=True):
         for family in self.families:
             if not family.id or family.five_tuple.count("|") != 4:
                 raise ValueError("Expected a family id and five-tuple")
+            if family.dataset_invariants and (
+                family.invariants
+                or family.dataset_invariants.keys() != family.datasets
+                or any(
+                    not values.keys() <= family.properties
+                    for values in family.dataset_invariants.values()
+                )
+            ):
+                raise ValueError("Invalid dataset-specific invariants")
             if not family.invariants.keys() <= family.properties or any(
                 not keys <= family.properties for keys in family.key_sets
             ):
@@ -75,6 +104,7 @@ class Taxonomy(BaseModel, frozen=True):
             if (
                 current is None
                 or current.five_tuple != old.five_tuple
+                or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
                 or current.datasets != old.datasets
                 or not old.properties <= current.properties
@@ -218,12 +248,13 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
         projection["family"] = family.id
         provenance = provenance_refs(projection)
         if len(provenance) == 1 and provenance <= family.datasets:
+            fixed = family.dataset_invariants.get(next(iter(provenance)), family.invariants)
             slots = [
                 slot
                 for slot in slots
                 if not (
                     slot["binding"]["state"] in {"value", "exact"}
-                    and family.invariants.get(slot["property"]) == slot["binding"]["ref"]
+                    and fixed.get(slot["property"]) == slot["binding"]["ref"]
                 )
             ]
     projection["slots"] = slots
@@ -239,21 +270,27 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
 def _role_names(document: dict, rules: IdentityRules) -> dict:
     """Resolve aliases before separating graph properties from party axes."""
 
-    def resolve(name: str) -> str:
+    def resolve(name: str, *, opened: bool) -> str:
         if not isinstance(name, str) or not name:
             raise _invalid("Invalid role name")
         name = normalize("NFC", name)
-        name = rules.aliases.get(name, name)
         if name in ROLES:
             raise _invalid("Use public role names")
-        axis = role_key_axis(name)
+        # Public axis names are grammar tokens. A bound graph role, unlike
+        # an open direction, selects that exact declared role.
+        if name in ROLES.values():
+            return name
+        name = rules.aliases.get(name, name)
+        if name in ROLES:
+            return ROLES[name]
+        axis = role_key_axis(name) if opened else None
         return ROLES[axis] if axis else name
 
     result = dict(document)
     if isinstance(opened := document.get("open_roles"), list):
-        result["open_roles"] = sorted({resolve(role) for role in opened})
+        result["open_roles"] = sorted({resolve(role, opened=True) for role in opened})
     if isinstance(bound := document.get("roles"), dict):
-        result["roles"] = {resolve(role): refs for role, refs in bound.items()}
+        result["roles"] = {resolve(role, opened=False): refs for role, refs in bound.items()}
         if len(result["roles"]) != len(bound):
             raise _invalid("Several bindings name the same role")
     return result
@@ -270,7 +307,7 @@ def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> byte
     if any(not isinstance(key, str) for key in definition):
         raise _invalid("Invalid key")
     if "inputs" in definition or "steps" in definition:
-        return canonical_derived(definition)
+        return canonical_derived(definition, aliases=rules.aliases)
     unbound_provenance = definition.get("facets")
     null_provenance = (
         isinstance(unbound_provenance, dict) and unbound_provenance.get("provenance", False) is None

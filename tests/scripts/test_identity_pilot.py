@@ -24,10 +24,33 @@ def snapshot(*refs: Reference) -> Snapshot:
     family = Family(
         id="flow", five_tuple="|amount|||", properties=frozenset({"sector"}), datasets=frozenset()
     )
+    inventory = dict.fromkeys(
+        (
+            "spec_definition",
+            "version_records",
+            "rendering_name",
+            "frame_spec_id",
+            "collection_member",
+            "collection_registry",
+            "identity_quarantine",
+            "share_ref",
+            "conversation.data",
+            "share.data",
+            "conversation_card_lineage",
+            "turn_specs",
+            "mint_records",
+            "anchors",
+        ),
+        0,
+    )
+    inventory["spec_registry"] = len(refs)
+    for ref in refs:
+        ref.source = "spec_registry"
     return Snapshot(
+        inventory=inventory,
         release="test",
         aliases={"laterAmount": "amount"},
-        taxonomy=Taxonomy(families=[family]),
+        taxonomy=Taxonomy(families=[family], release="test", content_hash="a" * 64),
         references=list(refs),
     )
 
@@ -75,6 +98,7 @@ def test_merges_need_evidence_for_both_old_ids(graph_walk, hashes, support):
     for ref, digest in zip([old, renamed], hashes, strict=True):
         ref.graph_walk = graph_walk
         ref.rows_sha256 = digest
+        ref.rows_release = "test"
     report = pilot(snapshot(old, renamed))
     assert report["collisions"] == [sorted([old.spec_id, renamed.spec_id])]
     for result in report["references"].values():
@@ -103,23 +127,8 @@ def test_rehearsal_requires_complete_inventory_and_fixed_release_evidence():
     doc["inventory"] = {"spec_registry": 1}
     with pytest.raises(ValueError, match="Missing inventory"):
         Snapshot.model_validate(doc)
-    for name in (
-        "spec_definition",
-        "version_records",
-        "rendering_name",
-        "frame_spec_id",
-        "collection_member",
-        "collection_registry",
-        "identity_quarantine",
-        "share_ref",
-        "conversation.data",
-        "share.data",
-        "conversation_card_lineage",
-        "turn_specs",
-        "mint_records",
-        "anchors",
-    ):
-        doc["inventory"][name] = 0
+    doc["inventory"] = snapshot(reference("a")).inventory
+    doc["references"][0]["source"] = "turn_specs"
     with pytest.raises(ValueError, match="Reference counts"):
         Snapshot.model_validate(doc)
     doc["references"][0].update(source="spec_registry", rows_sha256="b" * 64, rows_release="other")
@@ -144,24 +153,27 @@ def test_release_comparison_needs_two_full_banks_and_verified_mappings():
         return {
             "scope": "full",
             "requests_sha256": "same",
-            "files": {"graph-release-head/index": release},
+            "files": {f"graph-release-head/manifests/{release}.json": release},
             "answers": {"question": {"answer": {"parts": [{"spec_id": ref.spec_id}]}}},
         }
 
     first, second = bank("A", original), bank("B", renamed)
     with pytest.raises(ValueError, match="different graph"):
         compare(first, first, data)
+    with pytest.raises(ValueError, match="different graph"):
+        compare(first, dict(first, files={"graph-release-head/manifests/A.json": "other"}), data)
     with pytest.raises(ValueError, match="held"):
         compare(first, second, data)
+    original.rows_release = renamed.rows_release = "test"
     original.rows_sha256 = renamed.rows_sha256 = "a" * 64
     assert compare(first, second, data) == {"cases": 1, "references": 1, "changed_cases": 0}
     changed = reference("changed", entities={"origin": ["country/FRA"]})
-    data.references.append(changed)
+    data = snapshot(original, renamed, changed)
     with pytest.raises(ValueError, match="changed in 1"):
         compare(first, bank("B", changed), data)
 
 
-def test_grouped_rendering_restores_with_level_and_filter():
+def test_code_selected_groups_stay_held_before_sum_checks():
     ref = reference("grouped")
     ref.options = {
         "groupby": {
@@ -171,10 +183,31 @@ def test_grouped_rendering_restores_with_level_and_filter():
             "codes": {"sector": ["A"]},
         }
     }
-    data = snapshot(ref)
-    encoded = rehearse(ref, data)
-    aggregate, selection = json.loads(encoded)["steps"]
-    assert aggregate["by"] == [{"role": "sector", "level": 1}]
-    assert selection["input"] == aggregate["as"]
-    assert selection["where"] == {"column": "sector", "in": ["A"]}
-    assert pilot(data)["references"][ref.key]["candidate"] == identity.mint_spec_id(encoded)
+    assert pilot(snapshot(ref))["references"]["grouped"] == {
+        "status": "held",
+        "reason": "placement_error",
+    }
+    del ref.options["groupby"]["codes"]
+    report = pilot(snapshot(ref))
+    assert report["references"]["grouped"]["status"] == "publishable"
+
+
+def test_cut_with_no_explicit_axes_is_held():
+    old = reference("bare", entities={"destination": ["country/KEN"]})
+    cut = old.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})
+    report = pilot(snapshot(old, cut))["references"]
+    assert report["bare"]["status"] == "publishable"
+    assert report["cut"] == {"status": "held", "reason": "placement_error"}
+
+
+def test_evidence_must_match_the_release_and_inventory():
+    data = snapshot(reference("bare")).model_dump()
+    with pytest.raises(ValueError, match="inventory"):
+        Snapshot.model_validate({k: v for k, v in data.items() if k != "inventory"})
+    data["taxonomy"]["release"] = "another"
+    with pytest.raises(ValueError, match="stamped taxonomy"):
+        Snapshot.model_validate(data)
+    data["taxonomy"]["release"] = "test"
+    data["references"][0]["rows_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="rehearsal release"):
+        Snapshot.model_validate(data)
