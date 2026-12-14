@@ -61,6 +61,20 @@ x-common-problem-codes:
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable]
   x-provisional: true
   x-note: The contract design says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess.
+x-warning-codes:
+  description: Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them.
+  not_refreshed: { severity: warn }
+  binding_folded: { severity: info }
+  not_kept: { severity: warn, params: [version, expires_at] }
+  loose_match: { severity: info, params: [label] }
+  members_left_out: { severity: warn, params: [members], x-members: The members of the group the answer left out. }
+  group_total_differs: { severity: warn, params: [members], x-members: The members of the group whose sum differs from the group's published total. The total is the node of the group's token. }
+  unit_per_series: { severity: info, params: [members], x-members: The series that are each served in their own unit, as a selection of one unit per series. }
+  sums_components: { severity: info, params: [members], x-members: The components the served series sums. }
+  splices_components: { severity: info, params: [members], x-members: The components the served series splices end to end. }
+x-assumption-codes:
+  description: Assumption codes of a part or candidate. Every assumption has the edit that clears it (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.
+  expanded_to_children: { value: "a non-empty list of {id, label}, the children added to the group the words named" }
 x-problem-registry:
   invalid_role_ref: { status: 422, action: fix }
   role_incompatible: { status: 422, action: fix }
@@ -342,7 +356,7 @@ paths:
           ]
         x-ruling: C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.
       x-sse-events:
-        description: After accepted has been sent, every refusal is the error event, which has the problem and its retry_after. A buffered response answers with the status and the Retry-After header.
+        description: Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.
         accepted: { $ref: "#/components/schemas/SseAccepted" }
         interpretation: { $ref: "#/components/schemas/SseInterpretation" }
         part: { $ref: "#/components/schemas/Part" }
@@ -355,7 +369,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AnswerRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible]
+      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible]
       responses:
         "200":
           description: The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.
@@ -369,12 +383,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Answer" }
+              examples:
+                definite_with_alternatives: { $ref: "#/components/examples/AnswerDefiniteWithAlternatives" }
+                mixed: { $ref: "#/components/examples/AnswerMixed" }
+                declined: { $ref: "#/components/examples/AnswerDeclined" }
+                candidates_for_a_name: { $ref: "#/components/examples/AnswerCandidatesForAName" }
             text/event-stream:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -1433,6 +1453,159 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
 
+  examples:
+    AnswerDefiniteWithAlternatives:
+      summary: One definite part with every relation of alternative, a source the words excluded, a publisher code and the warnings that name members.
+      value:
+        release: "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+        question: Aid from Germany to East Africa in 2022, not from OECD CRS.
+        status: definite
+        sentence: Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.
+        as_of: "2026-12-14"
+        parts:
+          - index: 0
+            status: definite
+            question: Aid from Germany to East Africa in 2022, not from OECD CRS.
+            dataset: { id: "spec_8e410000000000000000000000000000", href: "/v2/datasets/spec_8e410000000000000000000000000000" }
+            sentence: Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.
+            tokens:
+              - { kind: entity, text: Germany, node: country/DEU }
+              - { kind: entity, text: East Africa, node: group/EastAfrica, about: The group's published total is the node of this token. }
+              - { kind: source, text: OECD CRS, node: dc/s/OECD_CRS, origin: excluded }
+              - { kind: source, text: OECD DAC2a, node: dc/s/OECD_DAC2a, origin: provider_reported }
+              - { kind: code, text: "1A" }
+            assumptions:
+              - code: expanded_to_children
+                about: place
+                value:
+                  - { id: country/KEN, label: Kenya }
+                  - { id: country/TZA, label: Tanzania }
+                detail: East Africa is read as its member countries.
+                edit: { base: "spec_8e410000000000000000000000000000", clear: [roles.recipient] }
+            coverage: { places: 2, from: 2022, to: 2022, series: 2, rows: 2, rows_exact: true }
+            licence: { label: OECD terms and conditions, url: "https://www.oecd.org/en/about/terms-conditions.html" }
+            open_axes:
+              - axis: flow_type
+                values: [{ value: grants, count: 12 }, { value: loans, count: 4 }]
+                distinct: 2
+                unstated: 1
+            alternatives:
+              - relation: measure
+                label: Commitments
+                axis: measure
+                about: Official development assistance committed in the year.
+                dataset: { id: "spec_7a100000000000000000000000000000", href: "/v2/datasets/spec_7a100000000000000000000000000000" }
+                rows: 38
+                rows_exact: true
+              - relation: related
+                label: Grant equivalent of ODA
+                reason: ODA measures
+                dataset: { id: "spec_19d40000000000000000000000000000", href: "/v2/datasets/spec_19d40000000000000000000000000000" }
+              - relation: scope
+                axis: unit
+                label: Current US dollars
+                active: true
+                available: true
+              - relation: scope
+                axis: unit
+                label: Constant 2022 US dollars
+                active: false
+                available: true
+                edit: { base: "spec_8e410000000000000000000000000000", set: { unit: { currency: USD, prices: constant, base_year: 2022 } } }
+              - relation: scope
+                axis: source
+                label: OECD DAC2a
+                node: dc/s/OECD_DAC2a
+                active: true
+                available: true
+              - relation: scope
+                axis: source
+                label: OECD CRS
+                node: dc/s/OECD_CRS
+                active: false
+                available: false
+                reason: excluded_by_question
+            alternatives_truncated: false
+            warnings:
+              - code: members_left_out
+                severity: warn
+                detail: Burundi is in the group and has no figure in this source.
+                params: { members: [{ id: country/BDI, label: Burundi }] }
+              - code: group_total_differs
+                severity: info
+                detail: The two countries sum to less than the published total of East Africa.
+                params: { members: [{ id: country/KEN, label: Kenya }, { id: country/TZA, label: Tanzania }] }
+              - code: unit_per_series
+                severity: info
+                detail: Each series is in its own unit.
+                params: { members: [{ id: country/KEN, label: Kenya }] }
+              - code: sums_components
+                severity: info
+                detail: The series sums grants and loans.
+                params: { members: [{ id: flow/grants, label: Grants }, { id: flow/loans, label: Loans }] }
+              - code: splices_components
+                severity: info
+                detail: The series joins the old and new reporting directives in 2018.
+                params: { members: [{ id: series/DAC2a_old, label: DAC2a to 2017 }, { id: series/DAC2a_new, label: DAC2a from 2018 }] }
+    AnswerMixed:
+      summary: A two-part question with one definite part and one no_data part. The no_data refusal states the readings DFO elected.
+      value:
+        release: "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+        question: Aid from Germany to Kenya in 2022, and agricultural land in Kenya.
+        status: mixed
+        parts:
+          - index: 0
+            status: definite
+            question: Aid from Germany to Kenya in 2022
+            dataset: { id: "spec_8e410000000000000000000000000000", href: "/v2/datasets/spec_8e410000000000000000000000000000" }
+            sentence: Aid from Germany to Kenya in 2022, in current US dollars, from OECD DAC2a.
+          - index: 1
+            status: no_data
+            question: Agricultural land in Kenya
+            sentence: Agricultural land of Kenya, 2022, from the World Bank.
+            tokens:
+              - { kind: entity, text: Kenya, node: country/KEN }
+            refusal:
+              code: population_empty
+              action: fix
+              detail: DFO elected 3 readings and none has data at Kenya. No other dataset serves this.
+              alternatives:
+                - relation: nearest
+                  label: Agricultural land of Tanzania
+                  sentence: Agricultural land of Tanzania, 2022, from the World Bank.
+                  axis: place
+                  dataset: { id: "spec_5c020000000000000000000000000000", href: "/v2/datasets/spec_5c020000000000000000000000000000" }
+    AnswerDeclined:
+      summary: A question that is not a data lookup. The answer has a refusal and no parts.
+      value:
+        release: "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+        question: Is aid to Kenya working?
+        status: declined
+        parts: []
+        refusal:
+          code: requires_analysis
+          action: fix
+          detail: Whether aid works is a question of analysis, not a lookup.
+          next:
+            - { tool: run_steps, method: POST, href: /v2/datasets, body: { base: "spec_8e410000000000000000000000000000" } }
+    AnswerCandidatesForAName:
+      summary: An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.
+      value:
+        release: "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+        question: GDP of Congo, 2022.
+        status: candidates
+        parts:
+          - index: 0
+            status: candidates
+            question: GDP of Congo, 2022.
+            candidates:
+              - dataset: { id: "spec_a1b20000000000000000000000000000", href: "/v2/datasets/spec_a1b20000000000000000000000000000" }
+                sentence: GDP of the Republic of the Congo, 2022, in current US dollars, from the World Bank.
+                reason: Congo read as the Republic of the Congo.
+              - dataset: { id: "spec_c3d40000000000000000000000000000", href: "/v2/datasets/spec_c3d40000000000000000000000000000" }
+                sentence: GDP of the Democratic Republic of the Congo, 2022, in current US dollars, from the World Bank.
+                reason: Congo read as the Democratic Republic of the Congo.
+            candidates_total: 2
   schemas:
     # ---------- identifiers ----------
     SpecId:
@@ -1616,9 +1789,7 @@ components:
         members: &id009
           $ref: '#/components/schemas/Members'
         preview: &id010
-          type: array
-          items:
-            $ref: '#/components/schemas/PartPreview'
+          $ref: '#/components/schemas/PartPreview'
         warnings: &id011
           type: array
           items:
@@ -1707,6 +1878,7 @@ components:
         preview: *id010
         refusal: &id016
           $ref: '#/components/schemas/Refusal'
+          description: The refusal of a no_data part states in its detail the count of readings DFO elected, and its alternatives give the edits that change that reading.
         warnings: *id011
         partial: *id012
         edit: *id013
@@ -1795,12 +1967,21 @@ components:
       type: object
       additionalProperties: false
       x-provisional: true
-      x-note: The contract design lists the member names only. Types and the kind and origin enums are guessed.
+      x-note: The contract design lists the member names only. Types and the kind and origin enums are guessed beyond the values named under x-values.
+      x-values:
+        kind: [code]
+        origin: [excluded, provider_reported]
       properties:
-        kind: { type: string }
+        kind:
+          type: string
+          description: What the token is, such as entity. The kind code is a publisher series code, and its text is the code as the publisher prints it.
         text: { type: string }
-        node: { $ref: "#/components/schemas/NodeId" }
-        origin: { type: string }
+        node:
+          $ref: "#/components/schemas/NodeId"
+          description: The node the token resolved to. The token of a group of places or measures has the group's published total as its node, when the publisher states one.
+        origin:
+          type: string
+          description: Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source).
         about: { type: string }
         segment:
           x-provisional: true
@@ -1815,9 +1996,21 @@ components:
         about: { type: string }
         value:
           x-provisional: true
-          x-note: Type not stated. The example uses a string.
+          x-note: Type not stated beyond expanded_to_children, whose value is a list of nodes. Other codes use a string.
         detail: { type: string }
         edit: { $ref: "#/components/schemas/Edit" }
+      allOf:
+        - if:
+            properties: { code: { const: expanded_to_children } }
+            required: [code]
+          then:
+            required: [value]
+            properties:
+              value:
+                type: array
+                minItems: 1
+                description: The children added to the group the words named.
+                items: { $ref: "#/components/schemas/LabelledNode" }
 
     Departure:
       type: object
@@ -1900,6 +2093,7 @@ components:
     PartPreview:
       type: object
       additionalProperties: false
+      description: The latest reading of a definite part, one object. It is read from the observations after the answer.
       properties:
         label: { type: string }
         period: { type: string }
@@ -1913,7 +2107,9 @@ components:
       properties:
         code: { type: string }
         action: { $ref: "#/components/schemas/Action" }
-        detail: { type: string }
+        detail:
+          type: string
+          description: A no_data refusal states the count of readings DFO elected, such as "DFO elected 3 readings and none has data at Kenya." It ends "No other dataset serves this." when no dataset can serve the request.
         pointer: { type: string }
         retry_after: { type: integer, minimum: 0 }
         alternatives: { $ref: "#/components/schemas/AlternativeList" }
@@ -1932,7 +2128,25 @@ components:
         detail: { type: string }
         params:
           type: object
-          description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match.
+          description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes.
+      allOf:
+        - if:
+            properties:
+              code:
+                enum: [members_left_out, group_total_differs, unit_per_series, sums_components, splices_components]
+            required: [code]
+          then:
+            required: [params]
+            properties:
+              params:
+                type: object
+                additionalProperties: false
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    minItems: 1
+                    items: { $ref: "#/components/schemas/LabelledNode" }
 
     Alternative:
       description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of the contract design section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.

@@ -989,6 +989,37 @@ def test_scorer_only_allows_the_scripted_pending_file_response():
     assert not score_run.main(name)["eligible"]
 
 
+
+# ------------------------------------------------------------------ answer examples
+
+
+def test_answer_examples_are_valid_answers():
+    examples = SPEC["components"]["examples"]
+    assert set(examples) == {
+        "AnswerDefiniteWithAlternatives",
+        "AnswerMixed",
+        "AnswerDeclined",
+        "AnswerCandidatesForAName",
+    }
+    for name, example in examples.items():
+        assert schema_errors(example["value"], "Answer") == [], name
+
+
+def test_a_warning_that_names_members_carries_them():
+    bare = {"code": "members_left_out", "severity": "warn"}
+    assert schema_errors(bare, "Warning")
+    named = {**bare, "params": {"members": [{"id": "country/BDI", "label": "Burundi"}]}}
+    assert schema_errors(named, "Warning") == []
+
+
+def test_an_expansion_assumption_names_the_children():
+    edit = {"base": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
+    bare = {"code": "expanded_to_children", "edit": edit}
+    assert schema_errors(bare, "Assumption")
+    named = {**bare, "value": [{"id": "country/KEN", "label": "Kenya"}]}
+    assert schema_errors(named, "Assumption") == []
+
+
 if __name__ == "__main__":
     failed = 0
     for fn_name, fn in list(globals().items()):
