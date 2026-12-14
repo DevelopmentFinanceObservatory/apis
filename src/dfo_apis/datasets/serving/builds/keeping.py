@@ -183,21 +183,23 @@ def keep(
 
     `spend` pays for a keep that copies: it runs before the keep when the version has no
     `kept_at` and `holder` no live `hold` row on it, and returns the function that gives the
-    payment back. The payment comes back when the keep refuses before its copy, or when this
-    call placed no `hold` row or copied no object, and stays when the keep is left unfinished
-    for the `recover` task. A repeat keep by the same holder spends nothing.
+    payment back. The payment comes back when the keep raises anything but `KeepUnfinished`
+    (a refusal, or a store failure), or when this call placed no `hold` row or copied no
+    object, and stays when the keep is left unfinished for the `recover` task. A repeat keep by the same holder spends nothing.
 
     Raises:
         VersionUnknown: No v2 version row has the id.
         VersionWithdrawn: The version is withdrawn or replaced.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
-        Exception: Whatever `spend` raises. Nothing is kept.
+        Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
     refund = spend() if spend is not None and _copies(store, version_id, holder) else None
     try:
         kept = _keep(store, copies, version_id=version_id, holder=holder)
-    except (VersionUnknown, VersionWithdrawn, VersionExpired):
+    except KeepUnfinished:
+        raise
+    except Exception:
         if refund is not None:
             refund()
         raise

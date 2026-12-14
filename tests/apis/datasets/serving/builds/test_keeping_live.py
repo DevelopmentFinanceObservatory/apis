@@ -1031,6 +1031,42 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
     assert spent == []
 
 
+class _FailsOnTransaction:
+    """A dataset store whose `fail_on`th transaction raises, and which otherwise runs `store`."""
+
+    def __init__(self, store: LiveDatasetStore, *, fail_on: int) -> None:
+        self._store = store
+        self._fail_on = fail_on
+        self._calls = 0
+
+    def transaction(self):
+        self._calls += 1
+        if self._calls == self._fail_on:
+            raise OSError("connection lost")
+        return self._store.transaction()
+
+
+def test_a_keep_whose_store_fails_before_its_hold_gives_its_units_back_and_a_retry_spends_once(
+    store, working, copies
+):
+    _publish(store, working)
+    held: list[str] = []
+
+    def spend() -> Callable[[], None]:
+        held.append("unit")
+        return held.pop
+
+    # The first transaction is the `_copies` check, the second the keep's own.
+    failing = _FailsOnTransaction(store, fail_on=2)
+    with pytest.raises(OSError, match="connection lost"):
+        keeping.keep(failing, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert held == []
+    assert _read(store)[1] == []
+
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert held == ["unit"]
+
+
 def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
     store, working, copies, monkeypatch
 ):
