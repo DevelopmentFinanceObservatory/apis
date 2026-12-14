@@ -144,7 +144,8 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 
 
 # Review the raw SQL for compatibility with the earlier image before adding a digest.
-# The memo table, index and sequence introduce no changes to existing objects. The v2 version
+# The memo table, index and sequence introduce no changes to existing objects.
+# The gate grant adds column reads without changing the prior image's queries. The v2 version
 # tables change no existing object either. Their foreign key adds a referential check to
 # `spec_registry`, whose rows no image deletes. The v2 job columns on `operation` are nullable
 # or defaulted, and the earlier image names none of them. Its statements accept the v2 rows: the
@@ -152,16 +153,20 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
-        "1003_v2_jobs.sql",
-    ): "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
+        "1000_memo.sql",
+    ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+    (
+        _BOOKKEEPING_TABLE,
+        "1001_reference_gate_registry.sql",
+    ): "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
     (
         _BOOKKEEPING_TABLE,
         "1002_v2_versions.sql",
     ): "4c4d08ffc25c736572695a9215b7055f13ca826e448b2fef429c0a1249f34ba5",
     (
         _BOOKKEEPING_TABLE,
-        "1000_memo.sql",
-    ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+        "1003_v2_jobs.sql",
+    ): "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
 }
 
 
