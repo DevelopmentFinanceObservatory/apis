@@ -3,11 +3,16 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
 
 
 def test_v2_production_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DFO_V2_IDENTITY", raising=False)
+    assert IdentitySettings().v2_identity is False
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    assert IdentitySettings().v2_identity is True
     monkeypatch.delenv("DFO_V2_ANSWER_MEMO", raising=False)
     assert memo_enabled() is False
     monkeypatch.setenv("DFO_V2_ANSWER_MEMO", "true")

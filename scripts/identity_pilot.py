@@ -23,9 +23,9 @@ from typing import Self
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, model_validator
 
-from dfo_apis.datasets.identities.definition import engine_definition
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, grouped_definition, import_base
-from dfo_apis.datasets.identities.v2 import (
+from dfo_apis.stores.specs.definition import engine_definition
+from dfo_apis.stores.specs.v2 import (
     Family,
     IdentityRules,
     Taxonomy,

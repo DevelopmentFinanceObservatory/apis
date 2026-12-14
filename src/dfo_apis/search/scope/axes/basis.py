@@ -50,12 +50,14 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeDenominatorRef,
     IdentityShapeSchema,
     IdentityWindowRange,
+    legacy_read_identity,
 )
 from dfo_apis.search.scope.composite import excluded_availability, table_document
 from dfo_apis.search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -365,7 +367,7 @@ def held_measure(identity: BaseIdentity) -> BasisMeasure | None:
     netting = next(
         (
             slot.binding.ref
-            for slot in identity.slots
+            for slot in legacy_read_identity(identity).slots
             if slot.property == NETTING_BASIS_SLOT
             and isinstance(slot.binding, IdentityBindingValue)
         ),
@@ -396,7 +398,7 @@ def identity_part_shape(identity: BaseIdentity, index: CodeIndex) -> PartShape |
     binds none."""
     bound = {
         slot.property
-        for slot in identity.slots
+        for slot in legacy_read_identity(identity).slots
         if isinstance(slot.binding, IdentityBindingValue | IdentityBindingSet)
     }
     if bound & (sector_systems(index) | frozenset(BASIS_RESTRICTIONS)):
@@ -470,7 +472,7 @@ def basis_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
     document = table_document(identity, index)
     if document is None:
         return None
-    family = query_family(index, identity_family_query(index, document))
+    family = query_family(index, identity_family_query(index, legacy_member_document(document)))
     if family is None:
         return None
     return next((dataset for dataset in family.datasets if dataset in CONVENTION_DATASETS), None)
@@ -720,14 +722,14 @@ def _availability(
         status="unavailable", code="basis_not_published", detail={"dataset": dataset}
     )
     try:
-        switched = apply_binding(base, binding, bindings)
+        switched = apply_binding(legacy_read_identity(base), binding, bindings)
     except ScopeTableError:
         return unpublished
     index = facts.index
     document = table_document(switched, index)
     if document is None:
         return unpublished
-    query = identity_family_query(index, document)
+    query = identity_family_query(index, legacy_member_document(document))
     family = query_family(index, query)
     if family is None or dataset not in family.datasets:
         return unpublished

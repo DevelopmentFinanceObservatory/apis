@@ -5,18 +5,18 @@ from collections.abc import Mapping
 from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.identities.definition import ENGINE_ROLES, ROLES, public_definition
-from dfo_apis.datasets.identities.derived import column_name
-from dfo_apis.datasets.identities.v2 import (
-    Family,
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES, public_definition
+from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.v2 import (
     IdentityRules,
     Taxonomy,
     canonical_projection,
     canonicalize,
+    import_v1_slots,
     project_v1,
-    provenance_refs,
+    select_family,
 )
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
@@ -38,36 +38,8 @@ class Held(Exception):
     """A reference cannot be safely placed."""
 
 
-def place(doc: dict, families: tuple[Family, ...]) -> Family:
-    if refs := provenance_refs(doc):
-        pinned = [
-            family
-            for family in families
-            if all(family.members.get(ref, ref) in family.datasets for ref in refs)
-        ]
-        if len(pinned) != 1:
-            raise Held("placement_error")
-        return pinned[0]
-    if len(families) == 1:
-        return families[0]
-    declared = set().union(*(f.properties for f in families))
-    keys = {
-        s["property"]
-        for s in doc["slots"]
-        if s["binding"]["state"] != "unbound" or s["property"] in declared
-    }
-    covered = [f for f in families if any(key_set <= keys for key_set in f.key_sets)]
-    if len(covered) == 1:
-        return covered[0]
-    holding = [f for f in covered or families if keys <= f.properties]
-    smallest = [f for f in holding if not any(other.properties < f.properties for other in holding)]
-    if len(smallest) != 1:
-        raise Held("placement_error")
-    return smallest[0]
-
-
 def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
-    """Only import infers absent properties and elects a family."""
+    """Infer absent properties once, using the frozen family."""
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
@@ -93,10 +65,11 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
         doc["party_totals"] = "left_out" if options.get("without_party_totals") else "kept"
     families = frozen.families_for(doc["shape"])
     if families:
-        family = place(doc, families)
-        doc["family"] = family.id
-        missing = family.properties - {slot["property"] for slot in doc["slots"]}
-        doc["slots"].extend({"property": prop, "binding": {"state": "absent"}} for prop in missing)
+        try:
+            family = select_family(doc, families)
+        except identity.IdentityError as error:
+            raise Held("placement_error") from error
+        import_v1_slots(doc, family)
     return doc
 
 

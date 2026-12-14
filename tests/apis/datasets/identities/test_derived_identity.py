@@ -7,8 +7,8 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 from jsonschema import Draft202012Validator
 
-from dfo_apis.datasets.identities.derived import DERIVED
-from dfo_apis.datasets.identities.v2 import IdentityRules, Taxonomy, prepare_definition
+from dfo_apis.stores.specs.derived import DERIVED
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 
 EMPTY = Taxonomy(families=())
 RULES = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={})
@@ -71,7 +71,8 @@ def test_ordered_steps():
     "step",
     [
         {"op": "rank"},
-        {"op": "rank", "by": "n", "limit": True},
+        {"op": "rank", "by": "n"},
+        {"op": "rank", "by": "value", "limit": True},
         {"op": "growth", "period": {"from": {"latest": 1}}},
         {"op": "growth", "as": "base"},
         {"op": "growth", "input": "s0"},
