@@ -637,13 +637,42 @@ def test_derived_definition_restores_only_with_its_own_id():
     assert created.status_code == 201, created.text
     dataset = created.json()
     definition = dataset["definition"]
-    assert definition == {"identity_version": 2, **request}
+    explicit = steps(
+        {
+            "as": "top",
+            "op": "rank",
+            "input": "aid",
+            "by": "value",
+            "order": "desc",
+            "limit": 10,
+            "period": "latest",
+        }
+    )
+    assert definition == {"identity_version": 2, **explicit}
+    assert post_datasets(name, {"derive": explicit}).json()["id"] == dataset["id"]
     assert not schema_errors(dataset, "Dataset")
-    restored = post_datasets(name, {"id": dataset["id"], "definition": definition})
-    assert restored.status_code == 200, restored.text
+    restored = post_datasets(
+        world("T12"), {"id": dataset["id"], "definition": {"identity_version": 2, **request}}
+    )
+    assert restored.status_code == 201, restored.text
     assert restored.json()["id"] == dataset["id"]
     mismatch = post_datasets(name, {"id": T12_DATASET, "definition": definition})
     assert mismatch.status_code == 400 and mismatch.json()["code"] == "request_invalid"
+
+
+def test_stored_identity_inputs_share_the_grammar():
+    bad = steps(
+        {"op": "aggregate", "as": "total", "input": "aid", "operation": "median", "by": "sector"}
+    )
+    assert schema_errors({"derive": bad}, "DatasetCreateRequest")
+    for edit in (
+        {"roles": {"age": ["Y15-24"]}},
+        {"unit": {"currency": {"role": "provider"}, "prices": "current"}},
+        {"facets": {"provenance": {"set": ["one", "two"]}}},
+    ):
+        assert not schema_errors({"base": T12_DATASET, "set": edit}, "DatasetCreateRequest")
+    for edit in ({"facets": {"age": "Y15-24"}}, {"window": {"kind": "range"}}):
+        assert schema_errors({"base": T12_DATASET, "set": edit}, "DatasetCreateRequest")
 
 
 def test_stored_definition_vectors():
@@ -659,6 +688,10 @@ def test_stored_definition_vectors():
         assert not schema_errors(definition, "StoredDefinitionV2")
         restore = {"id": vector["id"], "definition": definition}
         assert not schema_errors(restore, "DatasetCreateRequest")
+        response = post_datasets(world("T12"), restore)
+        assert response.status_code == 201, response.text
+        assert response.json()["id"] == vector["id"]
+        assert response.json()["definition"] == definition
         if "steps" in definition:
             request = dict(definition)
             del request["identity_version"]

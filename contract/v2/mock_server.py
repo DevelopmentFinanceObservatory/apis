@@ -41,8 +41,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
+TAXONOMY = Taxonomy.model_validate_json(
+    (HERE.parent / "identity-v2/taxonomy.fixture.json").read_bytes()
+)
+RULES = IdentityRules(baseline=TAXONOMY, working=TAXONOMY, aliases={})
 RUNS = HERE / "runs"
 SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
@@ -805,22 +811,33 @@ def post_datasets(ctx: Ctx) -> Response:
             pointer=pointer,
         )
     if "definition" in data:
-        if "id" in data and ctx.world.dataset(data["id"]):
-            if dataset_body(ctx, data["id"])["definition"] != data["definition"]:
-                return ctx.problem(
-                    "request_invalid", "The stated id does not match the definition.", pointer="/id"
-                )
-            return store(ctx, data["id"])
+        definition = data["definition"]
+        # Scripted trial records predate v2 and have fixed ids. New records use the shared grammar.
         for sid, ds in ctx.world.fixture["datasets"].items():
-            if canonical(ds["definition"]) == canonical(data["definition"]):
-                if "id" in data and data["id"] != sid:
-                    return ctx.problem(
-                        "request_invalid",
-                        "The stated id does not match the definition.",
-                        pointer="/id",
-                    )
+            if data.get("id", sid) == sid and canonical(ds["definition"]) == canonical(definition):
                 return store(ctx, sid)
-        return ctx.miss("no fixture dataset has this definition")
+        try:
+            sid, raw = prepare_definition(definition, rules=RULES, supplied_id=data.get("id"))
+        except ValueError as exc:
+            return ctx.problem(
+                "request_invalid", str(exc), pointer="/id" if "id" in data else "/definition"
+            )
+        if not ctx.world.dataset(sid):
+            stored = json.loads(raw)
+            if "steps" in stored:
+                del stored["identity_version"]
+                ctx.world.derived[sid] = {
+                    "derive": stored,
+                    "sentence": "Restored derived dataset.",
+                    "request": {"kind": "derive"},
+                }
+            else:
+                ctx.world.derived[sid] = {
+                    "definition": stored,
+                    "sentence": "Stored dataset.",
+                    "request": {"kind": "stored"},
+                }
+        return store(ctx, sid)
     if "base" in data:
         if not ctx.world.dataset(data["base"]):
             return dataset_unknown(ctx, data["base"])
@@ -864,8 +881,14 @@ def apply_edit(definition: dict, edit: dict) -> dict:
 
 def store_edit(ctx: Ctx, edit: dict) -> Response:
     base = ctx.world.dataset(edit["base"])
+    if "definition" not in base:
+        return ctx.miss("the fixture supports edits of base datasets only")
     definition = apply_edit(base["definition"], edit)
-    sid = "spec_" + sha(canonical({"definition": definition}))[:32]
+    try:
+        sid, raw = prepare_definition(definition, rules=RULES)
+    except ValueError as exc:
+        return ctx.problem("request_invalid", str(exc), pointer="/set")
+    definition = json.loads(raw)
     if sid not in ctx.world.derived:
         labels = ctx.world.fixture.get("labels", {})
         roles = definition.get("roles", {})
@@ -942,7 +965,12 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                     pointer=f"/derive/steps/{i}/where",
                 )
         names.add(step["as"])
-    sid = "spec_" + sha(canonical({"derive": derive}))[:32]
+    try:
+        sid, raw = prepare_definition({"identity_version": 2, **derive}, rules=RULES)
+    except ValueError as exc:
+        return ctx.problem("request_invalid", str(exc), pointer="/derive")
+    derive = json.loads(raw)
+    del derive["identity_version"]
     if sid not in ctx.world.derived:
         ctx.world.derived[sid] = {
             "derive": derive,
