@@ -188,6 +188,36 @@ def test_filter_with_where_accepted():
     assert 0 < r.structured["series_total"] < 44
 
 
+def test_filter_membership_and_comparison_types():
+    def filtered(where):
+        return run(
+            "run_steps",
+            steps({"as": "f", "op": "filter", "input": "aid", "where": where}),
+            world("T12"),
+        )
+
+    result = filtered({"column": "series", "in": ["France"]})
+    assert result.structured["series_total"] == 1 and "France" in result.text
+    for column, value in [("period", 2015), ("value", "foo")]:
+        result = filtered({"column": column, "comparison": ">", "value": value})
+        assert result.structured["code"] == "filter_predicate_type_mismatch", result.text
+        assert result.structured["status"] == 422
+
+
+def test_missing_json_response_fails_validation():
+    record = {
+        "method": "GET",
+        "path": "/v2",
+        "status": 200,
+        "response_headers": {
+            "content-type": "application/json",
+            "x-dfo-commit": "a",
+            "cache-control": "public, max-age=0, must-revalidate, s-maxage=60",
+        },
+    }
+    assert validate_mock.check_http(record) == ["GET /v2 200: missing JSON body"]
+
+
 def test_relative_growth_accepted():
     step = {
         "as": "g",

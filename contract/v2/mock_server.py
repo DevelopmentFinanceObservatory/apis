@@ -911,12 +911,22 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
             return ctx.miss(
                 f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
             )
-        if step["op"] == "filter" and not filter_ok(step["where"]):
-            return ctx.problem(
-                "request_invalid",
-                "where is a column (value, period or series), a comparison and a value.",
-                pointer=f"/derive/steps/{i}/where",
-            )
+        if step["op"] == "filter":
+            where = step["where"]
+            column = where["column"]
+            if column not in ("series", "period", "value"):
+                return ctx.problem(
+                    "request_invalid",
+                    "Choose series, period or value.",
+                    pointer=f"/derive/steps/{i}/where/column",
+                )
+            numeric = isinstance(where.get("value"), (float, int))
+            if numeric != (column == "value"):
+                return ctx.problem(
+                    "filter_predicate_type_mismatch",
+                    "Compare value with a number, or series and period with text codes.",
+                    pointer=f"/derive/steps/{i}/where",
+                )
         names.add(step["as"])
     sid = "spec_" + sha(canonical({"derive": derive}))[:32]
     if sid not in ctx.world.derived:
@@ -928,12 +938,12 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
     return store(ctx, sid)
 
 
-def filter_ok(where: dict) -> bool:
-    return (
-        where.get("column") in ("value", "period", "series")
-        and where.get("comparison") in COMPARISONS
-        and "value" in where
-    )
+def filter_matches(where: dict, cell: Any) -> bool:
+    if cell is None:
+        return False
+    if "in" in where:
+        return cell in where["in"]
+    return COMPARISONS[where["comparison"]](cell, where["value"])
 
 
 def derive_sentence(world: World, derive: dict) -> str:
@@ -956,7 +966,10 @@ def derive_sentence(world: World, derive: dict) -> str:
             phrase = f"{how} from the first to the latest year of: {base}"
         elif op == "filter":
             w = step["where"]
-            phrase = f"Rows where {w['column']} {w['comparison']} {w['value']} of: {base}"
+            predicate = (
+                "in " + ", ".join(w["in"]) if "in" in w else f"{w['comparison']} {w['value']}"
+            )
+            phrase = f"Rows where {w['column']} {predicate} of: {base}"
         elif op == "share":
             how = "divided by" if step.get("operation") == "quotient" else "as a share of"
             phrase = f"{base}, {how} {source(step['of'])}, in percent"
@@ -1061,14 +1074,13 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             frames[step["as"]] = {**src, "points": out, "unit": "ratio" if relative else unit}
         elif op == "filter":
             where = step["where"]
-            test = COMPARISONS[where["comparison"]]
             column = {"value": 1, "period": 0}.get(where["column"])
             out = {}
             for label, pts in src["points"].items():
                 if where["column"] == "series":
-                    kept = pts if test(label, where["value"]) else []
+                    kept = pts if filter_matches(where, label) else []
                 else:
-                    kept = [p for p in pts if test(p[column], where["value"])]
+                    kept = [p for p in pts if filter_matches(where, p[column])]
                 if kept:
                     out[label] = kept
             frames[step["as"]] = {**src, "points": out}

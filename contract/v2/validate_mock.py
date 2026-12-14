@@ -103,6 +103,10 @@ def check_http(record: dict) -> list[str]:
     if "x-dfo-commit" in response.get("headers", {}) and "x-dfo-commit" not in headers:
         errors.append(f"{record['method']} {path} {status}: no x-dfo-commit header")
     if "body" not in record:
+        if record["method"] != "HEAD" and any(
+            media.endswith("json") for media in response.get("content", {})
+        ):
+            errors.append(f"{record['method']} {path} {status}: missing JSON body")
         return errors
     media = headers.get("content-type", "").split(";")[0]
     content = response.get("content", {}).get(media)
