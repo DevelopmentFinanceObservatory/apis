@@ -33,8 +33,7 @@ SELECT DATE(timestamp) AS day,
   JSON_VALUE(json_payload.search.memo_content) AS content
 FROM events
 WHERE JSON_VALUE(json_payload.event) = 'request_metrics'
-  AND (JSON_VALUE(json_payload.search.answered) IS NOT NULL
-       OR JSON_VALUE(json_payload.search.memo_result) IS NOT NULL);
+  AND JSON_VALUE(json_payload.route) = '/api/search/resolve';
 
 ASSERT EXISTS (SELECT 1 FROM requests) AS 'No Search requests in the sample';
 ASSERT @memo_enabled = (SELECT COUNTIF(result IS NOT NULL) > 0 FROM requests)
@@ -42,6 +41,7 @@ ASSERT @memo_enabled = (SELECT COUNTIF(result IS NOT NULL) > 0 FROM requests)
 SELECT day, instance, COUNT(*) AS resolves, COUNTIF(failed) AS errors,
   APPROX_QUANTILES(IF(failed, NULL, wall_ms), 100 IGNORE NULLS)[SAFE_OFFSET(95)] AS wall_p95_ms,
   APPROX_QUANTILES(wall_ms, 100)[SAFE_OFFSET(95)] AS all_requests_wall_p95_ms,
+  COUNTIF(input_tokens IS NULL) AS missing_input_token_counts,
   SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
   SUM(jev_input_tokens) AS jev_input_tokens,
   SUM(jev_output_tokens) AS jev_output_tokens,

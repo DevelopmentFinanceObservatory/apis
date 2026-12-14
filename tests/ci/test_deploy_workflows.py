@@ -197,7 +197,8 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Nine job updates, twelve job executions, two service updates, two reads of the apis
+    # Only one of the two maintenance updates runs per deployment.
+    # Ten job update sites, twelve job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
         "tasks list \\": 1,
@@ -207,7 +208,7 @@ def test_every_name_comes_from_the_environment_variables():
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 5,
+                "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
                 "JOB_GRAPH_RELEASE": 4,
@@ -480,7 +481,11 @@ def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
     assert "--image=" in run
     assert names.index("Run the datasets migration job") < names.index(update)
     assert names.index("Run the presentation migration job") < names.index(update)
-    assert names.index(update) < names.index("Point the datasets worker at the new image")
+    worker = names.index("Point the datasets worker at the new image")
+    probe = names.index("Fail on errors the candidate revision answered while warming")
+    v2 = "Move v2 maintenance after the probe"
+    assert _named(v2)["run"] == run
+    assert names.index(update) < probe < names.index(v2) < worker
 
 
 def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_new_image():
@@ -909,13 +914,18 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 31
+    assert len(later) == 32
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
         ):
-            assert step["if"] == "steps.decide.outputs.deploy == 'true'", step
+            guard = "steps.decide.outputs.deploy == 'true'"
+            if step.get("name") == "Point the datasets maintenance job at the new image":
+                guard += " && inputs.environment != 'v2'"
+            elif step.get("name") == "Move v2 maintenance after the probe":
+                guard += " && inputs.environment == 'v2'"
+            assert step["if"] == guard, step
 
 
 _SCHEDULED_JOBS = "${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"

@@ -249,7 +249,8 @@ class MemoRequest:
         if self.failed:
             return None
         started = monotonic()
-        result = "miss"
+        # Cancellation propagates through finally before a lookup completes.
+        result = "fault"
         try:
             if (epoch := self.memo.outage()) is not None:
                 self.failed = True
@@ -265,6 +266,7 @@ class MemoRequest:
                 rows, generation, shared = await self.memo.store.candidates(
                     keys, models=self.models()
                 )
+            result = "miss"
             self.memo.recovered()
             if not self._current():
                 self.failed = True
