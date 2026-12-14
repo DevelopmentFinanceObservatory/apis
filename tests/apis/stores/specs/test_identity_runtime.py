@@ -1,0 +1,420 @@
+"""Cross-service checks for the deployment switch and packaged identity rules."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_apis.stores.specs import runtime
+
+CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
+
+
+def test_release_requires_separate_working_and_cutover_files(tmp_path):
+    fixture = (CONTRACT / "taxonomy.fixture.json").read_bytes()
+    (tmp_path / "cutover.json").write_bytes(fixture)
+    (tmp_path / "aliases.json").write_text('{"later":"amount"}')
+    with pytest.raises(FileNotFoundError):
+        runtime.load_rules(tmp_path)
+    (tmp_path / "working.json").write_bytes(fixture)
+    rules = runtime.load_rules(tmp_path)
+    assert rules.working == rules.baseline
+    assert rules.aliases["later"] == "amount"
+    (tmp_path / "working.json").write_text('{"families":[]}')
+    with pytest.raises(ValueError, match="rewrites family"):
+        runtime.load_rules(tmp_path)
+
+
+def test_registry_refuses_version_disagreement():
+    with pytest.raises(IdentityError, match="disagree"):
+        runtime.registry_projection({"identity_version": 2}, "spec1")
+
+
+def test_enabled_service_round_trip():
+    # The switch controls Search's wire schema at process startup.
+    subprocess.run(
+        [sys.executable, "-m", __name__], check=True, env={**os.environ, "DFO_V2_IDENTITY": "true"}
+    )
+
+
+def _check_services():
+    from unittest.mock import patch
+
+    from dfo_apis.datasets.identities.adapter import build_identity_document
+    from dfo_apis.datasets.identities.shape import StatVarShape
+    from dfo_apis.search.families.identity_edit import validate_edited_identity
+    from dfo_apis.search.models.spec.spec_id import (
+        build_spec_identity,
+        compute_spec_id,
+        identity_spec_id,
+    )
+    from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.stores.specs.identity import recompute_identity
+
+    taxonomy = runtime.Taxonomy.model_validate_json(
+        (CONTRACT / "taxonomy.fixture.json").read_bytes()
+    )
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={"later": "amount"})
+    shape = {
+        "kind": "statvar_schema",
+        "measured_property": "later",
+        "stat_type": "measuredValue",
+        "population_type": "FinancialFlow",
+    }
+    with (
+        patch.object(runtime, "runtime_rules", return_value=rules),
+        patch(
+            "dfo_apis.search.models.spec.spec_id.get_index",
+            side_effect=AssertionError("graph read"),
+        ),
+    ):
+        import rfc8785
+        from dfo_spec_kit.identity import mint_spec_id
+        from fastapi import FastAPI
+        from jsonschema import Draft202012Validator
+
+        from dfo_apis.search.models.doors.schema import schema_payload
+        from dfo_apis.search.models.spec.scope import CompiledScope, Component
+        from dfo_apis.search.models.terms.definition import SpecDefinition
+
+        app = FastAPI()
+
+        @app.post("/definition")
+        def echo(body: SpecDefinition) -> SpecDefinition:
+            return body
+
+        components = app.openapi()["components"]
+        definitions = [
+            Draft202012Validator({"components": components, "$ref": f"#/components/schemas/{name}"})
+            for name in components["schemas"]
+            if name.split("-")[0] == "SpecDefinition"
+        ]
+        assert definitions
+        payload = schema_payload()
+        for vector in json.loads((CONTRACT / "vectors.json").read_bytes()):
+            public = json.loads(vector["canonical"])
+            restored = recompute_identity(public)
+            assert restored.spec_id == vector["id"]
+            assert recompute_identity(restored.identity) == restored
+            if "shape" not in public:
+                continue
+            projection = runtime.registry_projection(public, "2")
+            model = BaseIdentity.model_validate(projection)
+
+            response = SpecDefinition(spec_id=identity_spec_id(model), identity=model)
+            wire = response.model_dump_json(exclude_none=True)
+            served = json.loads(wire)
+            assert mint_spec_id(rfc8785.dumps(served["identity"])) == served["spec_id"]
+            assert SpecDefinition.model_validate_json(wire) == response
+
+            scope = CompiledScope(
+                spec_id=response.spec_id,
+                identity=model,
+                components=[Component(role="whole", identity=model)],
+            )
+            compiled = scope.model_dump(mode="json", exclude_none=True)
+            assert compiled["identity"] == compiled["components"][0]["identity"] == public
+            assert CompiledScope.model_validate(compiled) == scope
+            for validator in definitions:
+                validator.validate(served)
+            for side in ("request", "response"):
+                defs = payload[side]["$defs"]
+                Draft202012Validator({"$defs": defs, "$ref": "#/$defs/BaseIdentity"}).validate(
+                    public
+                )
+            assert (
+                "$ref" in payload["response"]["$defs"]["SpecDefinition"]["properties"]["identity"]
+            )
+            validate_edited_identity(model)
+            assert identity_spec_id(model) == vector["id"]
+            assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
+        spec_id, document = build_spec_identity(shape, [], open_roles=["origin"])
+        assert spec_id == compute_spec_id(shape, [], open_roles=["origin"])
+        assert spec_id == identity_spec_id(document)
+        stored = recompute_identity(document.model_dump(exclude_none=True))
+        assert stored.spec_id == spec_id
+        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.runtime.errors import EngineInputError
+        from search.engine.region.resubmit import resolve_spec_resubmit
+
+        with pytest.raises(EngineInputError, match="v2 data path") as refusal:
+            resolve_spec_resubmit(
+                inp=ResubmitIdentityPayload(identity=document, entity_groups=None),
+                graph=None,
+                sdmx=None,
+                coverage=None,
+            )
+        assert refusal.value.code == "request_invalid"
+        assert stored.identity["family"] == "test-flow"
+        assert stored.identity["party_totals"] == "left_out"
+        assert stored.identity["slots"] == [
+            {"property": prop, "binding": {"state": "absent"}}
+            for prop in ("nettingBasis", "sector")
+        ]
+        legacy_query = {
+            "identity_version": 2,
+            "shape": shape,
+            "entities": {},
+            "requested_window": {"kind": "all"},
+            "slots": [],
+        }
+        excluded = runtime.import_search_query(legacy_query)
+        unbound = runtime.import_search_query(
+            {**legacy_query, "slots": [{"property": "sector", "binding": {"state": "unbound"}}]}
+        )
+        assert recompute_identity(excluded).spec_id != recompute_identity(unbound).spec_id
+        assert runtime.search_projection(legacy_query)["slots"] == []
+        from dfo_apis.search.models.terms.identity import legacy_read_identity
+        from search.engine.sources.mint import _identity as source_identity
+
+        assert (
+            identity_spec_id(source_identity(None, legacy_query))
+            == recompute_identity(excluded).spec_id
+        )
+        for projected, expected in [(excluded, []), (unbound, ["sector"])]:
+            model = BaseIdentity.model_validate(projected)
+            dense = legacy_read_identity(model)
+            assert dense.identity_version == "spec1"
+            assert [slot.property for slot in dense.slots] == expected
+            assert runtime.legacy_member_document(projected)["slots"] == dense.model_dump()["slots"]
+            assert runtime.import_search_query(dense.model_dump(exclude_none=True)) == projected
+        assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
+        assert recompute_identity(stored.identity) == stored
+        from dfo_apis.datasets.identities.adapter import (
+            SpecNotExportable,
+            resolve_definition_members,
+        )
+        from dfo_apis.search.models.spec.scope import ShapeBinding
+        from dfo_apis.search.scope.edits import _edit_shape
+
+        with pytest.raises(SpecNotExportable, match="v2 data path"):
+            resolve_definition_members(
+                stored.identity,
+                spec_id=spec_id,
+                graph=None,
+                enumerator=None,
+                code_index=None,
+                bounds=None,
+            )
+        with pytest.raises(IdentityError, match="Exact graph role"):
+            recompute_identity(
+                {
+                    "identity_version": 2,
+                    "shape": shape,
+                    "requested_window": {"kind": "all"},
+                    "slots": [],
+                    "entities": {"provider": ["country/FRA"]},
+                }
+            )
+        binding = ShapeBinding(measured_property="other", netting_basis=None, provenance=None)
+        edited = _edit_shape(document, binding, [])
+        assert edited.family is None
+        assert edited.slots == []
+        _check_measure_reads(legacy_query, rules)
+        legacy = BaseIdentity.model_validate(
+            {
+                "identity_version": "spec1",
+                "shape": shape,
+                "requested_window": {"kind": "all"},
+                "slots": [],
+                "entities": {},
+            }
+        )
+        assert _edit_shape(legacy, binding, []).identity_version == "spec1"
+        families = [
+            {
+                "id": key,
+                "five_tuple": "FinancialFlow|amount|measuredValue||",
+                "properties": [key],
+                "key_sets": [[key]],
+                "datasets": [],
+            }
+            for key in ("sector", "type")
+        ]
+        split = runtime.Taxonomy.model_validate({"families": families})
+        with patch.object(
+            runtime,
+            "runtime_rules",
+            return_value=runtime.IdentityRules(
+                baseline=split, working=split, aliases={"later": "amount"}
+            ),
+        ):
+            result = runtime.search_projection(
+                {
+                    "identity_version": 2,
+                    "shape": shape,
+                    "requested_window": {"kind": "all"},
+                    "entities": {},
+                    "slots": [{"property": "sector", "binding": {"state": "unbound"}}],
+                }
+            )
+            assert result["family"] == "sector"
+            assert result["slots"] == []
+            from dfo_apis.search.families.series.facts import FiveTuple
+            from dfo_apis.search.models.terms.grammar import GraphRef
+            from dfo_apis.search.retrieval.graph_reads import related
+
+            member = related.RelatedMember(
+                dcids=("other",),
+                stat_var=GraphRef(ref="other", label="Other measure"),
+                five_tuple=FiveTuple("FinancialFlow", "amount", "measuredValue", None, None),
+                constraints={"type": "Grant"},
+            )
+            group = related.Related(
+                group=GraphRef(ref="group", label="Measures"), members=(member,)
+            )
+            (measure,) = related.related_measures(group, BaseIdentity.model_validate(result))
+            assert measure.definition.identity.family == "type"
+        _check_composite_queries()
+        pin = build_identity_document(
+            StatVarShape(
+                stat_var="dcid:MalariaGrantDisbursements",
+                declared_roles=(),
+                slots=(),
+                measured_property="amount",
+                population_type="FinancialFlow",
+            ),
+            scope=None,
+        )
+        assert pin["identity_version"] == 2
+        pinned = recompute_identity(pin)
+        assert recompute_identity(pinned.identity) == pinned
+        assert json.loads(pinned.identity_bytes)["shape"] == {
+            "variable": "MalariaGrantDisbursements"
+        }
+
+
+def _check_measure_reads(query, rules):
+    from unittest.mock import patch
+
+    from dfo_apis.search.families.values.measure_election import mint_sibling_identity
+    from dfo_apis.search.families.values.measure_families import MeasurePartition
+    from dfo_apis.search.models.spec.scope import ShapeBinding
+    from dfo_apis.search.models.spec.spec_id import identity_spec_id
+    from dfo_apis.search.models.terms.identity import BaseIdentity, legacy_read_identity
+    from dfo_apis.search.scope.edits import _edit_shape
+    from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
+
+    fresh = BaseIdentity.model_validate(runtime.import_search_query(query))
+    axis = MeasureAxis(axis="nettingBasis", kind="constraint", role="basis", prefer=("Net",))
+    with patch(
+        "dfo_apis.search.families.values.measure_election.label_for_partition", return_value="Net"
+    ):
+        sibling = mint_sibling_identity(
+            fresh,
+            MeasurePartition(values=(("nettingBasis", None),), members=("sample",)),
+            [axis],
+            [],
+        )
+    assert sibling.spec_id == identity_spec_id(fresh)
+    net = {"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}}
+    pinned = dict(query, facets={"provenance": {"state": "value", "ref": "provenance/testFlow"}})
+    fixed = BaseIdentity.model_validate(runtime.import_search_query(dict(pinned, slots=[net])))
+    assert [s.property for s in fixed.slots] == ["sector"]
+    assert legacy_read_identity(fixed).model_dump()["slots"] == [net]
+    binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
+    from types import SimpleNamespace
+
+    from dfo_apis.search.scope.axes import basis
+
+    with patch.object(basis, "table_document", return_value=None) as preview:
+        option = basis._availability(
+            fixed, binding, [binding], dataset="testFlow", facts=SimpleNamespace(index=None)
+        )
+        assert option.status == "unavailable"
+        assert preview.call_args.args[0].identity_version == "spec1"
+    family = rules.baseline.families[0]
+    later = family.model_copy(
+        update={"id": "later-family", "datasets": family.datasets | {"provenance/newFlow"}}
+    )
+    other = family.model_copy(
+        update={
+            "id": "other-family",
+            "five_tuple": "FinancialFlow|other|measuredValue||",
+            "properties": frozenset(),
+            "invariants": {},
+        }
+    )
+    obligation = family.model_copy(
+        update={
+            "id": "obligation",
+            "five_tuple": "FinancialObligation|amount|measuredValue||",
+            "invariants": {},
+        }
+    )
+    working = runtime.Taxonomy(families=(*rules.baseline.families, later, other, obligation))
+    with patch.object(
+        runtime,
+        "runtime_rules",
+        return_value=runtime.IdentityRules(
+            baseline=rules.baseline, working=working, aliases=rules.aliases
+        ),
+    ):
+        assert runtime.import_search_query(query) == fresh.model_dump(exclude_none=True)
+        assert runtime.search_projection(query)["family"] == family.id
+        assert runtime.import_search_query(pinned)["family"] == family.id
+        new_pin = dict(
+            query, facets={"provenance": {"state": "value", "ref": "provenance/newFlow"}}
+        )
+        assert runtime.import_search_query(new_pin)["family"] == later.id
+        assert runtime.search_projection(new_pin)["family"] == later.id
+        removed = _edit_shape(fixed, binding, [])
+        expected = dict(pinned, shape=dict(query["shape"], population_type="FinancialObligation"))
+        assert removed.model_dump(exclude_none=True) == runtime.import_search_query(expected)
+        assert [s.binding.state for s in removed.slots] == ["absent", "absent"]
+        changed = _edit_shape(fresh, binding.model_copy(update={"measured_property": "other"}), [])
+        assert changed.family == "other-family"
+        assert changed.slots == []
+
+
+def _check_composite_queries():
+    import gzip
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from dfo_apis.search.scope import composite
+    from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+    from scripts.identity_taxonomy import export_taxonomy
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    payload = json.loads(gzip.decompress(fixture.read_bytes()))
+    index = parse_index(payload)
+    taxonomy = runtime.Taxonomy.model_validate(export_taxonomy(payload, "fixture"))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        for recipe in (
+            "ONEBilateralAndImputedMultilateral",
+            "ONEDAC2aBilateralAndImputedMultilateral",
+            "ONEOECDHeadlineODA",
+        ):
+            query = {
+                "identity_version": 2,
+                "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal",
+                },
+                "requested_window": {"kind": "all"},
+                "slots": [],
+                "entities": {},
+                "facets": {"provenance": {"state": "value", "ref": "provenance/" + recipe}},
+            }
+            parent = runtime.import_search_query(query)
+            before = runtime.engine_bytes(parent)
+            with patch.object(composite, "_served", return_value=[]) as served:
+                composite.served_components(parent, facts=SimpleNamespace(index=index))
+                components = served.call_args.args[1]
+                assert len(components) == 2
+                assert all(item.identity["identity_version"] == "spec1" for item in components)
+                assert all("family" not in item.identity for item in components)
+            assert runtime.engine_bytes(parent) == before
+
+
+if __name__ == "__main__":
+    _check_services()

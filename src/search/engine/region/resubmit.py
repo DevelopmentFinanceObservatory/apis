@@ -15,6 +15,7 @@ from dfo_apis.search.families.identity_edit import (
     check_described_arm,
     check_not_composite,
     open_within,
+    require_legacy_member_query,
 )
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
@@ -134,6 +135,9 @@ def resolve_spec_resubmit(
     keyed to it and its defaulted scope counted over its components
     (`CompositeMint.role_scope_warnings`).
     """
+    require_legacy_member_query(inp.identity, pointer="/input/identity")
+    if inp.composite is not None:
+        require_legacy_member_query(inp.composite, pointer="/input/identity")
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
     check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
     _options = options if options is not None else EngineOptions()

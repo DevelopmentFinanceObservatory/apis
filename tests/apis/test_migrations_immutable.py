@@ -164,6 +164,7 @@ _DATASET_STORE = {
     "0065_operation_resume_state.sql": (
         "3d62f147f72da8b6cc7aa428a86eafdb2790b408e44536f8ac46acc574dd7acd"
     ),
+    "1001_reference_gate_registry.sql": "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
     "1000_memo.sql": "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
     "1002_v2_versions.sql": "4c4d08ffc25c736572695a9215b7055f13ca826e448b2fef429c0a1249f34ba5",
     "1003_v2_jobs.sql": "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
