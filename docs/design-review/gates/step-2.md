@@ -32,10 +32,10 @@ mirror, tag or release changed. Step 3 has its own worktree.
 | Draft into v2 | Revision | Scope |
 | --- | --- | --- |
 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `68a5a7a80` | Six packages, analysis summary, registries and history from spec-kit `889d2dde0` |
-| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `b19259e77` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
+| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `d233353cb` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | `5e8f6f8` | Client files and OpenAPI from apis `b19259e77` in #813 |
 | [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `66be7b2` | Vendored SDK `5e8f6f8` and proxy codes from apis `b19259e77` |
-| [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `b35e7c31` | Engine and contract packages from apis `d5e4678d6` |
+| [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `a55579ae` | Engine and contract packages from apis `d5e4678d6` |
 
 Merge #811 before #813 and preserve the recorded commits. The SDK gate
 checks that the revision is an ancestor of apis v2. A squash would require
@@ -103,10 +103,49 @@ for each PR, release output and downstream caller.
   An exploratory whole-tree type check still reports test diagnostics.
   The recorder passed with the API checkout on its import path.
 
+### Additional local checks, 14 December
+
+[API trial #818](https://github.com/DevelopmentFinanceObservatory/apis/pull/818)
+and [SDK trial #89](https://github.com/DevelopmentFinanceObservatory/sdk/pull/89)
+are disposable drafts into v2. Do not merge either trial. The API at
+`a005b728c` captured an optional nullable GraphResolveRequest input from the
+app at `353b8fbcb`. It reached both generated clients at `a37f428`.
+Local results were 99 Graph tests, 141 client scenarios, 1,177 SDK Python
+checks, a TypeScript build and 693 TypeScript scenario checks. The main
+implementation branches contain no trial field.
+
+In ai #499 the pin check rejects spec-kit and forks even at the same
+revision. Missing renderings stop recording. Selected-code sums fail
+explicitly because the recorded inputs lack the contributor information
+needed to reproduce them. No current request passed selected codes or
+needed a missing rendering. All 395 replies matched apart from trace IDs.
+Seven fixture tests and the recorder checks passed locally.
+
 ### Gate still open
 
-The scratch field exercise and focused naming trial leave the two-PR
-additive-field demonstration and the full two-model blind matrix outstanding.
-The v2 environment check follows the earlier gates and integration of the
-candidate revisions. It includes offline v1 replay and the rollback drill.
-Only a passing gate warrants a tag and a v2-to-dev pull request.
+The local blind trial is paused after a repeated T04 miss. No v2
+environment gate has run. The owner selected GPT-6 Luna twice and GPT-6.1
+Terra once per task. The first T04 setup supplied abbreviated IDs. Discard
+those attempts. The full IDs come from the fixture's prompt_ids.
+
+With full IDs, the initial three answers missed the comparison. The old
+adapter defaulted to the original experiment's wording. After the wording
+change the result had rows_changed true, changed [source_revision] and
+latest 101.9 for 2023. On the latest round, Luna 1 and Terra stated that
+the rows or figures changed. Luna 2 reported a source revision and deleted
+earlier rows without saying that the figures changed. I scored that as a
+miss under [the written rule](https://github.com/DevelopmentFinanceObservatory/apis/blob/d233353cb1741b91cdaafdd01db520a5d759ad99/contract/v2/tasks.md#L25-L34).
+The text still tells the caller to repeat a call that already rebuilt the
+version. The proposed next check is to lead with the completed comparison
+and suppress obsolete retry instructions on success.
+
+T01 to T08 have partial evidence only. T06 included a missed stale warning
+and a later mock miss. A T07 answer omitted the offered alternatives.
+On T08 an agent added a basis-point conversion absent from the returned
+facts. No overall blind pass is claimed. The latest scripted checks passed
+38 regressions, 16 tasks (47 calls and 75 HTTP requests) and ten journeys
+(74 responses). They do not measure the agent's final answer.
+
+The full blind matrix, integration after the preceding gate, hosted CI,
+v2 environment verification, offline v1 replay and the rollback drill are
+outstanding. Only a passing gate warrants a tag and a v2-to-dev pull request.
