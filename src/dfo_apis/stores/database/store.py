@@ -15,11 +15,8 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol
-
-import pg8000.dbapi
-import pg8000.legacy
 
 from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
 from dfo_apis.stores.database.dbapi import DBAPIConnection
@@ -132,35 +129,25 @@ class LiveDatasetStore:
         count("db_transactions")
         try:
             with self._connections.borrow(timeout=self._borrow_timeout) as conn:
-                # pg8000.commit() uses three exchanges. A guarded transaction
-                # prepares a simple COMMIT first, so even cursor setup falls
-                # inside the caller's budget and rollback boundary.
-                simple = commit_guard is not None and isinstance(
-                    conn, (pg8000.dbapi.Connection, pg8000.legacy.Connection)
-                )
-                with closing(conn.cursor()) if simple else nullcontext() as cursor:
+                try:
+                    yield _LiveTransaction(conn)
+                    if commit_guard is not None:
+                        commit_guard()
+                except BaseException as exc:
+                    # Mark failed rollbacks as broken so the pool discards the connection.
                     try:
-                        yield _LiveTransaction(conn)
-                        if commit_guard is not None:
-                            commit_guard()
-                    except BaseException as exc:
-                        # Mark failed rollbacks as broken so the pool discards the connection.
-                        try:
-                            conn.rollback()
-                        except Exception as rollback_exc:
-                            raise DatasetStoreConnectionError(
-                                f"rollback failed ({rollback_exc!r}) after {exc!r}; connection unusable"
-                            ) from rollback_exc
-                        raise
-                    else:
-                        if cursor is None:
-                            conn.commit()
-                        else:
-                            try:
-                                cursor.execute("COMMIT")
-                            except Exception as exc:
-                                raise DatasetStoreConnectionError(
-                                    "memo commit outcome unknown"
-                                ) from exc
+                        conn.rollback()
+                    except Exception as rollback_exc:
+                        raise DatasetStoreConnectionError(
+                            f"rollback failed ({rollback_exc!r}) after {exc!r}; connection unusable"
+                        ) from rollback_exc
+                    raise
+                else:
+                    try:
+                        conn.commit()
+                    except Exception as exc:
+                        if commit_guard is None:
+                            raise
+                        raise DatasetStoreConnectionError("commit outcome unknown") from exc
         finally:
             self._local.in_transaction = False

@@ -340,18 +340,17 @@ def test_dataset_purge_removes_earlier_untagged_readings(store):
 def test_memo_commit_lost_reply_discards_connection_without_retry(store, monkeypatch):
     from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 
-    original = pg8000.legacy.Connection.execute_simple
+    original = pg8000.legacy.Connection.commit
     commits = []
 
-    def lost_reply(conn, sql):
-        result = original(conn, sql)
-        if sql.lower() == "commit":
-            commits.append(conn)
-            if len(commits) == 1:
-                raise RuntimeError("lost commit reply")
+    def lost_reply(conn):
+        result = original(conn)
+        commits.append(conn)
+        if len(commits) == 1:
+            raise RuntimeError("lost commit reply")
         return result
 
-    monkeypatch.setattr(pg8000.legacy.Connection, "execute_simple", lost_reply)
+    monkeypatch.setattr(pg8000.legacy.Connection, "commit", lost_reply)
 
     async def run():
         async with aclosing(AnswerMemo()) as memo:
