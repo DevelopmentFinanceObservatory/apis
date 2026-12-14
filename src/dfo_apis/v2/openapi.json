@@ -1407,7 +1407,13 @@
      "share_of_key_unmatched",
      "share_of_zero_denominator",
      "sum_of_no_key_matched",
-     "upstream_error"
+     "upstream_error",
+     "deadline_exceeded",
+     "identity_quarantined",
+     "rollup_not_summable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "responses": {
      "200": {
@@ -1537,6 +1543,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1556,6 +1565,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "502": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "504": {
       "$ref": "#/components/responses/Problem"
      },
      "default": {

@@ -462,7 +462,6 @@ class LiveJobStore:
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
-        key = (dataset, fingerprint)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
         # refusal comes back as a value and is raised past it.
@@ -470,27 +469,9 @@ class LiveJobStore:
             with self._store.transaction() as tx:
                 clock = self._clock()
                 for _ in range(3):
-                    found = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
+                    found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
                         return found, False
-                    repeat = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
-                        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
-                        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
-                        "ORDER BY updated_at DESC LIMIT 1",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
-                    if repeat is not None:
-                        return repeat, False
                     if not inline:
                         self._check_backlog(tx, clock)
                         if caller is not None and (full := _caller_queue_full(tx, caller)):
@@ -520,6 +501,16 @@ class LiveJobStore:
                 "each attempt to read or insert it"
             )
         return written
+
+    def live_job(self, *, kind: JobKind, dataset: str, mode: str, build_rule: str) -> Job | None:
+        """The job `create_or_join` would return for this key without inserting one: the
+        non-terminal job of the key, else its job that failed out of memory within
+        `OOM_REPEAT_WINDOW`, else `None`."""
+        fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
+        return self._one(
+            f"reading the live {kind} job of {dataset!r}",
+            lambda tx, clock: _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint),
+        )
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
         tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
@@ -840,6 +831,33 @@ class LiveJobStore:
                 return _queued_jobs(tx, caller)
 
         return _guarded(f"counting the queued jobs of {caller!r}", _run)
+
+
+def _joined_job(
+    tx: Transaction, clock: datetime | None, *, dataset: str, fingerprint: str
+) -> Job | None:
+    """The job a request of the key joins: the non-terminal job of the key, else its job that
+    failed out of memory within `OOM_REPEAT_WINDOW`, whose `422` the request answers."""
+    key = (dataset, fingerprint)
+    found = _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
+    if found is not None:
+        return found
+    return _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
+        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
+        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
+        "ORDER BY updated_at DESC LIMIT 1",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
 
 
 def _queued_jobs(tx: Transaction, caller: str) -> int:

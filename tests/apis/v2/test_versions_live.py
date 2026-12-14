@@ -408,6 +408,35 @@ def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(sto
     assert rig.post(headers=_FIRST_PARTY).status_code == 201
 
 
+def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path, slots=1)
+    started, release = threading.Event(), threading.Event()
+    build_and_publish = v2_jobs.build_and_publish
+
+    def held(**kwargs):
+        started.set()
+        assert release.wait(30)
+        return build_and_publish(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", held)
+    try:
+        first = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+        assert started.wait(30)
+        joined = rig.post(headers={"Prefer": "wait=0"})
+    finally:
+        release.set()
+
+    assert first.status_code == 202, first.text
+    assert joined.status_code == 202, joined.text
+    assert joined.json()["id"] == first.json()["id"]
+    assert (
+        rig.client.get(first.headers["location"], headers={"Prefer": "wait=30"}).json()["status"]
+        == "succeeded"
+    )
+
+
 def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
     store, tmp_path, monkeypatch
 ):

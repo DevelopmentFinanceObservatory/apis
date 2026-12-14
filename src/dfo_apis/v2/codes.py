@@ -4,9 +4,12 @@ a refusal or a failed job answers.
 The build core classifies a refusal with v1's `datasets.mint` codes, and a failed job's row
 stores the body the worker wrote (`doors.worker.v2_jobs.job_problem`) or one the job store
 writes itself. `v2_code` gives such a code its `/v2` code: a code of the table, `V1_TO_V2`,
-takes its v2 code, and a code only `/v2` registers, such as `version_replaced`, stays. Any
-other code, a retired one (`RETIRED_V1_CODES`) included, answers `internal_error` and logs the
-code at ERROR, so a gap in the table shows in the logs.
+takes its v2 code, and a code only `/v2` registers, such as `version_replaced`, stays. A retired
+code the build core still raises (`RETIRED_BUILD_CODES`) takes the v2 code of its condition: a
+size ceiling `too_many_rows`, a file reshape or disabled capability `request_invalid`, and a
+definition whose roles the graph no longer declares `role_signature_incompatible`. Any other
+code answers `internal_error` and logs the code at ERROR, so a gap in the table shows in the
+logs.
 
 `stored_problem` is the problem for a stored or classified body: the v2 code with its detail,
 pointer, cause, `retry_after` and `next`. Route 8 raises it for a refusal and a failed job, and
@@ -178,10 +181,25 @@ RETIRED_V1_CODES: frozenset[str] = frozenset(
     }
 )
 
+# The retired codes the build core still classifies, with the v2 code of their condition. A
+# build reads no pivot or column selection, so those codes are request faults if one reaches it.
+RETIRED_BUILD_CODES: Mapping[str, str] = {
+    "capability_unavailable": "request_invalid",
+    "column_not_droppable": "request_invalid",
+    "column_unknown": "request_invalid",
+    "definition_not_reproducible": "role_signature_incompatible",
+    "excel_illegal_character": "request_invalid",
+    "over_ceiling": "too_many_rows",
+    "pivot_not_homogeneous": "request_invalid",
+    "pivot_not_unique": "request_invalid",
+    "pivot_over_cell_cap": "too_many_rows",
+    "pivot_over_column_cap": "too_many_rows",
+}
+
 
 def v2_code(code: str) -> str:
     """The `/v2` code of `code`, as the module docstring describes."""
-    mapped = V1_TO_V2.get(code)
+    mapped = V1_TO_V2.get(code) or RETIRED_BUILD_CODES.get(code)
     if mapped is not None:
         return mapped
     if code in code_rules():
@@ -240,6 +258,7 @@ def error_body(problem: ProblemError) -> dict[str, Any]:
 __all__ = [
     "DEFINITION_POST",
     "FALLBACK_CODE",
+    "RETIRED_BUILD_CODES",
     "RETIRED_V1_CODES",
     "V1_TO_V2",
     "error_body",

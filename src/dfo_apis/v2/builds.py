@@ -14,7 +14,8 @@
    checks come before the request joins a job.
 4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
    inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
-   finds none answers `503 capacity_exhausted`. Any other caller's build goes to the worker.
+   finds none joins the key's live job (`LiveJobStore.live_job`), and answers
+   `503 capacity_exhausted` when there is none. Any other caller's build goes to the worker.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
@@ -189,6 +190,13 @@ def _job_for(
     if inline:
         slot = runtime.slots.try_acquire(caller.tier)
         if not slot and caller.anonymous:
+            live = runtime.job_store.live_job(
+                kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+            )
+            if live is not None:
+                return claim_and_dispatch_job(
+                    live, job_store=runtime.job_store, task_client=runtime.task_client
+                )
             raise ProblemError(
                 "capacity_exhausted",
                 detail="Every build slot open to anonymous callers is busy.",
