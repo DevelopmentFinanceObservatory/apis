@@ -98,7 +98,7 @@ One file per vector, named `<name>.json` where `<name>` matches the record's own
 
 ## Coverage plan
 
-Maps every behaviour the suite must prove to named vectors. Status `drafted` means the file exists under `vectors/identity/` and `uv run tools/validate_vectors.py` passes it. Status `deferred` means the row is named but not authored yet. Every limit number is published in the implementation itself, so 137 of 138 planned rows are drafted, 58 positive and 79 negative, well over the 25-vector floor. The one remaining row, `limit-schema-facet-axes-over-limit`, stays deferred for a structural reason rather than a numeric one: see below.
+Maps every behaviour the suite must prove to named vectors. Status `drafted` means the file exists under `vectors/identity/` and `uv run contract/tools/validate_vectors.py` passes it. Status `deferred` means the row is named but not authored yet. Every limit number is published in the implementation itself, so 137 of 138 planned rows are drafted, 58 positive and 79 negative, well over the 25-vector floor. The one remaining row, `limit-schema-facet-axes-over-limit`, stays deferred for a structural reason rather than a numeric one: see below.
 
 The published limits the suite now tests: 65,536 definition bytes, nesting depth 5, 1,024-code-point strings, and 16-character number literals for the structural limits; 64 slots, 16 roles, 1,024 values per role, 1,024 set members, and 3 facet axes for the schema limits. Three measurement conventions the vectors encode are worth stating explicitly: nesting depth counts open containers with the root object itself at depth 1; the values-per-role and set-members counts apply before de-duplication, so a count of raw entries past the limit refuses even if fewer distinct values remain after normalisation; and number length counts every character of the literal as written, including a sign, decimal point, and exponent marker.
 
@@ -268,7 +268,7 @@ The dense-slots invariant names two distinct claims, one graph-dependent and one
 
 ## Unit vectors
 
-`vectors/units/` holds the conformance suite for the typed unit, `dfo_spec_kit.units`, which reads a unit ref into `money`, `unpriced_money`, `percent`, `count`, `rate` or `other` by the rules in `registries/units.json`. Each vector is one JSON file named `<name>.json`, validated against `schemas/vectors/unit-vector.schema.json` by `tools/validate_unit_vectors.py`, and `python/spec-kit/tests/test_units.py` runs every file through the module.
+`vectors/units/` holds the conformance suite for the typed unit, `dfo_spec_kit.units`, which reads a unit ref into `money`, `unpriced_money`, `percent`, `count`, `rate` or `other` by the rules in `registries/units.json`. Each vector is one JSON file named `<name>.json`, validated against `schemas/vectors/unit-vector.schema.json` by `tools/validate_unit_vectors.py`, and `packages/spec-kit/tests/test_units.py` runs every file through the module.
 
 A vector carries `format_version` (`1`), `name`, `description` and a `classification`, which decides the rest of the record:
 

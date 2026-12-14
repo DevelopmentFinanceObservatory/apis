@@ -1,4 +1,4 @@
-# python/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue
+# packages/dfo-spec-kit-components/src/dfo_spec_kit_components/catalogue
 
 This is the presentation contract bundle: the envelope and component JSON Schemas that resolved payloads validate against, the write-side intent grammar that client requests validate against before they reach the assembler, worked and minimal intents, resolved-payload fixtures, constraint fixtures, and the manifest that digests all of it.
 
@@ -50,4 +50,4 @@ The four unit-bearing schemas each hold their own copy of `structured_unit`, `co
 1. A schema change starts in the normative presentation contract this bundle implements.
 1. Add or edit the JSON file under `schemas/`, `intents/`, or `fixtures/`.
 1. Regenerate `manifest.json`'s digest for every artifact you touched, and add an entry for a new file. Each digest is `"sha256:" + hex(sha256(file_bytes))`, computed over the file exactly as it sits on disk.
-1. Confirm every intent under `intents/` and `fixtures/*/intent.json` validates against `schemas/intent.v0.json`, every payload under `fixtures/*/payload.json` validates against `schemas/envelope.schema.json`, and `uv run pytest` passes from `python/dfo-spec-kit-components/`.
+1. Confirm every intent under `intents/` and `fixtures/*/intent.json` validates against `schemas/intent.v0.json`, every payload under `fixtures/*/payload.json` validates against `schemas/envelope.schema.json`, and `uv run pytest` passes from `packages/dfo-spec-kit-components/`.

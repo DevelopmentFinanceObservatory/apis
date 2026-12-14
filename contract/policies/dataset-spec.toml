@@ -1,12 +1,12 @@
-# Compatibility policy for the dataset-spec family: python/spec-kit's own
+# Compatibility policy for the dataset-spec family: packages/spec-kit's own
 # exports, schemas/spec/, vectors/identity/, and registries/codes.json.
 #
 # "Released" below means reachable from the published release: the most
 # recent git tag on this repo (pattern v*, found the same way
 # `git describe --tags --abbrev=0` does), or, while no tag exists,
-# `origin/main`. `tools/validate_registry.py` diffs the working registry
+# `origin/main`. `contract/tools/validate_registry.py` diffs the working registry
 # against `--baseline <ref>`, or else that tag, and refuses to run with
-# neither; CI passes `--baseline origin/main`. Every artifact
+# neither; CI compares the PR base or the previous push tip. Every artifact
 # family's own SemVer (each Python package's own CHANGELOG.md; a future
 # schemas/spec/ and vectors/identity/ version once either needs one) is
 # what actually carries the bump this file requires.
@@ -17,14 +17,14 @@ family = "dataset-spec"
 mechanism = "git tag, pattern v*, the most recent one reachable from HEAD"
 
 # ---------------------------------------------------------------------------
-# 1. python/spec-kit's own exports (the manifest in python/spec-kit/EXPORTS.md)
+# 1. packages/spec-kit's own exports (the manifest in packages/spec-kit/EXPORTS.md)
 # ---------------------------------------------------------------------------
 
 [artifacts.exports]
-path = "python/spec-kit/"
-governed_by = "python/spec-kit/EXPORTS.md"
+path = "packages/spec-kit/"
+governed_by = "packages/spec-kit/EXPORTS.md"
 description = """
-Every name python/spec-kit/EXPORTS.md manifests. A change is scoped to one
+Every name packages/spec-kit/EXPORTS.md manifests. A change is scoped to one
 manifested symbol at a time; the bump level below is the minimum for that
 symbol's own change, and the release as a whole bumps by the highest level
 any single change in it requires.
@@ -68,7 +68,7 @@ patch = [
 path = "schemas/spec/"
 governed_by = "schemas/spec/README.md"
 description = """
-JSON Schema generated from the pydantic models behind python/spec-kit's
+JSON Schema generated from the pydantic models behind packages/spec-kit's
 BaseIdentity/SpecDefinition exports. This artifact has no compatibility
 rule of its own: every file under schemas/spec/ moves at exactly the bump
 level `[artifacts.exports]` assigns to the model it was generated from,

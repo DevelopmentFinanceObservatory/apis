@@ -3,7 +3,7 @@ suite, shipped as package data at `src/dfo_frame_grammar/vectors/frame/*.json`
 (see the README beside it for the record format, the two vector `kind`s,
 and the frozen `failure_category` vocabulary negative vectors draw from).
 
-Unlike `python/spec-kit/tests/test_identity_vectors.py`'s conformance
+Unlike `packages/spec-kit/tests/test_identity_vectors.py`'s conformance
 harness for the identity vectors, this suite ships inside this package
 rather than behind an environment-variable lookup to a sibling checkout:
 package data cannot go missing the way a sibling checkout can in a

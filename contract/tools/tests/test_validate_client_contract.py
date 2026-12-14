@@ -11,7 +11,7 @@ Each case validates a whole copy of the contract, the served document's
 bodies included, which takes about a third of a second. The copy hard-links
 the package's files, so it writes no data where the file system allows.
 
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest tools/tests -q
+Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
 """
 
 from __future__ import annotations
@@ -2736,7 +2736,7 @@ def test_a_broken_contract_is_reported(
 
 @pytest.mark.parametrize(
     ("left", "right", "same"),
-    # The same cases as python/client-contract/tests/test_rules.py.
+    # The same cases as packages/client-contract/tests/test_rules.py.
     [
         (1, 1.0, True),
         (True, 1, False),

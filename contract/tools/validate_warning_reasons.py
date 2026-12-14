@@ -9,12 +9,12 @@
 """Validate registries/warning-reasons.json against
 schemas/registry/warning-reason-registry.schema.json.
 
-Run with: uv run tools/validate_warning_reasons.py
+Run with: uv run contract/tools/validate_warning_reasons.py
 
 Beyond schema conformance, this checks what the schema cannot express:
 entries are sorted by (`code`, `reason`), each (`code`, `reason`) pair appears
 once, every `code` is an active warning in registries/codes.json, and the
-packaged mirror (`python/spec-kit/src/dfo_spec_kit/registry/warning-reasons.json`)
+packaged mirror (`packages/spec-kit/src/dfo_spec_kit/registry/warning-reasons.json`)
 is byte-identical to the canonical file. It does not import `dfo_spec_kit`.
 """
 

@@ -1,6 +1,6 @@
 # Identity (v1)
 
-This document specifies what a spec1 identity's slot bindings, facet bindings and open roles denote: which code, or set of codes, a client asking for a given binding is asking for. `python/spec-kit/src/dfo_spec_kit/identity/core.py` implements spec1 end to end — strict parsing, schema validation, normalisation, projection, canonicalisation, minting — and its own module docstring already states that the vector suite wins over its prose where the two disagree. Neither that module nor the vector suite decides what a binding denotes; this document does.
+This document specifies what a spec1 identity's slot bindings, facet bindings and open roles denote: which code, or set of codes, a client asking for a given binding is asking for. `packages/spec-kit/src/dfo_spec_kit/identity/core.py` implements spec1 end to end — strict parsing, schema validation, normalisation, projection, canonicalisation, minting — and its own module docstring already states that the vector suite wins over its prose where the two disagree. Neither that module nor the vector suite decides what a binding denotes; this document does.
 
 **Document version:** `2.0.0` (see "Document versioning" below). This number is never hashed into any byte sequence spec1 describes.
 

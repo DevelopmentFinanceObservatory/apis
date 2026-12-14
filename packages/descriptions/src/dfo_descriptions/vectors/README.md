@@ -1,4 +1,4 @@
-# python/descriptions/src/dfo_descriptions/vectors
+# packages/descriptions/src/dfo_descriptions/vectors
 
 This is the step and description vector suite. `descriptions-vector.schema.json` (draft 2020-12) validates every record in this directory. The suite ships as package data, so an installed `dfo_descriptions` always carries it.
 

@@ -46,6 +46,7 @@ just lint           # ruff check and format check
 just format         # apply lint fixes and format
 just typecheck      # ty
 just test           # tests affected by your changes, offline against recorded fixtures
+just contract-test  # registry, vectors, validators and six contract packages
 just test-all       # the whole suite, offline
 just smoke          # install dfo-data-tools alone from HEAD and check its imports
 just workflow-lint  # actionlint and zizmor over .github, at ci.yml's versions
@@ -56,9 +57,9 @@ just check          # lint, type check, workflow lint, the full suite, and the s
 
 `just test` uses [pytest-testmon](https://testmon.org) to run only the tests that execute changed Python code. It runs the whole suite when a non-Python file in the repo has changed since the last run, since testmon does not see those. The first run takes about 50% longer than `just test-all` while it records coverage, and a run with nothing changed takes a few seconds.
 
-### Identity vectors
+### Contract checks
 
-`just check` and CI run the identity vectors in `contract/vectors/identity/`.
+`just test-all`, `just check`, and CI include the contract checks. The incremental `just test` loop leaves them to `just contract-test`. The identity and unit vectors live in `contract/vectors/`. Frame, description, and provenance vectors stay in the packages that distribute them.
 
 ### Invariant grids
 

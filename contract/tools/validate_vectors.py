@@ -9,7 +9,7 @@
 # ///
 """Validate every file under vectors/identity/ against schemas/vectors/identity-vector.schema.json.
 
-Run with: uv run tools/validate_vectors.py
+Run with: uv run contract/tools/validate_vectors.py
 
 Beyond schema conformance (which covers field shapes, the positive/negative
 structural split, the input/input_bytes exclusivity, and the closed

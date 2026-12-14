@@ -1,4 +1,4 @@
-# python/provenance-docs/src/dfo_provenance_docs/vectors
+# packages/provenance-docs/src/dfo_provenance_docs/vectors
 
 This is the provenance documentation grammar's vector suite. `provenance-docs-vector.schema.json` (draft 2020-12) validates every record in this directory. The suite ships as package data, so an installed `dfo_provenance_docs` always carries it.
 

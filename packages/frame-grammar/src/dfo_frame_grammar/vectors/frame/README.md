@@ -1,4 +1,4 @@
-# python/frame-grammar/src/dfo_frame_grammar/vectors/frame
+# packages/frame-grammar/src/dfo_frame_grammar/vectors/frame
 
 This is the frame grammar's golden vector suite: the language-neutral conformance target for `docs/frame-grammar-v1.md`. Where that document and these vectors disagree, **the vectors win**, and the disagreement is a release blocker. `frame-vector.schema.json` (draft 2020-12, `$id` `https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/frame-grammar/src/dfo_frame_grammar/vectors/frame/frame-vector.schema.json`) validates every vector file in this directory. This document defines the frozen record format and the `format_version`.
 
@@ -10,7 +10,7 @@ This kit's other conformance suite, the identity vectors, lives at repo-level `v
 
 The reason is what an installed distribution carries and what it does not. A repo-level vector directory is not part of any wheel or sdist; a consumer that installs this package rather than cloning this repository has no path to it at all unless it also checks out a copy of this repository and points an environment variable at it. That is exactly the shape of gap this suite is built to close: two independent consumers — a REST API and an in-process library embed — are contractually required to reproduce the identical canonical bytes and tokens from the identical vector suite, and a suite that only exists behind an optional checkout can silently run against zero vectors in exactly the environment (an installed package, no sibling checkout beside it) where a consumer is most likely to be running it. Shipping the vectors and their schema as package data means an installed `dfo_frame_grammar` always carries its own conformance suite; there is no environment gate to forget and no checkout step that can be skipped.
 
-`tools/validate_frame_vectors.py` (repo root) checks every vector's well-formedness and internal byte/token consistency **without importing `dfo_frame_grammar`** -- see "Two validators, two jobs" below. `python/frame-grammar/tests/test_vectors.py` drives the real implementation against every vector. CI runs both on every push and pull request.
+`tools/validate_frame_vectors.py` (repo root) checks every vector's well-formedness and internal byte/token consistency **without importing `dfo_frame_grammar`** -- see "Two validators, two jobs" below. `packages/frame-grammar/tests/test_vectors.py` drives the real implementation against every vector. CI runs both on every push and pull request.
 
 ## Format
 
@@ -76,11 +76,11 @@ Categories are lower_snake_case, few, and permanent once published: a changed me
 
 ## Two validators, two jobs
 
-`tools/validate_frame_vectors.py` and `python/frame-grammar/tests/test_vectors.py` deliberately do different, non-overlapping jobs, the same split this kit's own identity vector suite draws between `tools/validate_vectors.py` and its own pytest harness (`python/spec-kit/tests/test_identity_vectors.py`).
+`tools/validate_frame_vectors.py` and `packages/frame-grammar/tests/test_vectors.py` deliberately do different, non-overlapping jobs, the same split this kit's own identity vector suite draws between `tools/validate_vectors.py` and its own pytest harness (`packages/spec-kit/tests/test_identity_vectors.py`).
 
 `tools/validate_frame_vectors.py` checks every vector file's own internal consistency: does it conform to `frame-vector.schema.json`; does its filename match its `name`; is every `name` unique; are both classifications non-empty; does the suite meet its minimum count floor; and, for every positive vector, is `canonical_bytes` genuinely `JCS(expected_document)`, is `expected_frame_sha256` genuinely `SHA-256(canonical_bytes)`, and is `expected_content_version` genuinely `"cv_"` plus the truncated `SHA-256(JCS(expected_preimage))`. Across the suite, it checks that positive vectors over one frame digest share one `expected_content_version` and that two different digests never share one. It never imports `dfo_frame_grammar`, so it cannot silently validate a vector against the very implementation the vector is supposed to pin -- if this implementation and a vector's own committed fields both drifted the same wrong way, this validator would still catch a byte-level inconsistency introduced by the drift, and a second-language implementation can run an equivalent check with no Python at all.
 
-`python/frame-grammar/tests/test_vectors.py` drives the real implementation against every vector: it builds a frame (or mints a token) from a vector's raw input and asserts the live result matches that vector's own committed expectation, and, for a negative vector, asserts the implementation refuses with the vector's own `failure_category`. This is the only one of the two that can catch this implementation itself drifting from a vector's committed expectation.
+`packages/frame-grammar/tests/test_vectors.py` drives the real implementation against every vector: it builds a frame (or mints a token) from a vector's raw input and asserts the live result matches that vector's own committed expectation, and, for a negative vector, asserts the implementation refuses with the vector's own `failure_category`. This is the only one of the two that can catch this implementation itself drifting from a vector's committed expectation.
 
 ## Convergence pairs
 
@@ -98,4 +98,4 @@ A vector consumer should not assume `name` uniqueness implies `expected_content_
 1. Confirm the behaviour is defined in `docs/frame-grammar-v1.md`. This suite makes decided grammar rules executable; it does not decide them.
 1. Pick a `name` not already used, and a `kind` matching what the vector needs to exercise (see the two record shapes above).
 1. For a positive vector, compute every expected field mechanically, from the real implementation (`dfo_frame_grammar.frame.Frame.build`, `canonical_frame_bytes`, `dfo_frame_grammar.content_version.mint_content_version`, plus the JCS/SHA-256 relationships `expected_document`/`expected_preimage` themselves encode), never by hand. For a negative vector, confirm live which `failure_category` the real implementation raises for the chosen input, and use exactly that spelling from the frozen vocabulary above.
-1. Write `<name>.json` and confirm both `uv run tools/validate_frame_vectors.py` and `uv run pytest python/frame-grammar/tests/test_vectors.py` pass it.
+1. Write `<name>.json` and confirm both `uv run tools/validate_frame_vectors.py` and `uv run pytest packages/frame-grammar/tests/test_vectors.py` pass it.
