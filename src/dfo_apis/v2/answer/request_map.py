@@ -1,13 +1,307 @@
-"""Map a v1 engine request to the body of `POST /v2/search/resolve`."""
+"""Map a route 4 body onto the engine's `ResolveRequest`, and an engine re-ask back onto a
+route 4 body.
 
-from __future__ import annotations
+A `question` body is the raw-text door. A `parts` body is the parsed door, one v2 part to
+one `ParsedPart`, field by field (`PART_FIELDS`). A `base` body, with or without `text`,
+names a stored definition, which route 4 serves itself (`BaseRequest`).
 
+`ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
+a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
+question. A re-ask the v2 part cannot state raises `NotAskable`, so no pin is dropped.
+
+`skip_cache` maps through as given. Route 4 refuses it from a caller that is not first
+party (`403 forbidden`) before the mapper runs.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput
+from pydantic import ValidationError
+
+from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PARTS,
+    Operation,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    RawTextInput,
+    ResolveOptions,
+    ResolveRequest,
+    SourceMention,
+)
+from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+
+MAX_QUESTION_CHARS = 2000
+"""The longest `question` a body holds."""
+
+PART_TEXT_SEPARATOR = "; "
+"""What joins the part texts of a `parts` body into the answer's `question`."""
+
+PART_FIELDS: Mapping[str, str] = {
+    "variable_text": "text",
+    "entities": "entities: one row per v1 entity (ENTITY_FIELDS)",
+    "time_text": "time",
+    "unit_text": "unit",
+    "sources": "sources: text to text, ref to node, polarity exclude to exclude true",
+    "source_text": "sources: folded by ParsedPart into one included mention with text",
+    "provenance": "sources: folded by ParsedPart into one included mention with node",
+    "source_code": "code",
+    "operations": "steps: verb, phrase, over as given, target_year to period",
+    "open_roles": "open_roles, word for word",
+    "separate": "separate",
+}
+"""Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways."""
+
+ENTITY_FIELDS: Mapping[str, str] = {
+    "text": "text",
+    "name": "name",
+    "dcid": "node",
+    "members": "members",
+    "role_text": (
+        "role: from and its synonyms to provider, to and its synonyms to recipient, "
+        "creditor and lender to creditor, debtor and borrower to debtor, none to place or "
+        "no role; an unrecognised word has no v2 role and raises NotAskable"
+    ),
+}
+"""Every `ParsedEntity` field and the v2 entity row member that carries it."""
+
+UNSTATED_INPUT_FIELDS: Mapping[str, str] = {
+    "raw_query": "set from the part texts joined (question_text); echo only",
+    "user_message": "no v2 member; a re-ask that sets it raises NotAskable",
+    "carried_entries": "no v2 member; a re-ask that sets it raises NotAskable",
+}
+"""The `ParsedInput` fields outside the parts, and what v2 does with each."""
+
+_ROLE_TEXT: Mapping[str, str | None] = {
+    "provider": "from",
+    "recipient": "to",
+    "creditor": "creditor",
+    "debtor": "debtor",
+    "place": None,
+}
+_ROLE_OF_AXIS: Mapping[RoleAxis, str] = {"origin": "provider", "destination": "recipient"}
+
+
+@dataclass(frozen=True, slots=True)
+class BaseRequest:
+    """A body naming a stored definition: `text` reads an edit of it, `None` asks for its
+    full part. Route 4 serves both without the parsed or raw-text door."""
+
+    base: str
+    text: str | None
+    skip_cache: bool
+
+
+class RequestInvalid(ValueError):
+    """A body the engine's request models refuse: `400 request_invalid` at `pointer`."""
+
+    def __init__(self, detail: str, *, pointer: str) -> None:
+        super().__init__(detail)
+        self.pointer = pointer
+
+
+class NotAskable(ValueError):
+    """A v1 re-ask that a route 4 body cannot state without dropping a pin."""
+
+
+def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
+    """The engine request a route 4 `body` asks, or a `BaseRequest` for a `base` body.
+
+    `body` has passed the contract's `AnswerRequest` schema. Every request sets
+    `include_observations`, which the answer's previews read.
+
+    Raises:
+        RequestInvalid: the body breaks a bound of the engine's request models that the
+            schema does not state, such as an entity text past 128 characters.
+    """
+    skip_cache = bool(body.get("skip_cache", False))
+    if "base" in body:
+        return BaseRequest(base=body["base"], text=body.get("text"), skip_cache=skip_cache)
+    options = ResolveOptions(include_observations=True, skip_cache=skip_cache)
+    if "question" in body:
+        question = body["question"]
+        if len(question) > MAX_QUESTION_CHARS:
+            raise RequestInvalid(
+                f"a question holds at most {MAX_QUESTION_CHARS} characters", pointer="/question"
+            )
+        raw = _validated(
+            RawTextInput,
+            {"query": question, "studio_routing": bool(body.get("route", False))},
+            pointer="/question",
+        )
+        return ResolveRequest(input=raw, response_options=options)
+    parts = body["parts"]
+    if len(parts) > PARSED_MAX_PARTS:
+        raise RequestInvalid(f"a request holds at most {PARSED_MAX_PARTS} parts", pointer="/parts")
+    parsed = ParsedInput(
+        parts=[_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)],
+        raw_query=question_text(parts),
+    )
+    return ResolveRequest(input=parsed, response_options=options)
+
+
+def question_text(parts: Sequence[Mapping[str, Any]]) -> str:
+    """The question a `parts` body asks, as the answer states it: the part texts joined."""
+    return PART_TEXT_SEPARATOR.join(part["text"] for part in parts)
 
 
 def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
-    """The v2 request body that asks `request` again: `{"question"}` for raw text and
-    `{"parts"}` for parsed parts, as an `AnswerRequest` of the contract."""
-    raise NotImplementedError("The request mapper owns this translation")
+    """The route 4 body that asks `request`, a v1 re-ask.
+
+    Raises:
+        NotAskable: the re-ask states something no v2 member states (`ENTITY_FIELDS`,
+            `UNSTATED_INPUT_FIELDS`).
+    """
+    if isinstance(request, RawTextInput):
+        return {"question": request.query}
+    for field in ("user_message", "carried_entries"):
+        if getattr(request, field) is not None:
+            raise NotAskable(f"a re-ask with {field} has no route 4 body")
+    return {"parts": [_v2_part(part) for part in request.parts]}
+
+
+def _validated[M: (RawTextInput, ParsedPart)](
+    model: type[M], data: Mapping[str, Any], *, pointer: str
+) -> M:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        location = "".join(f"/{step}" for step in error["loc"])
+        raise RequestInvalid(error["msg"], pointer=f"{pointer}{location}") from exc
+
+
+def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
+    """The `ParsedPart` a v2 part states (`PART_FIELDS`)."""
+    data: dict[str, Any] = {"variable_text": part["text"]}
+    if part.get("separate"):
+        data["separate"] = True
+    if (open_roles := part.get("open_roles")) is not None:
+        data["open_roles"] = list(open_roles)
+    if (entities := part.get("entities")) is not None:
+        data["entities"] = [_parsed_entity(row) for row in entities]
+    if (time := part.get("time")) is not None:
+        data["time_text"] = time
+    if (unit := part.get("unit")) is not None:
+        data["unit_text"] = unit
+    if (sources := part.get("sources")) is not None:
+        data["sources"] = [_source_mention(row) for row in sources]
+    if (code := part.get("code")) is not None:
+        data["source_code"] = code
+    if (steps := part.get("steps")) is not None:
+        data["operations"] = [_operation(step) for step in steps]
+    return _validated(ParsedPart, data, pointer=pointer)
+
+
+def _parsed_entity(row: Mapping[str, Any]) -> dict[str, Any]:
+    entity: dict[str, Any] = {"text": row["text"]}
+    if (node := row.get("node")) is not None:
+        entity["dcid"] = node
+    if (name := row.get("name")) is not None:
+        entity["name"] = name
+    if (role_text := _ROLE_TEXT.get(row.get("role", "place"))) is not None:
+        entity["role_text"] = role_text
+    if row.get("members"):
+        entity["members"] = True
+    return entity
+
+
+def _source_mention(row: Mapping[str, Any]) -> dict[str, Any]:
+    mention: dict[str, Any] = {"polarity": "exclude" if row.get("exclude") else "include"}
+    if (text := row.get("text")) is not None:
+        mention["text"] = text
+    if (node := row.get("node")) is not None:
+        mention["ref"] = node
+    return mention
+
+
+def _operation(step: Mapping[str, Any]) -> dict[str, Any]:
+    operation: dict[str, Any] = {"verb": step["verb"], "phrase": step["phrase"]}
+    if (over := step.get("over")) is not None:
+        operation["over"] = over
+    if (period := step.get("period")) is not None:
+        operation["target_year"] = period
+    return operation
+
+
+def _v2_part(part: ParsedPart) -> dict[str, Any]:
+    """The v2 part that states `part` (`PART_FIELDS`), the inverse of `_parsed_part`."""
+    body: dict[str, Any] = {"text": part.variable_text}
+    if part.separate:
+        body["separate"] = True
+    if part.open_roles:
+        body["open_roles"] = list(part.open_roles)
+    if part.entities:
+        body["entities"] = [_v2_entity(entity) for entity in part.entities]
+    if part.time_text is not None:
+        body["time"] = part.time_text
+    if part.unit_text is not None:
+        body["unit"] = part.unit_text
+    if part.sources:
+        body["sources"] = [_v2_source(mention) for mention in part.sources]
+    if part.source_code is not None:
+        body["code"] = part.source_code
+    if part.operations:
+        body["steps"] = [_v2_step(operation) for operation in part.operations]
+    return body
+
+
+def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:
+    row: dict[str, Any] = {"text": entity.text}
+    if entity.dcid is not None:
+        row["node"] = entity.dcid
+    if entity.name is not None:
+        row["name"] = entity.name
+    if entity.role_text is not None:
+        row["role"] = _v2_role(entity.role_text)
+    if entity.members:
+        row["members"] = True
+    return row
+
+
+def _v2_role(role_text: str) -> str:
+    """The v2 role a v1 role word states: a debt party as itself, since the engine reads no
+    contradiction from the wording for it (`role_text.contradicts`), else its flow axis."""
+    axis = role_axis_for_text(role_text)
+    if axis is None:
+        raise NotAskable(f"the role word {role_text!r} names no flow axis")
+    if (party := party_for_text(role_text)) in ("creditor", "debtor"):
+        return party
+    return _ROLE_OF_AXIS[axis]
+
+
+def _v2_source(mention: SourceMention) -> dict[str, Any]:
+    row: dict[str, Any] = {}
+    if mention.text is not None:
+        row["text"] = mention.text
+    if mention.ref is not None:
+        row["node"] = mention.ref
+    if mention.polarity == "exclude":
+        row["exclude"] = True
+    return row
+
+
+def _v2_step(operation: Operation) -> dict[str, Any]:
+    step: dict[str, Any] = {"verb": operation.verb, "phrase": operation.phrase}
+    if operation.over is not None:
+        step["over"] = operation.over
+    if operation.target_year is not None:
+        step["period"] = operation.target_year
+    return step
+
+
+__all__ = [
+    "ENTITY_FIELDS",
+    "MAX_QUESTION_CHARS",
+    "PART_FIELDS",
+    "PART_TEXT_SEPARATOR",
+    "UNSTATED_INPUT_FIELDS",
+    "BaseRequest",
+    "NotAskable",
+    "RequestInvalid",
+    "ask_body",
+    "question_text",
+    "to_resolve_request",
+]
