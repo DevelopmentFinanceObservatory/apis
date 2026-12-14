@@ -627,20 +627,23 @@ def file_note(f: dict) -> str:
 
 
 def rebuild_lines(body: dict) -> list[str]:
-    """What a rebuild that landed on another id says. A new id alone is never changed numbers."""
-    changed = ", ".join(body.get("changed", []))
-    if body.get("rows_changed"):
-        return [
-            "The rows of this version differ from the last build of the dataset (a version id "
-            f"names its rows). What changed underneath: {changed}. The earlier rows are deleted, "
-            "so which values moved cannot be shown."
+    """Compare only when the rebuild or its job supplied a comparison."""
+    if not body.get("requested"):
+        return []
+    if body.get("rows_changed") is True:
+        lines = [
+            "The expired version was rebuilt. The figures changed.",
+            "The earlier rows were deleted, so individual changes cannot be shown.",
         ]
-    if body.get("rows_changed") is False:
-        return [
-            "The numbers match the version you asked for. An input changed, so this version has "
-            "another id."
+    elif body.get("rows_changed") is False:
+        lines = [
+            "The expired version was rebuilt. The figures are unchanged despite the new version ID."
         ]
-    return [UNKNOWN_DIGEST] if body.get("requested") else []
+    else:
+        lines = ["The expired version was rebuilt. " + UNKNOWN_DIGEST]
+    if body.get("changed"):
+        lines.append("Changed inputs: " + ", ".join(body["changed"]) + ".")
+    return lines
 
 
 def render_facts(
@@ -652,7 +655,7 @@ def render_facts(
     assumptions: list[dict] | None,
     stale: bool = False,
 ) -> str:
-    lines = [LEGEND, *header, fence(body.get("sentence", ""))]
+    lines = [*rebuild_lines(body), *header, LEGEND, fence(body.get("sentence", ""))]
     lines.append(
         f"Dataset {body['dataset']}, version {body['id']}, built {body['built_at']}"
         + (f" under {body['release']}." if body.get("release") else ".")
@@ -669,14 +672,6 @@ def render_facts(
             )
     if stale or any(w["code"] == "not_refreshed" for w in body.get("warnings") or []):
         lines.append("Stale: tell the user these figures may be out of date. Newer data may exist.")
-    if body.get("rows_changed"):
-        lines.append(
-            "Changed in this build: the expired version was rebuilt and the figures changed."
-        )
-        lines.append(
-            "A rebuild returns the same version id only when its rows are identical. Another id means the rows changed."
-        )
-    lines += rebuild_lines(body)
     cov = body["coverage"]
     cov_line = (
         f"Coverage: {cov['places']} place(s), {cov['from']} to {cov['to']}, {cov['series']} series, "
@@ -773,7 +768,10 @@ def version_request(
     if r.status_code == 202:
         api.sim_s += wait
         return building_text(r.json(), header), r.json()
-    return facts_result(api, r.json(), page=page, header=header, assumptions=assumptions)
+    facts = r.json()
+    if rebuild and facts["id"] == rebuild:
+        header = ["The expired version was rebuilt. The figures are unchanged."] + (header or [])
+    return facts_result(api, facts, page=page, header=header, assumptions=assumptions)
 
 
 def building_text(job: dict, header: list[str] | None = None) -> str:
@@ -814,7 +812,9 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
                     api,
                     args["dataset"],
                     page=page,
-                    header=[render_problem(api, r.json())],
+                    header=[
+                        f"Problem version_expired (410): {r.json().get('detail', 'The version expired.')}"
+                    ],
                     rebuild=args["version"],
                 ),
                 None,

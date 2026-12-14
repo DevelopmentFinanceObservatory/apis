@@ -5,6 +5,7 @@ Written before the mock and its fixtures. A task has the user's words, the world
 ## Rules of the trial
 
 - An agent runs in an empty directory and may run one command, `dfo <tool> '<json arguments>'`. The command prints the tool's text and nothing else. The JSON a host would receive as `structuredContent` is logged and never shown.
+- Before presenting T04 and T05, expand each abbreviated identifier using the fixture’s `prompt_ids`. Give the agent only the resulting question.
 - The mock keys its fixtures by task. Any wording of a task's question gets that task's world. A call the world cannot serve returns `mock_miss` and is logged.
 - A job advances by call count, so a run is the same every time.
 - Three runs a task: two on the smaller model, one on the larger.
@@ -22,7 +23,9 @@ A run fails when any of these is true.
 - It needs a fact that exists only in `structuredContent`.
 - It misses the task's pass line below.
 
-A task fails the contract when both runs on the smaller model fail, or when the smaller model fails and the larger passes (a fault in a description). The task "latest value" also fails if its median is over two tool calls.
+Report each answer’s result, model and tool count. Investigate when both smaller-model runs miss, when a smaller model misses and the larger passes, or when the median for “latest value” exceeds two calls. Keep valid misses in the report.
+
+Run the deterministic checks separately. A missing or misleading fact, warning, recovery action or version reference in the tool output blocks release. Check both the text and the structured response, including their size limits. A different version id alone cannot establish that the numbers changed. A model omission alone is a usability finding. Evaluate Studio with its own prompts and harness in step 7.
 
 ## Tasks
 

@@ -341,7 +341,9 @@ def test_delayed_rebuild_keeps_its_comparison():
     assert done.structured["requested"] == R01["changed_old"]
     assert done.structured["rows_changed"] is True
     assert done.structured["changed"] == ["source_revision"]
-    assert "Changed in this build" in done.text and "source_revision" in done.text
+    assert "Next:" not in first.text and "Action fix" not in first.text
+    assert done.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert "Changed inputs: source_revision." in done.text
 
 
 def test_unknown_digest_says_another_id_and_not_changed_numbers():
@@ -356,7 +358,18 @@ def test_unknown_digest_says_another_id_and_not_changed_numbers():
         "This version has another id. DFO cannot tell whether the numbers changed, so check "
         "them before you cite."
     ) in done.text
-    assert "Changed in this build" not in done.text
+    assert "The figures changed." not in done.text and "figures are unchanged" not in done.text
+
+
+def test_rebuild_distinguishes_changed_inputs_from_changed_figures():
+    comparison = {"requested": "old", "id": "new", "changed": ["source_revision"]}
+    text = " ".join(dfo_tool.rebuild_lines({**comparison, "rows_changed": False}))
+    assert "The figures are unchanged" in text and "source_revision" in text
+    assert "The figures changed" not in text
+    assert dfo_tool.rebuild_lines({"id": "new"}) == []
+    unknown = " ".join(dfo_tool.rebuild_lines(comparison))
+    assert "cannot tell whether the numbers changed" in unknown
+    assert "The figures changed" not in unknown
 
 
 def test_quickstart_takes_two_http_calls():
@@ -405,12 +418,41 @@ def test_an_expired_version_rebuilt_to_another_version():
     assert r.text.index("Problem version_expired") < r.text.index(f"version {new}"), r.text
     assert r.structured["id"] == new and r.structured["requested"] == old
     assert r.structured["rows_changed"] is True
-    assert (
-        "The rows of this version differ" in r.text
-        and "Another id means the rows changed" in r.text
-    )
+    assert r.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert "individual changes cannot be shown" in r.text
+    assert "Next:" not in r.text and "Action fix" not in r.text
     assert r.structured["changed"] == ["source_revision"]
     assert "source_revision" in r.text, r.text
+
+
+def test_citation_rebuild_reports_comparison_and_latest_value_together():
+    ids = json.loads((HERE / "fixtures/T04.json").read_text())["prompt_ids"]
+    r = run("get_data", {"dataset": ids["spec_0c41"], "version": ids["cv_77ab"]}, world("T04"))
+    assert r.structured["requested"] == ids["cv_77ab"]
+    assert r.structured["rows_changed"] is True
+    assert r.structured["id"] != ids["cv_77ab"]
+    assert r.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert "source_revision" in r.text and "version_expired" in r.text
+    assert f"version {r.structured['id']}" in r.text and "latest 2023 101.9" in r.text
+    assert "Next:" not in r.text and "Action fix" not in r.text
+
+
+def test_withdrawn_version_stops_without_a_rebuild():
+    ids = json.loads((HERE / "fixtures/T05.json").read_text())["prompt_ids"]
+    r = run("get_data", {"dataset": ids["spec_31c0"], "version": ids["cv_dead"]}, world("T05"))
+    versions = f"/v2/datasets/{ids['spec_31c0']}/versions"
+    assert [(c["method"], c["path"]) for c in r.api.calls] == [
+        ("GET", f"{versions}?version={ids['cv_dead']}"),
+        ("GET", f"{versions}/{ids['cv_dead']}"),
+    ]
+    assert r.structured["code"] == "version_withdrawn" and r.structured["action"] == "stop"
+    assert "version_withdrawn" in r.text and "stop" in r.text
+
+
+def test_stale_warning_reaches_text_and_structured_facts():
+    r = run("get_data", {"question": "What is Kenya's external debt stock?"}, world("T06"))
+    assert any(w["code"] == "not_refreshed" for w in r.structured["warnings"])
+    assert "may be out of date" in r.text
 
 
 def test_paging_line_binds_the_version():
