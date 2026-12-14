@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from secrets import token_urlsafe
 
 import httpx
 
@@ -500,11 +501,11 @@ def main() -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    stamp = time.strftime("%H%M%S")
+    stamp = token_urlsafe(8)
     try:
         for _ in range(50):
             try:
-                httpx.get(f"http://127.0.0.1:{ns.port}/w/J-ping/v2", timeout=1)
+                httpx.get(f"http://127.0.0.1:{ns.port}/w/J-ping{stamp}/v2", timeout=1)
                 break
             except httpx.HTTPError:
                 time.sleep(0.2)

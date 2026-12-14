@@ -1032,16 +1032,12 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         inputs[name] = vid
         places = max(places, entry.get("places", 1))
     anchor, left_out = half1(frames)
-    relative = any(
-        (step["op"] == "rank" and step.get("period") in (None, "latest"))
-        or (step["op"] == "rank" and is_relative(step.get("period")))
-        or (step["op"] == "growth" and is_relative((step.get("period") or {}).get("to", "latest")))
-        for step in derive["steps"]
-    )
+    uses_anchor = False
     for i, step in enumerate(derive["steps"]):
         src = frames[step["input"]]
         op = step["op"]
         if op == "rank":
+            uses_anchor |= step.get("period") is None or is_relative(step["period"])
             scored = []
             for label, pts in src["points"].items():
                 if (pt := point_at(pts, step.get("period"), anchor)) is not None:
@@ -1053,6 +1049,7 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             out, unit = {}, src["unit"]
             relative = step.get("operation") == "relative"
             span = step.get("period") or {}
+            uses_anchor |= is_relative(span.get("from")) or is_relative(span.get("to", "latest"))
             for label, pts in src["points"].items():
                 first = point_at(pts, span["from"], anchor) if "from" in span else pts[0]
                 last = point_at(pts, span.get("to", "latest"), anchor)
@@ -1133,8 +1130,12 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         "files": ["csv", "parquet"],
         "inputs": inputs,
     }
-    if relative and anchor is not None:
-        entry["resolved_periods"] = {"period": anchor, "rule": "half1", "left_out": left_out}
+    if uses_anchor and anchor is not None:
+        entry["resolved_periods"] = {
+            "period": anchor,
+            "rule": "half1",
+            "left_out": left_out,
+        }
     ctx.world.derived_versions[vid] = entry
     return {"vid": vid, **entry}, None
 

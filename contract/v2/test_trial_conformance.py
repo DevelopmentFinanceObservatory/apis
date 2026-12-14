@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import atexit
 import hashlib
-import itertools
 import json
 import socket
 import subprocess
@@ -19,11 +18,14 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from secrets import token_urlsafe
 from types import SimpleNamespace
 
 import dfo_tool
 import httpx
 import jsonschema
+import score_run
+import validate_mock
 import yaml
 from referencing import Registry, Resource
 
@@ -40,7 +42,6 @@ SCHEMAS = Registry().with_resource(
 )
 
 _server: dict = {}
-_worlds = itertools.count(1)
 
 
 def base() -> str:
@@ -58,7 +59,7 @@ def base() -> str:
         url = f"http://127.0.0.1:{port}/w"
         for _ in range(100):
             try:
-                httpx.get(f"{url}/R01-ping/v2", timeout=1)
+                httpx.get(f"{url}/R01-ping{token_urlsafe(8)}/v2", timeout=1)
                 break
             except httpx.HTTPError:
                 time.sleep(0.2)
@@ -67,7 +68,7 @@ def base() -> str:
 
 
 def world(task: str) -> str:
-    return f"{task}-conf{time.strftime('%H%M%S')}n{next(_worlds)}"
+    return f"{task}-conf{token_urlsafe(8)}"
 
 
 def run(tool: str, args: dict, name: str, *, token: bool = False, api=None) -> SimpleNamespace:
@@ -199,6 +200,30 @@ def test_relative_growth_accepted():
     assert not is_problem_text(r.text), r.text
     assert r.structured["series_total"] == 44
     assert r.structured["series"][0]["unit"] == "ratio"
+
+
+def test_growth_measure_is_independent_of_period_resolution():
+    fixed = {
+        "as": "g",
+        "op": "growth",
+        "input": "aid",
+        "operation": "relative",
+        "period": {"from": 2015, "to": 2022},
+    }
+    ratio = run("run_steps", steps(fixed), world("T12"))
+    assert ratio.structured["series"][0]["unit"] == "ratio"
+    assert "resolved_periods" not in ratio.structured
+    rank = {"as": "top", "op": "rank", "input": "g", "by": "value", "period": "latest"}
+    ranked = run("run_steps", steps({**fixed, "operation": "difference"}, rank), world("T12"))
+    assert ranked.structured["resolved_periods"]["period"] == "2022"
+    assert ranked.structured["resolved_periods"]["rule"] == "half1"
+    start = {
+        **fixed,
+        "operation": "difference",
+        "period": {"from": {"latest": -7}, "to": 2022},
+    }
+    anchored = run("run_steps", steps(start), world("T12"))
+    assert anchored.structured["resolved_periods"]["period"] == "2022"
 
 
 def test_tool_and_route_validators_agree():
@@ -595,6 +620,38 @@ def test_a_version_read_goes_to_route_9_then_route_10():
     paths = [(c["method"], c["path"]) for c in r.api.calls]
     assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
     assert r.structured["permanent"] is True
+
+
+def test_score_reports_tool_conflict_after_get_and_the_next_call():
+    name = world("T13")
+    path = json.loads((HERE / "fixtures/T13.json").read_text())["golden_path"]
+    records = validate_mock.run_path(base(), name, path)
+    assert [h["method"] for h in records[2]["http"]] == ["GET"]
+    score = score_run.main(name)
+    assert score["problems_by_code"] == {"edit_conflict": 1}
+    conflict = score["problems"][0]
+    assert conflict["call"] == 3 and conflict["next_call"]["tool"] == "describe"
+    assert conflict["action"] == records[2]["structuredContent"]["action"]
+    assert records[-1]["structuredContent"]["revision"] == 3
+
+
+def test_score_preserves_stop_for_missing_guide():
+    name = world("T12")
+    records = validate_mock.run_path(base(), name, [["get_skill", {"id": "dfo", "page": 999}]])
+    assert not records[0]["http"]
+    assert score_run.main(name)["problems"][0]["action"] == "stop"
+
+
+def test_repeated_label_gets_an_independent_world():
+    with tempfile.TemporaryDirectory() as output:
+        command = [PY, str(HERE / "make_run.py"), "T13", "a1", "--output-dir"]
+        folders = [
+            Path(subprocess.check_output([*command, str(Path(output) / run)], text=True).strip())
+            for run in ("first", "second")
+        ]
+        assert folders[0].name != folders[1].name
+        for folder in folders:
+            assert f"/w/{folder.name} " in (folder / "dfo").read_text()
 
 
 if __name__ == "__main__":

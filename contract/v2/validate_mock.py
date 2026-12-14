@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from secrets import token_urlsafe
 
 import httpx
 import jsonschema
@@ -210,14 +211,14 @@ def main() -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    stamp = token_urlsafe(8)
     try:
         for _ in range(50):
             try:
-                httpx.get(f"{base}/T01-ping/v2", timeout=1)
+                httpx.get(f"{base}/T01-ping{stamp}/v2", timeout=1)
                 break
             except httpx.HTTPError:
                 time.sleep(0.2)
-        stamp = time.strftime("%H%M%S")
         failed = 0
         totals = {"tasks": 0, "tool_calls": 0, "http_calls": 0, "max_text": 0, "max_structured": 0}
         for path in sorted((HERE / "fixtures").glob("T*.json")):

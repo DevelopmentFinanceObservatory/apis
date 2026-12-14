@@ -208,7 +208,8 @@ def widen_frame_table(table: pa.Table, *, recipe: bool = False) -> pa.Table:
     if unit.type == target:
         return table
     conformed = pa.chunked_array(
-        [_conform_unit(chunk, recipe=recipe) for chunk in unit.chunks], type=target
+        [_conform_unit(chunk, recipe=recipe) for chunk in unit.chunks],
+        type=cast(Any, target),
     )
     return table.set_column(position, pa.field(grammar.UNIT_COLUMN, target), conformed)
 
@@ -290,7 +291,7 @@ class Frame:
         return (
             isinstance(other, Frame)
             and self.columns == other.columns
-            and self.table.equals(other.table)
+            and bool(self.table.equals(other.table))
         )
 
     def __hash__(self) -> int:

@@ -67,8 +67,10 @@ def main(world: str) -> dict:
                     "call": i + 1,
                     "tool": t["tool"],
                     "code": t["tool_problem"],
-                    "action": "fix",
-                    "request": "tool arguments (no HTTP call)",
+                    "action": t["structuredContent"]["action"],
+                    "request": "tool validation after HTTP"
+                    if t["http"]
+                    else "tool arguments (no HTTP call)",
                     "next_call": {"tool": nxt["tool"], "arguments": nxt["arguments"]}
                     if nxt
                     else None,

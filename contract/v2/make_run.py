@@ -2,7 +2,7 @@
 
 Usage: python make_run.py <task id> <run label> [--port 8765]
 
-Creates <output-dir>/<task>-<label>/dfo, a shell script that calls dfo_tool.py with that world's base URL, and prints the directory.
+Creates <output-dir>/<task>-<label>-<suffix>/dfo, a shell script that calls dfo_tool.py with that world's base URL, and prints the directory.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from secrets import token_urlsafe
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -32,10 +33,8 @@ def main() -> int:
         sys.exit(f"no fixture for task {ns.task}")
     if not re.fullmatch(r"[A-Za-z0-9]+", ns.label):
         sys.exit("the run label takes letters and digits only")
-    world = f"{ns.task}-{ns.label}"
+    world = f"{ns.task}-{ns.label}-{token_urlsafe(8)}"
     folder = ns.output_dir / world
-    if folder.exists():
-        sys.exit(f"{folder} exists already; pick another run label")
     folder.mkdir(parents=True)
     script = folder / "dfo"
     script.write_text(

@@ -8,14 +8,14 @@
 # ///
 """Validate registries/codes.json against schemas/registry/code-registry.schema.json.
 
-Run with: uv run tools/validate_registry.py [--baseline <git ref>]
+Run with: uv run contract/tools/validate_registry.py [--baseline <git ref>]
 
 Beyond schema conformance (which covers field shapes, the lower-snake-case
 code pattern, and the closed endpoint/door/channel vocabulary), this checks
 what a JSON Schema cannot express on its own: one operation rule per schema
 endpoint, code uniqueness, sort order, classification/channel consistency,
 byte-identity between the canonical registry and its packaged mirror
-(`python/spec-kit/src/dfo_spec_kit/registry/codes.json`), the sort order of
+(`packages/spec-kit/src/dfo_spec_kit/registry/codes.json`), the sort order of
 each mapping's `operations`, the operation corrections file
 (`registries/operation-corrections.json`), and immutability of every entry
 published at the baseline, other than the narrow, named deletion exception in
@@ -265,7 +265,7 @@ def resolve_baseline(requested: str | None) -> str:
         raise ValidationError(
             "no `v*` release tag is reachable from HEAD, so there is no default "
             "baseline; pass --baseline <git ref> naming the published release "
-            "(for example `--baseline origin/main` after `git fetch origin`)"
+            "(for example `--baseline origin/v2` after `git fetch origin`)"
         )
     return tag
 
@@ -319,13 +319,13 @@ def registry_at_ref(ref: str) -> Any:
                 result = published_registry(source["rev"])
     if result.returncode != 0:
         raise ValidationError(
-            f"could not read {REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
+            f"could not read contract/{REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
         )
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise ValidationError(
-            f"{REGISTRY_RELATIVE_PATH} at baseline {ref!r} is not valid JSON: {exc}"
+            f"contract/{REGISTRY_RELATIVE_PATH} at baseline {ref!r} is not valid JSON: {exc}"
         ) from exc
 
 

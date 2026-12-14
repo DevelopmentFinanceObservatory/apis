@@ -287,27 +287,15 @@ jobs:
             (cd "packages/$package" && "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest -q -o addopts=) || exit 1
           done
 
-      - name: Compare the contract with the app, packages and base registry
+      - name: Validate the published registry, vectors and client contract
         if: matrix.group == 1
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          source .venv/bin/activate
-          python contract/tools/check_package_data.py
-          python contract/tools/served_openapi.py --check
-          python contract/tools/mirror.py
-          for tool in contract/tools/validate_*.py; do
-            if [[ "$tool" == contract/tools/validate_registry.py ]]; then
-              python "$tool" --baseline "$BASE"
-            else
-              python "$tool"
-            fi
-          done
-          python contract/v2/policy.py --check
-          python contract/v2/gen_tool_schemas.py --check
-          python contract/v2/test_trial_conformance.py
-          python contract/v2/replay_journeys.py
-          python contract/v2/validate_mock.py
+        run: uv run --no-sync bash contract/tools/validate_all.sh "$BASE"
+
+      - name: Check the served schema, mirror and v2 preview
+        if: matrix.group == 1
+        run: uv run --no-sync bash contract/tools/check_preview.sh
 
       - name: Run the moved contract validator tests
         env:

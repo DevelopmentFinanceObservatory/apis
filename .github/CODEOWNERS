@@ -1,3 +1,7 @@
-/contract/client/ @jm-rivera
+/contract/ @jm-rivera
+/packages/spec-kit/ @jm-rivera
+/packages/frame-grammar/ @jm-rivera
+/packages/descriptions/ @jm-rivera
+/packages/provenance-docs/ @jm-rivera
 /packages/client-contract/ @jm-rivera
-/contract/openapi.json @jm-rivera
+/packages/dfo-spec-kit-components/ @jm-rivera

@@ -36,7 +36,8 @@ and `create_component` on T13. The switches only change the names in the
 trial. The wrapper dispatches to the same handlers with the generated schemas.
 Give each fresh agent the task's words and access only to `./dfo tools` and
 `./dfo <tool> '<arguments>'` in its directory. Score the answer against
-[tasks.md](tasks.md) and inspect the call log with `python score_run.py T12-a1`.
+[tasks.md](tasks.md) and inspect the call log with `python score_run.py <world>`.
+Use the full directory name printed by `make_run.py`, including its unique suffix, as the world.
 Repeat void runs in new worlds. T12 starts with 44 providers. Its DAC edit
 uses the provider list in T03 and the same points as the original T12 series.
 

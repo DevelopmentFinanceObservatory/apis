@@ -8,7 +8,7 @@ request through `write_component`, the code a create runs, and records the serie
 rows beside the refusal or acceptance the write returns. A change to a resolve rule changes
 the vectors, and `test_the_chart_count_vectors_are_current` fails until the file is
 regenerated with `just count-vectors`
-(`python -m tests.data_tools.assembler.count_vectors`, with `DFO_SPEC_KIT_DIR` set)."""
+(`python -m tests.data_tools.assembler.count_vectors`)."""
 
 from __future__ import annotations
 

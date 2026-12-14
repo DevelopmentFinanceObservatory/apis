@@ -1201,6 +1201,7 @@ def main() -> None:
             )
         return
     api = Api(ns.base, fixture_token(urlsplit(ns.base).path.rstrip("/").rsplit("/", 1)[-1]))
+    tool_problem = None
     args: Any = ns.arguments
     cut = None
     try:
@@ -1210,6 +1211,7 @@ def main() -> None:
         args = check_arguments(tool, ns.arguments)
         text, structured, cut = HANDLERS[tool](api, args)
     except ToolError as e:
+        tool_problem = e.body["code"]
         text, structured = render_problem(api, e.body), e.body
     except httpx.HTTPError as e:
         text, structured = (
@@ -1233,9 +1235,7 @@ def main() -> None:
         "http": api.calls,
         "sim_elapsed_s": api.sim_s,
         "cut": cut,
-        "tool_problem": structured.get("code")
-        if isinstance(structured, dict) and not api.calls
-        else None,
+        "tool_problem": tool_problem,
     }
     folder = RUNS / api.world
     folder.mkdir(parents=True, exist_ok=True)

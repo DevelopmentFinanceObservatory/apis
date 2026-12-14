@@ -21,7 +21,7 @@ Every contract ships with conformance vectors, language-neutral fixtures that an
 
 ## Packages
 
-Six Python distributions live under `python/`. Each has its own version, dependencies, tests, and README. All need Python 3.12 or later.
+Six Python distributions live under `../packages/`. Each has its own version, dependencies, tests, and README. All need Python 3.12 or later.
 
 | Distribution                   | Import name               | What it does                                                                                                              |
 | ------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ Six Python distributions live under `python/`. Each has its own version, depende
 ```text
 docs/         normative specifications: identity-v1.md, frame-grammar-v1.md, and maintainer notes
 policies/     compatibility policy per artifact family
-python/       the six packages
+../packages/  the six packages
 registries/   codes.json (warning and refusal codes) and units.json (unit refs)
 schemas/      JSON Schema for the registries and the vector suites
 tools/        validators for the registries, vector suites, and client contract
@@ -48,31 +48,31 @@ vectors/      cross-language conformance vectors for identity and units
 
 ## Getting started
 
-No package is published to PyPI. Install from git, pinned to one commit. Replace `<rev>` with a commit SHA from this repository.
+No package is published to PyPI. Install from git, pinned to one commit. Replace `<rev>` with the same apis commit SHA for every package, including dfo-analysis-engine and dfo-data-tools. Mixing spec-kit and apis URLs for one dependency prevents uv from locking the project.
 
 ```bash
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/spec-kit"
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/frame-grammar"
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/dfo-spec-kit-components"
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/provenance-docs"
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/descriptions"
-uv add "git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/client-contract"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/spec-kit"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/frame-grammar"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/dfo-spec-kit-components"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/provenance-docs"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/descriptions"
+uv add "git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/client-contract"
 ```
 
-A package declares its kit dependency by name only. uv resolves it from the same commit through a path source in the package's `[tool.uv.sources]`, so `uv add` of `frame-grammar` also installs `dfo-spec-kit`. Other installers read the bare name and fail, so with pip name both distributions at the same commit:
+The apis workspace resolves package dependencies together. With pip, name both distributions at the same commit:
 
 ```bash
 pip install \
-  "dfo-spec-kit-components @ git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/dfo-spec-kit-components" \
-  "dfo-spec-kit-descriptions @ git+https://github.com/DevelopmentFinanceObservatory/spec-kit@<rev>#subdirectory=python/descriptions"
+  "dfo-spec-kit-components @ git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/dfo-spec-kit-components" \
+  "dfo-spec-kit-descriptions @ git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/descriptions"
 ```
 
 A uv project that imports more than one kit distribution pins each in its own `[tool.uv.sources]`, every entry at the same `rev`:
 
 ```toml
 [tool.uv.sources]
-dfo-spec-kit-components = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "<rev>", subdirectory = "python/dfo-spec-kit-components" }
-dfo-spec-kit-descriptions = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "<rev>", subdirectory = "python/descriptions" }
+dfo-spec-kit-components = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "<rev>", subdirectory = "packages/dfo-spec-kit-components" }
+dfo-spec-kit-descriptions = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "<rev>", subdirectory = "packages/descriptions" }
 ```
 
 The kit needs no access to ONE's Google Cloud project. Everything here installs, runs, and tests locally.
@@ -81,7 +81,7 @@ The kit needs no access to ONE's Google Cloud project. Everything here installs,
 
 - [docs/identity-v1.md](docs/identity-v1.md) specifies what a spec identity's bindings denote.
 - [docs/frame-grammar-v1.md](docs/frame-grammar-v1.md) specifies the frame byte grammar and `content_version`.
-- Each package README under `python/` documents that package's API and vector suite.
+- Each package README under `../packages/` documents that package's API and vector suite.
 - [policies/](policies/README.md) states which change to which artifact needs which version bump.
 - [docs/development.md](docs/development.md) holds maintainer notes.
 
