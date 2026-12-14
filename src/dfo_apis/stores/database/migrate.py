@@ -1,8 +1,8 @@
 """Forward-only migrations. Fix an applied migration with a new file.
 
 SQL files run in filename order, each in its transaction. The bookkeeping
-table stores each file's raw-byte SHA-256 and detects edits, deletion, or
-renaming of applied files. Placeholder values and bookkeeping identifiers
+table stores each file's raw-byte SHA-256 and application time. A rollback
+can omit the latest applied migrations. Placeholder values and bookkeeping identifiers
 are validated before interpolation into DDL.
 
 Each file runs in one `cursor.execute()` call. With no parameters, pg8000
@@ -18,6 +18,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -109,14 +110,27 @@ def _ensure_bookkeeping(
     conn.commit()
 
 
-def _applied_checksums(conn: DBAPIConnection, *, bookkeeping_table: str) -> dict[str, str | None]:
-    """Map recorded versions to their hash, using `None` for legacy rows."""
+type _Applied = tuple[str, str | None, datetime]
+
+
+def _applied_migrations(conn: DBAPIConnection, *, bookkeeping_table: str) -> list[_Applied]:
+    """Read the checksums and application times in one snapshot."""
     cursor = conn.cursor()
     try:
-        cursor.execute(f"SELECT version, content_sha256 FROM {bookkeeping_table}")
-        return {cast(str, row[0]): cast("str | None", row[1]) for row in cursor.fetchall()}
+        cursor.execute(f"SELECT version, content_sha256, applied_at FROM {bookkeeping_table}")
+        return cast(list[_Applied], cursor.fetchall())
     finally:
         cursor.close()
+
+
+def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[str]) -> bool:
+    """Only a complete, nonempty earlier image can establish a rollback boundary."""
+    if not on_disk or not on_disk.issubset(row[0] for row in history):
+        return False
+    # A dev migration below 1000 can follow a v2 migration above it.
+    # A tie at the boundary cannot prove the missing file came later.
+    times = {version: applied_at for version, _, applied_at in history}
+    return max(times[v] for v in on_disk) < min(times[v] for v in missing)
 
 
 def apply_pending(
@@ -130,8 +144,10 @@ def apply_pending(
     """Apply pending files in filename order, each in its transaction.
 
     Return applied filenames and open one connection. A failure rolls back
-    only its migration. Missing or changed applied files raise
-    `MigrationChecksumError`. Legacy rows with missing hashes are backfilled in
+    only its migration. An earlier image may omit a suffix of the application
+    history if every file it contains was applied and matches its checksum.
+    Other missing or changed applied files raise `MigrationChecksumError`.
+    Legacy rows with missing hashes are backfilled in
     their transaction. The bookkeeping schema and table can be set for
     a sibling package.
     """
@@ -143,14 +159,15 @@ def apply_pending(
         _ensure_bookkeeping(
             conn, bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
         )
-        already = _applied_checksums(conn, bookkeeping_table=bookkeeping_table)
+        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
+        already = {row[0]: row[1] for row in history}
         discovered = discover_migrations(migrations_dir)
         on_disk = {path.name for path in discovered}
-        missing = sorted(set(already) - on_disk)
-        if missing:
+        missing = already.keys() - on_disk
+        if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
             raise MigrationChecksumError(
                 f"recorded as applied but no longer in {migrations_dir}: "
-                f"{', '.join(missing)}; applied migrations stay in the tree "
+                f"{', '.join(sorted(missing))}; applied migrations stay in the tree "
                 "-- fix forward with a new migration instead of removing or "
                 "renaming one already applied"
             )
@@ -161,6 +178,10 @@ def apply_pending(
             if version in already:
                 stored_hash = already[version]
                 if stored_hash is None:
+                    if missing:
+                        raise MigrationChecksumError(
+                            f"cannot verify {version} during rollback without a recorded checksum"
+                        )
                     cursor = conn.cursor()
                     try:
                         cursor.execute(
