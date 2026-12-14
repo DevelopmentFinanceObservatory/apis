@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import io
 import json
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 from secrets import token_urlsafe
 from types import SimpleNamespace
@@ -628,6 +630,43 @@ def test_the_two_503s_of_journey_i_are_served():
         )
         assert r.status_code == 503 and r.json()["code"] == code and r.json()["action"] == "retry"
         assert r.headers["retry-after"] == str(r.json()["retry_after"])
+
+
+def test_bundle_uses_the_world_definition_even_when_the_version_id_is_shared():
+    sid = "spec_44d00bf6094f45ae6e0dbdd40878547a"
+    vid = "cv_a0f15d8e753cdbedc5fe302a963d7dba"
+    results = []
+    for task in ("J", "T03", "J"):
+        url = f"{base()}/{world(task)}/v2/datasets/{sid}"
+        expected = httpx.get(url).raise_for_status().json()["definition"]
+        archive = httpx.get(f"{url}/versions/{vid}/data?format=bundle", follow_redirects=True)
+        with zipfile.ZipFile(io.BytesIO(archive.raise_for_status().content)) as bundle:
+            assert json.loads(bundle.read("definition.json")) == {"id": sid, "definition": expected}
+        results.append(archive.content)
+    assert results[0] != results[1]
+    assert results[0] == results[2]
+
+
+def test_bundle_restores_the_same_identity_as_get_in_a_fresh_world():
+    name = world("T12")
+    request = steps({"as": "top", "op": "rank", "input": "aid", "by": "value"})
+    created = post_datasets(name, {"derive": request}).raise_for_status().json()
+    sid = created["id"]
+    url = f"{base()}/{name}/v2/datasets/{sid}"
+    built = httpx.post(f"{url}/versions", json={}).raise_for_status().json()
+    vid = built["id"]
+    fetched = httpx.get(url).raise_for_status().json()
+    archive = httpx.get(f"{url}/versions/{vid}/data?format=bundle", follow_redirects=True)
+    with zipfile.ZipFile(io.BytesIO(archive.raise_for_status().content)) as bundle:
+        restore = json.loads(bundle.read("definition.json"))
+    assert restore == {"id": sid, "definition": fetched["definition"]}
+    assert not schema_errors(restore, "DatasetCreateRequest")
+    fresh = world("T12")
+    assert httpx.get(f"{base()}/{fresh}/v2/datasets/{sid}").status_code == 404
+    restored = post_datasets(fresh, restore)
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["id"] == sid
+    assert restored.json()["definition"] == fetched["definition"]
 
 
 def test_derived_definition_restores_only_with_its_own_id():

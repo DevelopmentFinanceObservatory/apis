@@ -367,9 +367,16 @@ def csv_text(entry: dict) -> str:
 FILE_CACHE: dict[tuple[str, str], bytes] = {}
 
 
-def file_bytes(vid: str, entry: dict, fmt: str) -> bytes:
+def stored_definition(ds: dict) -> dict:
+    if "derive" in ds:
+        return {"identity_version": 2, **ds["derive"]}
+    return ds["definition"]
+
+
+def file_bytes(vid: str, entry: dict, fmt: str, *, dataset: dict | None = None) -> bytes:
     key = (vid, fmt)
-    if key in FILE_CACHE:
+    # A bundle carries the dataset's own restore document, even for shared row bytes.
+    if fmt != "bundle" and key in FILE_CACHE:
         return FILE_CACHE[key]
     rows = frame_rows(entry)
     if fmt == "csv":
@@ -402,14 +409,26 @@ def file_bytes(vid: str, entry: dict, fmt: str) -> bytes:
     else:  # bundle
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
-            z.writestr(f"{vid}.csv", csv_text(entry))
-            z.writestr("CITATION.cff", f"cff-version: 1.2.0\ntitle: {entry['sentence']}\n")
-            z.writestr("SOURCES.md", f"# Sources\n\n- {entry['source']} ({entry['licence']})\n")
+            if dataset is None:
+                raise ValueError("A bundle needs its stored definition")
+            restore = {"id": entry["dataset"], "definition": stored_definition(dataset)}
+            # ZipInfo uses a fixed timestamp so repeating a download preserves its digest.
+            z.writestr(zipfile.ZipInfo("definition.json"), json.dumps(restore, ensure_ascii=False))
+            z.writestr(zipfile.ZipInfo(f"{vid}.csv"), csv_text(entry))
             z.writestr(
-                "datapackage.json", json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]})
+                zipfile.ZipInfo("CITATION.cff"), f"cff-version: 1.2.0\ntitle: {entry['sentence']}\n"
+            )
+            z.writestr(
+                zipfile.ZipInfo("SOURCES.md"),
+                f"# Sources\n\n- {entry['source']} ({entry['licence']})\n",
+            )
+            z.writestr(
+                zipfile.ZipInfo("datapackage.json"),
+                json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]}),
             )
         data = buf.getvalue()
-    FILE_CACHE[key] = data
+    if fmt != "bundle":
+        FILE_CACHE[key] = data
     return data
 
 
@@ -730,9 +749,7 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
         "id": sid,
         "kind": "derived" if "derive" in ds else "base",
         "sentence": ds["sentence"],
-        "definition": {"identity_version": 2, **ds["derive"]}
-        if "derive" in ds
-        else ds["definition"],
+        "definition": stored_definition(ds),
     }
     if ds.get("members"):
         body["members"] = ds["members"]
@@ -1965,7 +1982,7 @@ def storage(world: World, request: Request, name: str) -> Response:
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "bundle": "application/zip",
     }
-    data = file_bytes(vid, entry, fmt)
+    data = file_bytes(vid, entry, fmt, dataset=world.dataset(entry["dataset"]))
     return Response(
         data,
         media_type=media[fmt],
