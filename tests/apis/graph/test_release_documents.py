@@ -19,7 +19,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.graph.conftest import FakeUnGraph
 from tests.apis.graph.doors.test_schema_door import _Graph
-from tests.search_catalogue.support import origin_snapshot
+from tests.apis.search.service.catalogue.support import origin_snapshot
 
 
 class _Reader(_Graph):

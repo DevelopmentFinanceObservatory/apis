@@ -71,6 +71,8 @@ from dfo_apis.search.scope.sources import (
     compile_part_sources,
     without_source_words,
 )
+from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -82,8 +84,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.entry.multi import _stream_combined_regions
-from search.engine.entry.params import EntryParams
 from search.engine.fanout import (
     _FanOutResult,
     _resolve_entities_bounded,

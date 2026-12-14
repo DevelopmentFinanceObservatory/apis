@@ -1401,7 +1401,7 @@ def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadli
     so its reads are bounded by the hard cap. The 2 s grace bounds only a slow runner's cancel and
     thread hop, which fails the test red with a 504 and never passes it falsely."""
     search_settings(request_timeout_s=0.3, finalise_grace_s=2.0)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _extract_two_variables)
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _extract_two_variables)
     release = threading.Event()
     deadlines_seen: list[float | None] = []
     budgets: list[RequestBudget] = []

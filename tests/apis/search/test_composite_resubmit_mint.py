@@ -31,12 +31,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
-from search.engine.entry import dataset_resubmit
 from tests.apis.search.resolve.answer.test_composite_mint import headline_coverage, recorded_builds
 from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     AT_TOTAL,

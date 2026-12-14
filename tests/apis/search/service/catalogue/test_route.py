@@ -13,9 +13,9 @@ from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.app import create_app
+from tests.apis.search.service.catalogue.support import definite, publish_catalogue
 from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.fixtures import FakeGraph, FakeLLM
-from tests.search_catalogue.support import definite, publish_catalogue
 
 _ROUTE = "/api/search/catalogue"
 

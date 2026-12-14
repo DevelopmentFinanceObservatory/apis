@@ -290,7 +290,7 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
     search_settings(max_variables=1, max_variable_concurrency=1)
     with (
         patch(
-            "search.engine.entry.dataset_resubmit.resolve_spec_resubmit",
+            "dfo_apis.search.service.entry.dataset_resubmit.resolve_spec_resubmit",
             _resolve_spec_resubmit,
         ),
         patch("search.engine.fanout.resolve_variable", _slow_resolve_variable),

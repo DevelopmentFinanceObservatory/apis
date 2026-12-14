@@ -222,7 +222,7 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
     )
     req = ResolveRequest(input=RawTextInput(query="test"))
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
     ):
         asyncio.run(

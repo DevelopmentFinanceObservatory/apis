@@ -92,6 +92,8 @@ from dfo_apis.search.scope.sources import (
     SourceScope,
     compile_sources,
 )
+from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry.parsed import _dedupe_parts_with_indices
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -106,8 +108,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYST
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_wording
 from search.engine.core import resolve_async
-from search.engine.entry import raw_text
-from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.fanout import restated_sources
 from tests.apis.search.resolve.election.rank_bind.test_admissibility_table import (
     FACETS,

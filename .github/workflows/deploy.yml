@@ -516,7 +516,7 @@ jobs:
             fi
           fi
 
-      # The search catalogue job (`python -m search.catalogue.job`) builds the
+      # The search catalogue job (`python -m dfo_apis.search.service.catalogue.job`) builds the
       # example sentences GET /api/search/catalogue serves. It moves onto the
       # new image here, after the origin catalogue and graph release steps,
       # because it reads the catalogue and the release in the new image's
@@ -531,6 +531,7 @@ jobs:
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}" \
             --image="${{ steps.pushed.outputs.image }}" \
+            --args=-m,dfo_apis.search.service.catalogue.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
@@ -545,7 +546,7 @@ jobs:
       # failed build exits non-zero, and some runs exit 0 without publishing (a
       # key refused within six hours, a wait that ran out, a lapsed lease), so
       # the run's exit status decides nothing. A failed run logs a warning, and
-      # `python -m search.catalogue.verify`, an execution of the same job with
+      # `python -m dfo_apis.search.service.catalogue.verify`, an execution of the same job with
       # its args overridden, decides. It exits non-zero unless a loadable build
       # of the graph release the new image serves is published at the new
       # image's format root, which stops the deploy with both services on their
@@ -576,7 +577,7 @@ jobs:
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
               --async \
-              --args=-m,search.catalogue.verify \
+              --args=-m,dfo_apis.search.service.catalogue.verify \
               --format='value(metadata.name)')"
             if [ -z "${execution}" ]; then
               echo "::error::The verify execution did not start."
@@ -808,6 +809,7 @@ jobs:
             --quiet
           gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}" \
             --image="${{ steps.stage.outputs.image }}" \
+            --args=-m,dfo_apis.search.service.catalogue.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet

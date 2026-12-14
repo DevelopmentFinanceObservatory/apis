@@ -130,6 +130,7 @@ from dfo_apis.search.scope.sources import (
     match_source_words,
     source_dictionary,
 )
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -140,7 +141,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.core import resolve_events
-from search.engine.entry import raw_text
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
 from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import (
@@ -1625,7 +1625,9 @@ def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_a
 
     with contextlib.ExitStack() as stack:
         stack.enter_context(bound_catalogue(catalogue))
-        stack.enter_context(patch("search.engine.entry.raw_text.read_exclusions", _read_exclusions))
+        stack.enter_context(
+            patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions)
+        )
         if recall != "search":
             stack.enter_context(patch("search.engine.fanout.resolve_variable", _refused))
         response = _disposition_answer(
@@ -2691,10 +2693,10 @@ def _layer2_key(
 
     with (
         bound_catalogue(catalogue),
-        patch("search.engine.entry.raw_text.extract", _extract),
-        patch("search.engine.entry.raw_text.read_exclusions", _read_exclusions),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
+        patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         asyncio.run(_run())
     return scope.key

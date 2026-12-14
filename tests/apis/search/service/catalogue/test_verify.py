@@ -1,4 +1,4 @@
-"""Pins `python -m search.catalogue.verify`: the exit status and outcome for a published build,
+"""Pins `python -m dfo_apis.search.service.catalogue.verify`: the exit status and outcome for a published build,
 a pointer or build that does not load, a build of another graph release than the one served, no
 release, a format root with nothing published, and no URI."""
 
@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.service.catalogue import verify
+from dfo_apis.search.service.catalogue.artifact import BUILD_FILE, FORMAT_ROOT
 from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.release.format import Pointer, pointer_uri
-from search.catalogue import verify
-from search.catalogue.artifact import BUILD_FILE, FORMAT_ROOT
-from tests.search_catalogue.support import publish_catalogue, sample_catalogue
+from tests.apis.search.service.catalogue.support import publish_catalogue, sample_catalogue
 
 
 @pytest.fixture(autouse=True)

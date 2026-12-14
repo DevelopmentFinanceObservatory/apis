@@ -1,4 +1,4 @@
-"""Builds and publishes the search catalogue: `python -m search.catalogue.job`.
+"""Builds and publishes the search catalogue: `python -m dfo_apis.search.service.catalogue.job`.
 
 A run:
 
@@ -22,12 +22,12 @@ A run:
    the serving surfaces' `ORIGIN_CATALOGUE_*` settings, binds the served
    graph release, and checks the key again against the catalogue it loaded
    and the release it bound.
-5. finds each example's places with data (`search.catalogue.presence`) and
-   counts publishers, countries and aid (`search.catalogue.counts`);
+5. finds each example's places with data (`dfo_apis.search.service.catalogue.presence`) and
+   counts publishers, countries and aid (`dfo_apis.search.service.catalogue.counts`);
 6. runs each example through the search engine in-process, with the
    origin catalogue build and the served graph release bound, at its
    default place and at the test
-   places where it has data (`search.catalogue.check`), trying a run that
+   places where it has data (`dfo_apis.search.service.catalogue.check`), trying a run that
    raised, timed out or had its preview read fail once more. When a run
    still fails in the engine, the job logs `search_catalogue_job_failed`
    at `ERROR` and exits 1 without publishing or recording a refusal, so
@@ -89,6 +89,38 @@ from pydantic_settings import SettingsConfigDict
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.service.catalogue.artifact import (
+    FORMAT_VERSION,
+    BuildInputs,
+    CatalogueArtifact,
+    CatalogueArtifactError,
+    CatalogueExample,
+    CataloguePlace,
+    CataloguePointer,
+    CatalogueRefusal,
+    build_key,
+    format_root,
+    load_build,
+    prune,
+    publish,
+    read_pointer,
+    read_refusal,
+    record_refusal,
+)
+from dfo_apis.search.service.catalogue.check import (
+    INFRA_FAILURES,
+    Resolve,
+    check_example,
+    check_places,
+)
+from dfo_apis.search.service.catalogue.counts import catalogue_counts
+from dfo_apis.search.service.catalogue.examples import (
+    Example,
+    ExamplesError,
+    ExampleSet,
+    load_examples,
+)
+from dfo_apis.search.service.catalogue.presence import PresenceRefusal, example_places
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -118,28 +150,6 @@ from dfo_data_tools.platform.publication.jobs import (
 )
 from dfo_data_tools.platform.publication.uri import ArtifactUriError
 from dfo_data_tools.platform.runtime.build import build_commit
-from search.catalogue.artifact import (
-    FORMAT_VERSION,
-    BuildInputs,
-    CatalogueArtifact,
-    CatalogueArtifactError,
-    CatalogueExample,
-    CataloguePlace,
-    CataloguePointer,
-    CatalogueRefusal,
-    build_key,
-    format_root,
-    load_build,
-    prune,
-    publish,
-    read_pointer,
-    read_refusal,
-    record_refusal,
-)
-from search.catalogue.check import INFRA_FAILURES, Resolve, check_example, check_places
-from search.catalogue.counts import catalogue_counts
-from search.catalogue.examples import Example, ExamplesError, ExampleSet, load_examples
-from search.catalogue.presence import PresenceRefusal, example_places
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
@@ -734,7 +744,7 @@ def main(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    argparse.ArgumentParser(prog="python -m search.catalogue.job").parse_args(argv)
+    argparse.ArgumentParser(prog="python -m dfo_apis.search.service.catalogue.job").parse_args(argv)
     started_at = datetime.fromtimestamp(clock(), UTC)
     version = new_build_id()
     logging.basicConfig(level=logging.INFO)

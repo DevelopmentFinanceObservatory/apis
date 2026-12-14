@@ -208,7 +208,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
     """
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only"]))
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["only"]))
 
     cache = ResponseCache()
     query = "test leader timeout wakes every follower"
@@ -308,7 +308,9 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
 ):
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only", "also"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["only", "also"])
+    )
 
     cache = ResponseCache()
     stub, fan_out_calls = _stall_leader_past_deadline_once_followers_wait(

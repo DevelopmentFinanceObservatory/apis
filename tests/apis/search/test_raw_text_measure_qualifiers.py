@@ -8,7 +8,11 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.search.models.terms.grammar import GraphRef
-from search.engine.entry.raw_text import _binds_value_named, _held_by_one, _narrowing_words
+from dfo_apis.search.service.entry.raw_text import (
+    _binds_value_named,
+    _held_by_one,
+    _narrowing_words,
+)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -243,7 +243,7 @@ class TestRestatementIsNullPerCase:
                 None,
             )
 
-        monkeypatch.setattr("search.engine.entry.raw_text.extract", _empty_extraction)
+        monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _empty_extraction)
         part = offline_resolve(make_request("asdf qwerty")).parts[0]
         assert part.restatement is None
 

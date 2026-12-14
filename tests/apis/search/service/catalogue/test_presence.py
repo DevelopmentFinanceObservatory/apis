@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from search.catalogue.examples import Example
-from search.catalogue.presence import PresenceRefusal, example_places
+from dfo_apis.search.service.catalogue.examples import Example
+from dfo_apis.search.service.catalogue.presence import PresenceRefusal, example_places
+from tests.apis.search.service.catalogue.support import origin_snapshot
 from tests.data_tools.indexes.origin_catalogue.support import (
     CENSUS_POVERTY,
     CRS_VARIABLE,
@@ -14,7 +15,6 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     POPULATION,
 )
 from tests.data_tools.indexes.series_coverage.support import V1, build_test_index
-from tests.search_catalogue.support import origin_snapshot
 
 
 @pytest.fixture

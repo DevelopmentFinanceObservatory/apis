@@ -190,7 +190,9 @@ def test_dropped_qualifier_note_matches_raw_text_sentence_event(monkeypatch):
             None,
         )
 
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _extract_with_dropped_qualifier)
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _extract_with_dropped_qualifier
+    )
 
     class _SelectFirstShapeLLM(FakeLLM):
         async def generate_structured(self, *, prompt, system, schema):
@@ -382,7 +384,9 @@ def test_soft_deadline_yields_partial_response_with_timed_out_done(monkeypatch, 
     the deadline once the fast leg has finished, so no stage of the request races it."""
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["fast", "slow"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["fast", "slow"])
+    )
 
     cancelled: list[str] = []
     fast_done = asyncio.Event()
@@ -429,7 +433,7 @@ def test_soft_deadline_single_variable_n1_path(monkeypatch, search_settings):
     the deadline once the leg has started."""
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only"]))
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["only"]))
 
     async def _stub(variable, **kwargs):
         await _pass_the_deadline(clock, kwargs)
@@ -463,7 +467,9 @@ def test_resolve_async_surfaces_timed_out_in_diagnostics(monkeypatch, search_set
     deadline once the fast leg has finished."""
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["fast", "slow"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["fast", "slow"])
+    )
 
     fast_done = asyncio.Event()
 
@@ -521,7 +527,9 @@ def test_resolve_async_timed_out_false_on_normal_completion():
 
 def test_per_branch_non_infra_failure_degrades_without_killing_stream(monkeypatch):
     """A plain exception degrades one N>=2 leg to no data."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["good", "bad"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["good", "bad"])
+    )
 
     async def _stub(variable, **kwargs):
         if variable == "bad":
@@ -554,7 +562,9 @@ def test_per_branch_non_infra_failure_degrades_without_killing_stream(monkeypatc
 
 def test_infra_failure_fails_loud_after_all_branches_finish(monkeypatch):
     """An `EngineInfraError` propagates after every sibling leg finishes."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["good", "bad"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["good", "bad"])
+    )
     good_finished = asyncio.Event()
 
     async def _stub(variable, **kwargs):
@@ -583,7 +593,7 @@ def test_infra_failure_fails_loud_after_all_branches_finish(monkeypatch):
 
 def test_n1_any_exception_fails_loud(monkeypatch):
     """A non-infrastructure exception on the N=1 path propagates."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only"]))
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["only"]))
 
     async def _stub(variable, **kwargs):
         raise RuntimeError("simulated failure")
@@ -892,7 +902,9 @@ def test_sse_exactly_one_terminal_event_on_success():
 
 def test_disconnect_cancels_fanout_no_orphaned_tasks(monkeypatch):
     """Cancelling the consumer cancels pending fan-out legs."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["fast", "slow"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["fast", "slow"])
+    )
     cancelled: list[str] = []
 
     async def _stub(variable, **kwargs):
@@ -1024,7 +1036,9 @@ def _same_shape_region_with_obs_task(
 
 def test_same_shape_merge_reconciles_every_observations_task(monkeypatch):
     """A same-shape merge takes over its members' running reads and drains them with the stream."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["var A", "var B"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["var A", "var B"])
+    )
     created_tasks: list[asyncio.Task] = []
 
     async def _stub(variable, **kwargs):
@@ -1172,7 +1186,9 @@ def _same_shape_region_with_place_options_task(
 
 def test_same_shape_merge_relaunches_place_options_under_the_merged_spec_id_only(monkeypatch):
     """A same-shape merge cancels original tasks and emits options once under the merged spec id."""
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["var A", "var B"]))
+    monkeypatch.setattr(
+        "dfo_apis.search.service.entry.raw_text.extract", _mock_extract(["var A", "var B"])
+    )
     created_tasks: list[asyncio.Task] = []
     relaunch_calls: list[tuple[str, str]] = []
     leg_specs: dict[str, str] = {}
@@ -1527,7 +1543,7 @@ def test_extract_deadline_exceeded_yields_sse_terminal_error(monkeypatch, search
             None,
         )  # pragma: no cover
 
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _slow_extract)
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _slow_extract)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -1562,7 +1578,8 @@ def test_resubmit_deadline_exceeded_yields_sse_terminal_error(monkeypatch, searc
         return _no_data_region("test var")  # pragma: no cover -- deadline fires first
 
     monkeypatch.setattr(
-        "search.engine.entry.dataset_resubmit.resolve_spec_resubmit", _slow_resolve_spec_resubmit
+        "dfo_apis.search.service.entry.dataset_resubmit.resolve_spec_resubmit",
+        _slow_resolve_spec_resubmit,
     )
 
     app = _fake_app()
@@ -1609,7 +1626,7 @@ def test_extract_deadline_exceeded_returns_504_on_buffered_path(monkeypatch, sea
             None,
         )  # pragma: no cover
 
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _slow_extract)
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _slow_extract)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -1801,7 +1818,7 @@ def test_raw_text_entity_pre_resolution_deadline_exceeded_yields_sse_terminal_er
     frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=0.02, finalise_grace_s=DEADLINE_TIMEOUT_S)
     monkeypatch.setattr(
-        "search.engine.entry.raw_text.extract",
+        "dfo_apis.search.service.entry.raw_text.extract",
         _mock_extract_with_entities(["v0", "v1"], ["E0", "E1"]),
     )
 
@@ -1831,7 +1848,7 @@ def test_raw_text_entity_pre_resolution_deadline_exceeded_returns_504_on_buffere
     """A raw-text pre-resolution timeout returns HTTP 504 when buffered."""
     search_settings(request_timeout_s=0.02)
     monkeypatch.setattr(
-        "search.engine.entry.raw_text.extract",
+        "dfo_apis.search.service.entry.raw_text.extract",
         _mock_extract_with_entities(["v0", "v1"], ["E0", "E1"]),
     )
 
@@ -1861,7 +1878,7 @@ def test_raw_text_single_variable_entity_resolution_deadline_times_out_softly(
     hung resolver makes the test wait out the 0.2 s deadline."""
     search_settings(request_timeout_s=0.2)
     monkeypatch.setattr(
-        "search.engine.entry.raw_text.extract",
+        "dfo_apis.search.service.entry.raw_text.extract",
         _mock_extract_with_entities(["v0"], ["E0"]),
     )
 
@@ -1897,7 +1914,7 @@ def test_raw_text_entity_pre_resolution_deadline_leaves_no_orphaned_tasks(
     frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=0.02)
     monkeypatch.setattr(
-        "search.engine.entry.raw_text.extract",
+        "dfo_apis.search.service.entry.raw_text.extract",
         _mock_extract_with_entities(["v0", "v1"], ["E0", "E1"]),
     )
 
@@ -1964,7 +1981,7 @@ def test_the_interpretation_event_restates_a_trailing_span_as_its_calendar_years
         "dfo_data_tools.indexes.entity_resolution.resolver.EntityResolver.resolve",
         _slow_resolver_resolve,
     )
-    monkeypatch.setattr("search.engine.entry.parsed.current_year", lambda: 2026)
+    monkeypatch.setattr("dfo_apis.search.service.entry.parsed.current_year", lambda: 2026)
     client = TestClient(_fake_app(graph=FakeGraph()), raise_server_exceptions=False)
 
     resp = client.post(

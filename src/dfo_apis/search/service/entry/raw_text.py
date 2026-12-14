@@ -198,6 +198,8 @@ from dfo_apis.search.scope.sources import (
     source_dictionary,
 )
 from dfo_apis.search.scope.state import ScopeIntake
+from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -215,8 +217,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
 )
-from search.engine.entry.multi import _stream_combined_regions
-from search.engine.entry.params import EntryParams
 from search.engine.fanout import (
     LegReading,
     PartyReading,

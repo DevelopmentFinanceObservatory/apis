@@ -7,16 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,
     CatalogueArtifact,
     CatalogueArtifactError,
     load_published,
 )
-from search.catalogue.service import SearchCatalogueService, search_catalogue_service
-from tests.search_catalogue.support import publish_catalogue, sample_catalogue
+from dfo_apis.search.service.catalogue.service import (
+    SearchCatalogueService,
+    search_catalogue_service,
+)
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from tests.apis.search.service.catalogue.support import publish_catalogue, sample_catalogue
 
 
 class _Clock:
@@ -86,7 +89,7 @@ def test_logs_the_counts_once_per_loaded_build(
     uri = tmp_path.as_uri()
     published = publish_catalogue(uri)
     clock = _Clock()
-    with caplog.at_level(logging.INFO, logger="search.catalogue.service"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.service.catalogue.service"):
         service = SearchCatalogueService(artifact_uri=uri, recheck_seconds=300, clock=clock)
         # A recheck that finds the same pointer loads nothing and logs nothing.
         clock.now = 300

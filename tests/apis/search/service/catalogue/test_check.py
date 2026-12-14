@@ -19,7 +19,7 @@ from dfo_apis.search.models.terms.vocab import (
     ObservationsOmissionReason,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.catalogue.check import (
+from dfo_apis.search.service.catalogue.check import (
     DATA_DESCRIBING_DEPARTURES,
     EMPTY_PREVIEW_REASONS,
     INFRA_FAILURES,
@@ -30,9 +30,8 @@ from search.catalogue.check import (
     check_places,
     judge,
 )
-from search.catalogue.examples import Example
-from tests.conftest import base_response
-from tests.search_catalogue.support import (
+from dfo_apis.search.service.catalogue.examples import Example
+from tests.apis.search.service.catalogue.support import (
     Elected,
     FakeEngine,
     catalogue_answer,
@@ -42,6 +41,7 @@ from tests.search_catalogue.support import (
     serving,
     timed_out,
 )
+from tests.conftest import base_response
 
 _EXAMPLE = Example(
     id=0, template="Population of {place}", stat_var="Count_Person", place="country/KEN"

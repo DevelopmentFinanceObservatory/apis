@@ -3161,7 +3161,7 @@ def test_extract_replays_one_recorded_reading_in_any_year_and_resolves_its_span_
 
 
 def test_an_organisation_the_raw_text_pass_adds_logs_its_origin(caplog):
-    from search.engine.entry.raw_text import _with_organisations
+    from dfo_apis.search.service.entry.raw_text import _with_organisations
 
     extraction = Extraction(kind="resolution", variables=["disbursements"], entities=[])
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):

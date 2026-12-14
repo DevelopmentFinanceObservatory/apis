@@ -94,7 +94,7 @@ def test_each_skills_index_warning_is_raised_where_its_response_is_built():
         "engine/core.py::_quick_no_data": {_UNAVAILABLE},
         "dfo_apis/search/resolve/parts/conjoin.py::assemble_region": {_UNAVAILABLE},
         "dfo_apis/search/resolve/parts/conjoin.py::combine_collapsed": {_UNAVAILABLE},
-        "engine/entry/raw_text.py::_empty_query_response": {_UNAVAILABLE},
-        "engine/entry/raw_text.py::_no_variables_response": {_UNAVAILABLE},
+        "dfo_apis/search/service/entry/raw_text.py::_empty_query_response": {_UNAVAILABLE},
+        "dfo_apis/search/service/entry/raw_text.py::_no_variables_response": {_UNAVAILABLE},
         "dfo_apis/search/resolve/records/envelope.py::make_response": {_INCOMPLETE},
     }
