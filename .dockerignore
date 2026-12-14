@@ -66,6 +66,8 @@
 !packages/client-contract/src/dfo_client_contract/provenance/provenance-retention-disagrees-rejected.json
 !packages/client-contract/src/dfo_client_contract/provenance/provenance-two-members.json
 !packages/client-contract/src/dfo_client_contract/provenance/provenance-unknown-keys.json
+!packages/client-contract/src/dfo_client_contract/provenance/provenance-version-member-disagrees-rejected.json
+!packages/client-contract/src/dfo_client_contract/provenance/provenance-version-member.json
 !packages/client-contract/src/dfo_client_contract/proxy-codes.json
 !packages/client-contract/src/dfo_client_contract/proxy-codes.schema.json
 !packages/client-contract/src/dfo_client_contract/py.typed
@@ -73,6 +75,7 @@
 !packages/client-contract/src/dfo_client_contract/refs/ref-artifact-groupby-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-bare-definition-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-dataset-member-in-format-2-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-dataset-member-in-format-3-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-definition-extra-member-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-definition-spec-id-mismatch-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-definition-without-identity-rejected.json
@@ -96,6 +99,13 @@
 !packages/client-contract/src/dfo_client_contract/refs/ref-party-totals.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-repeated-spec-id-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-server-rendering-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-member-bad-id-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-member-extra-key-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-member-in-format-1-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-member.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-members.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-no-members-rejected.json
+!packages/client-contract/src/dfo_client_contract/refs/ref-version-repeated-dataset-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-without-party-totals-false-rejected.json
 !packages/client-contract/src/dfo_client_contract/refs/ref-without-party-totals.json
 !packages/client-contract/src/dfo_client_contract/rules/README.md
@@ -132,6 +142,7 @@
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-fetch-time-unknown.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-fetched-at-impossible-date-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-fetched-at-not-json-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-format-4-without-version-member-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-format-version-disagrees-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-held-until-impossible-date-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-incomplete-without-missing-rejected.json
@@ -153,7 +164,14 @@
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-retention-count-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-retention-disagrees-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-retention-pinned-not-boolean-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-files-bad-digest-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-files-count-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-files-missing-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-files-without-sentence-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-member-format-1-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-member.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-without-dataset-rejected.json
+!packages/client-contract/src/dfo_client_contract/scenario-source.json
 !packages/client-contract/src/dfo_client_contract/scenario.schema.json
 !packages/client-contract/src/dfo_client_contract/scenarios/analysis-aggregate-sparse-breakdowns.json
 !packages/client-contract/src/dfo_client_contract/scenarios/analysis-party-totals-cut.json
@@ -317,7 +335,6 @@
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions-mixed.json
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions-refused-before-request.json
 !packages/client-contract/src/dfo_client_contract/scenarios/stored-versions.json
-!packages/client-contract/src/dfo_client_contract/scenario-source.json
 !packages/client-contract/src/dfo_client_contract/served/SOURCE.json
 !packages/client-contract/src/dfo_client_contract/served/openapi.json
 !packages/client-contract/src/dfo_client_contract/stored-versions.schema.json
