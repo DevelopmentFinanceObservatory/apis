@@ -20,7 +20,7 @@ from typing import Any, Literal, NamedTuple, cast
 from dfo_apis.stores.database.store import Transaction
 
 type FileFormat = Literal["parquet", "csv", "xlsx", "bundle"]
-type HolderKind = Literal["component", "page", "share", "version"]
+type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]

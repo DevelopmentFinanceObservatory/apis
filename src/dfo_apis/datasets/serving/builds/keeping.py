@@ -1,7 +1,7 @@
 """Keeping a v2 version: one function for every holder.
 
-`keep` runs in three steps. A first transaction locks the version row, refuses a version past
-its `expires_at` (`VersionExpired`), and inserts the holder's `hold` row. Then every object the
+`keep` runs in three steps. A first transaction locks the version row, refuses a withdrawn or replaced version
+(`VersionWithdrawn`), refuses a version past its `expires_at` (`VersionExpired`), and inserts the holder's `hold` row. Then every object the
 version's `files` names is copied from the working bucket to the pinned bucket under the same
 name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
 transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` and `released_at`
@@ -97,6 +97,18 @@ class VersionExpired(Exception):
         self.detail = detail
 
 
+class VersionWithdrawn(Exception):
+    """The version is withdrawn or replaced (`datasets.withdrawal`), so no keep of it is made."""
+
+    def __init__(
+        self, version_id: str, replaced_by: str | None, *, reason: str | None = None
+    ) -> None:
+        super().__init__(f"version {version_id!r} is withdrawn")
+        self.version_id = version_id
+        self.replaced_by = replaced_by
+        self.reason = reason
+
+
 class KeepUnfinished(RuntimeError):
     """A copy failed for a reason other than a missing source. The `hold` row stays, and the
     `recover` task or a repeat of the keep finishes it."""
@@ -151,6 +163,7 @@ def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: H
 
     Raises:
         VersionUnknown: No v2 version row has the id.
+        VersionWithdrawn: The version is withdrawn or replaced.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
     """
@@ -158,6 +171,9 @@ def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: H
         version = v2_versions.lock_version(tx, version_id)
         if version is None:
             raise VersionUnknown(version_id)
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        if withdrawal is not None:
+            raise VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
         now = v2_versions.database_now(tx)
         if version.expires_at is not None and version.expires_at <= now:
             raise VersionExpired(version_id, detail=f"it expired at {version.expires_at}")
@@ -258,6 +274,7 @@ __all__ = [
     "RecoveredKeeps",
     "VersionExpired",
     "VersionUnknown",
+    "VersionWithdrawn",
     "file_location",
     "is_v2_version",
     "keep",

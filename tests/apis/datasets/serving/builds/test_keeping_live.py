@@ -226,6 +226,23 @@ def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_ho
     )
 
 
+def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_hold(
+    store, working, copies
+):
+    _publish(store, working)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(
+            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by="cv_new"
+        )
+
+    with pytest.raises(keeping.VersionWithdrawn) as raised:
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert raised.value.replaced_by == "cv_new"
+    assert (version.kept_at, holds, copies.copied) == (None, [], [])
+
+
 def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
     published = _publish(store, working)
     pinned = copies.target.root / published.files["parquet"].object_name
@@ -732,7 +749,7 @@ def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
     version, holds = _read(store)
     assert first.status_code == again.status_code == 200, first.text
     assert [(h.holder_kind, h.holder_id[:3]) for h in holds] == [
-        ("share", "sec" if granted else "ip:")
+        ("pin", "sec" if granted else "ip:")
     ]
     if granted:
         assert holds[0].holder_id == Principal(presented=_PIN_SECRET, grants=frozenset()).label

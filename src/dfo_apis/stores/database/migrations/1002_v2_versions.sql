@@ -71,7 +71,9 @@ CREATE INDEX IF NOT EXISTS v2_version_expiry
 CREATE TABLE IF NOT EXISTS datasets.hold (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     version_id text NOT NULL REFERENCES datasets.v2_version (id),
-    holder_kind text NOT NULL CHECK (holder_kind IN ('component', 'page', 'share', 'version')),
+    -- `pin` is the v1 pin route's caller (its principal label or caller key) and goes with that route.
+    holder_kind text NOT NULL
+        CHECK (holder_kind IN ('component', 'page', 'share', 'version', 'pin')),
     holder_id text NOT NULL CHECK (holder_id <> ''),
     created_at timestamptz NOT NULL DEFAULT now(),
     released_at timestamptz,
