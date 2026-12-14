@@ -457,8 +457,8 @@ These links track CI setup. No consumer deployment ran in the fixture job.
 [APIs #807](https://github.com/DevelopmentFinanceObservatory/apis/pull/807)
 merged into `dev` at `d688817e1` after the branch cut. This departed from
 the planned order. The rehearsal ran without a persistent database.
-Bring the rollback change into the v2 deployment path before the first
-database rollback drill.
+The [Step 1 merge](step-1.md) brought the rollback change into v2 at
+`ed8ef2682`. The database rollback drill remains open.
 
 The owner chose manual opt-in and a reviewed checksum for each omitted
 file. Only the Datasets migration `1000_memo.sql` from #806 at `a1190a6a1`

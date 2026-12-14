@@ -1,6 +1,8 @@
 # DFO API design review
 
-A review of the Development Finance Observatory APIs as they stand, and a target design with a plan to reach it. Nothing in the service was changed. This folder is the whole output.
+This review describes the original Development Finance Observatory APIs, the target design and the migration plan. The gate records track implementation separately from that baseline.
+
+**14 December 2026.** [Step 0](gates/step-0.md) records the measurements and fixture rehearsal. [Step 1](gates/step-1.md) merged into v2. Its live gate awaits the isolated stack and traffic comparison. [Step 2](gates/step-2.md) has started. [Step 3](gates/step-3.md) awaits an owner decision about the analytics consumer. Gates remain ordered.
 
 ## The short version
 

@@ -113,12 +113,14 @@ With deletions (7 to 11), day one (under 1) and step 0 (5 to 7), the whole progr
 
 ### Step 1. The durable memo
 
-- **Ships:** one table in the existing Datasets database for complete answers whose two samples agree, and for extraction readings. The canonical key builders exist [M, `response_cache_keys.py:125-180`], and the memo key is a new design. Today's key contains the build commit, the date, the seed, the graph-generation token and the coverage stamp, and nothing records what the interpreter read. The memo key is the release content the interpreter read, a hand-assigned answer version and the resolved model names. A relative-date answer is stored under a dated key. Search has no database dependency today, so the memo adds one to Search and to the engine-only eval app. The memo fails open: a Postgres fault skips the lookup, and the answer is served through the model. It serves v1 resolves as well as v2.
+[Implementation and gate evidence](gates/step-1.md) · Merged into v2 on 14 December 2026. The deployed comparison and rollback drill remain open.
+
+- **Ships:** one table in the existing Datasets database for complete answers whose two samples agree, and for extraction readings. The canonical key builders exist [M, `response_cache_keys.py:125-180`], and the memo key is a new design. Today's key contains the build commit, the date, the seed, the graph-generation token and the coverage stamp, and nothing records what the interpreter read. The key covers release content, the serving mixer and import, engine code and registries, an answer version, settings, model revisions and the request clock. See section 7 of `06-target-architecture.md` for the date rules. Search has no database dependency today, so the memo adds one to Search and to the engine-only eval app. The memo fails open: a Postgres fault skips the lookup, and the answer is served through the model. It serves v1 resolves as well as v2.
 - **Where:** built on `v2`, the check is read on the v2 environment, and `v2` merges into `dev` when it passes. Production-changing setting: the memo serving v1 resolves, off at the gate merge and turned on as the first release after `/v2` is on.
 - **Consumers:** none change.
 - **Deleted:** nothing yet. The L2 and part-memo layers go in step 6 unless step 0's repeat-rate measurement keeps them.
 - **Check that can fail:** offline replay is identical with the memo on and off. Memo hit and miss counts are read across instances on the v2 environment, under the weekly traffic sample. Memo lookup p95 stays under 20 ms [A] on the v2 environment, sized like production. Release flips per day are read from the log line. If flips empty the memo several times a day, the key is narrowed to what the interpreter read before the step closes.
-- **Point of no return:** none. **Back out:** a setting turns the lookup off and the table is dropped.
+- **Point of no return:** none. **Back out:** switch off the memo and drain enabled instances. Keep the schema and migration ledger during a temporary rollback. Drop the table through a new migration for permanent removal.
 
 ### Step 2. spec-kit folded in, OpenAPI committed
 
