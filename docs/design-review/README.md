@@ -95,7 +95,7 @@ The one register of owner decisions, decided and open, is `07-migration.md` sect
 - **A new definition leaves party totals out,** the website cites every bundle a visitor downloads, and the v2 environment runs on a production clone scrubbed of sessions, OAuth tokens and key secrets.
 - **Search's answer state freezes from the `v2` cut,** so the recorded eval bank stays valid on both branches.
 - **The design documents stay on the design branch.** A gate's record and the done checklist are pull request descriptions.
-- **Tests and evals run where they can change a decision, and once per tree.** The author runs the tests a change names, CI runs the whole suite, and the live eval, rehearsals and load runs wait for the night or the gate.
+- **Reuse a passing check when its inputs are unchanged.** Authors run focused tests as they work. The final implementation needs full CI coverage before merge. Section 7 of `08-implementation.md` sets the schedule for replay, live evals and rehearsals.
 
 The open decisions, with what every one covers and when it is needed, are in the same register, `07-migration.md` section 14.
 
