@@ -207,7 +207,7 @@ def _tier_note(report: Report) -> list[str]:
         and case.get("tier", "core") != "core"
     )
     extra = (
-        f", plus {_count(changed, 'case')} outside it that this PR adds or changes"
+        f", plus {_count(changed, 'case')} outside it that this PR adds, changes or makes eligible"
         if changed
         else ""
     )
@@ -865,7 +865,7 @@ def _rate_line(delta: Delta, *, problem: str, probe_failures: int) -> str:
 # What each row of the findings table means, in the reviewer's terms.
 _MEANING = {
     "regressed": "Passes on base, fails on every PR sample, and a repeat agrees",
-    "new_failing": "A case this PR adds or changes fails",
+    "new_failing": "A case this PR adds, changes or makes eligible fails",
     "structural": "A response doesn't match this PR's own response models",
     "newly_known": "This PR marks some of their checks as known failures, which the eval "
     "stops scoring",
