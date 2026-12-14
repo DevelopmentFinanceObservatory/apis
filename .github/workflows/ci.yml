@@ -1,7 +1,7 @@
 name: CI
 
 on:
-  # A push runs on dev only. Branch protection lets a PR merge without
+  # A push runs on dev and v2. Branch protection lets a PR merge without
   # updating to dev's latest tip, so a merged tree can be one that no pull
   # request run tested, and the push run tests it. A merged tree that a run
   # already passed has a record, and the push run skips the suite (see the
@@ -716,6 +716,20 @@ jobs:
             | debug
             | all(.[]; . == "success" or ($record and . == "skipped"))
           ' <<< "$NEEDS"
+
+      # Tree reuse cannot prove ordering against a different base. On a
+      # push, compare with the previous branch tip even for multi-commit pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check answer version and migration numbering
+        if: github.event_name == 'pull_request' || !github.event.created
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/check_answer_version.py "$BASE_SHA"
+          python3 scripts/check_migration_numbers.py "$BASE_SHA"
 
   # Records that this run's tree passed, for `passed-tree` to find in a later
   # run: an artifact named for the tree, holding this job's GitHub OIDC token
