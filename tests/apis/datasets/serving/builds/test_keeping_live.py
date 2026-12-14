@@ -1,5 +1,5 @@
-"""Keeping a v2 version (`keeping.keep`, `release`, `recover_keeps`) and Presentation's pin of
-a v2 version under `DFO_V2_KEEPING`, against a migrated Postgres clone. Buckets are
+"""Keeping a v2 version (`keeping.keep`, `release`, `recover_keeps`), and Presentation's pin and
+the datasets pin door's pin of a v2 version under `DFO_V2_KEEPING`, against a migrated Postgres clone. Buckets are
 directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
 (`_keep_crash_child`) leaves the objects it copied."""
 
@@ -21,8 +21,11 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_apis.datasets.admission.principals import Principal
+from dfo_apis.datasets.doors.stored.pin import build_pin_door
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
@@ -48,6 +51,12 @@ from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevi
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.web.app import create_app
+from tests.apis.datasets._deps_doubles import fake_deps_cell
+from tests.apis.datasets._snapshot_doubles import (
+    FakeSnapshotReader,
+    FakeSpecReader,
+    make_client_for_door,
+)
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import _STAT_VAR_REF
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -670,3 +679,122 @@ def test_a_card_on_an_expired_unkept_v2_version_is_expired(store, working, copie
         _disposition(store, working, copies, version)
         is references.FrameReferenceDisposition.ARTIFACT_EXPIRED
     )
+
+
+# -- The datasets pin door over a v2 version under `DFO_V2_KEEPING` ----------------------------
+
+_PIN_SECRET = "first-party-pin-key"
+
+
+def _pin_client(store: LiveDatasetStore, copies: DirectoryCopies) -> TestClient:
+    """The pin door over the version's keeping deps. Its v1 snapshot reader holds no version,
+    and its artefact store, reference writer and limit ledger fail any call, so a pin that
+    reached the v1 copy or spent a budget fails."""
+    no_v1 = NoV1Artifacts()
+    door = build_pin_door(
+        deps=fake_deps_cell(
+            spec_reader=FakeSpecReader(spec_ids=[_DATASET]),
+            snapshot_reader=FakeSnapshotReader(),
+            artifact_store=no_v1,
+            reference_writer=no_v1,
+            allowances=no_v1,
+            keeping=_keeping(store, copies),
+        ),
+        settings=DatasetsBuildSettings.from_env(),
+        allowed_principals=frozenset({_PIN_SECRET}),
+    )
+    return make_client_for_door(door)
+
+
+def _post_pin(client: TestClient, digest: str, *, granted: bool = True) -> Response:
+    return client.post(
+        f"/api/datasets/{_DATASET}/{_VERSION}/pin",
+        json={"schema_version": 1, "artifact_digest": digest},
+        headers={"x-dfo-principal": _PIN_SECRET} if granted else {},
+    )
+
+
+def _digest(version: v2.Version, format_: v2.FileFormat) -> str:
+    return f"sha256:{version.files[format_].sha256}"
+
+
+@pytest.mark.parametrize(("granted", "format_"), [(True, "parquet"), (False, "csv")])
+def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
+    store, working, copies, monkeypatch, granted, format_
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    client = _pin_client(store, copies)
+
+    first = _post_pin(client, _digest(published, format_), granted=granted)
+    again = _post_pin(client, _digest(published, format_), granted=granted)
+
+    version, holds = _read(store)
+    assert first.status_code == again.status_code == 200, first.text
+    assert [(h.holder_kind, h.holder_id[:3]) for h in holds] == [
+        ("share", "sec" if granted else "ip:")
+    ]
+    if granted:
+        assert holds[0].holder_id == Principal(presented=_PIN_SECRET, grants=frozenset()).label
+    assert first.json() == {
+        "pinned": {
+            "id": _DATASET,
+            "content_version": _VERSION,
+            "artifact_digest": _digest(published, format_),
+            "pinned_at": holds[0].created_at.isoformat(),
+        }
+    }
+    # The repeat finds the keep: the same hold, and no copy.
+    assert again.json() == first.json()
+    assert len(copies.copied) == 2
+    assert version.kept_at is not None
+    assert _pinned_bytes(copies, version) == _FILES
+
+
+def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
+    store, working, copies, monkeypatch
+):
+    published = _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+
+    response = _post_pin(_pin_client(store, copies), _digest(published, "parquet"))
+
+    assert (response.status_code, response.json()["code"]) == (410, "artifact_expired")
+    assert _read(store)[1] == []
+
+
+@pytest.mark.parametrize("refusal", ["digest", "withdrawn"])
+def test_a_pin_door_pin_of_a_v2_version_refuses_a_digest_it_has_no_file_for_or_a_withdrawal(
+    store, working, copies, monkeypatch, refusal
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    digest = _digest(published, "parquet")
+    if refusal == "digest":
+        digest = "sha256:" + "0" * 64
+    else:
+        with store.transaction() as tx:
+            v2.insert_withdrawal(
+                tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=None
+            )
+
+    response = _post_pin(_pin_client(store, copies), digest)
+
+    expected = (404, "artifact_not_found") if refusal == "digest" else (410, "snapshot_revoked")
+    assert (response.status_code, response.json()["code"]) == expected
+    version, holds = _read(store)
+    assert (version.kept_at, holds, copies.copied) == (None, [], [])
+
+
+def test_a_pin_door_pin_of_a_v2_version_takes_the_v1_path_while_the_setting_is_off(
+    store, working, copies, monkeypatch
+):
+    published = _publish(store, working)
+    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
+
+    response = _post_pin(_pin_client(store, copies), _digest(published, "parquet"))
+
+    # The v1 records hold no such version, as for any pin of a v2 version today.
+    assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+    version, holds = _read(store)
+    assert (version.kept_at, holds, copies.copied) == (None, [], [])

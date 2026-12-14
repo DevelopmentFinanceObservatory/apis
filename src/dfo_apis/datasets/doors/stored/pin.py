@@ -67,6 +67,20 @@ serving-frame copy spends none of it. A reference to an artefact that already ha
 pinned copy skips the budget, so a repeat call that repairs a missing reference, or a second
 subject sharing the digest, always succeeds.
 
+With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a pin whose path `content_version` is a
+row of `datasets.v2_version` for the path id keeps that version (`keeping.keep`) instead of
+promoting an artefact, with a `share` holder whose id is the reference's principal: the grant
+holder's `Principal.label` or the open caller's key. The website's snapshot shares keep their
+version through this route, and the route knows no share id. A keep spends no budget and no
+limit, as a Presentation pin's keep spends none (`dfo_apis.presentation.frames.pins`), writes no
+artefact reference, and walks no serving frame, since the keep copies every file the version
+records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
+the pin refuses `ArtifactNotFound`. A withdrawn version refuses `SnapshotRevoked`, a version past
+its expiry or whose objects have gone refuses `ArtifactExpired`, and a keep whose copy did not
+finish refuses the retryable `CopyClaimUnsettled`, which a retry or the `recover` task finishes.
+`pinned_at` is when the holder's live `hold` row was written, so a repeat pin answers the same
+time. With the setting off, or for any other version, the pin takes the v1 path above.
+
 Pin calls run on the surface's read executor (`dfo_apis.datasets.doors.deps`). Full capacity
 returns retryable 503 `PinBackpressure`. Shutdown rejection maps to the same
 refusal. A broken executor logs and returns a non-retryable 500.
@@ -108,6 +122,8 @@ from dfo_apis.datasets.render.recorded_rendering import serving_frames
 from dfo_apis.datasets.render.retention import retained_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.reads.snapshots import read_under_served_id
 from dfo_apis.datasets.versions.storage.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
@@ -123,6 +139,7 @@ from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
@@ -171,9 +188,13 @@ def pin_artifact(
     allowances: SharedAllowanceLedger,
     now: Clock,
     caller: Caller | None = None,
+    keeping_deps: KeepingDeps | None = None,
 ) -> datetime:
     """Pin an artefact and the first serving frame of the version that ends up pinned, and return
     the named artefact's reference `created_at` as `pinned_at`.
+
+    With `keeping_deps` given and `DFO_V2_KEEPING` on, a v2 version is kept instead
+    (`keep_v2_version`), and nothing below applies to it.
 
     A new pinned copy first spends one unit of the day's pin budget in `allowances`, and for an
     open caller (`caller` set) one unit of the open callers' budget and one of `caller`'s `pin`
@@ -193,6 +214,16 @@ def pin_artifact(
     transactional revocation and link rechecks propagate unlogged. Other reference-write failures are logged and
     re-raised. Pinned copies persist, so a retry attempts only the reference writes.
     """
+    if keeping_deps is not None and keeping.keeping_enabled():
+        kept_at = keep_v2_version(
+            keeping_deps,
+            id=id,
+            content_version=content_version,
+            artifact_digest=artifact_digest,
+            principal=principal,
+        )
+        if kept_at is not None:
+            return kept_at
     read_at = now()
     subject_ids, stored = read_under_served_id(
         id=id,
@@ -283,6 +314,61 @@ def pin_artifact(
         )
         break
     return pinned_at
+
+
+# The files whose digest a pin of a v2 version may name, the formats a v1 pin names.
+_PINNABLE_FORMATS: tuple[v2_versions.FileFormat, ...] = ("parquet", "csv")
+
+
+def keep_v2_version(
+    deps: KeepingDeps,
+    *,
+    id: str,
+    content_version: str,
+    artifact_digest: str,
+    principal: str,
+) -> datetime | None:
+    """Keep `content_version` for `principal` when it is a v2 version of `id`, and return when
+    the principal's live `hold` row was written. Return `None` when `datasets.v2_version` has no
+    such version, so the v1 path runs. A keep spends no budget or limit.
+
+    Raises:
+        SnapshotRevoked: The version is withdrawn.
+        ArtifactNotFound: `artifact_digest` is neither the version's `parquet` nor `csv` file.
+        ArtifactExpired: The version is past its expiry, or an object it names has gone.
+        CopyClaimUnsettled: The keep's copy did not finish; a retry or `recover` finishes it.
+    """
+    with deps.store.transaction() as tx:
+        version = v2_versions.get_version(tx, content_version)
+        withdrawal = v2_versions.get_withdrawal(tx, content_version) if version else None
+    if version is None or version.dataset_id != id:
+        return None
+    if withdrawal is not None:
+        raise SnapshotRevoked(id=id, content_version=content_version, reason=withdrawal.reason)
+    digests = {
+        f"sha256:{recorded.sha256}"
+        for format_, recorded in version.files.items()
+        if format_ in _PINNABLE_FORMATS
+    }
+    if artifact_digest not in digests:
+        raise ArtifactNotFound(
+            id=id, content_version=content_version, artifact_digest=artifact_digest
+        )
+    holder = Holder(kind="share", id=principal)
+    try:
+        with phase("keep"):
+            keeping.keep(deps.store, deps.copies, version_id=content_version, holder=holder)
+    except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
+        raise ArtifactExpired(id=id, content_version=content_version) from exc
+    except keeping.KeepUnfinished as exc:
+        raise CopyClaimUnsettled() from exc
+    with deps.store.transaction() as tx:
+        holds = v2_versions.live_holds(tx, content_version)
+    held = [h.created_at for h in holds if (h.holder_kind, h.holder_id) == holder]
+    if not held:
+        # The version's hold rows ended between the keep and this read: it expired.
+        raise ArtifactExpired(id=id, content_version=content_version)
+    return held[0]
 
 
 def record_pin_reference(
@@ -402,6 +488,7 @@ def build_pin_door(
                     allowances=current.allowances,
                     now=current.now,
                     caller=caller,
+                    keeping_deps=current.keeping,
                 ),
                 refuse=PinBackpressure,
             )
