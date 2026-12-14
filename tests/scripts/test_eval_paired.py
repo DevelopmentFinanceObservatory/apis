@@ -789,6 +789,26 @@ def test_tier_core_runs_a_full_case_whose_known_failure_the_change_drops(tmp_pat
     assert code == 1
 
 
+@pytest.mark.parametrize("tier", [["--tier=core"], []], ids=["core", "every case"])
+@pytest.mark.parametrize("ineligible", ["activation: pending_data:crs", "slice: holdout"])
+def test_a_case_that_becomes_eligible_runs_and_is_judged_as_new(tmp_path, tier, ineligible):
+    """Going live or joining the main slice leaves the expectation hash alone, but base
+    never gated the case, so it runs under any tier and its failures read as new."""
+    base = _tiered("core", tier="core") + _tiered(
+        "activated", tier="full", query=REGRESSING
+    ).replace("\n  expect:", f"\n  {ineligible}\n  expect:")
+    head = _tiered("core", tier="core") + _tiered("activated", tier="full", query=REGRESSING)
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    code, _, _ = run_driver([*paired_args(corpus, tmp_path), *tier])
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert list(report["cases"]) == ["core", "activated"]
+    assert report["cases"]["activated"]["new_case"] is True
+    assert _verdicts(tmp_path, "activated")["entities"] == "new_case_failure"
+    assert code == 1
+
+
 @pytest.mark.parametrize(
     ("before", "after", "dropped"),
     [
