@@ -26,6 +26,7 @@ from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -63,17 +64,26 @@ _NO_WAIT = {**_JSON, "Prefer": "wait=0"}
 
 
 class _Files:
-    """Version files in the directory bucket, signed as a URL naming the object and the
-    download name."""
+    """Version files in a directory per tier, signed as a URL naming the tier, the object and
+    the download name."""
 
     def __init__(self, objects: DirectoryObjects) -> None:
         self.objects = objects
+        self.pinned = DirectoryObjects(objects.root.parent / "pinned")
 
-    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
-        return f"https://storage.test/{object_name}?ttl=300&filename={filename}&sha256={sha256}"
+    def _root(self, tier: StorageTier) -> Path:
+        return (self.pinned if tier is StorageTier.pinned else self.objects).root
 
-    def read(self, object_name: str) -> bytes:
-        return (self.objects.root / object_name).read_bytes()
+    def signed_url(
+        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+    ) -> str:
+        return (
+            f"https://storage.test/{tier.value}/{object_name}"
+            f"?ttl=300&filename={filename}&sha256={sha256}"
+        )
+
+    def read(self, tier: StorageTier, object_name: str) -> bytes:
+        return (self._root(tier) / object_name).read_bytes()
 
 
 @dataclass
@@ -582,11 +592,40 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     page = first.json()
     assert len(page["items"]) == 1
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
-    parquet = rig.runtime.files.read(_version(store, cv).files["parquet"].object_name)
+    parquet = rig.runtime.files.read(
+        StorageTier.working, _version(store, cv).files["parquet"].object_name
+    )
     table_rows = pq.read_table(io.BytesIO(parquet)).num_rows
     assert table_rows == 2
     assert second.json()["items"] != page["items"]
     assert "next_page_token" not in second.json()
+
+
+def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    version = _version(store, cv)
+    files = rig.runtime.files
+    for recorded in version.files.values():
+        target = files.pinned.root / recorded.object_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((files.objects.root / recorded.object_name).read_bytes())
+        (files.objects.root / recorded.object_name).unlink()
+    _sql("UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", cv)
+    base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
+
+    for file_format in ("csv", "parquet"):
+        redirect = rig.client.get(f"{base}?format={file_format}")
+        assert redirect.status_code == 302
+        location = redirect.headers["location"]
+        assert location.startswith(
+            f"https://storage.test/pinned/{version.files[file_format].object_name}?"
+        )
+
+    rows = rig.client.get(f"{base}?format=json&page_size=1")
+
+    assert rows.status_code == 200
+    assert len(rows.json()["items"]) == 1
 
 
 @pytest.mark.parametrize("file_format", ["xlsx", "bundle"])

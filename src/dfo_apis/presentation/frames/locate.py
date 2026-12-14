@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, servable_frame_location
@@ -31,6 +31,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNot
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
     SnapshotNotFound,
@@ -144,12 +145,18 @@ def canonical_location(
     Revocation of the requested or base version yields `revoked`, under the ref's id and,
     for a ref naming a posted id, its served id too (`revoked_ids`, read here unless the
     caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
-    A v2 version under `DFO_V2_KEEPING` resolves from its row instead (`_v2_location`).
+    A v2 version under `DFO_V2_KEEPING` resolves from its row instead (`v2_location`).
     """
     if (kept := _v2_keeping(deps)) is not None and (
-        found := _v2_version(kept, frame_ref)
+        found := v2_version(kept.store, frame_ref)
     ) is not None:
-        return _v2_location(kept, frame_ref, version=found[0], withdrawal=found[1], now=deps.now())
+        return v2_location(
+            lambda tier: kept.objects[tier].bucket,
+            frame_ref,
+            version=found[0],
+            withdrawal=found[1],
+            now=deps.now(),
+        )
     now = deps.now()
     try:
         stored = read_servable_version(
@@ -188,14 +195,14 @@ def canonical_location(
     return stored, drawable_frame(stored, now=now)
 
 
-def _v2_version(
-    kept: KeepingDeps, frame_ref: FrameRef
+def v2_version(
+    store: DatasetStore, frame_ref: FrameRef
 ) -> tuple[v2_versions.Version, v2_versions.Withdrawal | None] | None:
     """The v2 version row of the ref's `content_version` under its `spec_id`, with its
     withdrawal, from one transaction, or `None` when there is no such row. A store that
     cannot answer refuses `io`."""
     try:
-        with kept.store.transaction() as tx:
+        with store.transaction() as tx:
             version = v2_versions.get_version(tx, frame_ref.content_version)
             if version is None or version.dataset_id != frame_ref.spec_id:
                 return None
@@ -210,8 +217,8 @@ def _v2_version(
         ) from None
 
 
-def _v2_location(
-    kept: KeepingDeps,
+def v2_location(
+    bucket_of: Callable[[Tier], str],
     frame_ref: FrameRef,
     *,
     version: v2_versions.Version,
@@ -219,7 +226,8 @@ def _v2_location(
     now: datetime.datetime,
 ) -> tuple[ServableVersion, NamedFileLocation]:
     """The `StoredVersion` a v2 version's row gives, its facts from the row's `manifest`, and
-    its canonical Parquet as its one servable location.
+    its canonical Parquet as its one servable location, in the bucket `bucket_of` names for the
+    tier `keeping.file_location` gives.
 
     Raises:
         FrameUnavailable: `revoked` for a withdrawn or replaced version, `expired` for one past
@@ -270,7 +278,7 @@ def _v2_location(
         created_at=version.built_at,
         stored_at=version.kept_at or version.built_at,
         tier=tier.value,
-        bucket=kept.objects[tier].bucket,
+        bucket=bucket_of(tier),
         object_name=object_name,
     )
     return ServableVersion(version=stored, servable=[location], aged_out=[]), location

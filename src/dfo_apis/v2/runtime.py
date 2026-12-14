@@ -20,7 +20,7 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -32,6 +32,9 @@ from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.callers import Tier
 
+if TYPE_CHECKING:
+    from dfo_apis.stores.artifacts.store import Tier as StorageTier
+
 OPEN_WAITS_PER_CALLER = 3
 # Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
@@ -40,14 +43,17 @@ SIGNED_URL_TTL = timedelta(minutes=5)
 
 
 class VersionFiles(Protocol):
-    """The recorded files of versions, by object name in the working bucket."""
+    """The recorded files of versions, by object name in the bucket of `tier`
+    (`dfo_apis.datasets.serving.builds.keeping.file_location` gives both)."""
 
-    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
+    def signed_url(
+        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+    ) -> str:
         """A GET URL for the object, signed for `SIGNED_URL_TTL`, that downloads as
         `filename`."""
         ...
 
-    def read(self, object_name: str) -> bytes:
+    def read(self, tier: StorageTier, object_name: str) -> bytes:
         """The object's bytes."""
         ...
 
@@ -158,30 +164,27 @@ class RuntimeCell:
 
 
 class _GcsVersionFiles:
-    def __init__(self, *, artifact_store: object, objects: object) -> None:
-        from dfo_apis.stores.artifacts.named import GcsNamedObjects
+    def __init__(self, *, artifact_store: object) -> None:
         from dfo_apis.stores.artifacts.store import LiveArtifactStore
 
         assert isinstance(artifact_store, LiveArtifactStore)
-        assert isinstance(objects, GcsNamedObjects)
         self._store = artifact_store
-        self._objects = objects
 
-    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
-        from dfo_apis.stores.artifacts.store import Tier as StorageTier
-
+    def signed_url(
+        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+    ) -> str:
         return self._store.signed_location_url(
             f"sha256:{sha256}",
-            tier=StorageTier.working,
-            bucket=self._objects.bucket,
+            tier=tier,
+            bucket=self._store.named_objects(tier).bucket,
             object_name=object_name,
             ttl=SIGNED_URL_TTL,
             response_type=content_type,
             response_disposition=f'attachment; filename="{filename}"',
         )
 
-    def read(self, object_name: str) -> bytes:
-        return self._objects.read(object_name)
+    def read(self, tier: StorageTier, object_name: str) -> bytes:
+        return self._store.named_objects(tier).read(object_name)
 
 
 @asynccontextmanager
@@ -223,7 +226,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 job_store=LiveJobStore(store=store, settings=bundle.settings),
                 definition_deps=lambda: definition_deps(datasets.get(), deadline=None),
                 build_services=BuildServices(store=store, objects=objects),
-                files=_GcsVersionFiles(artifact_store=artifact_store, objects=objects),
+                files=_GcsVersionFiles(artifact_store=artifact_store),
                 task_client=bundle.task_client,
                 request_scope=request_scope,
                 settings=bundle.settings,

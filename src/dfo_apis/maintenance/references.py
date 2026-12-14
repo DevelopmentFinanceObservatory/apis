@@ -29,10 +29,13 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     replay_verdict,
 )
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.maintenance.frame1_backfill import card_load_frame1_max_bytes
+from dfo_apis.maintenance.upkeep import MaintenanceSettings
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -167,21 +170,76 @@ def frame_disposition(
     return judged
 
 
+def _refused_on_admission(stored, location) -> bool:
+    """Whether the card load's admission check refuses the frame at `location` on its
+    recorded size or the rows its version records."""
+    from dfo_apis.presentation.frames.admission import frame_refusal, recorded_frame_rows
+
+    return (
+        frame_refusal(
+            location.media_type,
+            size_bytes=location.size_bytes,
+            rows=recorded_frame_rows(stored.version),
+            frame1_max_bytes=card_load_frame1_max_bytes(),
+        )
+        is not None
+    )
+
+
+def _v2_disposition(
+    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
+) -> FrameReferenceDisposition | ObjectCheck | None:
+    """The disposition of a pair naming a v2 version while `DFO_V2_KEEPING` is on, judged as
+    the card load judges it (`dfo_apis.presentation.frames.locate.v2_location`): a withdrawn
+    or replaced version, or one with no manifest or Parquet, is `artifact_missing`, an unkept
+    version past its `expires_at` is `artifact_expired`, and any other waits on the object at
+    the tier `keeping.file_location` gives, `served` when the bucket holds it, else
+    `artifact_expired`. `None` when the setting is off or no v2 version row holds the pair."""
+    if not keeping.keeping_enabled():
+        return None
+    from dfo_apis.presentation.frames.locate import v2_location, v2_version
+    from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+
+    frame_ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    if (found := v2_version(datasets, frame_ref)) is None:
+        return None
+    buckets = {
+        Tier.working: MaintenanceSettings().artifact_bucket_working,
+        Tier.pinned: MaintenanceSettings().artifact_bucket_pinned,
+    }
+    try:
+        stored, location = v2_location(
+            buckets.__getitem__, frame_ref, version=found[0], withdrawal=found[1], now=now
+        )
+    except FrameUnavailable as exc:
+        if exc.reason == "expired":
+            return FrameReferenceDisposition.ARTIFACT_EXPIRED
+        return FrameReferenceDisposition.ARTIFACT_MISSING
+    if _refused_on_admission(stored, location):
+        return FrameReferenceDisposition.ARTIFACT_MISSING
+    return ObjectCheck(
+        bucket=location.bucket,
+        object_name=location.object_name,
+        held=FrameReferenceDisposition.SERVED,
+        gone=FrameReferenceDisposition.ARTIFACT_EXPIRED,
+    )
+
+
 def stored_disposition(
     datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
 ) -> FrameReferenceDisposition | ObjectCheck:
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from dfo_apis.presentation.frames.admission import (
-        frame_refusal,
-        recorded_frame_rows,
-    )
     from dfo_apis.presentation.frames.locate import (
         drawable_frame,
     )
     from dfo_data_tools.assembler.core.ports import FrameUnavailable
 
+    if (
+        v2 := _v2_disposition(datasets, spec_id=spec_id, content_version=content_version, now=now)
+    ) is not None:
+        return v2
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
@@ -203,16 +261,7 @@ def stored_disposition(
     else:
         with suppress(FrameUnavailable):
             location = drawable_frame(stored, now=now)
-        if (
-            location is not None
-            and frame_refusal(
-                location.media_type,
-                size_bytes=location.size_bytes,
-                rows=recorded_frame_rows(stored.version),
-                frame1_max_bytes=card_load_frame1_max_bytes(),
-            )
-            is not None
-        ):
+        if location is not None and _refused_on_admission(stored, location):
             return FrameReferenceDisposition.ARTIFACT_MISSING
     if not derived:
         held, gone = FrameReferenceDisposition.SERVED, FrameReferenceDisposition.ARTIFACT_EXPIRED

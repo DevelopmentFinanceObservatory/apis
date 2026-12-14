@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
+from dfo_apis.maintenance import references
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
@@ -587,3 +588,85 @@ def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
         _frame_store(store, copies).load(frame_ref=_ref(version))
 
     assert raised.value.reason == "expired"
+
+
+# -- `list-frame-references` over a v2 version under `DFO_V2_KEEPING` ----------------------
+
+
+def _disposition(store, working, copies, version) -> references.FrameReferenceDisposition:
+    """The pair's disposition, with each bucket's objects the directories under its name."""
+    roots = {"working-bucket": working.root, "pinned-bucket": copies.target.root}
+    return references.frame_disposition(
+        store,
+        spec_id=version.dataset_id,
+        content_version=version.version_id,
+        now=datetime.now(UTC),
+        object_held=lambda bucket, name: (roots[bucket] / name).is_file(),
+    )
+
+
+@pytest.fixture
+def buckets(monkeypatch):
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
+
+
+def test_a_card_on_a_kept_v2_version_is_served_once_its_working_object_has_gone(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    assert (
+        _disposition(store, working, copies, version) is references.FrameReferenceDisposition.SERVED
+    )
+    keeping.keep(store, copies, version_id=version.version_id, holder=_HOLDER)
+    (working.root / version.files["parquet"].object_name).unlink()
+
+    assert (
+        _disposition(store, working, copies, version) is references.FrameReferenceDisposition.SERVED
+    )
+
+
+def test_a_card_on_an_unkept_v2_version_whose_object_has_gone_is_expired(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    (working.root / version.files["parquet"].object_name).unlink()
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_EXPIRED
+    )
+
+
+def test_a_card_on_a_withdrawn_v2_version_is_listed_as_a_v1_revoked_pair_is(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(
+            tx,
+            version_id=version.version_id,
+            withdrawn_by="operator",
+            reason="bad",
+            replaced_by=None,
+        )
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_MISSING
+    )
+
+
+def test_a_card_on_an_expired_unkept_v2_version_is_expired(store, working, copies, buckets):
+    version = _built(store, working)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (version.version_id,),
+        )
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_EXPIRED
+    )
