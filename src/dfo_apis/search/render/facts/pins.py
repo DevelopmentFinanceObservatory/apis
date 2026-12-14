@@ -27,12 +27,12 @@ def identity_pinned_properties(identity: BaseIdentity) -> frozenset[str]:
     index = get_index()
     try:
         document = table_identity(
-            index, identity.model_dump(mode="json", exclude_none=True)
+            index, legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
         ).identity
     except PopulationUnavailable as exc:
         # Lazy: render.plan must not load runtime.config (test_render_plan_imports_without_the_engine).
         from dfo_apis.search.families.identity_edit import population_refusal
 
         raise population_refusal(exc, pointer="/input/identity") from exc
-    query = identity_family_query(index, legacy_member_document(document))
+    query = identity_family_query(index, document)
     return frozenset(elected_pins(index, query))

@@ -658,7 +658,7 @@ def identity_document(identity: BaseIdentity) -> Mapping[str, object]:
     unavailable as Search's doors refuse it (`identity_edit.population_refusal`)."""
     document = identity.model_dump(mode="json", exclude_none=True)
     try:
-        return table_identity(get_index(), document).identity
+        return table_identity(get_index(), legacy_member_document(document)).identity
     except PopulationUnavailable as exc:
         raise population_refusal(exc, pointer="/input/identity") from exc
 
@@ -671,7 +671,7 @@ def identity_query(identity: BaseIdentity) -> FamilyQuery:
     descendants, and the dataset its provenance facet names. A composite reads the family of
     the identity its option was set on (`identity_document`).
     """
-    return identity_family_query(get_index(), legacy_member_document(identity_document(identity)))
+    return identity_family_query(get_index(), identity_document(identity))
 
 
 class PartNotServed(Exception):

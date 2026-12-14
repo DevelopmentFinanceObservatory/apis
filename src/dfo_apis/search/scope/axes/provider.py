@@ -511,7 +511,7 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
     read = _as_composite_reads(identity)
     try:
         document = table_identity(
-            facts.index, read.model_dump(mode="json", exclude_none=True)
+            facts.index, legacy_member_document(read.model_dump(mode="json", exclude_none=True))
         ).identity
     except CompositeNotServable:
         return None
@@ -870,7 +870,7 @@ def _counts_providers(identity: BaseIdentity, facts: ScopeFacts) -> bool:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
         read = without_provider_composite(identity, ref)
         document = table_identity(
-            facts.index, read.model_dump(mode="json", exclude_none=True)
+            facts.index, legacy_member_document(read.model_dump(mode="json", exclude_none=True))
         ).identity
     except CompositeNotServable:
         return False

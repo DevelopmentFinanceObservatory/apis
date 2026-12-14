@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs.runtime import engine_bytes
+from dfo_apis.stores.specs.runtime import engine_bytes, legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -237,7 +237,7 @@ def composite_table_identity(
     ODA reads the destination (`_multilateral_destination`). Refuses any other composite whose
     components cannot be derived (`CompositeNotServable`) as `request_invalid`, at `pointer`
     joined with the member at fault."""
-    document = identity.model_dump(mode="json", exclude_none=True)
+    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
     index = get_index()
     try:
         table = table_identity(index, document)

@@ -219,6 +219,7 @@ def _check_services():
             )
             (measure,) = related.related_measures(group, BaseIdentity.model_validate(result))
             assert measure.definition.identity.family == "type"
+        _check_composite_queries()
         pin = build_identity_document(
             StatVarShape(
                 stat_var="dcid:MalariaGrantDisbursements",
@@ -235,6 +236,51 @@ def _check_services():
         assert json.loads(pinned.identity_bytes)["shape"] == {
             "variable": "MalariaGrantDisbursements"
         }
+
+
+def _check_composite_queries():
+    import gzip
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from dfo_apis.search.scope import composite
+    from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+    from scripts.identity_taxonomy import export_taxonomy
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    payload = json.loads(gzip.decompress(fixture.read_bytes()))
+    index = parse_index(payload)
+    taxonomy = runtime.Taxonomy.model_validate(export_taxonomy(payload, "fixture"))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        for recipe in (
+            "ONEBilateralAndImputedMultilateral",
+            "ONEDAC2aBilateralAndImputedMultilateral",
+            "ONEOECDHeadlineODA",
+        ):
+            query = {
+                "identity_version": 2,
+                "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal",
+                },
+                "requested_window": {"kind": "all"},
+                "slots": [],
+                "entities": {},
+                "facets": {"provenance": {"state": "value", "ref": "provenance/" + recipe}},
+            }
+            parent = runtime.import_search_query(query)
+            before = runtime.engine_bytes(parent)
+            with patch.object(composite, "_served", return_value=[]) as served:
+                composite.served_components(parent, facts=SimpleNamespace(index=index))
+                components = served.call_args.args[1]
+                assert len(components) == 2
+                assert all(item.identity["identity_version"] == "spec1" for item in components)
+                assert all("family" not in item.identity for item in components)
+            assert runtime.engine_bytes(parent) == before
 
 
 if __name__ == "__main__":
