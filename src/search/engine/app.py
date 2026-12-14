@@ -553,7 +553,6 @@ class _PipelineDeps(TypedDict):
     place_options_pool: PlaceOptionsPool | None
     shared_skills_index: SharedSkillsIndex | None
     response_cache: ResponseCache | None
-    shared_memo_loop: NotRequired[bool]
     part_memo: PartMemo | None
     generation: GenerationProvider
 
@@ -636,8 +635,6 @@ async def resolve(
         "part_memo": None if uncached else deps.part_memo,
         "generation": deps.generation,
     }
-    if getattr(deps.response_cache, "durable", None) is not None:
-        pipeline_deps["shared_memo_loop"] = True
     if replay_record is not None:
         pipeline_deps["extract_llm"] = replay_extraction_llm(replay_record)
 

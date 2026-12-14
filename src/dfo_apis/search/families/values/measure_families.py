@@ -733,12 +733,7 @@ def shape_carries_measure_value(
     """Return whether an indexed member of this shape's family (`shape_family`) asserts
     `value` on `axis`."""
     family = shape_family(shape, index)
-    if family is None or not family.rows:
-        return False
-    # Every row in the family has the same five-tuple. Only constraints vary.
-    if axis.kind == "shape":
-        return measure_axis_value(family.rows[0], axis) == value
-    return _rows_satisfy_all(family.rows, ((axis, value),))
+    return family is not None and _rows_satisfy_all(family.rows, ((axis, value),))
 
 
 @dataclass(frozen=True, slots=True)
