@@ -20,6 +20,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from dfo_apis.stores.specs.runtime import mint_version, registry_projection
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class StoredDefinition:
     identity: Mapping[str, object]
     identity_bytes: bytes
     identity_digest: str
+    identity_version: str = "spec1"
 
 
 class SpecReader(Protocol):
@@ -74,7 +76,7 @@ def read_stored_definitions(
     placeholders = ", ".join(["%s"] * len(spec_ids))
     quarantined_ids = _quarantined(tx, spec_ids)
     registry_rows = tx.fetch_all(
-        "SELECT spec_id, identity_bytes, identity_digest "
+        "SELECT spec_id, identity_bytes, identity_digest, identity_version "
         f"FROM datasets.spec_registry WHERE spec_id IN ({placeholders})",
         tuple(spec_ids),
     )
@@ -110,12 +112,16 @@ def read_stored_definitions(
         identity = definition["identity"]
         if isinstance(identity, (bytes, str)):
             identity = json.loads(identity)
+        version = cast(str, registry_row["identity_version"])
+        if version == "2" and mint_version() != 2:
+            continue
         result[spec_id] = StoredDefinition(
             spec_id=spec_id,
             schema_version=cast(int, definition_row["schema_version"]),
-            identity=cast("Mapping[str, object]", identity),
+            identity=registry_projection(cast(dict, identity), version),
             identity_bytes=cast(bytes, registry_row["identity_bytes"]),
             identity_digest=cast(str, registry_row["identity_digest"]),
+            identity_version=version,
         )
     return quarantined_ids, result
 
@@ -160,8 +166,10 @@ class LiveSpecReader:
             with self._store.transaction() as tx:
                 registered = (
                     tx.fetch_one(
-                        "SELECT 1 FROM datasets.spec_definition WHERE spec_id = %s LIMIT 1",
-                        (spec_id,),
+                        "SELECT 1 FROM datasets.spec_definition "
+                        "JOIN datasets.spec_registry USING (spec_id) "
+                        "WHERE spec_id = %s AND (identity_version = 'spec1' OR %s) LIMIT 1",
+                        (spec_id, mint_version() == 2),
                     )
                     is not None
                 )
@@ -169,8 +177,10 @@ class LiveSpecReader:
                     cast(str, row["served_spec_id"])
                     for row in tx.fetch_all(
                         "SELECT served_spec_id FROM datasets.spec_alias "
-                        "WHERE posted_spec_id = %s ORDER BY bound_at DESC, served_spec_id",
-                        (spec_id,),
+                        "JOIN datasets.spec_registry ON spec_id = served_spec_id "
+                        "WHERE posted_spec_id = %s AND (identity_version = 'spec1' OR %s) "
+                        "ORDER BY bound_at DESC, served_spec_id",
+                        (spec_id, mint_version() == 2),
                     )
                 )
                 quarantined_ids = _quarantined(tx, [spec_id])
