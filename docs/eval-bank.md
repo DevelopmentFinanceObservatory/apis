@@ -144,3 +144,17 @@ after one and three seconds. Only the successful response enters the bank.
 Authentication failures and rate limits stop recording immediately. To
 allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
 recording process. Replay reads the recorded responses locally.
+
+## Step 1 measurement window
+
+Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. With the memo off, measure API timings directly. The memo query requires actual attempts and runs on the enabled revision.
+
+```sh
+bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \
+  --use_legacy_sql=false \
+  --parameter="window_start:TIMESTAMP:$START_UTC" \
+  --parameter="window_end:TIMESTAMP:$END_UTC" \
+  --parameter="revision:STRING:$REVISION" < scripts/step_one_weekly.sql
+```
+
+A missing release event is inconclusive. Confirm that at least one API process spans the controlled mixer change and observe its release swaps before assessing invalidation.
