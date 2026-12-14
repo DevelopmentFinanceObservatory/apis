@@ -74,6 +74,7 @@ class GraphResolveRequest(BaseModel):
     kinds: list[EntityKind] = Field(default=list(DEFAULT_RESOLVE_KINDS), min_length=1)
     code_system: str | None = Field(default=None, min_length=1, max_length=RESOLVE_TEXT_MAX_LENGTH)
     expand: list[Literal["members"]] = Field(default=[])
+    trial_optional_field: str | None = None
 
     @field_validator("code_system")
     @classmethod
