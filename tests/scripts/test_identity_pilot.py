@@ -24,10 +24,33 @@ def snapshot(*refs: Reference) -> Snapshot:
     family = Family(
         id="flow", five_tuple="|amount|||", properties=frozenset({"sector"}), datasets=frozenset()
     )
+    inventory = dict.fromkeys(
+        (
+            "spec_definition",
+            "version_records",
+            "rendering_name",
+            "frame_spec_id",
+            "collection_member",
+            "collection_registry",
+            "identity_quarantine",
+            "share_ref",
+            "conversation.data",
+            "share.data",
+            "conversation_card_lineage",
+            "turn_specs",
+            "mint_records",
+            "anchors",
+        ),
+        0,
+    )
+    inventory["spec_registry"] = len(refs)
+    for ref in refs:
+        ref.source = "spec_registry"
     return Snapshot(
+        inventory=inventory,
         release="test",
         aliases={"laterAmount": "amount"},
-        taxonomy=Taxonomy(families=[family]),
+        taxonomy=Taxonomy(families=[family], release="test", content_hash="a" * 64),
         references=list(refs),
     )
 
@@ -46,7 +69,7 @@ def test_omission_is_absent_only_at_import():
 
 
 def test_totals_change_only_open_party_roles():
-    ref = reference("original", open_roles=["origin"])
+    ref = reference("original", open_roles=["origin"], entities={"destination": ["country/KEN"]})
     cut = ref.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})
     closed = reference("closed")
     data = snapshot(ref, cut, closed)
@@ -75,6 +98,7 @@ def test_merges_need_evidence_for_both_old_ids(graph_walk, hashes, support):
     for ref, digest in zip([old, renamed], hashes, strict=True):
         ref.graph_walk = graph_walk
         ref.rows_sha256 = digest
+        ref.rows_release = "test"
     report = pilot(snapshot(old, renamed))
     assert report["collisions"] == [sorted([old.spec_id, renamed.spec_id])]
     for result in report["references"].values():
@@ -96,3 +120,169 @@ def test_quarantine_keeps_every_reference_and_omits_candidate_ids():
     assert [key for key, result in report["references"].items() if "candidate" in result] == [
         "good"
     ]
+
+
+def test_rehearsal_requires_complete_inventory_and_fixed_release_evidence():
+    doc = snapshot(reference("a")).model_dump()
+    doc["inventory"] = {"spec_registry": 1}
+    with pytest.raises(ValueError, match="Missing inventory"):
+        Snapshot.model_validate(doc)
+    doc["inventory"] = snapshot(reference("a")).inventory
+    doc["references"][0]["source"] = "turn_specs"
+    with pytest.raises(ValueError, match="Reference counts"):
+        Snapshot.model_validate(doc)
+    doc["references"][0].update(source="spec_registry", rows_sha256="b" * 64, rows_release="other")
+    with pytest.raises(ValueError, match="rehearsal release"):
+        Snapshot.model_validate(doc)
+    doc["references"][0].update(rows_release="test")
+    report = pilot(Snapshot.model_validate(doc))
+    assert report["total"] == 1
+    assert report["references"]["a"]["support"] == "single"
+
+
+def test_release_comparison_needs_two_full_banks_and_verified_mappings():
+    from scripts.identity_replay import compare
+
+    original = reference("original")
+    renamed = reference(
+        "renamed", shape={"kind": "statvar_schema", "measured_property": "laterAmount"}
+    )
+    data = snapshot(original, renamed)
+
+    def bank(release, ref):
+        return {
+            "scope": "full",
+            "requests_sha256": "same",
+            "files": {f"graph-release-head/manifests/{release}.json": release},
+            "answers": {"question": {"answer": {"parts": [{"spec_id": ref.spec_id}]}}},
+        }
+
+    first, second = bank("A", original), bank("B", renamed)
+    with pytest.raises(ValueError, match="different graph"):
+        compare(first, first, data)
+    with pytest.raises(ValueError, match="different graph"):
+        compare(first, dict(first, files={"graph-release-head/manifests/A.json": "other"}), data)
+    with pytest.raises(ValueError, match="held"):
+        compare(first, second, data)
+    original.rows_release = renamed.rows_release = "test"
+    original.rows_sha256 = renamed.rows_sha256 = "a" * 64
+    assert compare(first, second, data) == {"cases": 1, "references": 1, "changed_cases": 0}
+    changed = reference("changed", entities={"origin": ["country/FRA"]})
+    data = snapshot(original, renamed, changed)
+    with pytest.raises(ValueError, match="changed in 1"):
+        compare(first, bank("B", changed), data)
+
+
+def test_code_selected_groups_stay_held_before_sum_checks():
+    ref = reference("grouped")
+    ref.options = {
+        "groupby": {
+            "op": "sum",
+            "by": ["sector"],
+            "levels": {"sector": 1},
+            "codes": {"sector": ["A"]},
+        }
+    }
+    assert pilot(snapshot(ref))["references"]["grouped"] == {
+        "status": "held",
+        "reason": "placement_error",
+    }
+    del ref.options["groupby"]["codes"]
+    base = reference("bare")
+    data = snapshot(base, ref)
+    assert pilot(data)["references"]["grouped"]["status"] == "held"
+    ref.rows_release = "test"
+    ref.rows_sha256 = ref.derived_rows_sha256 = "b" * 64
+    ref.derived_id = identity.mint_spec_id(rehearse(ref, data))
+    assert pilot(data)["references"]["grouped"]["status"] == "publishable"
+    assert pilot(snapshot(ref))["references"]["grouped"]["status"] == "held"
+    other = reference(
+        "renamed", shape={"kind": "statvar_schema", "measured_property": "laterAmount"}
+    )
+    assert pilot(snapshot(base, other, ref))["references"]["grouped"] == {
+        "status": "held",
+        "reason": "merge_unverified",
+    }
+
+
+def test_cut_with_no_explicit_axes_is_held():
+    old = reference("bare", entities={"destination": ["country/KEN"]})
+    cut = old.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})
+    report = pilot(snapshot(old, cut))["references"]
+    assert report["bare"]["status"] == "publishable"
+    assert report["cut"] == {"status": "held", "reason": "placement_error"}
+
+
+def test_evidence_must_match_the_release_and_inventory():
+    data = snapshot(reference("bare")).model_dump()
+    with pytest.raises(ValueError, match="inventory"):
+        Snapshot.model_validate({k: v for k, v in data.items() if k != "inventory"})
+    data["taxonomy"]["release"] = "another"
+    with pytest.raises(ValueError, match="stamped taxonomy"):
+        Snapshot.model_validate(data)
+    data["taxonomy"]["release"] = "test"
+    data["references"][0]["rows_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="rehearsal release"):
+        Snapshot.model_validate(data)
+
+
+def test_totals_spelling_and_partial_axes():
+    bare = reference("bare", open_roles=["origin", "destination"])
+    cut = bare.model_copy(update={"key": "cut", "options": {"party_totals": False}})
+    old = cut.model_copy(update={"key": "old", "options": {"without_party_totals": True}})
+    partial = reference("partial", open_roles=["origin"])
+    partial.options = {"party_totals": False}
+    conflict = old.model_copy(
+        update={"key": "conflict", "options": {"party_totals": True, "without_party_totals": True}}
+    )
+    results = pilot(snapshot(bare, cut, old, partial, conflict))["references"]
+    assert (
+        results["cut"]["candidate"] == results["old"]["candidate"] != results["bare"]["candidate"]
+    )
+    assert results["partial"]["status"] == results["conflict"]["status"] == "held"
+
+
+@pytest.mark.parametrize("role", ["provider", "recipient", "place"])
+def test_exact_role_with_reserved_name_stays_held(role):
+    ref = reference("exact", entities={role: ["country/KEN"]})
+    assert pilot(snapshot(ref))["references"]["exact"]["status"] == "held"
+
+
+def test_member_provenance_selects_its_logical_dataset_without_broadening_scope():
+    ref = reference("member", facets={"provenance": {"state": "value", "ref": "provenance/member"}})
+    data = snapshot(ref)
+    family = Family(
+        id="A",
+        five_tuple="|amount|||",
+        properties={"sector"},
+        datasets={"dataset/logical"},
+        members={"provenance/member": "dataset/logical"},
+    )
+    other = Family(id="B", five_tuple="|amount|||", properties=set(), datasets={"other"})
+    data.taxonomy = data.taxonomy.model_copy(update={"families": (family, other)})
+    result = json.loads(rehearse(ref, data))
+    assert result["family"] == "A"
+    assert result["facets"]["provenance"]["ref"] == "provenance/member"
+
+
+@pytest.mark.parametrize(
+    ("role", "target"),
+    [("provider", "aidProvider"), ("creditor", "origin"), ("aidProvider", "provider")],
+)
+def test_role_aliases_cannot_turn_exact_bindings_into_axes(role, target):
+    data = snapshot(reference("exact", entities={role: ["country/KEN"]}))
+    data.aliases = {role: target}
+    assert pilot(data)["references"]["exact"]["status"] == "held"
+
+
+def test_single_family_must_also_cover_the_provenance():
+    ref = reference("foreign", facets={"provenance": {"state": "value", "ref": "other"}})
+    assert pilot(snapshot(ref))["references"]["foreign"]["status"] == "held"
+
+
+@pytest.mark.parametrize("later", ["sector", "amount"])
+def test_snapshot_refuses_noncanonical_taxonomy(later):
+    data = snapshot(reference("one")).model_dump()
+    data["aliases"] = {later: "oldName"}
+    with pytest.raises(ValueError, match="later node name"):
+        Snapshot.model_validate(data)
