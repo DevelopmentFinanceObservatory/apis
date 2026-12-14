@@ -200,7 +200,7 @@ exclude-newer = "7 days"
 required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
-module-name = ["search", "dfo_apis"]
+module-name = ["dfo_apis"]
 
 [tool.uv.workspace]
 members = ["packages/*"]
@@ -501,7 +501,7 @@ ignore = ["E501"]
 ban-relative-imports = "all"
 
 [tool.ruff.lint.per-file-ignores]
-"!src/{search,dfo_apis/search}/**" = ["SLF001"]
+"!src/dfo_apis/search/**" = ["SLF001"]
 # These reach a partner object's private state by design: the LLM client's memo and model,
 # the response cache's waiters, and the models' private attributes set at construction.
 "src/dfo_apis/search/runtime/clients/llm.py" = ["SLF001"]
