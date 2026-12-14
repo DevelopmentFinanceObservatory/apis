@@ -13,7 +13,9 @@
    inputs. A `latest` build refused for its own `cv_` read the sources as they stand and found
    the withdrawn bytes, so it counts as the dataset's check: `checked_at` is set and the stale
    mark cleared when it was set at or before the build's `read_at`, so a takedown's stale mark
-   costs one build and route 8 then answers the `410` without building again.
+   costs one build and route 8 then answers the `410` without building again. A build checks
+   its own `cv_` the same way before it uploads anything (`refuse_withdrawn`), so that one
+   build writes no objects; this check stays for a takedown that commits in between.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -22,7 +24,9 @@
    later. A `cv_` that exists and has expired takes the attempt's object names, manifest,
    release, `release_read_at`, `read_at`, `built_at` and `expires_at`
    (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
-   `expires_at`. So publishing is idempotent on the `cv_`.
+   `expires_at`. So publishing is idempotent on the `cv_`. An existing row is locked before
+   the refresh and its withdrawal read again, so a takedown that committed while publication
+   waited on the lock refuses the version as step 2 does.
 5. `version_source`: the source revisions the build read, a source already recorded keeping
    its first revision.
 6. `latest_version`, forward only by `read_at` (`v2_versions.advance_latest_version`), except
@@ -133,11 +137,15 @@ def publish_version(
             return Superseded(version_id=built.version_id)
         problem, own = _withdrawn(tx, built=built)
         if problem is not None:
-            if own and job.mode == "latest":
-                v2_versions.set_checked(tx, built.dataset_id)
-                v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
-            fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
-            return Refused(version_id=built.version_id, problem=problem)
+            return _refuse(
+                tx,
+                job=job,
+                dataset_id=built.dataset_id,
+                version_id=built.version_id,
+                read_at=built.read_at,
+                problem=problem,
+                own=own,
+            )
         identity_version = v2_versions.registered_identity_version(tx, built.dataset_id)
         if identity_version is None:
             raise DatasetNotRegistered(built.dataset_id)
@@ -145,7 +153,20 @@ def publish_version(
             tx, dataset_id=built.dataset_id, identity_version=identity_version
         )
         now = v2_versions.database_now(tx)
-        inserted, refreshed = _write_version(tx, built=built, now=now)
+        written = _write_version(tx, built=built, now=now)
+        if isinstance(written, v2_versions.Withdrawal):
+            return _refuse(
+                tx,
+                job=job,
+                dataset_id=built.dataset_id,
+                version_id=built.version_id,
+                read_at=built.read_at,
+                problem=_withdrawal_problem(
+                    tx, written, subject=built.version_id, dataset_id=built.dataset_id
+                ),
+                own=True,
+            )
+        inserted, refreshed = written
         v2_versions.record_version_sources(tx, built.version_id, built.sources)
         rebuild = job.mode != "latest"
         latest = not rebuild and v2_versions.advance_latest_version(
@@ -170,6 +191,47 @@ def publish_version(
             stale=dataset is not None and dataset.stale_at is not None,
             job=completed,
         )
+
+
+def refuse_withdrawn(
+    store: DatasetStore, *, job: Job, dataset_id: str, version_id: str, read_at: datetime
+) -> Refused | Superseded:
+    """Refuse the withdrawn `version_id` for the attempt of `job` that computed it, as
+    `publish_version` would, before the build uploads its files. Withdrawal rows are kept for
+    good, so the caller's earlier read of the row still holds."""
+    with store.transaction() as tx:
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        assert withdrawal is not None, f"{version_id} has no withdrawal row"
+        if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+            return Superseded(version_id=version_id)
+        return _refuse(
+            tx,
+            job=job,
+            dataset_id=dataset_id,
+            version_id=version_id,
+            read_at=read_at,
+            problem=_withdrawal_problem(tx, withdrawal, subject=version_id, dataset_id=dataset_id),
+            own=True,
+        )
+
+
+def _refuse(
+    tx: Transaction,
+    *,
+    job: Job,
+    dataset_id: str,
+    version_id: str,
+    read_at: datetime,
+    problem: Mapping[str, object],
+    own: bool,
+) -> Refused:
+    """Fail the job with `problem`. A `latest` build refused for its own `cv_` counts as the
+    dataset's check, as the module docstring's step 2 describes."""
+    if own and job.mode == "latest":
+        v2_versions.set_checked(tx, dataset_id)
+        v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=read_at)
+    fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+    return Refused(version_id=version_id, problem=problem)
 
 
 def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, object] | None, bool]:
@@ -226,8 +288,11 @@ def _withdrawal_problem(
     }
 
 
-def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tuple[bool, bool]:
-    """Insert the version row, or refresh an expired one. Returns (inserted, refreshed)."""
+def _write_version(
+    tx: Transaction, *, built: BuiltVersion, now: datetime
+) -> tuple[bool, bool] | v2_versions.Withdrawal:
+    """Insert the version row, or refresh an expired one. Returns (inserted, refreshed), or the
+    version's withdrawal when a takedown committed while this waited on the row lock."""
     expires_at = now + VERSION_LIFETIME
     inserted = v2_versions.insert_version(
         tx,
@@ -250,6 +315,9 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
     if inserted:
         return True, False
     v2_versions.lock_version(tx, built.version_id)
+    # Under READ COMMITTED this statement sees a takedown that held the row lock and committed.
+    if (withdrawal := v2_versions.get_withdrawal(tx, built.version_id)) is not None:
+        return withdrawal
     refreshed = v2_versions.refresh_expired_version(
         tx,
         version_id=built.version_id,
@@ -279,4 +347,5 @@ __all__ = [
     "Refused",
     "Superseded",
     "publish_version",
+    "refuse_withdrawn",
 ]

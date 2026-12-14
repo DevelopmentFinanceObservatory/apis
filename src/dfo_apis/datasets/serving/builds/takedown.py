@@ -1,9 +1,15 @@
 """Taking a v2 version down, and every version derived from it (`datasets-maintenance admin
 takedown`).
 
-`take_down` runs in two parts.
+`take_down` runs in three parts.
 
-1. The walk, from the named `cv_` through every version whose `inputs` name a version the walk
+1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with no version
+   row, and a second run whose `replaced_by` differs from the one the stored withdrawal holds,
+   since withdrawal rows are kept for good and as written. It then reads the versions derived
+   from the `cv_`, recursively, and refuses a `replaced_by` with no version row, with a
+   withdrawal row, or among those versions, since each would send `next` to a `404` or a
+   `410`.
+2. The walk, from the named `cv_` through every version whose `inputs` name a version the walk
    reached, recursively. Each version takes one transaction: it locks the version row `FOR
    UPDATE`, the lock publication takes `FOR SHARE` on the rows of a build's inputs
    (`v2_versions.lock_input_versions`), writes the version's `withdrawal` row (with
@@ -15,11 +21,11 @@ takedown`).
    dataset again, and a build of the same bytes is refused and clears the mark
    (`publication.publish_version`). Whether a version is kept or permanent plays no part. The walk visits versions
    withdrawn before too, so a run cut short is finished by the next.
-2. The objects. For every version the walk reached, each object under its `{cv}/` prefix and
+3. The objects. For every version the walk reached, each object under its `{cv}/` prefix and
    each object its `files` names is deleted from the working and the pinned bucket. A delete
    that fails is listed in `failed_deletes`, and a second run deletes what is left.
 
-A second takedown of the same `cv_` writes no row, marks nothing stale and deletes nothing.
+A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing stale and deletes nothing.
 Components and pages drawn on a withdrawn version, and cached copies at the edge, are outside
 this walk.
 """
@@ -41,6 +47,10 @@ from dfo_apis.stores.database.store import DatasetStore
 logger = logging.getLogger(__name__)
 
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
+
+
+class TakedownRefused(ValueError):
+    """The takedown checks refused the run before it wrote anything."""
 
 
 @dataclass
@@ -72,6 +82,7 @@ def take_down(
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id, or
             `reason` or `withdrawn_by` is empty.
+        TakedownRefused: a check of the module docstring's first part refused the run.
     """
     for value in (version_id, replaced_by):
         if value is not None and VERSION_ID.fullmatch(value) is None:
@@ -80,6 +91,7 @@ def take_down(
         raise ValueError("a version cannot replace itself")
     if not reason.strip() or not withdrawn_by.strip():
         raise ValueError("a takedown needs a reason and who took it down")
+    _check(store, version_id=version_id, replaced_by=replaced_by)
     outcome = Takedown(version_id=version_id)
     files: dict[str, list[str]] = {}
     queue = [version_id]
@@ -114,6 +126,35 @@ def take_down(
     return outcome
 
 
+def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> None:
+    with store.transaction() as tx:
+        if v2_versions.get_version(tx, version_id) is None:
+            raise TakedownRefused(f"{version_id} has no version row")
+        stored = v2_versions.get_withdrawal(tx, version_id)
+        if stored is not None and stored.replaced_by != replaced_by:
+            raise TakedownRefused(
+                f"{version_id} was withdrawn with replaced_by={stored.replaced_by}, and a "
+                "withdrawal is kept as written"
+            )
+        if replaced_by is None:
+            return
+        if v2_versions.get_version(tx, replaced_by) is None:
+            raise TakedownRefused(f"replacement {replaced_by} has no version row")
+        if v2_versions.get_withdrawal(tx, replaced_by) is not None:
+            raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+        queue, seen = [version_id], {version_id}
+        while queue:
+            for child in v2_versions.derived_versions(tx, queue.pop()):
+                if child == replaced_by:
+                    raise TakedownRefused(
+                        f"replacement {replaced_by} is derived from {version_id}, so this "
+                        "takedown withdraws it"
+                    )
+                if child not in seen:
+                    seen.add(child)
+                    queue.append(child)
+
+
 def _delete_objects(
     bucket: NamedDeletes, tier: Tier, *, version_id: str, recorded: list[str], into: Takedown
 ) -> None:
@@ -132,4 +173,4 @@ def _delete_objects(
             into.failed_deletes.append(f"{tier.value}:{name}")
 
 
-__all__ = ["VERSION_ID", "Takedown", "take_down"]
+__all__ = ["VERSION_ID", "Takedown", "TakedownRefused", "take_down"]

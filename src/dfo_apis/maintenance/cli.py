@@ -33,8 +33,11 @@ the named version alone, marks stale each dataset whose latest version it withdr
 the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`). It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
-delete failed, which a second run retries. A second run of the same `cv_` changes nothing
-more. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
+delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
+changes nothing more. It refuses before writing anything, with one `datasets_maintenance_failed`
+line and exit 1, a `cv_` with no version row, a rerun whose `--replaced-by` differs from the
+stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
+or derived from the `cv_`. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
 pages drawn on the versions, and cached copies at the edge, are left as they are, as the line
 says. `--by` names who took it down, `datasets-maintenance` when not given.
 

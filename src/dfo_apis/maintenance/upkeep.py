@@ -15,7 +15,7 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, take_down
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -293,7 +293,8 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
 def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
     """Withdraw `version` and every version derived from it, and delete their objects from both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line and
-    exits 1 when a delete failed, which a second run retries."""
+    exits 1 when a delete failed, which a second run retries. A run the takedown checks refuse
+    writes one `datasets_maintenance_failed` line and exits 1."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -316,6 +317,15 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+    except TakedownRefused as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=str(exc),
+        )
+        return 1
     finally:
         close_shared_pool()
     emit(
