@@ -162,7 +162,7 @@ _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
         "1002_v2_versions.sql",
-    ): "bf4f29ccd083c87d728eabe1ee7fd42e4ef529b79c7f81c09c5385cb298c6ff9",
+    ): "dbda473e6382b18dcd9819d39c37bd13f35249594eb501e5ece10fc92f2b604e",
     (
         _BOOKKEEPING_TABLE,
         "1003_v2_jobs.sql",
