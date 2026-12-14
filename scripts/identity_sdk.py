@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 
@@ -45,12 +47,26 @@ def check(sdk: Path, python: Path, contract: Path) -> dict[str, int]:
     taxonomy = Taxonomy.model_validate_json((VECTORS / "taxonomy.fixture.json").read_bytes())
     rules = IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     vectors = json.loads((VECTORS / "vectors.json").read_bytes())
+    from dfo_apis.stores.specs import runtime
+
+    if runtime.mint_version() != 2:
+        raise ValueError("The SDK probe needs DFO_V2_IDENTITY=true")
+    from dfo_apis.search.models.terms.definition import SpecDefinition
+
     refs = []
     for vector in vectors:
         ref = deepcopy(fixture)
         spec = ref["members"][0]["spec"]
         spec["spec_id"] = spec["definition"]["spec_id"] = vector["id"]
-        spec["definition"]["identity"] = json.loads(vector["canonical"])
+        public = json.loads(vector["canonical"])
+        if "shape" in public:
+            with patch.object(runtime, "runtime_rules", return_value=rules):
+                definition = SpecDefinition.model_validate(
+                    {"identity": public, "spec_id": vector["id"]}
+                )
+                spec["definition"] = definition.model_dump(mode="json", exclude_none=True)
+        else:
+            spec["definition"]["identity"] = public
         refs.append(ref)
 
     counts = {}
@@ -76,6 +92,7 @@ def check(sdk: Path, python: Path, contract: Path) -> dict[str, int]:
 
 
 if __name__ == "__main__":
+    os.environ["DFO_V2_IDENTITY"] = "true"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdk", type=Path)
     parser.add_argument("--sdk-python", type=Path, required=True)

@@ -81,6 +81,16 @@ def _check_services():
                 continue
             projection = runtime.registry_projection(public, "2")
             model = BaseIdentity.model_validate(projection)
+            import rfc8785
+            from dfo_spec_kit.identity import mint_spec_id
+
+            from dfo_apis.search.models.terms.definition import SpecDefinition
+
+            response = SpecDefinition(spec_id=identity_spec_id(model), identity=model)
+            wire = response.model_dump_json(exclude_none=True)
+            served = json.loads(wire)
+            assert mint_spec_id(rfc8785.dumps(served["identity"])) == served["spec_id"]
+            assert SpecDefinition.model_validate_json(wire) == response
             validate_edited_identity(model)
             assert identity_spec_id(model) == vector["id"]
             assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
@@ -165,6 +175,8 @@ def _check_services():
         binding = ShapeBinding(measured_property="other", netting_basis=None, provenance=None)
         edited = _edit_shape(document, binding, [])
         assert edited.family is None
+        assert edited.slots == []
+        _check_measure_reads(legacy_query, rules)
         legacy = BaseIdentity.model_validate(
             {
                 "identity_version": "spec1",
@@ -236,6 +248,71 @@ def _check_services():
         assert json.loads(pinned.identity_bytes)["shape"] == {
             "variable": "MalariaGrantDisbursements"
         }
+
+
+def _check_measure_reads(query, rules):
+    from unittest.mock import patch
+
+    from dfo_apis.search.families.values.measure_election import mint_sibling_identity
+    from dfo_apis.search.families.values.measure_families import MeasurePartition
+    from dfo_apis.search.models.spec.scope import ShapeBinding
+    from dfo_apis.search.models.spec.spec_id import identity_spec_id
+    from dfo_apis.search.models.terms.identity import BaseIdentity, legacy_read_identity
+    from dfo_apis.search.scope.edits import _edit_shape
+    from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
+
+    fresh = BaseIdentity.model_validate(runtime.import_search_query(query))
+    axis = MeasureAxis(axis="nettingBasis", kind="constraint", role="basis", prefer=("Net",))
+    with patch(
+        "dfo_apis.search.families.values.measure_election.label_for_partition", return_value="Net"
+    ):
+        sibling = mint_sibling_identity(
+            fresh,
+            MeasurePartition(values=(("nettingBasis", None),), members=("sample",)),
+            [axis],
+            [],
+        )
+    assert sibling.spec_id == identity_spec_id(fresh)
+    net = {"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}}
+    pinned = dict(query, facets={"provenance": {"state": "value", "ref": "provenance/testFlow"}})
+    fixed = BaseIdentity.model_validate(runtime.import_search_query(dict(pinned, slots=[net])))
+    assert [s.property for s in fixed.slots] == ["sector"]
+    assert legacy_read_identity(fixed).model_dump()["slots"] == [net]
+    binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
+    family = rules.baseline.families[0]
+    later = family.model_copy(update={"id": "later-family"})
+    other = family.model_copy(
+        update={
+            "id": "other-family",
+            "five_tuple": "FinancialFlow|other|measuredValue||",
+            "properties": frozenset(),
+            "invariants": {},
+        }
+    )
+    obligation = family.model_copy(
+        update={
+            "id": "obligation",
+            "five_tuple": "FinancialObligation|amount|measuredValue||",
+            "invariants": {},
+        }
+    )
+    working = runtime.Taxonomy(families=(*rules.baseline.families, later, other, obligation))
+    with patch.object(
+        runtime,
+        "runtime_rules",
+        return_value=runtime.IdentityRules(
+            baseline=rules.baseline, working=working, aliases=rules.aliases
+        ),
+    ):
+        assert runtime.import_search_query(query) == fresh.model_dump(exclude_none=True)
+        assert runtime.search_projection(query)["family"] == family.id
+        removed = _edit_shape(fixed, binding, [])
+        expected = dict(pinned, shape=dict(query["shape"], population_type="FinancialObligation"))
+        assert removed.model_dump(exclude_none=True) == runtime.import_search_query(expected)
+        assert [s.binding.state for s in removed.slots] == ["absent", "absent"]
+        changed = _edit_shape(fresh, binding.model_copy(update={"measured_property": "other"}), [])
+        assert changed.family == "other-family"
+        assert changed.slots == []
 
 
 def _check_composite_queries():

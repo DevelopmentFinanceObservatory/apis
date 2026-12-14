@@ -56,6 +56,13 @@ class Family(BaseModel, frozen=True):
     )
     key_sets: tuple[frozenset[str], ...] = ()
 
+    def fixed_bindings(self, document: Mapping[str, Any]) -> Mapping[str, str]:
+        """Only one known dataset can supply implicit bindings."""
+        sources = {self.members.get(ref, ref) for ref in provenance_refs(document)}
+        if len(sources) == 1 and sources <= self.datasets:
+            return self.dataset_invariants.get(next(iter(sources)), self.invariants)
+        return {}
+
     @field_validator("dataset_invariants")
     @classmethod
     def immutable_dataset_rules(
@@ -155,6 +162,10 @@ class IdentityRules:
     baseline: Taxonomy
     working: Taxonomy
     aliases: Mapping[str, str]
+
+    def mint_families(self, shape: Mapping[str, Any]) -> tuple[Family, ...]:
+        """Keep cutover family elections stable as new five-tuples appear."""
+        return self.baseline.families_for(shape) or self.working.families_for(shape)
 
     def __post_init__(self) -> None:
         self.working.check_extension(self.baseline)
@@ -309,7 +320,7 @@ def canonical_projection(
     projection["identity_version"] = IDENTITY_VERSION
     # Fresh requests still have the unbound slot keys needed to distinguish families.
     if choose_family and "family" not in definition:
-        families = taxonomy.families_for(projection["shape"])
+        families = rules.mint_families(projection["shape"])
         if families:
             definition = dict(
                 definition, family=select_family(projection, families, allow_composite=True).id
@@ -334,9 +345,7 @@ def canonical_projection(
         if outside := {slot["property"] for slot in slots} - family.properties:
             raise _invalid(f"Properties outside family {family.id!r}: {sorted(outside)!r}")
         projection["family"] = family.id
-        provenance = {family.members.get(ref, ref) for ref in provenance_refs(projection)}
-        if len(provenance) == 1 and provenance <= family.datasets:
-            fixed = family.dataset_invariants.get(next(iter(provenance)), family.invariants)
+        if fixed := family.fixed_bindings(projection):
             slots = [
                 slot
                 for slot in slots
