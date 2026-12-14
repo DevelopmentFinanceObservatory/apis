@@ -41,8 +41,9 @@ jobs:
           ref: main
           fetch-depth: 0
           path: mirror
+          persist-credentials: false
           token: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
-      - name: Publish the release and tag together
+      - name: Validate and commit the mirror locally
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
@@ -57,7 +58,14 @@ jobs:
           git add -A -- APIS_REVISION docs policies schemas registries vectors python tools
           git commit --allow-empty -m "Publish apis $TAG ($GITHUB_SHA)"
           git tag -- "$TAG"
-          git push --atomic origin HEAD:main "refs/tags/$TAG"
+      - name: Publish the release and tag together
+        working-directory: mirror
+        env:
+          GH_TOKEN: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+            push --atomic origin HEAD:main "refs/tags/$TAG"
       - name: Report an unpublished mirror tag
         if: failure()
         run: echo "::error::Mirror publication failed. Verify the remote tag and fix the failing check before rerunning this release."
