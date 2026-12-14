@@ -6,6 +6,7 @@ import asyncio
 import base64
 import gzip
 import hashlib
+import itertools
 import json
 import time
 from collections.abc import Awaitable, Callable, Generator
@@ -16,6 +17,11 @@ from typing import Any, Never
 from unittest.mock import patch
 
 import httpx
+
+# Search gets one extra second to ensure the external watchdog fires first.
+# Its deadline also bounds worker threads after the async caller is cancelled.
+CASE_SECONDS = 600
+READ_SECONDS = CASE_SECONDS + 1
 
 
 def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
@@ -306,6 +312,31 @@ def data_reads(bank: Bank) -> Generator[None]:
     # A settled variable can also remove its entire list before the node
     # batches form. Both modules reference the same scope cache.
     scopes = cachetools.TLRUCache(maxsize=1, ttu=expire)
+    batches = itertools.count()
+
+    def batch_scope(scope: frozenset[str] | None) -> str:
+        # A probe already running for another batch costs nothing towards the
+        # interactive cap. Give each batch its own flights so ordering cannot
+        # change which variables fit. Identical HTTP reads still share the bank.
+        return f"{place_scope.scope_digest(scope)}:{next(batches)}"
+
+    await_outcomes = default_presence.await_outcomes
+    check_lists = default_presence.check_lists
+
+    def complete_listings(*args: Any, **kwargs: Any) -> dict[str, place_scope.Outcome]:
+        outcomes = await_outcomes(*args, **kwargs)
+        # Only the selected reads reach this join. Probes beyond the cap
+        # deliberately use countries and are absent from this mapping.
+        if place_scope.Fallback.TRANSIENT in outcomes.values():
+            bank.fail("incomplete place listing")
+        return outcomes
+
+    def complete_checks(*args: Any, **kwargs: Any) -> dict[str, frozenset[str] | None]:
+        checks = check_lists(*args, **kwargs)
+        if None in checks.values():
+            bank.fail("incomplete place node check")
+        return checks
+
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -325,7 +356,12 @@ def data_reads(bank: Bank) -> Generator[None]:
         # A late availability list changes every subsequent typeOf chunk.
         # Join both phases under the case watchdog, as for other auxiliary
         # reads in bank_cli. Keep the per-read transport limits and probe cap.
-        patch.object(default_presence, "EVERY_PLACE_SECONDS", 86400),
-        patch.object(place_scope, "PLACE_CHECK_SECONDS", 86400),
+        patch.object(default_presence, "scope_digest", batch_scope),
+        # Warming unselected scopes serves no later case with the memo off.
+        patch.object(default_presence, "MAX_QUEUED_SETTLES", 0),
+        patch.object(default_presence, "await_outcomes", complete_listings),
+        patch.object(default_presence, "check_lists", complete_checks),
+        patch.object(default_presence, "EVERY_PLACE_SECONDS", READ_SECONDS),
+        patch.object(place_scope, "PLACE_CHECK_SECONDS", READ_SECONDS),
     ):
         yield

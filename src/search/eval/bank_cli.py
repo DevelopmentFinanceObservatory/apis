@@ -19,7 +19,16 @@ from unittest.mock import patch
 
 import httpx
 
-from search.eval.bank import Bank, BankError, canonical, data_reads, digest, neutral
+from search.eval.bank import (
+    CASE_SECONDS,
+    READ_SECONDS,
+    Bank,
+    BankError,
+    canonical,
+    data_reads,
+    digest,
+    neutral,
+)
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
@@ -127,7 +136,7 @@ async def post_cases(
         for case_id, request in pending:
             # An exceeded watchdog fails the run. A partial response on a busy
             # runner must never become the expected answer.
-            async with asyncio.timeout(600):
+            async with asyncio.timeout(CASE_SECONDS):
                 response = await client.post(RESOLVE_PATH, json=request)
             bank.check()
             # As in the eval runner, 501 is a deterministic capability refusal.
@@ -259,9 +268,9 @@ def run(
     os.environ["SEARCH_EXTRACT_STORE"] = "off"
     # Join auxiliary reads within the run's external watchdog instead of
     # timing them out on a busy runner. Keep ordinary transport timeouts.
+    os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
+    os.environ["SEARCH_RESUBMIT_FULL_READ_TIMEOUT_S"] = str(READ_SECONDS)
     for setting in (
-        "REQUEST_TIMEOUT_S",
-        "RESUBMIT_FULL_READ_TIMEOUT_S",
         "RELATED_MEASURES_TIMEOUT_S",
         "UN_RESOLVE_TIMEOUT_S",
         "UN_FIRST_PASS_WAIT_S",
