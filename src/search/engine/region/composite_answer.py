@@ -80,6 +80,7 @@ from dfo_apis.search.models.terms.entity import (
 )
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -599,6 +600,7 @@ def _resolve_component(
     region for it, else a fresh resolve, whether the memo contains it, and its memo key, None
     without an active memo. It runs in a worker thread, so building and hashing the payload
     keeps off the event loop."""
+    identity = legacy_read_identity(identity)
     payload = ResubmitIdentityPayload(
         identity=identity,
         entity_groups=None

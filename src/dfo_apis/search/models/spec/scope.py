@@ -14,7 +14,7 @@ from pydantic import Field, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.definition import SpecDefinition
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import (
     SCOPE_OPTION_ID_PATTERN,
     ChoiceProvenance,
@@ -275,14 +275,14 @@ class Component(StrictModel):
             "not settle the component's members"
         ),
     )
-    identity: BaseIdentity = Field(description="the component's own identity")
+    identity: WireIdentity = Field(description="the component's own identity")
 
 
 class CompiledScope(StrictModel):
     """The identity the active options compile to."""
 
     spec_id: str = Field(description="the spec_id of `identity`")
-    identity: BaseIdentity = Field(description="the compiled identity")
+    identity: WireIdentity = Field(description="the compiled identity")
     components: list[Component] = Field(
         min_length=1, description="one for a plain Spec, one per series of a composite"
     )
