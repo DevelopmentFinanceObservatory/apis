@@ -660,8 +660,9 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     # A token is bound to the version that issued it.
     other = "cv_" + "e" * 32
     _sql(
-        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
-        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, facts, files, "
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, read_at, "
+        "release, release_read_at, facts, files, "
         "expires_at FROM datasets.v2_version WHERE id = %s",
         other,
         cv,
@@ -780,7 +781,9 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
     assert [item["version"] for item in one["items"]] == [older[2]]
     assert one["items"][0]["expires_at"].endswith("Z")
     # A kept version has no expiry, and its item leaves `expires_at` out.
-    _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", older[2])
+    _sql(
+        "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", older[2]
+    )
     kept = rig.client.get(f"{href}?version={older[2]}").json()["items"][0]
     assert kept["kept"] is True
     assert "expires_at" not in kept
