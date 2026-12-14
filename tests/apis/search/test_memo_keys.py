@@ -35,6 +35,15 @@ def _key(
     )
 
 
+def test_memo_separates_identity_versions_and_rule_changes(monkeypatch) -> None:
+    legacy = _key(_scope())
+    monkeypatch.setattr(memo_keys, "mint_version", lambda: 2)
+    monkeypatch.setattr(memo_keys, "rules_digest", lambda: "first")
+    first = _key(_scope())
+    monkeypatch.setattr(memo_keys, "rules_digest", lambda: "extended")
+    assert len({legacy, first, _key(_scope())}) == 3
+
+
 def test_undated_answer_survives_new_image_day_and_equivalent_release() -> None:
     first = _key(_scope())
     assert len(bytes.fromhex(first)) == 32

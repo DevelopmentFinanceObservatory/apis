@@ -144,10 +144,15 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 
 
 # Review the raw SQL for compatibility with the earlier image before adding a digest.
-# The memo table, index and sequence introduce no changes to existing objects. The v2 version
+# The memo table, index and sequence introduce no changes to existing objects.
+# The gate grant adds column reads without changing the prior image's queries. The v2 version
 # tables change no existing object either. Their foreign key adds a referential check to
 # `spec_registry`, whose rows no image deletes.
 _ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1001_reference_gate_registry.sql",
+    ): "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
     (
         _BOOKKEEPING_TABLE,
         "1002_v2_versions.sql",

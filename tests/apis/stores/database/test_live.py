@@ -1352,6 +1352,7 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
     pool = ConnectionPool(connect=connect_live_as("reference_gate_reader"), size=1)
     try:
         gate = LiveDatasetStore(connections=pool)
+        assert LiveSpecReader(store=gate).read_served_spec_ids("spec_" + "0" * 32) is None
         with gate.transaction() as tx:
             role = tx.fetch_one("SELECT current_user AS role", ())
         servable = read_servable_version(
