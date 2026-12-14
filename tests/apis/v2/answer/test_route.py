@@ -624,7 +624,7 @@ def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
     assert reply.json()["code"] == "capacity_exhausted"
 
 
-def test_a_text_edit_reaches_the_base_answer_which_does_not_serve_it_yet():
+def test_a_text_edit_of_an_unregistered_base_answers_dataset_unknown_before_any_read():
     from tests.apis.v2.options_support import StoredDatasets
 
     body = {"base": "spec_" + "a" * 32, "text": "only Kenya"}
@@ -636,8 +636,8 @@ def test_a_text_edit_reaches_the_base_answer_which_does_not_serve_it_yet():
     )
     with _recorded({}):
         reply = asyncio.run(call(app, body))
-    assert reply.status == 500
-    assert reply.json()["code"] == "internal_error"
+    assert reply.status == 404
+    assert reply.json()["code"] == "dataset_unknown"
 
 
 def test_route_4_is_absent_without_the_search_group():

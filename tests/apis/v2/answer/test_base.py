@@ -18,7 +18,6 @@ from tests.apis.search.test_v2_dataset_options import (
     _PURPOSE,
     GERMANY_TO_GUATEMALA,
     UNKNOWN,
-    VERSION_2,
     Rig,
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
     _options,
@@ -116,7 +115,6 @@ def test_a_base_alone_reads_the_part_route_7_kept(rig: Rig):
     [
         pytest.param(UNKNOWN, 404, "dataset_unknown", id="unregistered"),
         pytest.param("ops_" + "0" * 32, 404, "dataset_unknown", id="old-id-unmapped"),
-        pytest.param(VERSION_2.spec_id, 404, "not_found", id="not-describable"),
     ],
 )
 def test_a_base_route_4_cannot_describe_is_a_problem_on_both_transports(

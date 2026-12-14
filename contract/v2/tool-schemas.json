@@ -364,6 +364,7 @@
           },
           "text": {
             "type": "string",
+            "maxLength": 200,
             "description": "The change in words."
           },
           "role": {

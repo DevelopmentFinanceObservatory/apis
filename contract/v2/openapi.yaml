@@ -170,6 +170,7 @@ x-problem-registry:
   no_member_has_data_at_place: { status: 200, action: fix, in_answer: true }
   no_member_asserts_bound_properties: { status: 200, action: fix, in_answer: true }
   only_alternate_has_data: { status: 200, action: fix, in_answer: true }
+  description_unavailable: { status: 200, action: stop, in_answer: true }
 x-provisional-problem-groups:
   description: Provisional assignments for edit, component and derive rules.
   x-provisional: true
@@ -345,6 +346,7 @@ paths:
           excluded_by_registry,
           recipe_not_declared,
           rate_coverage_gap,
+          description_unavailable,
         ]
       x-refusal-codes-edit:
         codes:
@@ -355,6 +357,7 @@ paths:
             edit_changes_shape,
           ]
         x-ruling: C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.
+        x-note: A text edit's refusal may carry any refusal code the route lists. A text that states no change answers 400 request_invalid at /text. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable, with or without text.
       x-sse-events:
         description: Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.
         accepted: { $ref: "#/components/schemas/SseAccepted" }
@@ -2349,7 +2352,8 @@ components:
             base: { $ref: "#/components/schemas/DatasetOrOldId" }
             text:
               type: string
-              description: The change in words. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer.
+              maxLength: 200
+              description: The change in words, such as "only Kenya" or "since 2015", read once by a model against the dataset's description. A text that states no change answers 400 request_invalid at /text. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer.
             skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
 
     AnswerPartRequest:

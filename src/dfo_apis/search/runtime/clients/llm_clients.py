@@ -239,8 +239,8 @@ def temperature_for_model(model: str) -> float | None:
 _THINKING_LEVEL_NAMES = {"minimal": "MINIMAL", "low": "LOW", "medium": "MEDIUM", "high": "HIGH"}
 
 
-# Extract keeps the instance's resolved level. Bind, the quantity read, the stated-words read
-# and the exclusion read default to minimal. An instance-level or config override takes precedence in
+# Extract keeps the instance's resolved level. Bind, the quantity read, the stated-words read,
+# the exclusion read and the edit read default to minimal. An instance-level or config override takes precedence in
 # for_stage().
 STAGE_THINKING_LEVELS: dict[str, str | None] = {
     "extract": None,
@@ -248,6 +248,7 @@ STAGE_THINKING_LEVELS: dict[str, str | None] = {
     "quantity": "minimal",
     "stated_words": "minimal",
     "exclusion_read": "minimal",
+    "edit_read": "minimal",
 }
 
 

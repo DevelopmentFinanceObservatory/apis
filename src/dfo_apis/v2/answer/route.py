@@ -140,7 +140,7 @@ async def answer_events(
     if isinstance(request, BaseRequest):
         with spending(spend):
             projected = await base_answer(
-                request, deps=deps, store=store(), release=release, as_of=as_of
+                request, deps=deps, store=store(), release=release, as_of=as_of, spend=spend
             )
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])

@@ -28981,5 +28981,604 @@
     "operations": [],
     "dropped_qualifiers": [],
     "dates": []
+  },
+  "EditRead@977ce52cf3b8:5d0616f407a9d42ef1cf9a344e075e18ebdcd265": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Kenya"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:3bc0d69564b978dd4c711039b599273c47ed6c6d": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "add",
+        "names": [
+          "Tanzania"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:229c82cdb739b15f18efb57b4b64371891764cca": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "remove",
+        "names": [
+          "Uganda"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:251ac0e632a27ca41b5b5aea4bb30d9161936432": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "each",
+        "names": []
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:d28225d1d83cf8283ab4dd5f955bfa2673374b16": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "all",
+        "names": []
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:5ba1fafe171e4297c4667259e1a7757dc086de50": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2015,
+      "end": 2020
+    },
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:d577b982b6d232c9a5ba549d8f0d4c1d334caec0": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2015,
+      "end": null
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:19d437042c984bb9f741079a01896eb2a8026def": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": null,
+      "end": 2010
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:3e4e0d8750ae77a9fb0c8f9bda796c901ad72fd2": {
+    "roles": [],
+    "window": {
+      "kind": "latest",
+      "start": null,
+      "end": null
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:2e1735c400b5e45aa12d1faacd5264c010174eca": {
+    "roles": [],
+    "window": {
+      "kind": "all",
+      "start": null,
+      "end": null
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:8b493c1d53e089ea0d1f6eab0d5172b31e1cbcc8": {
+    "roles": [],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:454d51362943a23b689d456955e0355baecb456d": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Kenya"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:0e9b088a85d706114b12e888291da0115e4036a1": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Uganda"
+        ]
+      }
+    ],
+    "window": {
+      "kind": "range",
+      "start": 2018,
+      "end": null
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:9c12cfa17e01d9b1e4d6599e103ae8fd6fc8716c": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Kenya"
+        ]
+      }
+    ],
+    "window": {
+      "kind": "range",
+      "start": 2010,
+      "end": 2015
+    },
+    "unit": {
+      "currency": "USD",
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:7fe5956ad323080e12c3015066372da341d48d47": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "only",
+        "names": [
+          "France"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:2fc78ccbfdf5320b5e4692807f3cb961644bf8e6": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2015,
+      "end": null
+    },
+    "unit": {
+      "currency": "EUR",
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:1130b8929d60e503cc6cea0d9ddb4e9f4c153818": {
+    "roles": [
+      {
+        "role": "place",
+        "change": "only",
+        "names": [
+          "Ghana"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:c406fb4fd70a649214ba809da06bcce31fb2a68c": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": [
+      "from the IMF"
+    ]
+  },
+  "EditRead@977ce52cf3b8:352e6c0b043eb44dca9cd3e18be880cd81a77ef0": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "only",
+        "names": [
+          "Korea"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:8ad9d203593e0dfbc7364a5f61820ac23dfe21d7": {
+    "roles": [],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": [
+      "commitments"
+    ]
+  },
+  "EditRead@977ce52cf3b8:b0c52e3c42f08242070b0f592e93b8bd2c5bef6b": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "only",
+        "names": [
+          "France"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:f0acc7c1982325c691152e2c12f12dcf28621469": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "add",
+        "names": [
+          "France"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:a1ca4c6e72eceefa182fea2aae45f18e5d86ea44": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "each",
+        "names": []
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:049472b83c1686d3f44a3f54cefc7c6fa5090215": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "all",
+        "names": []
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:8c4a228bc571c115d3925c6c22d089c11f1f0aac": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2020,
+      "end": 2020
+    },
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:43a16a34e34c2f6f9cb5af13ec277e083654c903": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2025,
+      "end": 2025
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:c8eedc485c42b90b655bf64706acc14699f627ef": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": "EUR",
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:217cd801f38b77aa4c57a1bb4de8543a2d88ac64": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": "constant",
+      "base_year": 2021
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:d88eb7a91931433ddfe5e5f3b507d54624e337fc": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": "dc/s/OECDCRS",
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:decd3d7ec36a1d0dbd49763557a59342f8b82980": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": [
+      "net disbursements"
+    ]
+  },
+  "EditRead@977ce52cf3b8:3d03c350df64d1cac146d8b862061cea2e632186": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": [
+      "health only"
+    ]
+  },
+  "EditRead@977ce52cf3b8:fdf68011ccd7a6bee43f35acd8530fe22fdb98a5": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Kenya"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": [
+      "commitments"
+    ]
+  },
+  "EditRead@977ce52cf3b8:f8532c974fcd145d5e406f32a3120bd312b0d12d": {
+    "roles": [],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:e9d2b69ce5e4572900d37b906156aa2c1f220c91": {
+    "roles": [
+      {
+        "role": "provider",
+        "change": "remove",
+        "names": [
+          "Germany"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:414cdfa74de823b26907ca0b8472bee5269b4ac9": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "add",
+        "names": [
+          "Senegal"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": null,
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:3b4185d8453b77473e52eb6b74bb91738c7e6cac": {
+    "roles": [],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": "current",
+      "base_year": null
+    },
+    "source": null,
+    "other": [
+      "in current prices"
+    ]
+  },
+  "EditRead@977ce52cf3b8:08385690451829a2b38e271776e7261f1665de44": {
+    "roles": [
+      {
+        "role": "place",
+        "change": "add",
+        "names": [
+          "Kenya",
+          "Ghana"
+        ]
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:8d3230a9a7cf8eb39ae9d8c9642af2cf9d550da6": {
+    "roles": [
+      {
+        "role": "place",
+        "change": "each",
+        "names": []
+      }
+    ],
+    "window": null,
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:dd8ba2e6437548aa13ac9388375859ce29f29568": {
+    "roles": [
+      {
+        "role": "recipient",
+        "change": "only",
+        "names": [
+          "Kenya"
+        ]
+      }
+    ],
+    "window": {
+      "kind": "latest",
+      "start": null,
+      "end": null
+    },
+    "unit": {
+      "currency": null,
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
+  },
+  "EditRead@977ce52cf3b8:fcb9425567171b5c03e83d6e8f3f194a5d4dc366": {
+    "roles": [],
+    "window": {
+      "kind": "range",
+      "start": 2012,
+      "end": 2014
+    },
+    "unit": {
+      "currency": "JPY",
+      "prices": null,
+      "base_year": null
+    },
+    "source": null,
+    "other": []
   }
 }

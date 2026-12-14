@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any, Literal
 
 from cachetools import TLRUCache
+from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.response import Part, Resolution
@@ -26,7 +29,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition
-from dfo_apis.v2.known import known_dataset
+from dfo_apis.v2.known import dataset_unknown, known_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.deps import SearchDeps
@@ -41,14 +44,15 @@ touches, well under an instance's memory."""
 @dataclass(frozen=True, slots=True)
 class DescribedPart:
     """One dataset's described part, with the one-part `resolution` it came from, which an
-    answer projects. `coverage` is true when the engine ran the option coverage probes for
-    it, and `cut` when a read behind it was cut or failed, so the part may lack options or
-    counts a complete read would give."""
+    answer projects, and the public `definition` it describes. `coverage` is true when the
+    engine ran the option coverage probes for it, and `cut` when a read behind it was cut or
+    failed, so the part may lack options or counts a complete read would give."""
 
     dataset_id: str
     resolution: Resolution
     coverage: bool
     cut: bool
+    definition: Mapping[str, Any]
 
     @property
     def part(self) -> Part:
@@ -63,6 +67,21 @@ class DefinitionWithheld(ProblemError):
     def __init__(self, dataset_id: str) -> None:
         super().__init__("not_found", detail=f"The definition of {dataset_id} is withheld.")
         self.dataset_id = dataset_id
+
+
+type NotDescribedKind = Literal["derived", "party_totals", "identity_version", "engine"]
+
+
+class NotDescribed(Exception):
+    """A stored dataset `describe` cannot state, with the `kind` that stops it: a derived
+    definition, one stating `party_totals`, one hashed under an identity version other than
+    spec1, or one the engine refuses outright (`engine`, `cause` the `EngineInputError`)."""
+
+    def __init__(self, dataset_id: str, kind: NotDescribedKind, cause: Exception) -> None:
+        super().__init__(f"{dataset_id} cannot be described ({kind})")
+        self.dataset_id = dataset_id
+        self.kind: NotDescribedKind = kind
+        self.cause = cause
 
 
 type _Key = tuple[str, str, bool]
@@ -117,11 +136,11 @@ async def described_part(
     so the run keeps no pool connection.
 
     Raises:
-        ProblemError: `dataset_unknown` when the registry does not record the dataset;
-            `not_found` when its definition is quarantined (`DefinitionWithheld`), unread, or
-            cannot be described
-            (an identity version 2, derived or `party_totals` definition, or one the engine
-            refuses outright).
+        ProblemError: `dataset_unknown` when the registry does not record the dataset or
+            has no readable definition of it, and `not_found` when its definition is
+            quarantined (`DefinitionWithheld`).
+        NotDescribed: the definition cannot be described: an identity version 2, derived or
+            `party_totals` definition, or one the engine refuses outright.
     """
     stamp = deps.generation.stamp().key
     kept = parts.lookup(stamp, dataset_id, coverage=coverage)
@@ -129,13 +148,16 @@ async def described_part(
         return kept
     stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
     try:
-        resolution = await describe_resolution(
-            base_definition(stored), context=deps, option_coverage=coverage
-        )
+        definition = base_definition(stored)
+        resolution = await describe_resolution(definition, context=deps, option_coverage=coverage)
     except (NotDescribable, IdentityError, EngineInputError) as exc:
-        raise _not_describable(dataset_id) from exc
+        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
     described = DescribedPart(
-        dataset_id=dataset_id, resolution=resolution, coverage=coverage, cut=_cut(resolution)
+        dataset_id=dataset_id,
+        resolution=resolution,
+        coverage=coverage,
+        cut=_cut(resolution),
+        definition=definition,
     )
     parts.keep(stamp, described)
     return described
@@ -149,18 +171,20 @@ def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition
         raise DefinitionWithheld(dataset_id)
     stored = found.get(dataset_id)
     if stored is None:
-        raise ProblemError("not_found", detail=f"No stored definition of {dataset_id}.")
+        raise dataset_unknown(dataset_id)
     return stored
 
 
-def _not_describable(dataset_id: str) -> ProblemError:
-    return ProblemError(
-        "not_found",
-        detail=(
-            f"{dataset_id} cannot be described: derived, party_totals and identity version 2 "
-            "datasets list no options yet."
-        ),
-    )
+def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
+    """The kind of the stored definition `describe` refused: derived, stating `party_totals`,
+    hashed under another identity version, or a spec1 identity the engine refuses."""
+    if "inputs" in stored.identity or "steps" in stored.identity:
+        return "derived"
+    if "party_totals" in stored.identity:
+        return "party_totals"
+    if stored.identity_version != identity.IDENTITY_VERSION:
+        return "identity_version"
+    return "engine"
 
 
 def _cut(resolution: Resolution) -> bool:

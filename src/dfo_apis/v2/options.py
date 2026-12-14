@@ -30,7 +30,7 @@ from dfo_apis.datasets.identities.definition import ENGINE_ROLES
 from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.answer.described import PARTS, DescribedParts, described_part
+from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.problems import ProblemError
@@ -75,9 +75,18 @@ def options_router(
             raise dataset_unknown(dataset_id)
         offset = 0 if page_token is None else _offset(page_token, role)
         async with bound_search_deps(search) as deps:
-            described = await described_part(
-                dataset_id, coverage=True, deps=deps, store=store(), parts=parts
-            )
+            try:
+                described = await described_part(
+                    dataset_id, coverage=True, deps=deps, store=store(), parts=parts
+                )
+            except NotDescribed as exc:
+                raise ProblemError(
+                    "not_found",
+                    detail=(
+                        f"{dataset_id} cannot be described: derived, party_totals and identity "
+                        "version 2 datasets list no options yet."
+                    ),
+                ) from exc
         items = role_items(described.part, role)
         page: dict[str, Any] = {"items": items[offset : offset + page_size]}
         headers: dict[str, str] = {}
