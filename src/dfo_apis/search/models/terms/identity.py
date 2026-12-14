@@ -24,6 +24,7 @@ from dfo_apis.stores.specs.runtime import (
     engine_bytes,
     legacy_member_document,
     mint_version,
+    public_identity_schema,
     registry_projection,
 )
 from dfo_data_tools.platform.wire.named import named_capped
@@ -573,6 +574,25 @@ class BaseIdentity(_IdentityVersion):
     the SHA-256 of its RFC 8785 serialisation, with null members omitted, is
     the Spec's spec_id.
     """
+
+    if mint_version() == 2:
+
+        @classmethod
+        def __get_pydantic_json_schema__(
+            cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+        ) -> JsonSchemaValue:
+            """Describe the same wire forms in OpenAPI and Search's own schema."""
+            legacy = handler.resolve_ref_schema(handler(core_schema))
+            props = legacy["properties"]
+            props["identity_version"] = {"const": "spec1", "default": "spec1"}
+            for field in ("family", "party_totals"):
+                props.pop(field, None)
+            props["slots"]["not"] = {
+                "contains": {
+                    "properties": {"binding": {"properties": {"state": {"const": "absent"}}}}
+                }
+            }
+            return {"oneOf": [legacy, public_identity_schema()]}
 
     shape: IdentityShape = Field(description="the shape this Spec was hashed under")
     slots: list[IdentitySlot] = Field(
