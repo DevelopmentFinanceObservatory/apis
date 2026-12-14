@@ -1,0 +1,57 @@
+{
+  "format_version": 1,
+  "name": "search-proxy-origin-not-allowed",
+  "description": "The proxy refuses a publishable key used from an origin outside its allowed list, or with no Origin header, with a 403 problem document that says retryable false, so the client raises it with no retry: PermissionDeniedError, the class of its status, with its code, origin_not_allowed, and its trace id.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "search-place-ambiguous",
+    "edit": "The website proxy's own 403 origin_not_allowed problem document, retryable false, answers the search."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "ODA disbursements from Germany to Congo in 2018"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "ODA disbursements from Germany to Congo in 2018"
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "content-type": "application/problem+json",
+          "cache-control": "no-cache",
+          "x-dfo-trace-id": "77777777777777777777777777777777"
+        },
+        "json": {
+          "type": "/codes/origin_not_allowed",
+          "title": "Forbidden",
+          "status": 403,
+          "detail": "This API key cannot be used from this origin. Add the origin to the key's allowed origins.",
+          "code": "origin_not_allowed",
+          "trace_id": "77777777777777777777777777777777",
+          "retryable": false
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "PermissionDeniedError",
+        "code": "origin_not_allowed",
+        "trace_id": "77777777777777777777777777777777"
+      }
+    }
+  ]
+}

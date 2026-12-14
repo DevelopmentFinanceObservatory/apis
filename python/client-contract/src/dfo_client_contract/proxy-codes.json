@@ -7,6 +7,11 @@
       "condition": "The API key the caller sent in Authorization: Bearer dfo_... or X-API-Key is unknown, disabled, expired or malformed; the proxy refuses the call and serves it with no anonymous fallback, and the document is not retryable."
     },
     {
+      "code": "origin_not_allowed",
+      "status": 403,
+      "condition": "A call made with a publishable API key (dfo_p_...) carries no Origin header, or an Origin that is not in the key's allowed origins; the proxy refuses the call before it counts against any limit, and the document is not retryable."
+    },
+    {
       "code": "rate_limited",
       "status": 429,
       "condition": "The website proxy's rate limit for the caller's address, or for a keyed call its account, is spent; the problem document is retryable and the response carries Retry-After."
